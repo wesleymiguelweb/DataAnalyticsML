@@ -1,0 +1,102 @@
+/* VOICE work: the operating panel of a Mercado Livre seller, shown to whoever runs the account
+   IDEA an aircraft cockpit: an instrument deck with status lights on top, the work surface below
+   PICTURE the instrument deck (eight gauges with sparklines and lights); in Precificação, the price ruler and where the price goes
+   COLOUR oxford blue deck #0b1f4b, white work surface, magenta #e0115f for the result; night #070f26
+   TYPE Red Hat Display 700 for titles and readings, Red Hat Text for everything else
+   LAYOUT laptop: navy rail left, deck across the top, work below; phone: top bar, deck as one swipeable row, work stacked */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+  --c-ground: 255 255 255;
+  --c-panel: 255 255 255;
+  --c-surface: 243 245 250;
+  --c-line: 220 225 236;
+  --c-ink: 14 24 48;
+  --c-ink-soft: 70 83 112;
+  --c-ink-mute: 98 110 138;
+  --c-onfill: 255 255 255;
+  --c-accent: 224 17 95;
+  --c-brand: 35 71 184;
+  --c-brand-dark: 11 31 75;
+  --c-brand-soft: 230 235 248;
+  --c-good: 10 125 59;
+  --c-good-soft: 227 244 234;
+  --c-bad: 198 40 40;
+  --c-bad-soft: 253 232 232;
+  --c-warn: 155 88 0;
+  --c-warn-soft: 255 241 214;
+  --c-deck: 11 31 75;
+  --c-deck-tile: 20 44 100;
+  --c-deck-line: 46 74 140;
+  --c-deck-ink: 255 255 255;
+  --c-deck-soft: 184 196 226;
+  --c-deck-good: 63 224 138;
+  --c-deck-bad: 255 107 125;
+  --c-deck-warn: 255 194 71;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --c-ground: 7 15 38;
+    --c-panel: 13 26 61;
+    --c-surface: 18 33 74;
+    --c-line: 36 52 98;
+    --c-ink: 232 236 246;
+    --c-ink-soft: 172 182 208;
+    --c-ink-mute: 140 152 182;
+    --c-onfill: 7 15 38;
+    --c-accent: 255 92 150;
+    --c-brand: 126 162 255;
+    --c-brand-dark: 185 203 255;
+    --c-brand-soft: 24 42 94;
+    --c-good: 72 212 128;
+    --c-good-soft: 14 52 38;
+    --c-bad: 255 122 122;
+    --c-bad-soft: 62 22 34;
+    --c-warn: 245 184 72;
+    --c-warn-soft: 60 43 12;
+    --c-deck: 10 26 66;
+    --c-deck-tile: 17 37 88;
+    --c-deck-line: 40 64 124;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --c-ground: 7 15 38;
+  --c-panel: 13 26 61;
+  --c-surface: 18 33 74;
+  --c-line: 36 52 98;
+  --c-ink: 232 236 246;
+  --c-ink-soft: 172 182 208;
+  --c-ink-mute: 140 152 182;
+  --c-onfill: 7 15 38;
+  --c-accent: 255 92 150;
+  --c-brand: 126 162 255;
+  --c-brand-dark: 185 203 255;
+  --c-brand-soft: 24 42 94;
+  --c-good: 72 212 128;
+  --c-good-soft: 14 52 38;
+  --c-bad: 255 122 122;
+  --c-bad-soft: 62 22 34;
+  --c-warn: 245 184 72;
+  --c-warn-soft: 60 43 12;
+  --c-deck: 10 26 66;
+  --c-deck-tile: 17 37 88;
+  --c-deck-line: 40 64 124;
+}
+
+* { box-sizing: border-box; min-width: 0; }
+html, body { margin: 0; }
+body { background: rgb(var(--c-ground)); color: rgb(var(--c-ink)); font: 16px/1.55 "Red Hat Text", ui-sans-serif, system-ui, sans-serif; overflow-x: clip; }
+img { max-width: 100%; }
+.tabnum { font-variant-numeric: tabular-nums; }
+input, select, textarea { background: rgb(var(--c-panel)); color: rgb(var(--c-ink)); }
+input::placeholder { color: rgb(var(--c-ink-mute)); }
+:focus-visible { outline: 2px solid rgb(var(--c-brand)); outline-offset: 2px; }
+.deck :focus-visible { outline-color: rgb(var(--c-deck-ink)); }
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }

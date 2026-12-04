@@ -1,0 +1,17 @@
+# dependências e builds
+frontend/node_modules/
+frontend/dist/
+dist/
+dist-assets/
+dist-web/
+backend/static/
+# estado local do app (relatórios enviados, cadastro, decisões): fica só na máquina
+backend/state/
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+# segredos
+.env
+.env.*
