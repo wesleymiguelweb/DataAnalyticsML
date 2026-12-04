@@ -1,16 +1,18 @@
 # Blueprint do Render. Crie em "New > Blueprint" apontando para o repositório.
+# Versão de teste no plano gratuito: sem disco persistente. Cadastro, custos, plano de ação e relatórios enviados ficam
+# só até o próximo deploy ou reinício (o serviço gratuito também dorme sem uso e reinicia ao ser aberto).
+# Para guardar os dados: plan: 0.5c-512mb (Starter) e o bloco disk abaixo, sem o comentário.
 services:
   - type: web
     name: ml-crescimento
     runtime: docker
     dockerfilePath: ./Dockerfile
-    # Disco persistente só existe em plano pago. No plano gratuito, o cadastro e os lançamentos somem a cada deploy.
-    plan: starter
+    plan: free
     envVars:
       - key: ML_STATE_DIR
         value: /var/data/state
-    disk:
-      name: ml-dados
-      mountPath: /var/data
-      sizeGB: 1
+    # disk:
+    #   name: ml-dados
+    #   mountPath: /var/data
+    #   sizeGB: 1
     # Sem autenticação ainda: não exponha a URL pública com dados reais antes de proteger o acesso.
