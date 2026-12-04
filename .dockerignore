@@ -1,0 +1,11 @@
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+**/.venv
+frontend/dist-web
+frontend/dist-assets
+backend/static
+backend/state
+backend/sample_data
+backend/tests
+tools
