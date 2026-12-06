@@ -244,57 +244,88 @@ def _select_non_overlapping_ads_facts(
 
 
 def _source_period(
-    facts: list[dict[str, Any]], date_keys: tuple[str, ...]
+    facts: list[dict[str, Any]],
+    date_keys: tuple[str, ...],
+    end_keys: tuple[str, ...] | None = None,
 ) -> dict[str, str | None]:
     """Período observado na origem (datas presentes), sem preencher lacunas."""
-    observed: list[str] = []
+    observed_starts: list[str] = []
+    observed_ends: list[str] = []
     for fact in facts:
         payload = _payload(fact)
-        raw = next((payload.get(key) for key in date_keys if payload.get(key)), None)
-        raw = raw or fact.get("fact_date")
-        if not raw:
-            continue
-        text = str(raw)[:10]
+        raw_start = next((payload.get(key) for key in date_keys if payload.get(key)), None)
+        raw_start = raw_start or fact.get("fact_date")
+        raw_end = (
+            next((payload.get(key) for key in end_keys if payload.get(key)), None)
+            if end_keys
+            else raw_start
+        )
+        raw_end = raw_end or raw_start
+        start_text = str(raw_start or "")[:10]
+        end_text = str(raw_end or "")[:10]
         try:
-            date.fromisoformat(text)
+            date.fromisoformat(start_text)
+            date.fromisoformat(end_text)
         except ValueError:
             continue
-        observed.append(text)
-    if not observed:
+        observed_starts.append(start_text)
+        observed_ends.append(end_text)
+    if not observed_starts:
         return {"from": None, "to": None}
-    return {"from": min(observed), "to": max(observed)}
+    return {"from": min(observed_starts), "to": max(observed_ends)}
+
+
+def _day(value: Any) -> date | None:
+    if isinstance(value, date):
+        text = value.isoformat()[:10]
+    else:
+        text = str(value or "")[:10]
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return None
 
 
 def _ads_period_series(ad_facts: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
-    """Aggregate Ads facts by Monday-based week and calendar month, without filling gaps."""
-    dated: list[tuple[date, dict[str, Any]]] = []
+    """Aggregate Ads facts by week/month without splitting declared periods.
+
+    Um fato com ``period_start``/``period_end`` é uma observação agregada:
+    entra apenas na série mensal, quando o intervalo cabe em um mês. Ele nunca
+    é rateado entre semanas.
+    """
+    weekly: dict[date, list[tuple[date, date, dict[str, Any]]]] = {}
+    monthly: dict[str, list[tuple[date, date, dict[str, Any]]]] = {}
     for fact in ad_facts:
         payload = _payload(fact)
-        raw_date = payload.get("date") or fact.get("fact_date")
-        if isinstance(raw_date, date):
-            fact_date = raw_date
-        else:
-            try:
-                fact_date = date.fromisoformat(str(raw_date or "")[:10])
-            except ValueError:
+        fact_date = _day(payload.get("date") or fact.get("fact_date"))
+        period_start = _day(payload.get("period_start"))
+        period_end = _day(payload.get("period_end"))
+        is_period = (
+            period_start is not None
+            and period_end is not None
+            and period_start != period_end
+        )
+        if is_period:
+            if period_start.strftime("%Y-%m") != period_end.strftime("%Y-%m"):
                 continue
-        dated.append((fact_date, fact))
-
-    weekly: dict[date, list[tuple[date, dict[str, Any]]]] = {}
-    monthly: dict[str, list[tuple[date, dict[str, Any]]]] = {}
-    for fact_date, fact in dated:
+            monthly.setdefault(period_start.strftime("%Y-%m"), []).append(
+                (period_start, period_end, fact)
+            )
+            continue
+        if fact_date is None:
+            continue
         week_start = fact_date - timedelta(days=fact_date.weekday())
         month_key = fact_date.strftime("%Y-%m")
-        weekly.setdefault(week_start, []).append((fact_date, fact))
-        monthly.setdefault(month_key, []).append((fact_date, fact))
+        weekly.setdefault(week_start, []).append((fact_date, fact_date, fact))
+        monthly.setdefault(month_key, []).append((fact_date, fact_date, fact))
 
     def rollup(
-        entries: list[tuple[date, dict[str, Any]]],
+        entries: list[tuple[date, date, dict[str, Any]]],
         period_start: date,
         period_end: date,
         label: str,
     ) -> dict[str, Any]:
-        totals = _paid_totals([fact for _, fact in entries])
+        totals = _paid_totals([fact for _, _, fact in entries])
         spend = totals["spend"] if totals["has_spend"] else None
         revenue = totals["attributed_revenue"] if totals["has_revenue"] else None
         clicks = totals["clicks"] if totals["has_clicks"] else None
@@ -305,14 +336,17 @@ def _ads_period_series(ad_facts: list[dict[str, Any]]) -> dict[str, list[dict[st
         roas = _ratio(revenue, spend)
         ctr = _ratio(Decimal(clicks), Decimal(impressions)) if clicks is not None and impressions else None
         cvr = _ratio(Decimal(orders), Decimal(clicks)) if orders is not None and clicks else None
-        observed_dates = sorted({fact_date for fact_date, _ in entries})
+        observed_starts = sorted({start for start, _, _ in entries})
+        observed_ends = sorted({end for _, end, _ in entries})
+        observation_grain = "period" if any(start != end for start, end, _ in entries) else "day"
         return {
             "label": label,
             "period_start": period_start.isoformat(),
             "period_end": period_end.isoformat(),
-            "data_from": observed_dates[0].isoformat(),
-            "data_to": observed_dates[-1].isoformat(),
-            "days_with_data": len(observed_dates),
+            "data_from": observed_starts[0].isoformat(),
+            "data_to": observed_ends[-1].isoformat(),
+            "days_with_data": len(observed_starts),
+            "observation_grain": observation_grain,
             "spend": _money_str(spend),
             "attributed_revenue": _money_str(revenue),
             "attributed_units": units,
@@ -556,25 +590,25 @@ def build_conversion_funnel(
     }
 
     highlights: list[dict[str, Any]] = []
-    if paid_impressions and paid_clicks is not None and ctr is not None and ctr < Decimal("1"):
+    if paid_impressions and paid_clicks is not None and ctr is not None and ctr < Decimal("0.01"):
         highlights.append(
             {
                 "severity": "attention",
                 "title": "CTR abaixo de 1%",
-                "observation": f"{paid_clicks} cliques em {paid_impressions} impressões ({_percent_str(ctr)}%).",
+                "observation": f"{paid_clicks} cliques em {paid_impressions} impressões ({_percent_str(ctr * HUNDRED)}%).",
                 "decision_support": "Revisar título, imagem e preço antes de aumentar verba.",
             }
         )
-    if cvr is not None and cvr < Decimal("1"):
+    if cvr is not None and cvr < Decimal("0.01"):
         highlights.append(
             {
                 "severity": "attention",
                 "title": "Contagem atribuída por clique abaixo de 1%",
-                "observation": f"{paid_orders} contagens atribuídas para {paid_clicks} cliques ({_percent_str(cvr)}%).",
+                "observation": f"{paid_orders} contagens atribuídas para {paid_clicks} cliques ({_percent_str(cvr * HUNDRED)}%).",
                 "decision_support": "Corrigir preço, frete, prazo e reputação; mídia não compensa página fraca.",
             }
         )
-    if acos is not None and acos > HUNDRED:
+    if acos is not None and acos > Decimal("1"):
         highlights.append(
             {
                 "severity": "negative",
@@ -630,7 +664,11 @@ def build_conversion_funnel(
     currency = next(iter(currency_codes)) if len(currency_codes) == 1 and not mixed_currency else None
     status = "partial_actual" if (ad_facts or order_facts) else "unavailable"
 
-    ads_period = _source_period(reporting_ad_facts, ("date",))
+    ads_period = _source_period(
+        reporting_ad_facts,
+        ("period_start", "date"),
+        ("period_end", "date"),
+    )
     sales_period = _source_period(order_facts, ("order_date",))
     available_from = next(
         (value for value in (ads_period["from"], sales_period["from"]) if value), None
@@ -729,7 +767,7 @@ def _ad_economics(
         date_from=date_from,
         date_to=date_to,
     )
-    return {item["ad_id"]: item for item in report.get("items", [])}
+    return {item["entity_id"]: item for item in report.get("items", [])}
 
 
 def _ad_action(item: dict[str, Any] | None) -> dict[str, Any]:
@@ -786,13 +824,14 @@ def build_campaign_tree(
         ad_id = _text(payload.get("ad_id") or payload.get("entity_id"))
         if not ad_id:
             continue
+        entity_id = _text(payload.get("entity_id")) or ad_id
         campaign_id = _text(payload.get("campaign_id"))
         campaign_name = _text(payload.get("campaign_name"))
         ad_group_id = _text(payload.get("ad_group_id"))
         ad_group_name = _text(payload.get("ad_group_name"))
         listing_title = _text(payload.get("listing_title") or payload.get("ad_title"))
 
-        economics_item = economics.get(ad_id)
+        economics_item = economics.get(entity_id)
         attributed_revenue = _as_decimal(
             payload.get("attributed_revenue") or payload.get("total_attributed_revenue")
         )
@@ -814,6 +853,7 @@ def build_campaign_tree(
             else None
         )
         node = {
+            "entity_id": entity_id,
             "ad_id": ad_id,
             "listing_title": listing_title,
             "ad_group_id": ad_group_id,
@@ -934,6 +974,7 @@ def build_campaign_tree(
         spend = _as_decimal(loser["spend"]) or ZERO
         recommendations.append(
             {
+                "entity_id": loser.get("entity_id"),
                 "ad_id": loser["ad_id"],
                 "campaign_id": loser.get("campaign_id"),
                 "action": "decrease",
@@ -945,6 +986,7 @@ def build_campaign_tree(
     for winner in winners[:5]:
         recommendations.append(
             {
+                "entity_id": winner.get("entity_id"),
                 "ad_id": winner["ad_id"],
                 "campaign_id": winner.get("campaign_id"),
                 "action": "increase",

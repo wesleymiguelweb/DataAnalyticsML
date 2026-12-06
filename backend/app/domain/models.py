@@ -257,7 +257,13 @@ class AdCampaignMembership:
 
 @dataclass(frozen=True, slots=True)
 class AdMetricsDaily:
-    """Métrica diária de Ads em grão específico (campanha, grupo ou anúncio)."""
+    """Observação de Ads em grão específico (campanha, grupo ou anúncio).
+
+    A observação é diária por padrão. Quando a fonte entrega apenas um total
+    agregado, ``observation_grain='period'`` declara explicitamente o intervalo
+    em ``period_start``/``period_end``; ``date`` continua sendo a data de
+    fechamento do período para a chave natural e para consultas de escopo.
+    """
     id: str
     workspace_id: str
     profile_id: str
@@ -272,7 +278,7 @@ class AdMetricsDaily:
     direct_attributed_revenue: Decimal | None = None
     indirect_attributed_units: int | None = None
     indirect_attributed_revenue: Decimal | None = None
-    total_attributed_units: int = 0
+    total_attributed_units: int | None = None
     total_attributed_revenue: Decimal = Decimal("0")
     currency: str = "BRL"
     campaign_id: str | None = None
@@ -289,6 +295,16 @@ class AdMetricsDaily:
     impressions_lost_to_budget_share_percent: Decimal | None = None
     impressions_lost_to_rank_share_percent: Decimal | None = None
     source_metric_version: str | None = None
+    # Contagem de vendas/pedidos atribuídos, separada de unidades.
+    attributed_orders: int | None = None
+    direct_attributed_orders: int | None = None
+    indirect_attributed_orders: int | None = None
+    # Janela observada quando a fonte não entrega detalhe diário.
+    period_start: date | None = None
+    period_end: date | None = None
+    observation_grain: str = "day"  # "day" ou "period"
+    campaign_name: str | None = None
+    listing_title: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -324,6 +340,11 @@ class AdMetricsPeriod:
     impressions_lost_to_budget_share_percent: Decimal | None = None
     impressions_lost_to_rank_share_percent: Decimal | None = None
     source_metric_version: str | None = None
+    attributed_orders: int | None = None
+    direct_attributed_orders: int | None = None
+    indirect_attributed_orders: int | None = None
+    campaign_name: str | None = None
+    listing_title: str | None = None
 
 
 # --- Modelos de Gestão Orçamentária e Ledger Financeiro ---

@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
-from decimal import Decimal, ROUND_HALF_UP
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable, Literal
@@ -25,6 +25,12 @@ from backend.app.analytics.planning_context import (
     evaluate_targets,
 )
 from backend.app.analytics.sku_portfolio import MixedCurrencyError, metric_catalog_version
+from backend.app.analytics.visuals import (
+    METRIC_LABELS,
+    build_profile,
+    build_ranking_visual,
+    build_visuals,
+)
 from backend.app.domain.analysis import OperationalAnalysis
 
 ZERO = Decimal("0")
@@ -42,6 +48,20 @@ class UnknownTemplateError(ValueError):
         self.template_id = template_id
         self.allowed = allowed
         super().__init__(f"Template desconhecido: {template_id}")
+
+
+class UnknownDimensionError(ValueError):
+    def __init__(self, dimension: str, allowed: list[str]) -> None:
+        self.dimension = dimension
+        self.allowed = allowed
+        super().__init__(f"Dimensão desconhecida: {dimension}")
+
+
+class UnknownMetricError(ValueError):
+    def __init__(self, metric_id: str, allowed: list[str]) -> None:
+        self.metric_id = metric_id
+        self.allowed = allowed
+        super().__init__(f"Métrica desconhecida: {metric_id}")
 
 
 @lru_cache(maxsize=1)
@@ -218,6 +238,439 @@ def _group_rows(items: list[OperationalAnalysis], grain: str) -> list[dict[str, 
         values = _compute(group)
         rows.append({"entity_id": key, **{k: _serialize_metric(k, v) for k, v in values.items()}})
     return rows
+
+
+def _to_decimal(value: Any) -> Decimal | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, Decimal):
+        return value
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _period_bounds(items: list[OperationalAnalysis]) -> tuple[date | None, date | None]:
+    starts = [item.period_start for item in items if item.period_start]
+    ends = [item.period_end for item in items if item.period_end]
+    return (min(starts) if starts else None, max(ends) if ends else None)
+
+
+def _previous_period(start: date, end: date) -> tuple[date, date]:
+    """Período anterior comparável, preservando meses fechados.
+
+    Se o recorte é um ou mais meses inteiros, compara com o mesmo número de
+    meses imediatamente anteriores. Caso contrário, usa a mesma quantidade de
+    dias. Nunca inventa dias dentro de um total mensal.
+    """
+    if start.day == 1 and (end + timedelta(days=1)).day == 1:
+        months = (end.year - start.year) * 12 + (end.month - start.month) + 1
+        previous_end = start - timedelta(days=1)
+        month_index = previous_end.year * 12 + (previous_end.month - 1) - (months - 1)
+        previous_start = date(month_index // 12, month_index % 12 + 1, 1)
+        return previous_start, previous_end
+    span_days = (end - start).days + 1
+    previous_end = start - timedelta(days=1)
+    return previous_end - timedelta(days=span_days - 1), previous_end
+
+
+def _select_period(
+    items: list[OperationalAnalysis],
+    start: date | None,
+    end: date | None,
+) -> tuple[list[OperationalAnalysis], int]:
+    """Mantém apenas fatos cujo período está inteiro dentro do recorte.
+
+    Um total de período não é rateado nem cortado: se o fato cobre um intervalo
+    maior que o solicitado, ele fica fora e a cobertura é sinalizada.
+    """
+    if start is None and end is None:
+        return list(items), 0
+    kept: list[OperationalAnalysis] = []
+    skipped = 0
+    for item in items:
+        if item.period_start is None or item.period_end is None:
+            skipped += 1
+            continue
+        # Fora do recorte por completo: excluído normalmente, sem penalizar a
+        # cobertura do período solicitado.
+        if start is not None and item.period_end < start:
+            continue
+        if end is not None and item.period_start > end:
+            continue
+        # Sobreposto, mas não contido: não pode ser rateado nem cortado.
+        if (start is not None and item.period_start < start) or (
+            end is not None and item.period_end > end
+        ):
+            skipped += 1
+            continue
+        kept.append(item)
+    return kept, skipped
+
+
+def _attribute_filter(
+    items: list[OperationalAnalysis],
+    filters: dict[str, Any],
+) -> tuple[list[OperationalAnalysis], dict[str, Any], list[str]]:
+    selected = list(items)
+    applied: dict[str, Any] = {}
+    for key in ("sku", "campaign_id", "ad_id", "profile_id"):
+        value = filters.get(key)
+        if value:
+            selected = [item for item in selected if getattr(item, key, None) == value]
+            applied[key] = value
+    ignored = sorted(set(filters) - set(applied))
+    return selected, applied, ignored
+
+
+ADDITIVE_METRICS: frozenset[str] = frozenset({
+    "net_sales",
+    "units_sold",
+    "ads_spend",
+    "ads_attributed_revenue",
+    "attributed_ads_revenue",
+    "contribution_before_ads",
+    "contribution_after_ads",
+})
+QUICK_METRICS: tuple[str, ...] = tuple(
+    metric_id for metric_id in _compute([]).keys() if metric_id != "ads_attributed_revenue"
+)
+QUICK_DIMENSIONS: tuple[str, ...] = ("account", "sku", "campaign", "ad")
+QUICK_CHART_LIMIT = 12
+
+
+def run_quick_analysis(
+    items: Iterable[OperationalAnalysis],
+    *,
+    dimension: str,
+    metric_id: str,
+    currency: str | None = None,
+    filters: dict[str, Any] | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    top_n: int = 10,
+    timezone_name: str = "America/Sao_Paulo",
+) -> dict[str, Any]:
+    """Ranking 80/20 por dimensão e métrica allowlisted.
+
+    Não aceita SQL, nome de tabela nem expressão. A dimensão e a métrica vêm de
+    listas fechadas; o recorte é aplicado a fatos já normalizados. Métricas de
+    razão não recebem participação nem concentração: o total do recorte é a razão
+    entre somas, não a média das razões.
+    """
+    if dimension not in QUICK_DIMENSIONS:
+        raise UnknownDimensionError(dimension, list(QUICK_DIMENSIONS))
+    if metric_id not in QUICK_METRICS:
+        raise UnknownMetricError(metric_id, list(QUICK_METRICS))
+
+    top_n = max(1, min(int(top_n), 50))
+    filters = filters or {}
+    selected = list(items)
+    registered_records = len(selected)
+    currencies = _distinct(item.currency_code for item in selected)
+    if currency is not None:
+        selected = [item for item in selected if item.currency_code == currency]
+    elif len(currencies) > 1:
+        raise MixedCurrencyError(currencies)
+
+    selected, applied, ignored = _attribute_filter(selected, filters)
+    warnings: list[str] = []
+    if ignored:
+        warnings.append("Filtros não allowlisted ignorados: " + ", ".join(ignored))
+
+    current_start, current_end = _period_bounds(selected)
+    if date_from is not None:
+        current_start = date_from
+    if date_to is not None:
+        current_end = date_to
+    scoped, skipped = _select_period(selected, current_start, current_end)
+    if skipped:
+        warnings.append(
+            f"{skipped} registro(s) sem período declarado ou com período maior que o recorte "
+            "foram excluídos; um total de período não é rateado."
+        )
+
+    metric_kind = "additive" if metric_id in ADDITIVE_METRICS else "ratio"
+    unit = METRIC_UNITS.get(metric_id, "ratio")
+    metric_label = METRIC_LABELS.get(metric_id, metric_id)
+    totals = _compute(scoped) if scoped else {}
+    total_value = totals.get(metric_id)
+    rows = _group_rows(scoped, dimension)
+
+    pairs: list[tuple[str, Decimal]] = []
+    for row in rows:
+        value = _to_decimal(row.get(metric_id))
+        if value is not None:
+            pairs.append((str(row.get("entity_id") or "sem identificação"), value))
+    pairs.sort(key=lambda item: item[1], reverse=True)
+
+    positive_total = (
+        sum((value for _, value in pairs if value > ZERO), ZERO)
+        if metric_kind == "additive"
+        else None
+    )
+    positive_entities = sum(1 for _, value in pairs if value > ZERO) if metric_kind == "additive" else 0
+    cumulative = ZERO
+    entities_for_80: int | None = None
+    ranked: list[dict[str, Any]] = []
+    for index, (entity_id, value) in enumerate(pairs, start=1):
+        share: Decimal | None = None
+        cumulative_share: Decimal | None = None
+        if metric_kind == "additive" and positive_total and positive_total > ZERO and value > ZERO:
+            share = value / positive_total * Decimal("100")
+            cumulative += share
+            cumulative_share = cumulative
+            if entities_for_80 is None and cumulative >= Decimal("80"):
+                entities_for_80 = index
+        ranked.append(
+            {
+                "rank": index,
+                "entity_id": entity_id,
+                "value": _serialize_metric(metric_id, value),
+                "share_percent": _percent(share),
+                "cumulative_percent": _percent(cumulative_share),
+            }
+        )
+
+    top_rows = ranked[:top_n]
+    other_rows = ranked[top_n:]
+    other_value = (
+        sum((value for _, value in pairs[top_n:]), ZERO)
+        if metric_kind == "additive"
+        else None
+    )
+    top_n_share = (
+        sum((value for _, value in pairs[:top_n] if value > ZERO), ZERO)
+        / positive_total
+        * Decimal("100")
+        if positive_total and positive_total > ZERO
+        else None
+    )
+    concentration_share = (
+        Decimal(entities_for_80 or positive_entities)
+        / Decimal(positive_entities)
+        * Decimal("100")
+        if positive_entities
+        else None
+    )
+
+    previous: dict[str, Any] = {
+        "status": "unavailable",
+        "reason": "Período atual sem datas declaradas para comparar.",
+        "period": {"from": None, "to": None},
+        "value": None,
+        "delta": None,
+        "delta_percent": None,
+    }
+    if current_start is not None and current_end is not None:
+        previous_start, previous_end = _previous_period(current_start, current_end)
+        previous_scope, _ = _select_period(selected, previous_start, previous_end)
+        previous_value = _compute(previous_scope).get(metric_id) if previous_scope else None
+        if previous_scope and previous_value is not None:
+            delta = total_value - previous_value if total_value is not None else None
+            delta_percent = (
+                delta / abs(previous_value) * Decimal("100")
+                if delta is not None and previous_value != ZERO
+                else None
+            )
+            previous = {
+                "status": "ok",
+                "reason": None,
+                "period": {"from": previous_start.isoformat(), "to": previous_end.isoformat()},
+                "value": _serialize_metric(metric_id, previous_value),
+                "delta": _serialize_metric(metric_id, delta),
+                "delta_percent": _percent(delta_percent),
+            }
+        else:
+            previous = {
+                "status": "unavailable",
+                "reason": "Sem fatos no período anterior comparável.",
+                "period": {"from": previous_start.isoformat(), "to": previous_end.isoformat()},
+                "value": None,
+                "delta": None,
+                "delta_percent": None,
+            }
+
+    year_to_date: dict[str, Any] = {
+        "status": "unavailable",
+        "reason": "Período final não declarado.",
+        "year": current_end.year if current_end else None,
+        "period": {"from": None, "to": None},
+        "value": None,
+        "periods_covered": 0,
+    }
+    if current_end is not None:
+        year_start = date(current_end.year, 1, 1)
+        ytd_scope, _ = _select_period(selected, year_start, current_end)
+        ytd_value = _compute(ytd_scope).get(metric_id) if ytd_scope else None
+        periods = {
+            (item.period_start.year, item.period_start.month)
+            for item in ytd_scope
+            if item.period_start is not None
+        }
+        year_to_date = {
+            "status": (
+                "ok"
+                if ytd_value is not None and len(periods) >= 2
+                else "partial_year"
+                if ytd_value is not None
+                else "unavailable"
+            ),
+            "reason": (
+                None
+                if ytd_value is not None and len(periods) >= 2
+                else "Acumulado do ano com menos de dois períodos declarados; leitura parcial."
+                if ytd_value is not None
+                else "Sem valor para a métrica no acumulado do ano."
+            ),
+            "year": current_end.year,
+            "period": {"from": year_start.isoformat(), "to": current_end.isoformat()},
+            "value": _serialize_metric(metric_id, ytd_value),
+            "periods_covered": len(periods),
+        }
+
+    updated = [item.updated_at for item in scoped]
+    data_as_of = max(updated).astimezone(timezone.utc).isoformat() if updated else None
+    calculated_at = datetime.now(timezone.utc).isoformat()
+    origins = _distinct(item.data_origin for item in scoped)
+    value_origins = [
+        {"demo_seed": "estimated", "manual_entry": "manual", "imported": "imported", "marketplace_api": "api"}.get(
+            origin, "derived"
+        )
+        for origin in origins
+    ] or ["derived"]
+
+    if not pairs:
+        warnings.append("Nenhuma entidade tem valor para a métrica no recorte.")
+    if metric_kind == "ratio":
+        warnings.append(
+            "Métrica de razão: participação e concentração não se aplicam; "
+            "o total do recorte é a razão entre somas."
+        )
+    if metric_kind == "additive" and any(value < ZERO for _, value in pairs):
+        warnings.append(
+            "Entidades com valor negativo não entram na participação; "
+            "o total do recorte inclui o efeito delas."
+        )
+    period_declared = any(item.period_start and item.period_end for item in scoped)
+    if not period_declared:
+        warnings.append("Período não declarado; valores não representam um mês conciliado.")
+    if any(item.data_origin == "demo_seed" for item in scoped):
+        warnings.append("Registros demonstrativos em memória; não são dados confirmados pela API.")
+
+    fingerprint_input = {
+        "recipe": "quick_dimension_ranking",
+        "dimension": dimension,
+        "metric_id": metric_id,
+        "currency": currency or (currencies[0] if len(currencies) == 1 else None),
+        "filters": applied,
+        "period": {
+            "from": current_start.isoformat() if current_start else None,
+            "to": current_end.isoformat() if current_end else None,
+        },
+        "timezone": timezone_name,
+        "records": sorted(
+            f"{item.id}:{_source_id(item)}:{item.updated_at.isoformat()}" for item in scoped
+        ),
+        "metric_catalog_version": metric_catalog_version(),
+        "analysis_catalog_version": str(analysis_catalog().get("catalog_version", "unknown")),
+    }
+    fingerprint = hashlib.sha256(
+        json.dumps(fingerprint_input, sort_keys=True, default=str).encode("utf-8")
+    ).hexdigest()
+    run_id = f"quick-{fingerprint[:16]}"
+
+    visual = build_ranking_visual(rows, metric_id, limit=min(top_n, QUICK_CHART_LIMIT))
+    status = (
+        "unavailable"
+        if not pairs
+        else "partial"
+        if (skipped or ignored or (scoped and not period_declared))
+        else "ok"
+    )
+
+    metrics = [
+        _metric_value(
+            metric_id,
+            total_value,
+            grain=dimension,
+            origins=value_origins,
+            data_as_of=data_as_of,
+            calculated_at=calculated_at,
+            warnings=warnings,
+        )
+    ]
+
+    return {
+        "analysis_id": run_id,
+        "analysis_type": "descriptive",
+        "template_id": "quick_dimension_ranking",
+        "label_pt": f"{metric_label.capitalize()} por {dimension}",
+        "query_fingerprint": fingerprint,
+        "metric_catalog_version": metric_catalog_version(),
+        "analysis_catalog_version": str(analysis_catalog().get("catalog_version", "unknown")),
+        "workspace_ids": _distinct(item.workspace_id for item in scoped),
+        "profile_ids": _distinct(item.profile_id for item in scoped),
+        "source_ids": _distinct(_source_id(item) for item in scoped),
+        "period": {
+            "from": current_start.isoformat() if current_start else None,
+            "to": current_end.isoformat() if current_end else None,
+        },
+        "timezone": timezone_name,
+        "currency_code": currency or (currencies[0] if len(currencies) == 1 else None),
+        "grain": dimension,
+        "filters_applied": applied,
+        "data_as_of": data_as_of,
+        "calculated_at": calculated_at,
+        "status": status,
+        "coverage": {
+            "records_analyzed": len(scoped),
+            "records_available": registered_records,
+            "records_in_scope": len(scoped) + skipped,
+            "records_excluded_by_period": skipped,
+            "is_complete": skipped == 0 and bool(scoped),
+        },
+        "quality": {
+            "origin": origins,
+            "missing_period": all(not item.period_start for item in scoped),
+        },
+        "lineage": {
+            "transform_ids": ["analysis_engine", "quick_dimension_ranking"],
+            "source_ids": _distinct(_source_id(item) for item in scoped),
+        },
+        "methodology": {
+            "dimension": dimension,
+            "metric_id": metric_id,
+            "metric_kind": metric_kind,
+            "period_containment": "facts must be fully inside the requested range",
+            "ratio_rule": "ratio of sums, never average of ratios",
+            "share_denominator": "sum of positive values" if metric_kind == "additive" else "not applicable",
+            "top_n": top_n,
+        },
+        "metrics": metrics,
+        "rows": top_rows,
+        "summary": {
+            "dimension": dimension,
+            "metric_id": metric_id,
+            "metric_label": metric_label,
+            "metric_kind": metric_kind,
+            "unit": unit,
+            "entity_count": len(pairs),
+            "rows_shown": len(top_rows),
+            "total": _serialize_metric(metric_id, total_value),
+            "positive_total": _serialize_metric(metric_id, positive_total),
+            "top_n_share_percent": _percent(top_n_share),
+            "entities_for_80_percent": entities_for_80,
+            "concentration_share_percent": _percent(concentration_share),
+            "other_count": len(other_rows),
+            "other_value": _serialize_metric(metric_id, other_value),
+        },
+        "comparison": previous,
+        "year_to_date": year_to_date,
+        "visual": visual,
+        "warnings": warnings,
+    }
 
 
 def _descriptive(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -418,6 +871,19 @@ def run_analysis(
     run_id = f"run-{fingerprint[:16]}"
     available = [m for m in metrics if m["value"] is not None]
     status = "ok" if metrics and len(available) == len(metrics) else ("partial" if available else "unavailable")
+    visuals, visual_warnings = build_visuals(
+        selected,
+        rows,
+        template_id=template_id,
+        analysis_type=analysis_type,
+        grain=grain,
+    )
+    warnings.extend(visual_warnings)
+    profile = build_profile(rows, grain=grain) if rows else {
+        "entity_grain": grain,
+        "entity_count": 0,
+        "metrics": [],
+    }
 
     return {
         "analysis_id": run_id,
@@ -460,6 +926,8 @@ def run_analysis(
         },
         "metrics": metrics,
         "rows": rows,
+        "profile": profile,
+        "visuals": visuals,
         "result": result,
         "warnings": warnings,
     }

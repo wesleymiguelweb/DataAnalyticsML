@@ -11,14 +11,13 @@ Permite ao analista:
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse
 
-from backend.app.core.auth import Principal, authorize_workspace, get_principal, require_role
 from backend.app.core.local_db import LocalStore
 from backend.app.imports.ads_import_service import (
     AdsImportError,
@@ -66,11 +65,17 @@ async def import_ads_spreadsheet(
     workspace_id: str = Form("ws_principal"),
     profile_id: str = Form("loja_oficial"),
     sheet_name: str | None = Form(None),
+    number_format: str = Form("auto"),
 ) -> dict[str, Any]:
     """Importa CSV/XLSX de métricas de Ads (campanha → anúncio)."""
     content = await file.read()
     try:
-        rows: list[AdsImportRow] = parse_ads_rows(content, file.filename or "ads.csv", sheet_name)
+        rows: list[AdsImportRow] = parse_ads_rows(
+            content,
+            file.filename or "ads.csv",
+            sheet_name,
+            number_format,
+        )
     except AdsImportError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -154,11 +159,17 @@ async def import_organic_spreadsheet(
     workspace_id: str = Form("ws_principal"),
     profile_id: str = Form("loja_oficial"),
     sheet_name: str | None = Form(None),
+    number_format: str = Form("auto"),
 ) -> dict[str, Any]:
     """Importa CSV/XLSX de vendas orgânicas por listing_id."""
     content = await file.read()
     try:
-        rows: list[OrganicImportRow] = parse_organic_rows(content, file.filename or "organic.csv", sheet_name)
+        rows: list[OrganicImportRow] = parse_organic_rows(
+            content,
+            file.filename or "organic.csv",
+            sheet_name,
+            number_format,
+        )
     except AdsImportError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 

@@ -5,21 +5,28 @@ import {
   Activity,
   BarChart3,
   Boxes,
+  Calculator,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   CircleDollarSign,
   ClipboardList,
   Database,
   Download,
   Eye,
   EyeOff,
+  HelpCircle,
   Info,
   LayoutDashboard,
   LineChart,
   Megaphone,
+  PanelLeft,
   Plus,
   Printer,
+  Search,
   Settings,
   Sparkles,
+  TrendingUp,
   Upload,
   WalletCards,
   Wrench,
@@ -33,7 +40,7 @@ import { ToolsView } from './features/tools/ToolsView'
 import { PeriodDreView } from './features/tools/PeriodDreView'
 import { SkillsView } from './features/skills/SkillsView'
 import { IndicatorsView } from './features/indicators/IndicatorsView'
-import { FinancialHighlights } from './features/home/FinancialHighlights'
+import { SimpleFinancialOverview } from './features/home/SimpleFinancialOverview'
 import { DecisionPanel } from './features/home/DecisionPanel'
 import { WeeklyJournal } from './features/home/WeeklyJournal'
 import { CashFlowView } from './features/cashflow/CashFlowView'
@@ -42,8 +49,9 @@ import { AnalysisWorkbench } from './features/analysis/AnalysisWorkbench'
 import { CompanyProfileView } from './features/company/CompanyProfileView'
 import { AdminView } from './features/admin/AdminView'
 import { PlanningView } from './features/planning/PlanningView'
-import { readImpressionLoss } from './features/ads/impressionLoss'
-import { StatusPill } from './design-system/primitives'
+import { AdvertisingView } from './features/ads/AdvertisingView'
+import { CalculatorView } from './features/calculator/CalculatorView'
+import { FrostedEmpty } from './design-system/primitives'
 import { DataContextBar, type CompanyContext } from './design-system/DataContextBar'
 import { conversionFunnelSchema, financialOverviewSchema, adminOverviewSchema } from '../frontend/contracts/analytics.schema'
 import type { AdminDecision, AdminDecisionStatus, AdminOverviewPayload, ConversionFunnelPayload, FinancialOverviewPayload } from '../frontend/contracts/analytics'
@@ -594,35 +602,41 @@ const exportAnalysesCsv = (analyses: Analysis[], filePrefix: string) => {
   )
 }
 
-const navItems = [
-  { id: 'overview', label: 'Hoje', icon: LayoutDashboard },
-  { id: 'cockpit', label: 'Meu negócio', icon: Zap },
-  { id: 'indicators', label: 'Indicadores', icon: LineChart },
-  { id: 'dre-monthly', label: 'Resultado mensal', icon: CalendarRange },
-  { id: 'cashflow', label: 'Caixa e CMV', icon: CircleDollarSign },
-  { id: 'advertising', label: 'Publicidade', icon: Megaphone },
-  { id: 'skus', label: 'Produtos', icon: Boxes },
-  { id: 'dre', label: 'Lucro por pedido', icon: BarChart3 },
-  { id: 'analysis', label: 'Análises', icon: Activity },
-  { id: 'tools', label: 'Ferramentas', icon: Wrench },
-  { id: 'skills', label: 'Rotinas', icon: Sparkles },
-  { id: 'planning', label: 'Metas e entradas', icon: ClipboardList },
-  { id: 'budget', label: 'Verba de Ads', icon: WalletCards },
-  { id: 'promotions', label: 'Promoções', icon: Sparkles },
-  { id: 'import', label: 'Importar planilhas', icon: Upload },
-  { id: 'company', label: 'Minha empresa', icon: Settings },
-  { id: 'admin', label: 'Configurações', icon: Database },
+const navItems: Array<{ id: string; label: string; icon: typeof LayoutDashboard; badge?: string; groupLabel: string }> = [
+  { id: 'overview', label: 'Dashboard', icon: LayoutDashboard, groupLabel: 'Overview' },
+  { id: 'skus', label: 'Produtos', icon: Boxes, groupLabel: 'Overview' },
+  { id: 'advertising', label: 'Publicidade', icon: Megaphone, badge: 'PRO', groupLabel: 'Overview' },
+  { id: 'budget', label: 'Orçamento Ads', icon: WalletCards, groupLabel: 'Overview' },
+  { id: 'cockpit', label: 'Monitoramento', icon: Activity, groupLabel: 'Overview' },
+
+  { id: 'dre', label: 'DRE', icon: BarChart3, badge: 'PRO', groupLabel: 'Contabilidade' },
+  { id: 'dre-monthly', label: 'DRE Mensal', icon: CalendarRange, groupLabel: 'Contabilidade' },
+  { id: 'planning', label: 'Custos gerais', icon: ClipboardList, groupLabel: 'Contabilidade' },
+  { id: 'cashflow', label: 'Fluxo de Caixa', icon: CircleDollarSign, groupLabel: 'Contabilidade' },
+
+  { id: 'calculator', label: 'Calculadora', icon: Calculator, badge: 'NOVO', groupLabel: 'Playground' },
+  { id: 'analysis', label: 'Análise de Produtos', icon: Sparkles, groupLabel: 'Playground' },
+  { id: 'indicators', label: 'Tendências', icon: LineChart, groupLabel: 'Playground' },
+  { id: 'promotions', label: 'Promoções', icon: Zap, groupLabel: 'Playground' },
+  { id: 'tools', label: 'Ferramentas', icon: Wrench, groupLabel: 'Playground' },
+  { id: 'skills', label: 'Estratégias', icon: Zap, groupLabel: 'Playground' },
+
+  { id: 'import', label: 'Importar Planilhas', icon: Upload, groupLabel: 'Sistema' },
+  { id: 'company', label: 'Dados da Empresa', icon: Settings, groupLabel: 'Sistema' },
+  { id: 'admin', label: 'Configurações', icon: Database, groupLabel: 'Sistema' },
 ]
 
 const navGroups = [
-  { label: 'HOJE', itemIds: ['overview'] },
-  { label: 'ANALISAR', itemIds: ['cockpit', 'indicators', 'dre-monthly', 'cashflow', 'advertising', 'skus', 'dre', 'analysis'] },
-  { label: 'PLANEJAR', itemIds: ['tools', 'skills', 'planning', 'budget', 'promotions'] },
-  { label: 'DADOS', itemIds: ['import', 'company', 'admin'] },
+  { label: 'OVERVIEW', itemIds: ['overview', 'skus', 'advertising', 'budget'] },
+  { label: 'CONTABILIDADE', itemIds: ['dre', 'dre-monthly', 'planning', 'cashflow'] },
+  { label: 'PLAYGROUND', itemIds: ['calculator', 'analysis', 'indicators', 'promotions', 'tools'] },
+  { label: 'SISTEMA', itemIds: ['import', 'company', 'admin'] },
 ]
 
 function App() {
   const [activeView, setActiveView] = useState('overview')
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [showHelp, setShowHelp] = useState(false)
   const [funnelRange, setFunnelRange] = useState({ from: '', to: '' })
   const [clusterFilter, setClusterFilter] = useState<string | null>(null)
   const [editing, setEditing] = useState<Analysis | null>(null)
@@ -882,12 +896,14 @@ function App() {
       })
   }
 
+  const activeNavItem = navItems.find((item) => item.id === activeView)
+
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${sidebarCollapsed ? 'is-collapsed' : ''}`}>
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-mark"><Activity size={18} /></div>
-          <div><strong>Northstar</strong><span>Commerce Intelligence</span></div>
+          <div className="brand-mark"><TrendingUp size={18} /></div>
+          <div><strong>Dash Analytics</strong><span>Commerce Intelligence</span></div>
         </div>
         <nav className="nav-list">
           {navGroups.map((group) => (
@@ -897,8 +913,15 @@ function App() {
                 const item = navItems.find((candidate) => candidate.id === id)
                 if (!item) return null
                 return (
-                  <button key={item.id} className={activeView === item.id ? 'nav-item active' : 'nav-item'} onClick={() => setActiveView(item.id)}>
-                    <item.icon size={18} /><span>{item.label}</span>
+                  <button
+                    key={item.id}
+                    className={activeView === item.id ? 'nav-item active' : 'nav-item'}
+                    onClick={() => setActiveView(item.id)}
+                    title={item.label}
+                  >
+                    <item.icon size={17} />
+                    <span className="nav-item__label">{item.label}</span>
+                    {item.badge && <span className="nav-item__badge">{item.badge}</span>}
                   </button>
                 )
               })}
@@ -906,22 +929,46 @@ function App() {
           ))}
         </nav>
         <div className="sidebar-footer">
-          <button className="workspace-switcher">
+          <button type="button" className="workspace-switcher" onClick={() => setActiveView('company')}>
             <div className="workspace-avatar">ML</div>
-            <div><strong>Loja Principal</strong><span>Workspace ativo</span></div>
+            <div><strong>Loja Principal</strong><span>{companyQuery.data?.tax_regime_label ?? 'Sem regime'}</span></div>
             <ChevronDown size={15} />
+          </button>
+          <button
+            type="button"
+            className="sidebar-collapse"
+            onClick={() => setSidebarCollapsed((c) => !c)}
+            aria-label={sidebarCollapsed ? 'Expandir sidebar' : 'Recolher sidebar'}
+          >
+            {sidebarCollapsed ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
+            <span>Recolher sidebar</span>
           </button>
         </div>
       </aside>
 
       <main className="main-area">
         <header className="topbar">
-          <div>
-            <div className="eyebrow">PAINEL DE GESTÃO</div>
-            <h1>{navItems.find((item) => item.id === activeView)?.label}</h1>
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="icon-button"
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              aria-label="Alternar barra lateral"
+              title="Alternar barra lateral"
+            >
+              <PanelLeft size={16} />
+            </button>
+            <div className="topbar-breadcrumb">
+              <span>{activeNavItem?.groupLabel ?? 'Overview'}</span>
+              <span>›</span>
+              <strong>{activeNavItem?.label ?? 'Dashboard'}</strong>
+            </div>
           </div>
           <div className="topbar-actions">
-            <span className="topbar-scope">Loja Principal · {companyQuery.data?.tax_regime_label ?? 'regime não declarado'}</span>
+            <span className="topbar-pill" title={companyQuery.data?.tax_regime_label ?? 'Regime não declarado'}>
+              <span className="topbar-pill__dot" />
+              Loja Principal
+            </span>
             <button
               type="button"
               className="icon-button"
@@ -934,11 +981,33 @@ function App() {
                 queryClient.invalidateQueries()
               }}
             >
-              {privacyMode ? <Eye size={17} /> : <EyeOff size={17} />}
+              {privacyMode ? <Eye size={16} /> : <EyeOff size={16} />}
             </button>
-            <button className="primary-button" onClick={openCreate}><Plus size={17} /> Nova análise</button>
+            <button
+              type="button"
+              className="help-button"
+              onClick={() => setShowHelp((h) => !h)}
+              aria-expanded={showHelp}
+            >
+              <HelpCircle size={15} /> Ajuda
+            </button>
+            <button className="primary-button" onClick={openCreate}><Plus size={16} /> Nova análise</button>
           </div>
         </header>
+
+        {showHelp && (
+          <div className="content" style={{ paddingBottom: 0 }}>
+            <div className="cg-panel" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+              <div>
+                <strong>Guia rápido — Modo Offline / Sem Vínculo</strong>
+                <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--ds-text-muted)' }}>
+                  1. Importe relatórios CSV/XLSX em <b>Importar Planilhas</b> · 2. Cadastre custos fixos ou COGS em <b>Custos gerais</b> · 3. Simule preços e Ads na <b>Calculadora</b>. Nenhum campo ausente é convertido em zero.
+                </p>
+              </div>
+              <button type="button" className="secondary-button" onClick={() => setShowHelp(false)}>Fechar</button>
+            </div>
+          </div>
+        )}
 
         {activeView === 'overview' && (
           <Overview
@@ -976,9 +1045,25 @@ function App() {
         {activeView === 'skills' && <SkillsView />}
         {activeView === 'dre-monthly' && <PeriodDreView onNavigate={setActiveView} />}
         {activeView === 'cashflow' && <CashFlowView onNavigate={setActiveView} />}
-        {activeView === 'advertising' && <Advertising analyses={analyses} company={companyQuery.data} marginChart={marginChart} openEdit={openEdit} funnel={funnelQuery.data} funnelLoading={funnelQuery.isLoading} funnelError={funnelQuery.isError} funnelRange={funnelRange} setFunnelRange={setFunnelRange} openImports={() => { setFunnelRange({ from: '', to: '' }); setActiveView('import') }} />}
+        {activeView === 'calculator' && <CalculatorView onSaved={() => setActiveView('overview')} />}
+        {activeView === 'advertising' && (
+          <AdvertisingView
+            analyses={analyses}
+            company={companyQuery.data}
+            marginChart={marginChart}
+            openEdit={openEdit}
+            funnel={funnelQuery.data}
+            funnelLoading={funnelQuery.isLoading}
+            funnelError={funnelQuery.isError}
+            funnelRange={funnelRange}
+            setFunnelRange={setFunnelRange}
+            openImports={() => { setFunnelRange({ from: '', to: '' }); setActiveView('import') }}
+            onOpenCalculator={() => setActiveView('calculator')}
+            onRefresh={() => queryClient.invalidateQueries()}
+          />
+        )}
         {activeView === 'skus' && (
-          <SkuPortfolioView openCreate={openCreate} onOpenAnalysis={openAnalysisById} />
+          <SkuPortfolioView openCreate={openCreate} onOpenAnalysis={openAnalysisById} onNavigate={setActiveView} />
         )}
         {activeView === 'dre' && <OrderDreView onNavigate={setActiveView} />}
         {activeView === 'analysis' && <AnalysisWorkbench />}
@@ -1031,6 +1116,8 @@ function Overview(props: {
   deleteItem: (id: string) => void
 }) {
   const { summary, analyses, company, companyProfit, deviations, importedOrders, importedAds, funnel, funnelLoading, funnelError, funnelRange, setFunnelRange, openImports, financial, financialLoading, admin, adminLoading, onDecisionStatus, decisionPendingId, onNavigate, revenueChart, marginChart, clusterFilter, setClusterFilter, openEdit, deleteItem } = props
+  const [dashTab, setDashTab] = useState<'overview' | 'live' | 'decisions'>('overview')
+  const [tableSearch, setTableSearch] = useState('')
   const breakEven = summary?.break_even_acos_percent ?? null
   const campaignNames = useMemo(
     () =>
@@ -1047,144 +1134,312 @@ function Overview(props: {
     { label: 'TACOS global', value: formatPercent(summary?.global_tacos_percent ?? null), hint: 'Gasto Ads ÷ receita líquida total do perfil.' },
     { label: 'ACOS de equilíbrio', value: formatPercent(breakEven), hint: 'Contribuição pré-Ads ÷ receita Ads · teto sem prejuízo.' },
   ]
+  const simple = financial?.simple
+  const currency = financial?.currency_code ?? 'BRL'
+  const grossRevenue = simple?.gross_revenue ?? financial?.cards.find((card) => card.id === 'gross_revenue')?.value ?? null
+  const marginBeforeAds = simple?.margin_before_ads ?? null
+  const marginAfterAds = simple?.margin_after_ads ?? null
+  const openDecisionCount = admin?.decision_count.open_total ?? 0
+
+  const filteredTableAnalyses = useMemo(() => {
+    const term = tableSearch.trim().toLowerCase()
+    if (!term) return analyses
+    return analyses.filter((item) =>
+      `${item.ad_title ?? ''} ${item.title} ${item.sku ?? ''} ${item.campaign_name ?? ''}`.toLowerCase().includes(term),
+    )
+  }, [analyses, tableSearch])
+
+  const healthReadinessPct = useMemo(() => {
+    const items = admin?.data_readiness ?? []
+    if (!items.length) return null
+    const complete = items.filter((item) => item.status === 'complete_actual').length
+    return Math.round((complete / items.length) * 100)
+  }, [admin?.data_readiness])
 
   return (
     <div className="content">
-      <DataContextBar analyses={analyses} company={company} />
-
-      <DecisionPanel
-        data={admin}
-        loading={adminLoading}
-        companyProfit={companyProfit}
-        onDecisionStatus={onDecisionStatus}
-        decisionPendingId={decisionPendingId}
-        onNavigate={onNavigate}
-      />
-
-      <WeeklyJournal campaignNames={campaignNames} />
-
-      <div className="advertising-analysis-heading">
-        <h2>A leitura financeira</h2>
-        <p>Faturamento bruto, faturamento pós Ads, participação dos anúncios, funil e relação custo/receita — todos apurados no backend, com período, moeda e origem declarados.</p>
-      </div>
-      <FinancialHighlights data={financial} loading={financialLoading} onNavigate={onNavigate} />
-
-      <details className="today-details">
-        <summary>Ver diagnóstico completo — gráficos, desvios, bases publicadas e tabela por anúncio</summary>
-        <div className="today-details__body">
-          <AnalysisExportActions analyses={analyses} filePrefix="dash-analytics-visao-geral" reportTitle="Visão geral da operação" />
-          <MarketplaceFunnelPanel data={funnel} loading={funnelLoading} error={funnelError} range={funnelRange} onRangeChange={setFunnelRange} onImport={openImports} compact />
-          <section className="kpi-grid kpi-grid--secondary">
-            {secondaryKpis.map((kpi) => (
-              <article className="kpi-card" key={kpi.label}>
-                <div className="kpi-label">{kpi.label}<span>•</span></div>
-                <div className="kpi-value">{kpi.value}</div>
-                <div className="kpi-change neutral" title={kpi.hint}><Info size={12} /> {kpi.hint}</div>
-              </article>
-            ))}
-          </section>
-          <div className="advertising-analysis-heading"><h2>Diagnóstico cadastrado</h2><p>Os indicadores abaixo vêm de análises manuais ou demonstrativas e podem ter outro período e outra origem que o funil publicado.</p></div>
-          <section className="cluster-grid">
-        <ClusterCard title="Campeões" count={summary?.counts_by_cluster.champions ?? 0} tone="green" filter="champion" active={clusterFilter === 'champion'} onClick={setClusterFilter} />
-        <ClusterCard title="Escalar verba" count={summary?.counts_by_cluster.opportunity_budget ?? 0} tone="blue" filter="opportunity_budget" active={clusterFilter === 'opportunity_budget'} onClick={setClusterFilter} />
-        <ClusterCard title="Otimizar rank" count={summary?.counts_by_cluster.opportunity_rank ?? 0} tone="amber" filter="opportunity_rank" active={clusterFilter === 'opportunity_rank'} onClick={setClusterFilter} />
-        <ClusterCard title="Drenos de caixa" count={summary?.counts_by_cluster.drains ?? 0} tone="red" filter="drain" active={clusterFilter === 'drain'} onClick={setClusterFilter} />
-      </section>
-
-      {(importedOrders || importedAds) && (
-        <section className="panel imported-panel">
-          <div className="imported-head">
-            <div><h2>Bases publicadas</h2><p>Origem: planilhas publicadas · não somadas às análises manuais</p></div>
-            <span>Visualização separada por origem</span>
-          </div>
-          <div className="imported-grid">
-            <div>
-              <strong>Itens de pedidos</strong>
-              {importedOrders?.status === 'partial_actual' ? (
-                <>
-                  <span>Receita das linhas: <b>{formatMoney(String(importedOrders.metrics.line_amount ?? null), 'BRL')}</b></span>
-                  <span>Unidades: <b>{displayCount(importedOrders.metrics.units)}</b></span>
-                  <span>Pedidos: <b>{displayCount(importedOrders.metrics.order_count)}</b></span>
-                  <span>Preço médio: <b>{formatMoney(String(importedOrders.metrics.average_item_price ?? null), 'BRL')}</b></span>
-                </>
-              ) : <span>Sem lote ativo publicado.</span>}
-            </div>
-            <div>
-              <strong>Product Ads</strong>
-              {importedAds?.status === 'partial_actual' ? (
-                <>
-                  <span>Impressões: <b>{displayCount(importedAds.metrics.impressions)}</b></span>
-                  <span>Cliques: <b>{displayCount(importedAds.metrics.clicks)}</b></span>
-                  <span>Gasto: <b>{formatMoney(String(importedAds.metrics.spend ?? null), 'BRL')}</b></span>
-                  <span>ACOS: <b>{formatPercent(String(importedAds.metrics.acos_percent ?? null))}</b></span>
-                </>
-              ) : <span>Sem lote ativo publicado.</span>}
-            </div>
-          </div>
-          <p className="imported-note">CMV, imposto, frete e margem ficam `unavailable` quando a base não os contém — nenhum valor é preenchido com zero.</p>
-        </section>
-      )}
-
-      {deviations && (
-        <section className="panel deviation-panel">
-          <div className="deviation-head">
-            <div><h2>Desvios que impactam a decisão</h2><p>Frete, devoluções, mídia e concentração de margem · razões entre somas · sem causalidade automática</p></div>
-            <span className="deviation-status">{deviations.coverage.groups} grupos · {deviations.coverage.records} registros</span>
-          </div>
-          <div className="deviation-metrics">
-            <div><span>Frete / receita líquida</span><strong>{formatPercent(deviations.metrics.freight_share_percent?.value ?? null)}</strong><small>{deviations.metrics.freight_share_percent?.formula}</small></div>
-            <div><span>Devoluções / receita bruta</span><strong>{formatPercent(deviations.metrics.returns_share_percent?.value ?? null)}</strong><small>{deviations.metrics.returns_share_percent?.formula}</small></div>
-            <div><span>TACOS do perfil</span><strong>{formatPercent(deviations.metrics.tacos_percent?.value ?? null)}</strong><small>{deviations.metrics.tacos_percent?.formula}</small></div>
-            <div><span>Contribuição pós-Ads</span><strong>{formatMoney(deviations.metrics.contribution_after_ads?.value ?? null, 'BRL')}</strong><small>Soma declarada, não lucro contábil</small></div>
-          </div>
-          <div className="deviation-columns">
-            <div>
-              <h3>Pareto do frete por SKU</h3>
-              <div className="table-wrap"><table><thead><tr><th>SKU</th><th>Frete</th><th>% da receita</th><th>Acumulado</th></tr></thead><tbody>
-                {deviations.freight_pareto.slice(0, 6).map((row) => (
-                  <tr key={row.entity_id}><td>{row.entity_id}</td><td>{formatMoney(row.shipping_amount, 'BRL')}</td><td>{formatPercent(row.shipping_share_percent)}</td><td>{formatPercent(row.cumulative_shipping_percent)}</td></tr>
-                ))}
-              </tbody></table></div>
-            </div>
-            <div>
-              <h3>Falsos campeões</h3>
-              <div className="table-wrap"><table><thead><tr><th>SKU</th><th>Receita %</th><th>Lucro %</th></tr></thead><tbody>
-                {deviations.false_champions.map((row) => (
-                  <tr key={row.entity_id}><td>{row.entity_id}</td><td>{formatPercent(row.revenue_share_percent)}</td><td>{formatPercent(row.profit_share_percent)}</td></tr>
-                ))}
-              </tbody></table></div>
-            </div>
-          </div>
-          {deviations.deviations.length > 0 && (
-            <ul className="deviation-list">
-              {deviations.deviations.map((item) => (
-                <li key={item.code} className={`deviation-${item.severity}`}>
-                  <strong>{item.title}</strong><span>{item.observation}</span><em>{item.decision_support}</em>
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="deviation-note">{deviations.interpretation}</p>
-        </section>
-      )}
-
-      <section className="dashboard-grid">
-        <article className="panel chart-panel">
-          <PanelHeader title="Receita declarada por SKU" subtitle="Orgânico + atribuído a Ads · R$ · grão: SKU · origem: análises declaradas · sem série temporal" action={`${analyses.length} SKUs`} />
-          <ReactECharts option={revenueChart} style={{ height: 270 }} />
-        </article>
-        <article className="panel chart-panel">
-          <PanelHeader title="ACOS real x break-even" subtitle="ACOS = gasto Ads / receita Ads · break-even = margem pré-Ads / preço · pontos percentuais · grão: anúncio" action="Ver análise" />
-          <ReactECharts option={marginChart} style={{ height: 270 }} />
-        </article>
-      </section>
-
-      <article className="panel table-panel">
-        <PanelHeader title="Performance por anúncio" subtitle={`${analyses.length} análises na operação`} action="" />
-        <AnalysisTable analyses={analyses} openEdit={openEdit} deleteItem={deleteItem} />
-      </article>
+      <header className="cg-dash-head">
+        <div>
+          <h2>Dashboard</h2>
+          <p>Faturamento, pedidos e operacional do Mercado Livre em uma tela.</p>
         </div>
-      </details>
+      </header>
+
+      <div className="plan-tabs" role="tablist" aria-label="Abas do Dashboard" style={{ marginBottom: 14 }}>
+        <button type="button" className={dashTab === 'overview' ? 'is-active' : ''} onClick={() => setDashTab('overview')}>
+          Visão geral
+        </button>
+        <button type="button" className={dashTab === 'live' ? 'is-active' : ''} onClick={() => setDashTab('live')}>
+          Monitoramento <span className="cg-live-dot" aria-hidden="true" />
+        </button>
+        <button type="button" className={dashTab === 'decisions' ? 'is-active' : ''} onClick={() => setDashTab('decisions')}>
+          Decisões &amp; Diário{' '}
+          {openDecisionCount > 0 && <span className="cg-badge cg-badge--lime" style={{ marginLeft: 4 }}>{openDecisionCount}</span>}
+        </button>
+      </div>
+
+      {dashTab === 'live' && <CockpitView onNavigate={onNavigate} />}
+
+      {dashTab === 'decisions' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <DecisionPanel
+            data={admin}
+            loading={adminLoading}
+            companyProfit={companyProfit}
+            onDecisionStatus={onDecisionStatus}
+            decisionPendingId={decisionPendingId}
+            onNavigate={onNavigate}
+          />
+          <WeeklyJournal campaignNames={campaignNames} />
+        </div>
+      )}
+
+      {dashTab === 'overview' && (
+        <>
+          <DataContextBar analyses={analyses} company={company} />
+
+          {/* Cargoos 4-KPI Row */}
+          <section className="cg-kpi-4" aria-label="Indicadores principais">
+            <article className="cg-kpi-card">
+              <div className="cg-kpi-card__head"><span>Faturamento Bruto</span><Info size={13} /></div>
+              {grossRevenue == null ? (
+                <FrostedEmpty label="Sem faturamento neste período" action={() => onNavigate('import')} />
+              ) : (
+                <>
+                  <strong className="cg-kpi-card__val">{formatMoney(grossRevenue, currency)}</strong>
+                  <span className="cg-kpi-card__sub">Reconhecido no período</span>
+                </>
+              )}
+            </article>
+            <article className="cg-kpi-card">
+              <div className="cg-kpi-card__head"><span>Margem Pré-Ads</span><Info size={13} /></div>
+              {marginBeforeAds == null ? (
+                <FrostedEmpty label="Complete custos em Custos gerais" action={() => onNavigate('planning')} />
+              ) : (
+                <>
+                  <strong className="cg-kpi-card__val">{formatMoney(marginBeforeAds, currency)}</strong>
+                  <span className="cg-kpi-card__sub">Receita − CMV − imposto − tarifa − frete</span>
+                </>
+              )}
+            </article>
+            <article className="cg-kpi-card">
+              <div className="cg-kpi-card__head"><span>Margem Pós Ads</span><Info size={13} /></div>
+              {marginAfterAds == null ? (
+                <FrostedEmpty label="Sem lucro calculado neste período" action={() => onNavigate('planning')} />
+              ) : (
+                <>
+                  <strong className="cg-kpi-card__val">{formatMoney(marginAfterAds, currency)}</strong>
+                  <span className="cg-kpi-card__sub">Contribuição após mídia</span>
+                </>
+              )}
+            </article>
+            <article className="cg-kpi-card">
+              <div className="cg-kpi-card__head"><span>Lucro da Empresa</span><Info size={13} /></div>
+              {companyProfit == null ? (
+                <FrostedEmpty label="Configure imposto/fixo em Empresa" action={() => onNavigate('company')} />
+              ) : (
+                <>
+                  <strong className="cg-kpi-card__val">{formatMoney(companyProfit, currency)}</strong>
+                  <span className="cg-kpi-card__sub">Após imposto efetivo e fixo</span>
+                </>
+              )}
+            </article>
+          </section>
+
+          {/* Cargoos 2-Column Middle Grid: Resultado dos pedidos + Saúde do negócio */}
+          <section className="cg-dash-bento">
+            <article className="cg-panel">
+              <div className="cg-panel__head">
+                <div>
+                  <h3>Resultado por SKU / Anúncio</h3>
+                  <p>Receita orgânica × atribuída a Ads nas análises declaradas</p>
+                </div>
+                <span className="panel-action">{analyses.length} SKUs</span>
+              </div>
+              {analyses.length > 0 ? (
+                <ReactECharts option={revenueChart} style={{ height: 265 }} />
+              ) : (
+                <FrostedEmpty label="Sem dados neste período" action={openImports} />
+              )}
+            </article>
+
+            <article className="cg-panel">
+              <div className="cg-panel__head">
+                <div>
+                  <h3>Saúde do negócio</h3>
+                  <p>Prontidão de dados e pendências abertas da operação</p>
+                </div>
+                {openDecisionCount > 0 && (
+                  <button type="button" className="secondary-button" style={{ height: 28, padding: '0 9px', fontSize: 11 }} onClick={() => setDashTab('decisions')}>
+                    {openDecisionCount} pendências →
+                  </button>
+                )}
+              </div>
+              {healthReadinessPct == null ? (
+                <FrostedEmpty label="Sem dados de prontidão" action={() => onNavigate('import')} />
+              ) : (
+                <>
+                  <div className="cg-health-score">
+                    <strong>{healthReadinessPct}</strong>
+                    <span>/ 100 prontidão</span>
+                  </div>
+                  <div className="cg-health-bar" aria-hidden="true">
+                    <span className="cg-health-bar__pin" style={{ left: `${healthReadinessPct}%` }} />
+                  </div>
+                  <div className="cg-health-list">
+                    {(admin?.data_readiness ?? []).slice(0, 4).map((item) => (
+                      <div key={item.id}>
+                        <span>{item.label}</span>
+                        <strong>{item.status === 'complete_actual' ? 'Completo' : item.status === 'partial_actual' ? 'Parcial' : 'Indisponível'}</strong>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </article>
+          </section>
+
+          {/* Cargoos Bottom Table Card: Anúncios no período */}
+          <section className="ads-campaigns-card">
+            <div className="ads-campaigns-head">
+              <div className="ads-campaigns-title">
+                <h3>Anúncios e análises no período</h3>
+                <span className="ads-campaigns-count">{filteredTableAnalyses.length}</span>
+              </div>
+              <div className="ads-campaigns-tools">
+                <label className="ads-search-input">
+                  <Search size={14} />
+                  <input
+                    value={tableSearch}
+                    onChange={(e) => setTableSearch(e.target.value)}
+                    placeholder="Buscar anúncio ou SKU"
+                    aria-label="Buscar anúncio ou SKU"
+                  />
+                </label>
+                <button type="button" className="secondary-button" onClick={() => exportAnalysesCsv(filteredTableAnalyses, 'dash-analytics-visao-geral')} disabled={!filteredTableAnalyses.length}>
+                  <Download size={14} /> CSV
+                </button>
+                <button type="button" className="icon-button" onClick={() => window.print()} title="Imprimir / Salvar PDF">
+                  <Printer size={15} />
+                </button>
+              </div>
+            </div>
+            {filteredTableAnalyses.length === 0 ? (
+              <FrostedEmpty label="Nenhum registro neste período" />
+            ) : (
+              <AnalysisTable analyses={filteredTableAnalyses} openEdit={openEdit} deleteItem={deleteItem} />
+            )}
+          </section>
+
+          <details className="today-details">
+            <summary>Ver leitura financeira detalhada, desvios, funil e bases publicadas</summary>
+            <div className="today-details__body">
+              <SimpleFinancialOverview data={financial} loading={financialLoading} onNavigate={onNavigate} />
+              <AnalysisExportActions analyses={analyses} filePrefix="dash-analytics-visao-geral" reportTitle="Visão geral da operação" />
+              <MarketplaceFunnelPanel data={funnel} loading={funnelLoading} error={funnelError} range={funnelRange} onRangeChange={setFunnelRange} onImport={openImports} compact />
+              <section className="kpi-grid kpi-grid--secondary">
+                {secondaryKpis.map((kpi) => (
+                  <article className="kpi-card" key={kpi.label}>
+                    <div className="kpi-label">{kpi.label}<span>•</span></div>
+                    <div className="kpi-value">{kpi.value}</div>
+                    <div className="kpi-change neutral" title={kpi.hint}><Info size={12} /> {kpi.hint}</div>
+                  </article>
+                ))}
+              </section>
+              <section className="cluster-grid">
+                <ClusterCard title="Campeões" count={summary?.counts_by_cluster.champions ?? 0} tone="green" filter="champion" active={clusterFilter === 'champion'} onClick={setClusterFilter} />
+                <ClusterCard title="Escalar verba" count={summary?.counts_by_cluster.opportunity_budget ?? 0} tone="blue" filter="opportunity_budget" active={clusterFilter === 'opportunity_budget'} onClick={setClusterFilter} />
+                <ClusterCard title="Otimizar rank" count={summary?.counts_by_cluster.opportunity_rank ?? 0} tone="amber" filter="opportunity_rank" active={clusterFilter === 'opportunity_rank'} onClick={setClusterFilter} />
+                <ClusterCard title="Drenos de caixa" count={summary?.counts_by_cluster.drains ?? 0} tone="red" filter="drain" active={clusterFilter === 'drain'} onClick={setClusterFilter} />
+              </section>
+
+              {(importedOrders || importedAds) && (
+                <section className="panel imported-panel">
+                  <div className="imported-head">
+                    <div><h2>Bases publicadas</h2><p>Origem: planilhas publicadas · não somadas às análises manuais</p></div>
+                    <span>Visualização separada por origem</span>
+                  </div>
+                  <div className="imported-grid">
+                    <div>
+                      <strong>Itens de pedidos</strong>
+                      {importedOrders?.status === 'partial_actual' ? (
+                        <>
+                          <span>Receita das linhas: <b>{formatMoney(String(importedOrders.metrics.line_amount ?? null), 'BRL')}</b></span>
+                          <span>Unidades: <b>{displayCount(importedOrders.metrics.units)}</b></span>
+                          <span>Pedidos: <b>{displayCount(importedOrders.metrics.order_count)}</b></span>
+                          <span>Preço médio: <b>{formatMoney(String(importedOrders.metrics.average_item_price ?? null), 'BRL')}</b></span>
+                        </>
+                      ) : <span>Sem lote ativo publicado.</span>}
+                    </div>
+                    <div>
+                      <strong>Product Ads</strong>
+                      {importedAds?.status === 'partial_actual' ? (
+                        <>
+                          <span>Impressões: <b>{displayCount(importedAds.metrics.impressions)}</b></span>
+                          <span>Cliques: <b>{displayCount(importedAds.metrics.clicks)}</b></span>
+                          <span>Gasto: <b>{formatMoney(String(importedAds.metrics.spend ?? null), 'BRL')}</b></span>
+                          <span>ACOS: <b>{formatPercent(String(importedAds.metrics.acos_percent ?? null))}</b></span>
+                        </>
+                      ) : <span>Sem lote ativo publicado.</span>}
+                    </div>
+                  </div>
+                  <p className="imported-note">CMV, imposto, frete e margem ficam `unavailable` quando a base não os contém — nenhum valor é preenchido com zero.</p>
+                </section>
+              )}
+
+              {deviations && (
+                <section className="panel deviation-panel">
+                  <div className="deviation-head">
+                    <div><h2>Desvios que impactam a decisão</h2><p>Frete, devoluções, mídia e concentração de margem · razões entre somas · sem causalidade automática</p></div>
+                    <span className="deviation-status">{deviations.coverage.groups} grupos · {deviations.coverage.records} registros</span>
+                  </div>
+                  <div className="deviation-metrics">
+                    <div><span>Frete / receita líquida</span><strong>{formatPercent(deviations.metrics.freight_share_percent?.value ?? null)}</strong><small>{deviations.metrics.freight_share_percent?.formula}</small></div>
+                    <div><span>Devoluções / receita bruta</span><strong>{formatPercent(deviations.metrics.returns_share_percent?.value ?? null)}</strong><small>{deviations.metrics.returns_share_percent?.formula}</small></div>
+                    <div><span>TACOS do perfil</span><strong>{formatPercent(deviations.metrics.tacos_percent?.value ?? null)}</strong><small>{deviations.metrics.tacos_percent?.formula}</small></div>
+                    <div><span>Contribuição pós-Ads</span><strong>{formatMoney(deviations.metrics.contribution_after_ads?.value ?? null, 'BRL')}</strong><small>Soma declarada, não lucro contábil</small></div>
+                  </div>
+                  <div className="deviation-columns">
+                    <div>
+                      <h3>Pareto do frete por SKU</h3>
+                      <div className="table-wrap"><table><thead><tr><th>SKU</th><th>Frete</th><th>% da receita</th><th>Acumulado</th></tr></thead><tbody>
+                        {deviations.freight_pareto.slice(0, 6).map((row) => (
+                          <tr key={row.entity_id}><td>{row.entity_id}</td><td>{formatMoney(row.shipping_amount, 'BRL')}</td><td>{formatPercent(row.shipping_share_percent)}</td><td>{formatPercent(row.cumulative_shipping_percent)}</td></tr>
+                        ))}
+                      </tbody></table></div>
+                    </div>
+                    <div>
+                      <h3>Falsos campeões</h3>
+                      <div className="table-wrap"><table><thead><tr><th>SKU</th><th>Receita %</th><th>Lucro %</th></tr></thead><tbody>
+                        {deviations.false_champions.map((row) => (
+                          <tr key={row.entity_id}><td>{row.entity_id}</td><td>{formatPercent(row.revenue_share_percent)}</td><td>{formatPercent(row.profit_share_percent)}</td></tr>
+                        ))}
+                      </tbody></table></div>
+                    </div>
+                  </div>
+                  {deviations.deviations.length > 0 && (
+                    <ul className="deviation-list">
+                      {deviations.deviations.map((item) => (
+                        <li key={item.code} className={`deviation-${item.severity}`}>
+                          <strong>{item.title}</strong><span>{item.observation}</span><em>{item.decision_support}</em>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <p className="deviation-note">{deviations.interpretation}</p>
+                </section>
+              )}
+
+              <section className="dashboard-grid">
+                <article className="panel chart-panel">
+                  <PanelHeader title="ACOS real x break-even" subtitle="ACOS = gasto Ads / receita Ads · break-even = margem pré-Ads / preço · pontos percentuais · grão: anúncio" action="Ver análise" />
+                  <ReactECharts option={marginChart} style={{ height: 270 }} />
+                </article>
+              </section>
+            </div>
+          </details>
+        </>
+      )}
     </div>
   )
 }
@@ -1511,85 +1766,6 @@ function AnalysisTable({
 function StatusBadge({ cluster }: { cluster: Analysis['health_cluster'] }) {
   const labels = { champion: 'Campeão', drain: 'Dreno', opportunity_budget: 'Escalar verba', opportunity_rank: 'Otimizar rank' }
   return <span className={`status-badge ${cluster}`}>{labels[cluster]}</span>
-}
-
-function ImpressionLossPanel({ analyses }: { analyses: Analysis[] }) {
-  const ranked = analyses
-    .slice()
-    .sort((left, right) => {
-      const rightMax = compareDecimals(right.lost_impression_share_rank, right.lost_impression_share_budget) >= 0
-        ? right.lost_impression_share_rank : right.lost_impression_share_budget
-      const leftMax = compareDecimals(left.lost_impression_share_rank, left.lost_impression_share_budget) >= 0
-        ? left.lost_impression_share_rank : left.lost_impression_share_budget
-      return compareDecimals(rightMax, leftMax)
-    })
-    .slice(0, 6)
-
-  return (
-    <article className="panel loss-panel">
-      <PanelHeader
-        title="Perdas de impressão — LISB × LISAR"
-        subtitle="Perda por orçamento (LISB) e por posição/lance (LISAR) · quanto menor, melhor · ideal 0%"
-        action=""
-      />
-      <p className="loss-note">
-        Ordenado pela maior perda. Antes de mexer em verba ou lance, confirme ROAS, ACOS e TACOS —
-        perda de exposição não justifica prejuízo.
-      </p>
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Anúncio / SKU</th><th>ACOS</th><th>Break-even</th><th>TACOS</th>
-              <th>LISB %</th><th>LISAR %</th><th>Leitura</th>
-            </tr>
-          </thead>
-          <tbody>
-            {ranked.map((item) => {
-              const reading = readImpressionLoss(
-                item.lost_impression_share_budget,
-                item.lost_impression_share_rank,
-                item.current_acos_percent,
-                item.break_even_acos_percent,
-              )
-              return (
-                <tr key={item.id}>
-                  <td>
-                    <div className="product-cell">
-                      <div className="product-avatar">{(item.sku ?? item.title).slice(0, 2).toUpperCase()}</div>
-                      <div><strong>{item.ad_title ?? item.title}</strong><span>{item.sku ?? 'SKU não informado'}</span></div>
-                    </div>
-                  </td>
-                  <td>{percentPoints(item.current_acos_percent)}</td>
-                  <td>{percentPoints(item.break_even_acos_percent)}</td>
-                  <td>{percentPoints(item.tacos_percent)}</td>
-                  <td>{percentPoints(item.lost_impression_share_budget)}</td>
-                  <td>{percentPoints(item.lost_impression_share_rank)}</td>
-                  <td><StatusPill tone={reading.tone} title={reading.detail}>{reading.label}</StatusPill></td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
-    </article>
-  )
-}
-
-function Advertising({ analyses, company, marginChart, openEdit, funnel, funnelLoading, funnelError, funnelRange, setFunnelRange, openImports }: { analyses: Analysis[]; company?: CompanyContext | null; marginChart: object; openEdit: (item: Analysis) => void; funnel?: MarketplaceFunnel; funnelLoading: boolean; funnelError: boolean; funnelRange: { from: string; to: string }; setFunnelRange: (range: { from: string; to: string }) => void; openImports: () => void }) {
-  return (
-    <div className="content">
-      <AnalysisExportActions analyses={analyses} filePrefix="dash-analytics-publicidade" reportTitle="Publicidade e rentabilidade" />
-      <MarketplaceFunnelPanel data={funnel} loading={funnelLoading} error={funnelError} range={funnelRange} onRangeChange={setFunnelRange} onImport={openImports} />
-      <DataContextBar analyses={analyses} company={company} />
-      <div className="advertising-analysis-heading"><h2>Rentabilidade das análises operacionais</h2><p>Esta área usa os registros manuais ou demonstrativos abaixo. O funil acima usa os fatos de Ads publicados no período selecionado.</p></div>
-      <section className="dashboard-grid">
-        <article className="panel chart-panel wide"><PanelHeader title="Rentabilidade por anúncio" subtitle="ACOS real e ponto de equilíbrio" action="Todos os anúncios" /><ReactECharts option={marginChart} style={{ height: 330 }} /></article>
-      </section>
-      <ImpressionLossPanel analyses={analyses} />
-      <article className="panel table-panel"><PanelHeader title="Campanhas e anúncios" subtitle="Análise em nível operacional" action="" /><AnalysisTable analyses={analyses} openEdit={openEdit} /></article>
-    </div>
-  )
 }
 
 function Promotions() {

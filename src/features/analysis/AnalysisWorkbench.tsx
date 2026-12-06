@@ -13,11 +13,15 @@ import {
 import { Callout, MetricCard, SectionHeading, Skeleton, StatusPill } from '../../design-system/primitives'
 import {
   analysisRunSchema,
+  analysisTypeSchema,
   templatesSchema,
   type AnalysisRun,
-  type AnalysisType,
   type AnalysisTemplate,
+  type AnalysisType,
+  type RoutineQuestion,
 } from './schema'
+import { VisualsPanel } from './VisualCard'
+import { QuickAnalysis } from './QuickAnalysis'
 import './AnalysisWorkbench.css'
 
 const TYPES: Array<{ id: AnalysisType; label: string; hint: string }> = [
@@ -35,11 +39,14 @@ const PREFERRED_TEMPLATE: Record<AnalysisType, string> = {
 }
 
 const GRAINS = [
-  { id: 'account', label: 'Conta' },
+  { id: 'account', label: 'Visão Geral' },
   { id: 'sku', label: 'SKU' },
   { id: 'campaign', label: 'Campanha' },
   { id: 'ad', label: 'Anúncio' },
 ] as const
+
+type Grain = (typeof GRAINS)[number]['id']
+type RunInput = { templateId: string; grain: Grain; sku?: string }
 
 function formatMetricValue(unit: string, value: string | null, currency: string): string {
   if (value == null) return 'Indisponível'
@@ -86,13 +93,15 @@ export function AnalysisWorkbench() {
     queryKey: ['analysis-templates'],
     queryFn: async () => {
       const response = await api<unknown>('/api/v1/analytics/templates')
-      return templatesSchema.parse(response).items
+      return templatesSchema.parse(response)
     },
   })
 
+  const allTemplates = useMemo(() => templatesQuery.data?.items ?? [], [templatesQuery.data])
+  const routineQuestions = templatesQuery.data?.routine_questions ?? []
   const templates = useMemo(
-    () => (templatesQuery.data ?? []).filter((item) => item.analysis_type === analysisType),
-    [analysisType, templatesQuery.data],
+    () => allTemplates.filter((item) => item.analysis_type === analysisType),
+    [analysisType, allTemplates],
   )
 
   const currentTemplate = templateId || (
@@ -102,19 +111,35 @@ export function AnalysisWorkbench() {
   )
 
   const mutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (input: RunInput) => {
       const response = await api<unknown>('/api/v1/analytics/run', {
         method: 'POST',
         body: JSON.stringify({
-          template_id: currentTemplate,
-          grain,
-          ...(sku.trim() ? { sku: sku.trim() } : {}),
+          template_id: input.templateId,
+          grain: input.grain,
+          ...(input.sku ? { sku: input.sku } : {}),
         }),
       })
       return analysisRunSchema.parse(response)
     },
-    onSuccess: (payload) => setRun(payload),
+    onSuccess: (payload, input) => {
+      setRun(payload)
+      const parsedType = analysisTypeSchema.safeParse(payload.analysis_type)
+      if (parsedType.success) setAnalysisType(parsedType.data)
+      setTemplateId(input.templateId)
+      setGrain(input.grain)
+    },
   })
+
+  const runRoutineQuestion = (question: RoutineQuestion) => {
+    const template = allTemplates.find((item) => item.template_id === question.template_id)
+    const parsedType = analysisTypeSchema.safeParse(template?.analysis_type)
+    if (parsedType.success) setAnalysisType(parsedType.data)
+    setTemplateId(question.template_id)
+    setGrain(question.grain)
+    setSku('')
+    mutation.mutate({ templateId: question.template_id, grain: question.grain })
+  }
 
   const currency = run?.currency_code ?? 'BRL'
   const columns = run?.rows.length ? Object.keys(run.rows[0]) : []
@@ -123,10 +148,29 @@ export function AnalysisWorkbench() {
   return (
     <div className="content an-view">
       <SectionHeading
-        eyebrow="Workbench de análises"
-        title="Descrever, explorar, diagnosticar e prever"
-        description="Os quatro modos consomem os mesmos fatos e o mesmo catálogo semântico. Cada execução registra fingerprint, período, moeda, grão, cobertura e versões."
+        eyebrow="Análises"
+        title="Responda perguntas sobre sua operação"
+        description="Escolha um modo e um modelo, ou use a análise rápida abaixo. Tudo usa os mesmos dados importados e os mesmos cálculos do sistema; nada é inventado no navegador."
       />
+
+      {routineQuestions.length > 0 && (
+        <section className="an-routine" aria-label="Perguntas de rotina">
+          <span>Responder em 1 clique</span>
+          {routineQuestions.map((question) => (
+            <button
+              key={question.question_id}
+              type="button"
+              title={question.hint}
+              disabled={mutation.isPending}
+              onClick={() => runRoutineQuestion(question)}
+            >
+              {question.label}
+            </button>
+          ))}
+        </section>
+      )}
+
+      <QuickAnalysis />
 
       <section className="an-controls" aria-label="Controles da análise">
         <div className="an-tabs" role="group" aria-label="Tipo de análise">
@@ -164,7 +208,11 @@ export function AnalysisWorkbench() {
           type="button"
           className="primary-button"
           disabled={!currentTemplate || mutation.isPending}
-          onClick={() => mutation.mutate()}
+          onClick={() => mutation.mutate({
+            templateId: currentTemplate,
+            grain,
+            ...(sku.trim() ? { sku: sku.trim() } : {}),
+          })}
         >
           {mutation.isPending ? <RefreshCw size={14} /> : <Play size={14} />} Executar
         </button>
@@ -196,6 +244,43 @@ export function AnalysisWorkbench() {
               />
             ))}
           </section>
+
+          <VisualsPanel visuals={run.visuals} currency={currency} />
+
+          {run.profile.metrics.length > 0 && (
+            <section className="an-panel">
+              <div className="an-panel__head">
+                <h2>Perfil do recorte</h2>
+                <span>{run.profile.entity_count} entidade(s) por {run.profile.entity_grain}</span>
+              </div>
+              <div className="an-table-wrap">
+                <table className="an-profile__table">
+                  <thead>
+                    <tr>
+                      <th>Métrica</th><th>n</th><th>Ausentes</th><th>Mín.</th><th>Mediana</th><th>P90</th><th>Máx.</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {run.profile.metrics.map((metric) => (
+                      <tr key={metric.metric_id}>
+                        <td>{metric.metric_id.replaceAll('_', ' ')}</td>
+                        <td>{metric.count}</td>
+                        <td>{metric.missing}</td>
+                        <td>{formatMetricValue(metric.unit, metric.min, currency)}</td>
+                        <td>{formatMetricValue(metric.unit, metric.median, currency)}</td>
+                        <td>{formatMetricValue(metric.unit, metric.p90, currency)}</td>
+                        <td>{formatMetricValue(metric.unit, metric.max, currency)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="an-interpretation">
+                Mediana e P90 descrevem a distribuição entre entidades; não substituem a soma do recorte
+                nem provam causa. Ausente não vira zero.
+              </p>
+            </section>
+          )}
 
           {run.planning && (run.planning.targets.length > 0 || run.planning.guardrails.length > 0) && (
             <section className="an-panel an-planning">

@@ -91,7 +91,7 @@ class AdsMetricsService:
         direct_attributed_revenue: Decimal | None = None,
         indirect_attributed_units: int | None = None,
         indirect_attributed_revenue: Decimal | None = None,
-        total_attributed_units: int = 0,
+        total_attributed_units: int | None = None,
         halo_attributed_units: int | None = None,
         halo_attributed_revenue: Decimal | None = None,
         attribution_window_days: int | None = None,
@@ -104,6 +104,14 @@ class AdsMetricsService:
         ad_id: str | None = None,
         import_batch_id: str | None = None,
         source_metric_version: str | None = None,
+        attributed_orders: int | None = None,
+        direct_attributed_orders: int | None = None,
+        indirect_attributed_orders: int | None = None,
+        period_start: date | None = None,
+        period_end: date | None = None,
+        observation_grain: str = "day",
+        campaign_name: str | None = None,
+        listing_title: str | None = None,
     ) -> AdMetricsDaily:
         fact = AdMetricsDaily(
             id=str(uuid.uuid4()),
@@ -135,6 +143,14 @@ class AdsMetricsService:
             ad_id=ad_id,
             import_batch_id=import_batch_id,
             source_metric_version=source_metric_version,
+            attributed_orders=attributed_orders,
+            direct_attributed_orders=direct_attributed_orders,
+            indirect_attributed_orders=indirect_attributed_orders,
+            period_start=period_start,
+            period_end=period_end,
+            observation_grain=observation_grain,
+            campaign_name=campaign_name,
+            listing_title=listing_title,
         )
         return self.record_daily(fact)
 
@@ -321,12 +337,21 @@ class AdsMetricsService:
             and left.date == right.date
             and left.attribution_window_days == right.attribution_window_days
             and left.attribution_rule == right.attribution_rule
+            and left.period_start == right.period_start
+            and left.period_end == right.period_end
+            and left.observation_grain == right.observation_grain
         )
 
 
 def _fact_payload(fact: AdMetricsDaily) -> dict[str, object]:
     payload = asdict(fact)
     payload["date"] = fact.date.isoformat()
+    payload["period_start"] = (
+        fact.period_start.isoformat() if fact.period_start is not None else None
+    )
+    payload["period_end"] = (
+        fact.period_end.isoformat() if fact.period_end is not None else None
+    )
     payload["value_origin"] = fact.value_origin.value
     payload["attribution_rule"] = (
         fact.attribution_rule.value if fact.attribution_rule is not None else None
@@ -337,6 +362,9 @@ def _fact_payload(fact: AdMetricsDaily) -> dict[str, object]:
 def _fact_from_payload(payload: dict[str, object]) -> AdMetricsDaily:
     values = dict(payload)
     values["date"] = date.fromisoformat(str(values["date"]))
+    for field_name in ("period_start", "period_end"):
+        raw = values.get(field_name)
+        values[field_name] = date.fromisoformat(str(raw)[:10]) if raw else None
     for field_name in (
         "spend",
         "direct_attributed_revenue",

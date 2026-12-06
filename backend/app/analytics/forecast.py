@@ -261,6 +261,7 @@ def build_forecast(
     created_at: list[str] = []
     incomplete_rows = 0
     excluded_rows = 0
+    aggregated_ads_rows = 0
     total_rows = 0
     selected_ads_grain: str | None = None
     source_label = "order_items"
@@ -314,6 +315,16 @@ def build_forecast(
             )
         for fact in facts:
             total_rows += 1
+            period_start = _date(fact.get("period_start"))
+            period_end = _date(fact.get("period_end"))
+            if (
+                period_start is not None
+                and period_end is not None
+                and period_start != period_end
+            ):
+                # Um total mensal não é um dia. Ratear seria inventar a série.
+                aggregated_ads_rows += 1
+                continue
             day = _date(fact.get("date") or fact.get("fact_date"))
             value = _decimal(fact.get("spend"))
             if day is None:
@@ -326,6 +337,11 @@ def build_forecast(
             if currency:
                 currencies.add(currency)
             values_by_day[day] = values_by_day.get(day, ZERO) + value
+        if aggregated_ads_rows:
+            warnings.append(
+                f"{aggregated_ads_rows} fato(s) de Ads agregados por período foram excluídos "
+                "da série diária; eles não são rateados entre dias."
+            )
     else:
         if not hasattr(store, "list_order_facts_for_analysis"):
             raise ForecastError("Persistência local sem fatos de pedidos.")
@@ -360,6 +376,48 @@ def build_forecast(
             "A série mistura moedas (" + ", ".join(sorted(currencies)) + "); filtre uma moeda."
         )
     currency = next(iter(currencies), None)
+
+    if not values_by_day and aggregated_ads_rows:
+        bounds = sorted(
+            (
+                str(fact.get("period_start"))[:10],
+                str(fact.get("period_end"))[:10],
+            )
+            for fact in facts
+            if fact.get("period_start") and fact.get("period_end")
+        )
+        first_start, last_end = bounds[0][0], bounds[-1][1]
+        fingerprint = _fingerprint(
+            store, metric, grain, scope, horizon, date_from, date_to, ads_grain
+        )
+        return _insufficient(
+            metric=metric,
+            grain="day",
+            scope=scope,
+            reason=(
+                f"Os {aggregated_ads_rows} fato(s) de Ads disponíveis são totais de período "
+                f"({first_start} a {last_end}) e não sustentam uma previsão diária. "
+                "Importe a série diária da fonte ou use uma leitura mensal."
+            ),
+            period={"from": first_start, "to": last_end},
+            currency=currency,
+            coverage={
+                "observed_days": 0,
+                "calendar_days": 0,
+                "density": None,
+                "missing_days": 0,
+                "incomplete_rows": incomplete_rows,
+                "excluded_rows": aggregated_ads_rows,
+            },
+            calculated_at=calculated_at,
+            data_as_of=None,
+            last_observation_date=None,
+            warnings=warnings,
+            assumptions=assumptions,
+            fingerprint=fingerprint,
+            ads_grain=selected_ads_grain,
+        )
+
     data_as_of = max(created_at) if created_at else None
     if metric == "ads_spend":
         data_as_of = None

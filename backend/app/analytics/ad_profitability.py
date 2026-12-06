@@ -8,7 +8,6 @@ listing_id (MLB) do anuncio pode ser amarrado aos itens de pedido.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Iterable
 
@@ -67,28 +66,37 @@ def build_ad_profitability(
     date_from: str | None = None,
     date_to: str | None = None,
 ) -> dict[str, Any]:
-    # Agrega spend/receita nativos de Ads por anuncio.
+    # Agrega spend/receita nativos por entidade da origem. A entidade pode ser
+    # campanha + anúncio, preservando o grão quando o mesmo MLB aparece em mais
+    # de uma campanha. `ad_id` continua sendo o código do anúncio.
     ads: dict[str, dict[str, Any]] = {}
     for fact in ad_facts:
         payload = _payload(fact) if isinstance(fact, dict) and "payload" in fact else fact
         ad_id = str(payload.get("ad_id") or payload.get("entity_id") or "").strip()
         if not ad_id:
             continue
-        grain = str(payload.get("metric_grain") or "")
-        if grain and grain not in ("ad", "ad_daily", "ad_period"):
-            # aceita apenas grão de anuncio
-            if grain not in ("ad",):
-                pass
+        observed_start = str(
+            payload.get("period_start") or payload.get("date") or ""
+        )[:10]
+        observed_end = str(payload.get("period_end") or payload.get("date") or "")[:10]
+        if date_from and observed_end and observed_end < date_from:
+            continue
+        if date_to and observed_start and observed_start > date_to:
+            continue
+        entity_id = str(payload.get("entity_id") or "").strip() or ad_id
         spend = _as_decimal(payload.get("spend"))
         revenue = _as_decimal(payload.get("total_attributed_revenue") or payload.get("attributed_revenue"))
         orders = payload.get("attributed_orders")
         impressions = payload.get("impressions")
         clicks = payload.get("clicks")
         currency = str(payload.get("currency") or payload.get("currency_code") or "").strip() or None
-        if ad_id not in ads:
-            ads[ad_id] = {
+        if entity_id not in ads:
+            ads[entity_id] = {
+                "entity_id": entity_id,
                 "ad_id": ad_id,
                 "campaign_id": payload.get("campaign_id"),
+                "campaign_name": payload.get("campaign_name"),
+                "listing_title": payload.get("listing_title"),
                 "ad_group_id": payload.get("ad_group_id"),
                 "currency": currency,
                 "spend": ZERO,
@@ -101,20 +109,20 @@ def build_ad_profitability(
                 "has_revenue": False,
             }
         if spend is not None:
-            ads[ad_id]["spend"] += spend
-            ads[ad_id]["has_spend"] = True
+            ads[entity_id]["spend"] += spend
+            ads[entity_id]["has_spend"] = True
         if revenue is not None:
-            ads[ad_id]["attributed_revenue"] += revenue
-            ads[ad_id]["has_revenue"] = True
+            ads[entity_id]["attributed_revenue"] += revenue
+            ads[entity_id]["has_revenue"] = True
         if isinstance(orders, int) and not isinstance(orders, bool):
-            ads[ad_id]["attributed_orders"] += orders
-            ads[ad_id]["has_attributed_orders"] = True
+            ads[entity_id]["attributed_orders"] += orders
+            ads[entity_id]["has_attributed_orders"] = True
         if isinstance(impressions, int):
-            ads[ad_id]["impressions"] += impressions
+            ads[entity_id]["impressions"] += impressions
         if isinstance(clicks, int):
-            ads[ad_id]["clicks"] += clicks
-        if currency and not ads[ad_id]["currency"]:
-            ads[ad_id]["currency"] = currency
+            ads[entity_id]["clicks"] += clicks
+        if currency and not ads[entity_id]["currency"]:
+            ads[entity_id]["currency"] = currency
 
     # Agrega componentes financeiros dos pedidos por listing_id (MLB).
     orders_by_listing: dict[str, dict[str, Any]] = {}
@@ -170,10 +178,10 @@ def build_ad_profitability(
         else:
             agg["cost_known"] = False
 
-    # Monta a visao por anuncio.
+    # Monta a visao por entidade de anúncio da origem.
     items: list[dict[str, Any]] = []
-    for ad_id, ad in ads.items():
-        order = orders_by_listing.get(ad_id)
+    for entity_id, ad in ads.items():
+        order = orders_by_listing.get(ad["ad_id"])
         contribution_before_ads: Decimal | None = None
         contribution_after_ads: Decimal | None = None
         break_even_acos: Decimal | None = None
@@ -202,8 +210,11 @@ def build_ad_profitability(
 
         items.append(
             {
-                "ad_id": ad_id,
+                "entity_id": entity_id,
+                "ad_id": ad["ad_id"],
                 "campaign_id": ad["campaign_id"],
+                "campaign_name": ad["campaign_name"],
+                "listing_title": ad["listing_title"],
                 "ad_group_id": ad["ad_group_id"],
                 "currency": ad["currency"],
                 "impressions": ad["impressions"],
@@ -227,12 +238,12 @@ def build_ad_profitability(
     recommendations: list[dict[str, Any]] = []
     losers = [item for item in items if item["status"] == "loss"]
     winners = [item for item in items if item["status"] == "profitable"]
-    total_spend = sum((_as_decimal(item["spend"]) or ZERO for item in items), ZERO)
     for loser in losers:
         loser_spend = _as_decimal(loser["spend"]) or ZERO
         shift = (loser_spend * Decimal("0.5")).quantize(QUANT, rounding=ROUND_HALF_UP)
         recommendations.append(
             {
+                "entity_id": loser["entity_id"],
                 "ad_id": loser["ad_id"],
                 "action": "decrease",
                 "reason": "Contribuicao apos Ads negativa ou ACOS acima do equilibrio.",
@@ -243,6 +254,7 @@ def build_ad_profitability(
         if winners and losers:
             recommendations.append(
                 {
+                    "entity_id": winner["entity_id"],
                     "ad_id": winner["ad_id"],
                     "action": "increase",
                     "reason": "Contribuicao apos Ads positiva e ACOS abaixo do equilibrio.",
@@ -250,22 +262,38 @@ def build_ad_profitability(
                 }
             )
 
+    status_counts = {"profitable": 0, "loss": 0, "indeterminate": 0}
+    for item in items:
+        status_counts[item["status"]] = status_counts.get(item["status"], 0) + 1
+    determinate = status_counts["profitable"] + status_counts["loss"]
+    has_listing_match = any(item["has_listing_match"] for item in items)
+
+    warnings = [
+        "Atribuicao Ads x pedido depende de listing_id (MLB) presente em ambos os fatos.",
+        "Contribuicao apos Ads usa a receita reconhecida por listing, nao a receita atribuida pelo canal.",
+    ]
+    unavailable = ["attributed_ads_spend_per_sku", "causal_incrementality"]
+    if items and not determinate:
+        warnings.append(
+            "Nenhum anuncio tem pedido publicado com custo completo (CMV, tarifa, frete e imposto); "
+            "a contribuicao pos-Ads permanece indeterminada."
+        )
+    if items and not has_listing_match:
+        unavailable.extend(["order_revenue_per_listing", "order_costs_per_listing"])
+
     return {
-        "status": "complete_actual" if items else "unavailable",
-        "coverage_status": "partial_actual",
+        # Ha gasto/receita observados, mas a margem por anuncio nao esta completa:
+        # nao rotular como resultado completo.
+        "status": "partial_actual" if items else "unavailable",
+        "coverage_status": "partial_actual" if items else "unavailable",
         "workspace_id": workspace_id,
         "profile_id": profile_id,
         "ad_count": len(items),
+        "status_counts": status_counts,
         "total_spend": _money_str(sum((_as_decimal(item["spend"]) or ZERO for item in items), ZERO)),
         "total_attributed_revenue": _money_str(sum((_as_decimal(item["attributed_revenue"]) or ZERO for item in items), ZERO)),
         "items": items,
         "allocation_recommendations": recommendations,
-        "warnings": [
-            "Atribuicao Ads x pedido depende de listing_id (MLB) presente em ambos os fatos.",
-            "Contribuicao apos Ads usa a receita reconhecida por listing, nao a receita atribuida pelo canal.",
-        ],
-        "unavailable_components": [
-            "attributed_ads_spend_per_sku",
-            "causal_incrementality",
-        ],
+        "warnings": warnings,
+        "unavailable_components": unavailable,
     }

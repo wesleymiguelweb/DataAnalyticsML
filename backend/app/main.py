@@ -31,6 +31,7 @@ from backend.app.api.v1.auth import router as auth_router
 from backend.app.api.v1.company import router as company_router
 from backend.app.api.v1.datasets import router as datasets_router
 from backend.app.api.v1.events import router as events_router
+from backend.app.api.v1.intelligence import router as intelligence_router
 from backend.app.api.v1.planning import router as planning_router
 from backend.app.api.v1.skus import router as skus_router
 from backend.app.budget.persistence import PersistentBudgetService
@@ -104,6 +105,7 @@ app.include_router(auth_router)
 app.include_router(planning_router)
 app.include_router(datasets_router)
 app.include_router(events_router)
+app.include_router(intelligence_router)
 app.include_router(ads_spreadsheet_router)
 
 

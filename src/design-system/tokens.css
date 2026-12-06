@@ -14,9 +14,9 @@
   --ds-text-3xl: 32px;
 
   --ds-weight-regular: 450;
-  --ds-weight-medium: 600;
-  --ds-weight-semibold: 680;
-  --ds-weight-bold: 760;
+  --ds-weight-medium: 580;
+  --ds-weight-semibold: 650;
+  --ds-weight-bold: 740;
 
   --ds-space-1: 4px;
   --ds-space-2: 8px;
@@ -27,52 +27,60 @@
   --ds-space-7: 32px;
   --ds-space-8: 40px;
 
-  --ds-radius-xs: 4px;
-  --ds-radius-sm: 6px;
-  --ds-radius-md: 9px;
-  --ds-radius-lg: 13px;
+  --ds-radius-xs: 5px;
+  --ds-radius-sm: 8px;
+  --ds-radius-md: 10px;
+  --ds-radius-lg: 14px;
   --ds-radius-xl: 18px;
   --ds-radius-pill: 999px;
 
-  --ds-canvas: #f4f6fa;
+  --ds-canvas: #f7f8fa;
   --ds-surface: #ffffff;
-  --ds-surface-subtle: #f8f9fc;
+  --ds-surface-subtle: #f4f5f7;
   --ds-surface-raised: #ffffff;
-  --ds-overlay: rgba(17, 24, 39, 0.42);
+  --ds-overlay: rgba(15, 23, 42, 0.36);
 
-  --ds-text-strong: #172033;
-  --ds-text: #3b4658;
-  --ds-text-muted: #6f7b8f;
-  --ds-text-faint: #98a2b3;
+  --ds-text-strong: #111827;
+  --ds-text: #374151;
+  --ds-text-muted: #6b7280;
+  --ds-text-faint: #9ca3af;
   --ds-text-inverse: #ffffff;
 
-  --ds-line: #e5e9f1;
-  --ds-line-strong: #d3dae6;
-  --ds-line-subtle: #eef1f6;
+  --ds-line: #e5e7eb;
+  --ds-line-strong: #d1d5db;
+  --ds-line-subtle: #f1f3f5;
 
-  --ds-brand: #4f46e5;
-  --ds-brand-strong: #4338ca;
-  --ds-brand-soft: #eef0ff;
-  --ds-brand-ink: #3730a3;
+  /* Cargoos signature lime-green + ink palette */
+  --ds-lime: #a3e635;
+  --ds-lime-strong: #8ed921;
+  --ds-lime-soft: #e6f9c8;
+  --ds-lime-pill: #d9f99d;
+  --ds-lime-ink: #1a2e05;
+  --ds-lime-border: #bef264;
 
-  --ds-positive: #0b7a5c;
-  --ds-positive-strong: #08634b;
-  --ds-positive-soft: #e7f6f0;
-  --ds-negative: #b4233b;
-  --ds-negative-strong: #921b2f;
-  --ds-negative-soft: #fdecef;
-  --ds-warning: #9a5b00;
-  --ds-warning-soft: #fff4dc;
-  --ds-info: #2458a6;
-  --ds-info-soft: #eaf1ff;
+  --ds-brand: #65a30d;
+  --ds-brand-strong: #4d7c0f;
+  --ds-brand-soft: #ecfccb;
+  --ds-brand-ink: #1a2e05;
+
+  --ds-positive: #15803d;
+  --ds-positive-strong: #166534;
+  --ds-positive-soft: #dcfce7;
+  --ds-negative: #dc2626;
+  --ds-negative-strong: #b91c1c;
+  --ds-negative-soft: #fee2e2;
+  --ds-warning: #b45309;
+  --ds-warning-soft: #fef3c7;
+  --ds-info: #2563eb;
+  --ds-info-soft: #eff6ff;
   --ds-violet: #6d4fc4;
-  --ds-violet-soft: #f1edff;
-  --ds-neutral-soft: #f0f2f6;
+  --ds-violet-soft: #f3f0ff;
+  --ds-neutral-soft: #f3f4f6;
 
-  --ds-shadow-1: 0 1px 2px rgba(23, 32, 51, 0.04);
-  --ds-shadow-2: 0 6px 20px rgba(23, 32, 51, 0.06);
-  --ds-shadow-3: 0 18px 44px rgba(23, 32, 51, 0.14);
+  --ds-shadow-1: 0 1px 2px rgba(17, 24, 39, 0.03);
+  --ds-shadow-2: 0 6px 20px rgba(17, 24, 39, 0.06);
+  --ds-shadow-3: 0 20px 50px rgba(17, 24, 39, 0.14);
 
-  --ds-focus-ring: 0 0 0 3px rgba(79, 70, 229, 0.18);
-  --ds-transition: 160ms ease;
+  --ds-focus-ring: 0 0 0 3px rgba(163, 230, 53, 0.35);
+  --ds-transition: 150ms ease;
 }

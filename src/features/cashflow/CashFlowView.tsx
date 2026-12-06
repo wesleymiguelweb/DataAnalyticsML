@@ -74,7 +74,7 @@ export function CashFlowView({ onNavigate }: Props) {
   if (query.isLoading && !data) {
     return (
       <div className="cashflow-view">
-        <SectionHeading eyebrow="Caixa e CMV" title="Do faturamento ao caixa" />
+        <SectionHeading eyebrow="Fluxo de Caixa" title="Do faturamento ao caixa" />
         <Skeleton lines={6} />
       </div>
     )
@@ -83,7 +83,7 @@ export function CashFlowView({ onNavigate }: Props) {
   if (query.isError || !data) {
     return (
       <div className="cashflow-view">
-        <SectionHeading eyebrow="Caixa e CMV" title="Do faturamento ao caixa" />
+        <SectionHeading eyebrow="Fluxo de Caixa" title="Do faturamento ao caixa" />
         <EmptyState
           title="Leitura indisponível"
           description="O servidor não devolveu a mesa de decisão. Nenhum valor foi estimado."
@@ -99,7 +99,7 @@ export function CashFlowView({ onNavigate }: Props) {
   return (
     <div className="cashflow-view">
       <SectionHeading
-        eyebrow="Caixa e CMV"
+        eyebrow="Fluxo de Caixa"
         title="Do faturamento ao caixa"
         description={`${data.period.from ?? 'sem data'} a ${data.period.to ?? 'sem data'} · ${currency} · vendas publicadas e gasto de Ads. Nenhum valor ausente vira zero.`}
         actions={<StatusPill tone="warning">Caixa realizado indisponível</StatusPill>}

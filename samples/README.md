@@ -12,6 +12,7 @@ Os arquivos de dados **não são versionados** (ver `.gitignore`); apenas este R
 5. Para XLSX com várias abas/Tabelas, registrar abaixo qual aba/Tabela usar.
 6. Nunca colocar dados reais de compradores, chaves de API, tokens ou dados bancários.
 7. Estes arquivos são entrada não confiável: o pipeline limita tamanho/linhas e não executa fórmulas/macros.
+8. `samples/real/` guarda exports reais **não anonimizados** para validação local. Também é ignorado pelo Git; nunca versionar, nunca enviar a serviço externo. O importador lê o arquivo em modo somente leitura.
 
 ## Inventário (preencher conforme os exports reais)
 

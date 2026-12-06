@@ -18,15 +18,14 @@ import csv
 import io
 from dataclasses import dataclass
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
-try:
-    import openpyxl
-    _HAS_OPENPYXL = True
-except ImportError:
-    _HAS_OPENPYXL = False
+from backend.app.pipeline.mapping import ValueNormalizer
+
+_HAS_OPENPYXL = find_spec("openpyxl") is not None
 
 REQUIRED_ADS_COLUMNS = ("data", "gasto_brl")
 OPTIONAL_ADS_COLUMNS = (
@@ -112,23 +111,19 @@ def _parse_date(value: Any) -> date | None:
     return None
 
 
-def _parse_decimal(value: Any) -> Decimal | None:
-    if value is None or str(value).strip() in ("", "-", "N/A", "n/a"):
-        return None
-    text = str(value).strip().replace(".", "").replace(",", ".")
-    # Handle cases like "1.200,50" (pt-BR) already handled above
-    # Fallback: try direct
-    try:
-        return Decimal(text)
-    except InvalidOperation:
-        try:
-            return Decimal(str(value).strip())
-        except InvalidOperation:
-            return None
+def _parse_decimal(value: Any, number_format: str = "auto") -> Decimal | None:
+    """Converte número preservando a localidade declarada.
+
+    O parser anterior removia todo ponto e transformava ``180.00`` em
+    ``18000``. A normalização agora é delegada ao mesmo componente usado pelo
+    pipeline de importação, com ``auto`` como padrão seguro e opção explícita
+    ``pt-BR``/``en-US`` quando o lote declara o formato.
+    """
+    return ValueNormalizer.parse_decimal(value, number_format)
 
 
-def _parse_int(value: Any) -> int | None:
-    d = _parse_decimal(value)
+def _parse_int(value: Any, number_format: str = "auto") -> int | None:
+    d = _parse_decimal(value, number_format)
     if d is None:
         return None
     try:
@@ -189,8 +184,11 @@ def parse_ads_rows(
     content: bytes,
     file_name: str,
     sheet_name: str | None = None,
+    number_format: str = "auto",
 ) -> list[AdsImportRow]:
     """Carrega e normaliza um arquivo de métricas de Ads (CSV ou XLSX)."""
+    if number_format not in ("auto", "pt-BR", "en-US"):
+        raise AdsImportError("number_format deve ser 'auto', 'pt-BR' ou 'en-US'.")
     if len(content) > MAX_FILE_BYTES:
         raise AdsImportError("O arquivo excede o limite de 10 MB.")
     ext = Path(file_name).suffix.lower()
@@ -212,7 +210,7 @@ def parse_ads_rows(
         if d is None:
             errors.append(f"Linha {i}: campo 'data' inválido.")
             continue
-        spend_raw = _parse_decimal(row.get("gasto_brl"))
+        spend_raw = _parse_decimal(row.get("gasto_brl"), number_format)
         if spend_raw is None:
             errors.append(f"Linha {i}: campo 'gasto_brl' inválido.")
             continue
@@ -227,13 +225,13 @@ def parse_ads_rows(
             listing_title=_str_or_none(row.get("titulo_anuncio")),
             sku=_str_or_none(row.get("sku")),
             listing_type=_str_or_none(row.get("tipo_anuncio")),
-            impressions=_parse_int(row.get("impressoes")),
-            clicks=_parse_int(row.get("cliques")),
-            attributed_orders=_parse_int(row.get("pedidos_atribuidos")),
-            attributed_units=_parse_int(row.get("unidades_atribuidas")),
-            attributed_revenue=_parse_decimal(row.get("receita_atribuida_brl")),
+            impressions=_parse_int(row.get("impressoes"), number_format),
+            clicks=_parse_int(row.get("cliques"), number_format),
+            attributed_orders=_parse_int(row.get("pedidos_atribuidos"), number_format),
+            attributed_units=_parse_int(row.get("unidades_atribuidas"), number_format),
+            attributed_revenue=_parse_decimal(row.get("receita_atribuida_brl"), number_format),
             spend=spend_raw,
-            attribution_window_days=_parse_int(row.get("janela_atribuicao_dias")),
+            attribution_window_days=_parse_int(row.get("janela_atribuicao_dias"), number_format),
             attribution_rule=_str_or_none(row.get("regra_atribuicao")),
             currency=_str_or_none(row.get("moeda")) or "BRL",
         ))
@@ -246,8 +244,11 @@ def parse_organic_rows(
     content: bytes,
     file_name: str,
     sheet_name: str | None = None,
+    number_format: str = "auto",
 ) -> list[OrganicImportRow]:
     """Carrega e normaliza um arquivo de vendas orgânicas por anúncio."""
+    if number_format not in ("auto", "pt-BR", "en-US"):
+        raise AdsImportError("number_format deve ser 'auto', 'pt-BR' ou 'en-US'.")
     if len(content) > MAX_FILE_BYTES:
         raise AdsImportError("O arquivo excede o limite de 10 MB.")
     ext = Path(file_name).suffix.lower()
@@ -275,18 +276,18 @@ def parse_organic_rows(
             listing_title=_str_or_none(row.get("titulo_anuncio")),
             sku=_str_or_none(row.get("sku")),
             listing_type=_str_or_none(row.get("tipo_anuncio")),
-            organic_impressions=_parse_int(row.get("impressoes_organicas")),
-            organic_clicks=_parse_int(row.get("cliques_organicos")),
-            organic_orders=_parse_int(row.get("pedidos_organicos")),
-            organic_units=_parse_int(row.get("unidades_organicas")),
-            organic_revenue=_parse_decimal(row.get("receita_organica_brl")),
-            sale_fee=_parse_decimal(row.get("tarifa_venda_brl")),
-            seller_shipping=_parse_decimal(row.get("frete_vendedor_brl")),
-            packaging=_parse_decimal(row.get("embalagem_brl")),
-            cogs=_parse_decimal(row.get("cogs_brl")),
-            taxes=_parse_decimal(row.get("imposto_brl")),
-            cancellations=_parse_decimal(row.get("cancelamentos_brl")),
-            returns=_parse_decimal(row.get("devolucoes_brl")),
+            organic_impressions=_parse_int(row.get("impressoes_organicas"), number_format),
+            organic_clicks=_parse_int(row.get("cliques_organicos"), number_format),
+            organic_orders=_parse_int(row.get("pedidos_organicos"), number_format),
+            organic_units=_parse_int(row.get("unidades_organicas"), number_format),
+            organic_revenue=_parse_decimal(row.get("receita_organica_brl"), number_format),
+            sale_fee=_parse_decimal(row.get("tarifa_venda_brl"), number_format),
+            seller_shipping=_parse_decimal(row.get("frete_vendedor_brl"), number_format),
+            packaging=_parse_decimal(row.get("embalagem_brl"), number_format),
+            cogs=_parse_decimal(row.get("cogs_brl"), number_format),
+            taxes=_parse_decimal(row.get("imposto_brl"), number_format),
+            cancellations=_parse_decimal(row.get("cancelamentos_brl"), number_format),
+            returns=_parse_decimal(row.get("devolucoes_brl"), number_format),
             currency=_str_or_none(row.get("moeda")) or "BRL",
         ))
     if errors and not result:

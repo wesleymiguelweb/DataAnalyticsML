@@ -119,3 +119,13 @@ fields:
     validation: ["no_conflicting_active_parent_for_same_relationship_scope"]
     default_entry_kind: "relationship"
     affects: ["campaign_performance", "ad_group_performance", "ad_performance", "budget_allocation"]
+
+  operating_overhead_cost:
+    label_pt: "Custo operacional fixo, variável ou pontual"
+    entity_types: ["profile", "category", "sku"]
+    data_type: "decimal"
+    unit: "currency"
+    required: ["currency", "valid_from", "reason"]
+    validation: ["value >= 0"]
+    default_entry_kind: "supplement"
+    affects: ["company_dre", "monthly_fixed_cost", "operating_result"]

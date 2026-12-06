@@ -80,12 +80,55 @@ def build_financial_overview(
     currency_orders = order_dre.get("currency_code")
     currency = currency_cockpit or currency_orders
     currency_conflict = bool(currency_cockpit and currency_orders and currency_cockpit != currency_orders)
+    order_period = order_dre.get("period") or {}
+    cockpit_period = cockpit.get("period") or {}
+    period_conflict = any(
+        left and right and left != right
+        for left, right in (
+            (order_period.get("from"), cockpit_period.get("from")),
+            (order_period.get("to"), cockpit_period.get("to")),
+        )
+    )
 
     gross = _dec(dre_metrics.get("gross_revenue"))
     net = _dec(dre_metrics.get("net_revenue"))
     spend = _dec(kpis.get("spend"))
     paid_share = _dec(split.get("paid_share_percent"))
     orders_coverage = str(order_dre.get("coverage_status") or "partial_actual")
+
+    contribution_before_ads = _dec(dre_metrics.get("contribution_before_ads"))
+    margin_missing_fields = [
+        field
+        for field in ("net_revenue", "sale_fee", "shipping_cost", "tax_amount", "cogs")
+        if _dec(dre_metrics.get(field)) is None
+    ]
+    if contribution_before_ads is None and not margin_missing_fields:
+        margin_missing_fields = ["contribution_before_ads"]
+
+    margin_after_ads = (
+        contribution_before_ads - spend
+        if contribution_before_ads is not None
+        and spend is not None
+        and not margin_missing_fields
+        and not currency_conflict
+        and not period_conflict
+        else None
+    )
+    margin_after_ads_missing = list(margin_missing_fields)
+    if spend is None:
+        margin_after_ads_missing.append("ads_spend")
+    if currency_conflict:
+        margin_after_ads_missing.append("same_currency")
+    if period_conflict:
+        margin_after_ads_missing.append("same_period")
+
+    simple_summary = {
+        "gross_revenue": _money(gross),
+        "margin_before_ads": _money(contribution_before_ads),
+        "margin_after_ads": _money(margin_after_ads),
+        "margin_before_ads_missing": margin_missing_fields,
+        "margin_after_ads_missing": margin_after_ads_missing,
+    }
 
     cards: list[dict[str, Any]] = []
 
@@ -250,6 +293,7 @@ def build_financial_overview(
         "sales_source": cockpit.get("sales_source"),
         "account_revenue_source": cockpit.get("account_revenue_source"),
         "cards": cards,
+        "simple": simple_summary,
         "unavailable_components": unavailable,
         "warnings": [
             "Faturamento bruto, pós Ads e custo/receita usam vendas publicadas; não são caixa ou liquidação.",

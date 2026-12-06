@@ -155,6 +155,49 @@ def validate_metric_attribution(fact: AdMetricsDaily | AdMetricsPeriod) -> None:
                 f"({combined}) difere do total reportado ({total})."
             )
 
+    order_fields = (
+        getattr(fact, "attributed_orders", None),
+        getattr(fact, "direct_attributed_orders", None),
+        getattr(fact, "indirect_attributed_orders", None),
+    )
+    for field_name, value in zip(
+        ("attributed_orders", "direct_attributed_orders", "indirect_attributed_orders"),
+        order_fields,
+        strict=True,
+    ):
+        if value is not None and value < 0:
+            errors.append(f"{field_name} não pode ser negativo.")
+    orders, direct_orders, indirect_orders = order_fields
+    if (
+        orders is not None
+        and direct_orders is not None
+        and indirect_orders is not None
+        and direct_orders + indirect_orders != orders
+    ):
+        errors.append(
+            "direct_attributed_orders + indirect_attributed_orders "
+            f"({direct_orders + indirect_orders}) difere do total reportado ({orders})."
+        )
+
+    if isinstance(fact, AdMetricsDaily):
+        observation_grain = str(getattr(fact, "observation_grain", "day") or "day")
+        if observation_grain not in ("day", "period"):
+            errors.append("observation_grain deve ser 'day' ou 'period'.")
+        if observation_grain == "period":
+            if fact.period_start is None or fact.period_end is None:
+                errors.append("Fato de período exige period_start e period_end.")
+            elif fact.period_start > fact.period_end:
+                errors.append("period_start não pode ser posterior a period_end.")
+            elif fact.date != fact.period_end:
+                errors.append("Em fato de período, date deve ser igual a period_end.")
+        else:
+            for field_name in ("period_start", "period_end"):
+                value = getattr(fact, field_name)
+                if value is not None and value != fact.date:
+                    errors.append(
+                        f"{field_name} só pode ser declarado em observation_grain='period'."
+                    )
+
     shares = (
         fact.impressions_earned_share_percent,
         fact.impressions_lost_to_budget_share_percent,

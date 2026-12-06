@@ -113,8 +113,11 @@ Prévias de COGS e combinação são temporárias (`publishable: false`, `persis
 - `GET /api/v1/analytics/period-dre?granularity=month|quarter|year` — DRE gerencial com comparativo entre períodos.
 - `GET /api/v1/analytics/indicator-review?weeks=4` — histórico semanal com variações, metas declaradas, referências com fonte, visão Ads × loja inteira e destaques por anúncio.
 - `GET /api/v1/analytics/financial-overview` — cinco blocos para a tela inicial (faturamento bruto, faturamento pós Ads, participação dos anúncios, funil de conversão e relação custo/receita), derivados do cockpit e da DRE por pedido. Cada bloco declara `value`, `unit`, `status`, `formula`, `source`, `note` e `missing`; nenhum componente ausente vira zero.
+- `POST /api/v1/analytics/quick` — análise 80/20 por dimensão × métrica allowlisted, com ranking, participação, período anterior, acumulado no ano, perfil de cobertura e um visual com leitura. Não aceita SQL, tabela ou expressão.
+- `GET /api/v1/analytics/quick/options` — dimensões e métricas permitidas na análise rápida.
+- `POST /api/v1/analytics/run` — execução dos templates do catálogo; o payload inclui `profile` (contagem, ausentes, mínimo, mediana, P90 e máximo por entidade) e `visuals` (waterfall, funil, histograma, Pareto, dispersão, ranking e tendência), cada visual com `guide.when_to_use`, `guide.example` e `guide.avoid`.
 
-`GET /api/v1/analytics/imported-summary`, `/deviations` e `POST /api/v1/analytics/run` permanecem com os contratos já descritos. Todas as rotas acima exigem `workspace_id` autorizado e declaram moeda, período, origem, cobertura, `unavailable_components` e `warnings`. Nenhuma aceita SQL arbitrário nem altera a conta externa.
+`GET /api/v1/analytics/imported-summary` e `/deviations` permanecem com os contratos já descritos. Todas as rotas acima exigem `workspace_id` autorizado e declaram moeda, período, origem, cobertura, `unavailable_components` e `warnings`. Nenhuma aceita SQL arbitrário nem altera a conta externa.
 
 ---
 

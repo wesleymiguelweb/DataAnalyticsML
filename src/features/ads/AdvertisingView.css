@@ -1,0 +1,313 @@
+.ads-view {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ads-hero {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.ads-hero__title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ads-hero__title h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 740;
+  color: var(--ds-text-strong, #111827);
+  letter-spacing: -0.025em;
+}
+.ads-ml-pill {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: #fef08a;
+  color: #854d0e;
+  font-size: 10px;
+  font-weight: 800;
+  border: 1px solid #fde047;
+}
+.ads-hero p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--ds-text-muted, #6b7280);
+}
+.ads-hero__controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ads-date-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--ds-line, #e5e7eb);
+  border-radius: 9px;
+  background: #ffffff;
+}
+.ads-date-range input {
+  border: 0;
+  outline: 0;
+  font-size: 11px;
+  color: var(--ds-text, #374151);
+  background: transparent;
+}
+
+/* 4-Column Cargoos Publicidade Bento Grid */
+.ads-bento {
+  display: grid;
+  grid-template-columns: 0.95fr 1.15fr 1.1fr 1.1fr;
+  gap: 12px;
+  align-items: stretch;
+}
+.ads-bento__stack {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  gap: 12px;
+}
+.ads-card {
+  background: var(--ds-surface, #ffffff);
+  border: 1px solid var(--ds-line, #e5e7eb);
+  border-radius: 14px;
+  padding: 16px 18px;
+  box-shadow: var(--ds-shadow-1);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.ads-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ads-card__head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ds-text-strong, #111827);
+}
+.ads-card__head > span {
+  color: var(--ds-text-faint, #9ca3af);
+  display: inline-flex;
+}
+
+.ads-metric-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ads-metric-row strong {
+  font-size: 24px;
+  font-weight: 760;
+  color: var(--ds-text-strong, #111827);
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+}
+.ads-metric-row small {
+  font-size: 11px;
+  color: var(--ds-text-muted, #6b7280);
+}
+
+/* Segmented progress bar in Campanhas ativas */
+.ads-seg-bar {
+  display: flex;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #f1f3f5;
+  gap: 2px;
+}
+.ads-seg-bar span {
+  height: 100%;
+  border-radius: 999px;
+}
+.ads-seg-legend {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 10px;
+  color: var(--ds-text-muted, #6b7280);
+}
+.ads-seg-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.ads-seg-legend i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.ads-mini-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+.ads-mini-table th {
+  color: var(--ds-text-faint, #9ca3af);
+  font-size: 10px;
+  font-weight: 600;
+  text-align: right;
+  padding: 5px 4px;
+  border-bottom: 1px solid var(--ds-line-subtle, #f1f3f5);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.ads-mini-table th:first-child { text-align: left; }
+.ads-mini-table td {
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--ds-line-subtle, #f1f3f5);
+  color: var(--ds-text, #374151);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ads-mini-table td:first-child {
+  text-align: left;
+  font-weight: 600;
+}
+.ads-mini-table tr:last-child td { border-bottom: 0; }
+
+/* Conversion Funnel graphic */
+.ads-funnel-svg {
+  width: 100%;
+  height: 112px;
+  display: block;
+}
+.ads-funnel-stages {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  text-align: center;
+}
+.ads-funnel-stages div span {
+  display: block;
+  font-size: 10px;
+  color: var(--ds-text-muted, #6b7280);
+}
+.ads-funnel-stages div strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 720;
+  color: var(--ds-text-strong, #111827);
+  font-variant-numeric: tabular-nums;
+}
+.ads-funnel-rates {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ds-line-subtle, #f1f3f5);
+  font-size: 11px;
+}
+.ads-funnel-rates div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--ds-text-muted, #6b7280);
+}
+.ads-funnel-rates strong {
+  color: var(--ds-text-strong, #111827);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Campanhas table card */
+.ads-campaigns-card {
+  background: var(--ds-surface, #ffffff);
+  border: 1px solid var(--ds-line, #e5e7eb);
+  border-radius: 14px;
+  padding: 18px;
+  box-shadow: var(--ds-shadow-1);
+}
+.ads-campaigns-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.ads-campaigns-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ads-campaigns-title h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ds-text-strong, #111827);
+}
+.ads-campaigns-count {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--ds-surface-subtle, #f4f5f7);
+  color: var(--ds-text-muted, #6b7280);
+  font-size: 11px;
+  font-weight: 700;
+}
+.ads-campaigns-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ads-search-input {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 11px;
+  border: 1px solid var(--ds-line, #e5e7eb);
+  border-radius: 9px;
+  background: #ffffff;
+  color: var(--ds-text-muted, #6b7280);
+}
+.ads-search-input input {
+  border: 0;
+  outline: 0;
+  width: 190px;
+  font-size: 12px;
+  color: var(--ds-text-strong, #111827);
+  background: transparent;
+}
+
+.ads-details-toggle {
+  background: var(--ds-surface, #ffffff);
+  border: 1px solid var(--ds-line, #e5e7eb);
+  border-radius: 14px;
+  padding: 14px 18px;
+}
+.ads-details-toggle summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ds-text-strong, #111827);
+}
+
+@media (max-width: 1180px) {
+  .ads-bento {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 720px) {
+  .ads-bento {
+    grid-template-columns: 1fr;
+  }
+}

@@ -539,6 +539,13 @@ export const financialOverviewSchema = z.object({
   })),
   unavailable_components: z.array(z.string()),
   warnings: z.array(z.string()),
+  simple: z.object({
+    gross_revenue: decimalString.nullable(),
+    margin_before_ads: decimalString.nullable(),
+    margin_after_ads: decimalString.nullable(),
+    margin_before_ads_missing: z.array(z.string()),
+    margin_after_ads_missing: z.array(z.string()),
+  }).optional(),
 });
 
 export type FinancialOverviewResponse = z.infer<typeof financialOverviewSchema>;
