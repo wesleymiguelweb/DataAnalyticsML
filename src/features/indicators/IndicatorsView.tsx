@@ -12,9 +12,10 @@ import type {
 } from '../../../frontend/contracts/analytics'
 import { decimalSign, formatDecimal, formatInteger, formatMoney, formatPercent } from '../../lib/format'
 import { Callout, DataStateBadge, SectionHeading, Skeleton, SourceNote } from '../../design-system/primitives'
+import { ForecastPanel } from './ForecastPanel'
 import './Indicators.css'
 
-type Tab = 'weeks' | 'campaigns' | 'goals' | 'store' | 'ads'
+type Tab = 'weeks' | 'campaigns' | 'goals' | 'store' | 'ads' | 'forecast'
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'weeks', label: 'Semanas' },
@@ -22,6 +23,7 @@ const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'goals', label: 'Metas e referências' },
   { id: 'store', label: 'Loja inteira' },
   { id: 'ads', label: 'Anúncios' },
+  { id: 'forecast', label: 'Previsão' },
 ]
 
 function showValue(value: string | number | null, unit: IndicatorWeekValue['unit'], currency: string): string {
@@ -457,6 +459,17 @@ export function IndicatorsView() {
           </section>
           </div>
         </>
+      )}
+
+      {tab === 'forecast' && (
+        <section className="ind-panel" role="tabpanel">
+          <h3>Previsão</h3>
+          <p>
+            Série diária observada e projeção com validação walk-forward. O histórico
+            manda: sem dias suficientes, a tela mostra o motivo em vez de inventar números.
+          </p>
+          <ForecastPanel />
+        </section>
       )}
 
       {selectedAd && (() => {

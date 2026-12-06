@@ -20,6 +20,7 @@ from backend.app.analytics.analysis_engine import (
 )
 from backend.app.analytics.planning_context import load_planning
 from backend.app.analytics.deviation_analysis import build_deviation_report
+from backend.app.analytics.forecast import ForecastError, build_forecast
 from backend.app.analytics.imported_facts import summarize_imported_facts
 from backend.app.company.profile import CompanyProfile
 from backend.app.core.masking import mask_payload
@@ -716,6 +717,60 @@ def get_campaign_tree(
     ))
 
 
+@router.get("/forecast")
+def get_forecast(
+    request: Request,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    metric: Literal["units_sold", "net_revenue", "ads_spend"] = "units_sold",
+    grain: Literal["account", "sku"] = "account",
+    sku: str | None = None,
+    horizon: int = 7,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    ads_grain: Literal["aggregate_profile", "campaign", "ad_group", "ad"] | None = None,
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Série diária e previsão com validação walk-forward, cobertura e motivo."""
+
+    authorize_workspace(request, workspace_id, principal)
+    store = getattr(request.app.state, "local_store", None)
+    if store is None:
+        raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    try:
+        result = build_forecast(
+            store,
+            workspace_id=workspace_id,
+            profile_id=profile_id,
+            metric=metric,
+            grain=grain,
+            sku=sku,
+            horizon=horizon,
+            date_from=date_from,
+            date_to=date_to,
+            ads_grain=ads_grain,
+        )
+    except ForecastError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+    analysis_id = f"forecast-{result['fingerprint'][:16]}"
+    result["analysis_id"] = analysis_id
+    result["analysis_type"] = "predictive"
+    result["template_id"] = (
+        "ads_budget_pacing_forecast" if metric == "ads_spend" else "sku_demand_forecast"
+    )
+    result["workspace_id"] = workspace_id
+    result["query_fingerprint"] = result["fingerprint"]
+    store.save_analysis_run(analysis_id, result)
+    if result["status"] == "ok":
+        publish("analysis.run.finished", {
+            "analysis_id": analysis_id,
+            "analysis_type": "predictive",
+            "template_id": result["template_id"],
+        })
+    return _with_mask(request, result)
+
+
 @router.get("/templates")
 def list_templates() -> dict:
     return {"items": available_templates()}
@@ -735,6 +790,43 @@ def execute_analysis(request: Request, payload: AnalysisRunRequest) -> dict:
         }.items()
         if value is not None
     }
+    forecast_result = None
+    if payload.template_id in {"sku_demand_forecast", "ads_budget_pacing_forecast"}:
+        store = getattr(request.app.state, "local_store", None)
+        if store is not None:
+            if payload.template_id == "sku_demand_forecast" and not payload.sku:
+                forecast_result = {
+                    "status": "insufficient_history",
+                    "reason": "Informe o SKU para prever a demanda.",
+                }
+            else:
+                try:
+                    forecast_result = build_forecast(
+                        store,
+                        workspace_id=payload.workspace_id,
+                        profile_id=payload.profile_id or "loja_oficial",
+                        metric=(
+                            "units_sold"
+                            if payload.template_id == "sku_demand_forecast"
+                            else "ads_spend"
+                        ),
+                        grain=(
+                            "sku"
+                            if payload.template_id == "sku_demand_forecast"
+                            else "account"
+                        ),
+                        sku=payload.sku,
+                        horizon=(
+                            28
+                            if payload.template_id == "sku_demand_forecast"
+                            else 7
+                        ),
+                    )
+                except ForecastError as error:
+                    forecast_result = {
+                        "status": "insufficient_history",
+                        "reason": str(error),
+                    }
     try:
         run = run_analysis(
             repository.get_all(workspace_id=payload.workspace_id),
@@ -747,6 +839,7 @@ def execute_analysis(request: Request, payload: AnalysisRunRequest) -> dict:
                 getattr(request.app.state, "local_store", None),
                 workspace_id=payload.workspace_id,
             ),
+            forecast_result=forecast_result,
         )
     except UnknownTemplateError as error:
         raise HTTPException(

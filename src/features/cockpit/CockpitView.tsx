@@ -646,6 +646,24 @@ export function CockpitView({ onNavigate }: Props) {
           <p className="cockpit-footnote">
             Sem visitas/sessões na origem, a etapa de visita não existe e não é estimada.
           </p>
+          {(data.funnel.rate_intervals.ctr || data.funnel.rate_intervals.conversion) && (
+            <p className="cockpit-footnote">
+              {data.funnel.rate_intervals.ctr && (
+                <>
+                  CTR {pct(data.funnel.paid.ctr_percent)} · IC 95%{' '}
+                  {pct(data.funnel.rate_intervals.ctr.low_percent)} a {pct(data.funnel.rate_intervals.ctr.high_percent)}
+                </>
+              )}
+              {data.funnel.rate_intervals.ctr && data.funnel.rate_intervals.conversion && ' · '}
+              {data.funnel.rate_intervals.conversion && (
+                <>
+                  Conversão {pct(data.funnel.paid.conversion_percent)} · IC 95%{' '}
+                  {pct(data.funnel.rate_intervals.conversion.low_percent)} a {pct(data.funnel.rate_intervals.conversion.high_percent)}
+                </>
+              )}
+              . Intervalo descritivo; não prova causalidade.
+            </p>
+          )}
         </article>
 
         <article className="cockpit-panel">

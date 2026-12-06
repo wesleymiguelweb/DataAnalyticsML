@@ -6,8 +6,9 @@ import csv
 import hashlib
 import io
 import re
+import unicodedata
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -85,6 +86,11 @@ class ParsedFile:
     selected_sheet: str | None
     selected_table: str | None
     warnings: list[str]
+    header_row_number: int = 1
+    period_from: date | None = None
+    period_to: date | None = None
+    period_source: str | None = None
+    source_rows: list[int] = field(default_factory=list)
 
     def bronze_result(self) -> BronzeExtractionResult:
         sheet_or_table = self.selected_table or self.selected_sheet or "default"
@@ -95,7 +101,11 @@ class ParsedFile:
             headers=self.headers,
             records=[
                 RawRecord(
-                    row_number=index + 2,
+                    row_number=(
+                        self.source_rows[index]
+                        if index < len(self.source_rows)
+                        else index + self.header_row_number + 1
+                    ),
                     data={key: "" if value is None else str(value) for key, value in row.items()},
                     sheet_or_page=sheet_or_table,
                     file_hash=self.file_hash,
@@ -123,7 +133,188 @@ def _validate_table(headers: list[str], rows: list[dict[str, Any]]) -> None:
         raise ImportFileError(f"O arquivo excede o limite de {MAX_COLUMNS} colunas.")
 
 
-def _csv_table(content: bytes, file_name: str) -> tuple[list[str], list[dict[str, Any]], list[str]]:
+MONTHS: dict[str, int] = {
+    "janeiro": 1, "jan": 1, "january": 1,
+    "fevereiro": 2, "fev": 2, "february": 2, "feb": 2,
+    "marco": 3, "mar": 3, "march": 3,
+    "abril": 4, "abr": 4, "april": 4, "apr": 4,
+    "maio": 5, "mai": 5, "may": 5,
+    "junho": 6, "jun": 6, "june": 6,
+    "julho": 7, "jul": 7, "july": 7,
+    "agosto": 8, "ago": 8, "august": 8, "aug": 8,
+    "setembro": 9, "set": 9, "september": 9, "sep": 9,
+    "outubro": 10, "out": 10, "october": 10, "oct": 10,
+    "novembro": 11, "nov": 11, "november": 11,
+    "dezembro": 12, "dez": 12, "december": 12, "dec": 12,
+}
+
+
+def _header_key(value: Any) -> str:
+    text = str(value or "").strip().casefold()
+    text = "".join(
+        character
+        for character in unicodedata.normalize("NFKD", text)
+        if not unicodedata.combining(character)
+    )
+    return re.sub(r"[^a-z0-9]+", "_", text).strip("_")
+
+
+_ALIAS_KEYS = {
+    _header_key(canonical) for canonical in CANONICAL_ALIASES
+} | {
+    _header_key(alias)
+    for aliases in CANONICAL_ALIASES.values()
+    for alias in aliases
+}
+
+
+def _looks_like_number(value: Any) -> bool:
+    text = str(value or "").strip().replace(" ", "")
+    if not text or not any(character.isdigit() for character in text):
+        return False
+    return bool(re.fullmatch(r"[R$%+\-.,\d]+", text, flags=re.IGNORECASE))
+
+
+def _looks_like_date(value: Any) -> bool:
+    text = str(value or "").strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        return True
+    if re.fullmatch(r"\d{1,2}[/.]\d{1,2}[/.]\d{2,4}", text):
+        return True
+    if re.fullmatch(r"\d{4,6}", text) and 20000 <= int(text) <= 80000:
+        return True
+    return bool(re.fullmatch(r"\d{1,2}\s+(?:de\s+)?[A-Za-zÀ-ÿ]{3,9}\.?\s+(?:de\s+)?\d{4}", text))
+
+
+def detect_header_row(rows: list[list[Any]], *, max_scan: int = 40) -> int:
+    """Escolhe a linha de cabeçalho nas primeiras 40 linhas não vazias.
+
+    Relatórios do Mercado Livre costumam trazer título, período e instruções
+    antes da tabela. A escolha combina largura, proporção de rótulos textuais,
+    nomes conhecidos pelo mapeamento canônico e existência de dados abaixo.
+    Devolve ``-1`` quando nenhuma linha parece um cabeçalho; o chamador decide
+    como avisar o usuário, nunca adivinha silenciosamente.
+    """
+
+    best_index = -1
+    best_score = -1.0
+    for index, row in enumerate(rows[:max_scan]):
+        cells = [str(value).strip() for value in row if value is not None and str(value).strip()]
+        if len(cells) < 2:
+            continue
+        keys = [_header_key(cell) for cell in cells]
+        if any(not key for key in keys):
+            continue
+        if len(set(keys)) / len(keys) < 0.8:
+            continue
+        textual = sum(
+            1
+            for cell in cells
+            if not (len(cell) <= 40 and (_looks_like_number(cell) or _looks_like_date(cell)))
+        )
+        text_ratio = textual / len(cells)
+        if text_ratio < 0.6:
+            continue
+        alias_hits = sum(1 for key in keys if key in _ALIAS_KEYS)
+        score = len(cells) + alias_hits * 2.5 + text_ratio * 4
+        if index + 1 < len(rows):
+            following = [
+                value for value in rows[index + 1] if value is not None and str(value).strip()
+            ]
+            if len(following) >= max(2, len(cells) // 2):
+                score += 3
+        if score > best_score:
+            best_index = index
+            best_score = score
+    return best_index
+
+
+def _valid_date(year: int, month: int, day: int) -> date | None:
+    if not 1990 <= year <= 2100:
+        return None
+    try:
+        return date(year, month, day)
+    except ValueError:
+        return None
+
+
+def _extract_period(text: str) -> tuple[date, date] | None:
+    """Extrai o primeiro par de datas do texto, em ordem de aparição."""
+
+    if not text:
+        return None
+    normalized = "".join(
+        character
+        for character in unicodedata.normalize("NFKD", text)
+        if not unicodedata.combining(character)
+    )
+    found: list[tuple[int, date]] = []
+    pattern = re.compile(
+        r"(?P<iso>\d{4}-\d{2}-\d{2})"
+        r"|(?P<numeric>\d{1,2}[/.]\d{1,2}[/.]\d{2,4})"
+        r"|(?P<long>(?P<lday>\d{1,2})\s*(?:de\s+)?(?P<month>[A-Za-z]{3,9})\.?\s*(?:de\s+)?(?P<year>\d{4}))"
+        r"|(?P<english>(?P<emonth>[A-Za-z]{3,9})\.?\s+(?P<eday>\d{1,2}),?\s+(?P<eyear>\d{4}))",
+        flags=re.IGNORECASE,
+    )
+    for match in pattern.finditer(normalized):
+        parsed: date | None = None
+        if match.group("iso"):
+            year, month, day = (int(part) for part in match.group("iso").split("-"))
+            parsed = _valid_date(year, month, day)
+        elif match.group("numeric"):
+            first, second, raw_year = re.split(r"[/.]", match.group("numeric"))
+            year = int(raw_year) + (2000 if len(raw_year) == 2 else 0)
+            day, month = int(first), int(second)
+            if day <= 12 and month > 12:
+                day, month = month, day
+            parsed = _valid_date(year, month, day)
+        elif match.group("long"):
+            month = MONTHS.get(match.group("month").casefold())
+            if month:
+                parsed = _valid_date(int(match.group("year")), month, int(match.group("lday")))
+        elif match.group("english"):
+            month = MONTHS.get(match.group("emonth").casefold())
+            if month:
+                parsed = _valid_date(int(match.group("eyear")), month, int(match.group("eday")))
+        if parsed is not None:
+            found.append((match.start(), parsed))
+    unique: list[date] = []
+    for _, value in sorted(found):
+        if not unique or unique[-1] != value:
+            unique.append(value)
+    if len(unique) < 2:
+        return None
+    start, end = unique[0], unique[1]
+    return (start, end) if start <= end else (end, start)
+
+
+def period_from_filename(file_name: str) -> tuple[date, date] | None:
+    match = re.search(
+        r"(20\d{2})[_-]?(\d{2})[_-]?(\d{2})\D+(20\d{2})[_-]?(\d{2})[_-]?(\d{2})",
+        file_name or "",
+    )
+    if match:
+        start = _valid_date(int(match[1]), int(match[2]), int(match[3]))
+        end = _valid_date(int(match[4]), int(match[5]), int(match[6]))
+        if start and end:
+            return (start, end) if start <= end else (end, start)
+    return _extract_period(file_name)
+
+
+def period_from_text(text: str) -> tuple[date, date] | None:
+    return _extract_period(text)
+
+
+def _preamble_text(rows: list[list[Any]], header_index: int) -> str:
+    return " | ".join(
+        str(value)
+        for row in rows[: header_index + 1]
+        for value in row
+        if value is not None and str(value).strip()
+    )
+
+
+def _csv_table(content: bytes, file_name: str) -> tuple[list[str], list[dict[str, Any]], list[str], int, str, list[int]]:
     text: str | None = None
     decode_error: UnicodeDecodeError | None = None
     for encoding in ("utf-8-sig", "cp1252"):
@@ -141,29 +332,62 @@ def _csv_table(content: bytes, file_name: str) -> tuple[list[str], list[dict[str
     except csv.Error:
         delimiter = ";" if sample.count(";") > sample.count(",") else ","
     reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)
-    rows_raw = [row for row in reader if any(cell.strip() for cell in row)]
-    if not rows_raw:
+    numbered_rows = [
+        (line_number, row)
+        for line_number, row in enumerate(reader, start=1)
+        if any(cell.strip() for cell in row)
+    ]
+    if not numbered_rows:
         raise ImportFileError("O arquivo CSV está vazio.")
+    rows_raw = [row for _, row in numbered_rows]
 
-    headers = [str(value).strip() for value in rows_raw[0]]
-    if len(rows_raw) - 1 > MAX_ROWS:
+    detected = detect_header_row(rows_raw)
+    header_index = detected if detected >= 0 else 0
+    header_row_number = numbered_rows[header_index][0]
+    headers = [str(value).strip() for value in rows_raw[header_index]]
+    preamble = _preamble_text(rows_raw, header_index)
+    if len(rows_raw) - header_index - 1 > MAX_ROWS:
         raise ImportFileError(f"O arquivo excede o limite de {MAX_ROWS:,} linhas.".replace(",", "."))
     rows: list[dict[str, Any]] = []
+    source_rows: list[int] = []
     warnings: list[str] = []
-    for line_number, row in enumerate(rows_raw[1:], start=2):
+    if detected < 0:
+        warnings.append(
+            "Cabeçalho não reconhecido automaticamente; a primeira linha não vazia foi "
+            "usada. Confirme os nomes das colunas no preview."
+        )
+    elif header_index > 0:
+        warnings.append(
+            f"Cabeçalho identificado na linha {header_row_number}; {header_index} "
+            "linha(s) de título/instrução foram ignoradas."
+        )
+    for offset, row in enumerate(rows_raw[header_index + 1 :], start=header_index + 1):
+        line_number = numbered_rows[offset][0]
         if len(row) != len(headers):
             warnings.append(f"Linha {line_number}: esperadas {len(headers)} colunas, encontradas {len(row)}.")
         values = row[: len(headers)] + [""] * max(0, len(headers) - len(row))
         rows.append(dict(zip(headers, values)))
+        source_rows.append(line_number)
     _validate_table(headers, rows)
-    return headers, rows, warnings
+    return headers, rows, warnings, header_row_number, preamble, source_rows
 
 
 def _excel_table(
     content: bytes,
     sheet_name: str | None,
     table_name: str | None,
-) -> tuple[list[str], list[dict[str, Any]], list[str], dict[str, list[str]], str, str | None, list[str]]:
+) -> tuple[
+    list[str],
+    list[dict[str, Any]],
+    list[str],
+    dict[str, list[str]],
+    str,
+    str | None,
+    list[str],
+    int,
+    str,
+    list[int],
+]:
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             members = archive.infolist()
@@ -206,33 +430,68 @@ def _excel_table(
             for name in worksheet_names
         }
         selected_table = table_name
+        numbered_raw: list[tuple[int, list[Any]]] = []
         if table_name:
             if table_name not in worksheet.tables:
                 raise ImportFileError(f"A tabela estruturada '{table_name}' não existe na aba '{selected_sheet}'.")
             bounds = worksheet.tables[table_name].ref
-            values = list(worksheet[bounds])
-            rows_raw = [[cell.value for cell in row] for row in values]
+            for row in worksheet[bounds]:
+                cells = list(row)
+                values = [cell.value for cell in cells]
+                if any(value is not None and str(value).strip() for value in values):
+                    numbered_raw.append((cells[0].row, values))
         else:
-            rows_raw = [
-                list(row)
-                for row in worksheet.iter_rows(values_only=True)
-                if any(value is not None for value in row)
-            ]
-        if not rows_raw:
+            for row in worksheet.iter_rows():
+                values = [cell.value for cell in row]
+                if any(value is not None and str(value).strip() for value in values):
+                    numbered_raw.append((row[0].row, values))
+        if not numbered_raw:
             raise ImportFileError(f"A aba '{selected_sheet}' não contém dados.")
+        rows_raw = [values for _, values in numbered_raw]
 
-        headers = [str(value).strip() if value is not None else "" for value in rows_raw[0]]
-        if len(rows_raw) - 1 > MAX_ROWS:
+        detected = detect_header_row(rows_raw)
+        header_index = detected if detected >= 0 else 0
+        header_row_number = numbered_raw[header_index][0]
+        headers = [
+            str(value).strip() if value is not None else ""
+            for value in rows_raw[header_index]
+        ]
+        preamble = _preamble_text(rows_raw, header_index)
+        if table_name:
+            above = [
+                str(cell.value)
+                for row in worksheet.iter_rows(
+                    min_row=1, max_row=max(1, header_row_number - 1)
+                )
+                for cell in row
+                if cell.value is not None and str(cell.value).strip()
+            ]
+            if above:
+                preamble = " | ".join(above + ([preamble] if preamble else []))
+        if len(rows_raw) - header_index - 1 > MAX_ROWS:
             raise ImportFileError(f"O arquivo excede o limite de {MAX_ROWS:,} linhas.".replace(",", "."))
         rows: list[dict[str, Any]] = []
+        source_rows: list[int] = []
         warnings: list[str] = [
             "Fórmulas não são executadas; somente valores salvos em cache podem ser importados."
         ]
-        for line_number, row in enumerate(rows_raw[1:], start=2):
+        if detected < 0:
+            warnings.append(
+                "Cabeçalho não reconhecido automaticamente; a primeira linha não vazia foi "
+                "usada. Confirme os nomes das colunas no preview."
+            )
+        elif header_index > 0:
+            warnings.append(
+                f"Cabeçalho identificado na linha {header_row_number}; {header_index} "
+                "linha(s) de título/instrução foram ignoradas."
+            )
+        for offset, row in enumerate(rows_raw[header_index + 1 :], start=header_index + 1):
+            line_number = numbered_raw[offset][0]
             if len(row) != len(headers):
                 warnings.append(f"Linha {line_number}: quantidade de células diferente do cabeçalho.")
             values = list(row[: len(headers)]) + [None] * max(0, len(headers) - len(row))
             rows.append(dict(zip(headers, values)))
+            source_rows.append(line_number)
         _validate_table(headers, rows)
         return (
             headers,
@@ -242,6 +501,9 @@ def _excel_table(
             selected_sheet,
             selected_table,
             warnings,
+            header_row_number,
+            preamble,
+            source_rows,
         )
     finally:
         workbook.close()
@@ -262,10 +524,12 @@ def parse_file(
     extension = Path(file_name).suffix.casefold()
     file_hash = hashlib.sha256(content).hexdigest()
     warnings: list[str]
+    preamble: str
+    source_rows: list[int]
     if extension == ".csv":
         if sheet_name or table_name:
             raise ImportFileError("CSV não possui abas nem Tabelas nomeadas.")
-        headers, rows, warnings = _csv_table(content, file_name)
+        headers, rows, warnings, header_row_number, preamble, source_rows = _csv_table(content, file_name)
         worksheet_names: list[str] = []
         tables_by_sheet: dict[str, list[str]] = {}
         selected_sheet = None
@@ -279,9 +543,35 @@ def parse_file(
             selected_sheet,
             selected_table,
             warnings,
+            header_row_number,
+            preamble,
+            source_rows,
         ) = _excel_table(content, sheet_name, table_name)
     else:
         raise ImportFileError("Formato não suportado. Envie um arquivo CSV ou XLSX.")
+
+    period_from: date | None = None
+    period_to: date | None = None
+    period_source: str | None = None
+    text_period = period_from_text(preamble)
+    if text_period:
+        period_from, period_to = text_period
+        period_source = "conteúdo do arquivo"
+    else:
+        file_period = period_from_filename(Path(file_name).name)
+        if file_period:
+            period_from, period_to = file_period
+            period_source = "nome do arquivo"
+    if period_from and period_to:
+        warnings.append(
+            f"Período {period_from.isoformat()} a {period_to.isoformat()} identificado no "
+            f"{period_source}. Confirme antes de importar."
+        )
+    else:
+        warnings.append(
+            "Período não identificado no conteúdo nem no nome do arquivo; declare o "
+            "período do lote antes de importar."
+        )
 
     return ParsedFile(
         file_name=Path(file_name).name,
@@ -293,6 +583,11 @@ def parse_file(
         selected_sheet=selected_sheet,
         selected_table=selected_table,
         warnings=warnings,
+        header_row_number=header_row_number,
+        period_from=period_from,
+        period_to=period_to,
+        period_source=period_source,
+        source_rows=source_rows,
     )
 
 
@@ -426,6 +721,12 @@ def profile_file(parsed: ParsedFile) -> dict[str, Any]:
         "tables_by_sheet": parsed.tables_by_sheet,
         "selected_sheet": parsed.selected_sheet,
         "selected_table": parsed.selected_table,
+        "header_row_number": parsed.header_row_number,
+        "period": {
+            "from": parsed.period_from.isoformat() if parsed.period_from else None,
+            "to": parsed.period_to.isoformat() if parsed.period_to else None,
+            "source": parsed.period_source,
+        },
         "warnings": parsed.warnings,
         "supported_dataset": "product_ads",
         "required_fields": list(PRODUCT_ADS_REQUIRED_FIELDS),

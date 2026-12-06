@@ -24,6 +24,7 @@ from typing import Any
 
 from backend.app.analytics.ad_profitability import build_ad_profitability
 from backend.app.analytics.order_dre import CANCELLED_STATUSES, RETURNED_STATUSES
+from backend.app.analytics.statistics import wilson_interval
 
 ZERO = Decimal("0")
 HUNDRED = Decimal("100")
@@ -456,6 +457,25 @@ def build_conversion_funnel(
     ctr = _ratio(Decimal(paid_clicks), Decimal(paid_impressions)) if paid_clicks is not None and paid_impressions is not None else None
     cvr = _ratio(Decimal(paid_orders), Decimal(paid_clicks)) if paid_orders is not None and paid_clicks is not None else None
     orders_per_impression = _ratio(Decimal(paid_orders), Decimal(paid_impressions)) if paid_orders is not None and paid_impressions is not None else None
+
+    def _wilson(successes: int | None, trials: int | None) -> dict[str, str | None] | None:
+        if successes is None or trials is None or trials <= 0 or successes < 0:
+            return None
+        low, high = wilson_interval(float(successes), float(trials))
+        return {
+            "low_percent": _percent_str(Decimal(str(low * 100))),
+            "high_percent": _percent_str(Decimal(str(high * 100))),
+        }
+
+    rate_intervals = {
+        "method": "wilson_95",
+        "ctr": _wilson(paid_clicks, paid_impressions),
+        "conversion": _wilson(paid_orders, paid_clicks),
+        "note": (
+            "Intervalo descritivo de 95% para a taxa observada. Ele mostra a incerteza "
+            "amostral; não prova causalidade nem garante o resultado do próximo período."
+        ),
+    }
     cpc = _ratio(paid_spend, Decimal(paid_clicks)) if paid_spend is not None and paid_clicks else None
     acos = _ratio(paid_spend, paid_revenue) if paid_spend is not None and paid_revenue else None
     roas = _ratio(paid_revenue, paid_spend)
@@ -677,6 +697,7 @@ def build_conversion_funnel(
             "currency_coverage_complete": published["currency_coverage_complete"],
         },
         "reconciliation": reconciliation,
+        "rate_intervals": rate_intervals,
         "stages": stages,
         "decision_highlights": highlights,
         "unavailable_components": unavailable,

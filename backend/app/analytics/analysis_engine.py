@@ -264,11 +264,36 @@ def _diagnostic(rows: list[dict[str, Any]], totals: dict[str, Decimal | None]) -
     }
 
 
-def _predictive() -> dict[str, Any]:
+def _predictive(forecast_result: dict[str, Any] | None) -> dict[str, Any]:
+    if forecast_result is None:
+        return {
+            "status": "insufficient_history",
+            "forecast": None,
+            "reason": (
+                "Necessária série temporal diária com validação walk-forward antes "
+                "de prever. Use a tela Previsão para gerar a série."
+            ),
+            "history": [],
+            "backtest": [],
+            "model": None,
+        }
     return {
-        "status": "insufficient_history",
-        "forecast": None,
-        "reason": "Necessária série temporal com validação walk-forward antes de prever.",
+        "status": str(forecast_result.get("status") or "insufficient_history"),
+        "reason": forecast_result.get("reason"),
+        "metric_id": forecast_result.get("metric_id"),
+        "unit": forecast_result.get("unit"),
+        "currency_code": forecast_result.get("currency_code"),
+        "period": forecast_result.get("period"),
+        "coverage": forecast_result.get("coverage"),
+        "forecast": forecast_result.get("forecast") or [],
+        "history": forecast_result.get("history") or [],
+        "backtest": forecast_result.get("backtest") or [],
+        "model": forecast_result.get("model"),
+        "skill": forecast_result.get("skill"),
+        "beats_naive": forecast_result.get("beats_naive", False),
+        "interval_level": forecast_result.get("interval_level"),
+        "assumptions": forecast_result.get("assumptions") or [],
+        "fingerprint": forecast_result.get("fingerprint"),
     }
 
 
@@ -281,6 +306,7 @@ def run_analysis(
     filters: dict[str, Any] | None = None,
     timezone_name: str = "America/Sao_Paulo",
     planning: PlanningContext | None = None,
+    forecast_result: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     templates = template_registry()
     if template_id not in templates:
@@ -352,8 +378,17 @@ def run_analysis(
         result = _diagnostic(rows, totals)
         warnings.append("Diagnóstico: sem desenho causal, fatores são contribuições observacionais.")
     else:
-        result = _predictive()
-        warnings.append("insufficient_history: sem série temporal validada.")
+        result = _predictive(forecast_result)
+        if result["status"] != "ok":
+            warnings.append(
+                "insufficient_history: "
+                + str(result.get("reason") or "sem série temporal validada.")
+            )
+        else:
+            warnings.append(
+                "Previsão: cenário estatístico com validação walk-forward; "
+                "não é garantia de resultado futuro."
+            )
 
     if not any(item.period_start and item.period_end for item in selected):
         warnings.append("Período não declarado; valores não representam um mês conciliado.")

@@ -260,3 +260,8 @@
 .today-details__body { display:flex; flex-direction:column; gap:12px; padding-top:8px; }
 @media(max-width:1180px){.content>.kpi-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.today-actions__grid{grid-template-columns:1fr}}
 @media(max-width:760px){.content>.kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.import-context { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; margin-bottom:10px; padding:8px 10px; border:1px solid #e7ebf3; border-radius:8px; background:#fafbfe; color:#7a8597; font-size:9px; }
+.import-context__item strong { color:#4b5567; }
+.import-context__item em { color:#98a2b3; font-style:normal; }
+.import-context__item--muted { margin-left:auto; color:#a2aabd; }

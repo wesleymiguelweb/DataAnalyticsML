@@ -1,0 +1,180 @@
+.forecast-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.forecast-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.forecast-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: #7c8697;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.forecast-controls select,
+.forecast-controls input {
+  min-width: 150px;
+  padding: 7px 9px;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  background: #fff;
+  color: #334155;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.forecast-controls input::placeholder {
+  color: #a2aabd;
+}
+
+.forecast-scope {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid #e3e8f0;
+  border-radius: 999px;
+  background: #f8fafc;
+}
+
+.forecast-scope button {
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 11px;
+  background: transparent;
+  color: #64748b;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.forecast-scope button.active {
+  background: #1e293b;
+  color: #fff;
+}
+
+.forecast-scope button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.forecast-fetching {
+  padding-bottom: 7px;
+  color: #94a3b8;
+  font-size: 9px;
+}
+
+.forecast-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.forecast-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.forecast-kpis .ds-metric-card__value {
+  font-size: 16px;
+}
+
+.forecast-chart {
+  padding: 8px 10px 10px;
+  border: 1px solid #edf0f5;
+  border-radius: 10px;
+  background: #fcfdff;
+}
+
+.forecast-chart__note {
+  margin: 4px 6px 0;
+  color: #98a2b3;
+  font-size: 9px;
+  line-height: 1.55;
+}
+
+.forecast-block__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.forecast-block__head h4,
+.forecast-notes h4 {
+  margin: 0;
+  color: #334155;
+  font-size: 11px;
+}
+
+.forecast-block__head span {
+  color: #98a2b3;
+  font-size: 9px;
+  text-align: right;
+}
+
+.forecast-backtest .ind-table th,
+.forecast-backtest .ind-table td {
+  vertical-align: middle;
+}
+
+.forecast-backtest .ind-table th .ds-pill {
+  margin-left: 6px;
+}
+
+.forecast-notes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid #edf0f5;
+  border-radius: 10px;
+  background: #fafbfe;
+}
+
+.forecast-notes ul {
+  margin: 7px 0 0;
+  padding-left: 16px;
+  color: #64748b;
+  font-size: 9px;
+  line-height: 1.55;
+}
+
+.forecast-notes li + li {
+  margin-top: 5px;
+}
+
+.forecast-footnote {
+  margin: 0;
+  color: #98a2b3;
+  font-size: 9px;
+  line-height: 1.6;
+}
+
+@media (max-width: 1000px) {
+  .forecast-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .forecast-notes {
+    grid-template-columns: 1fr;
+  }
+  .forecast-controls select,
+  .forecast-controls input {
+    min-width: 132px;
+  }
+}

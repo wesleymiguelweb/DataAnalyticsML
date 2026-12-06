@@ -159,6 +159,12 @@ type ImportProfile = {
   tables_by_sheet: Record<string, string[]>
   selected_sheet: string | null
   selected_table: string | null
+  header_row_number: number
+  period: {
+    from: string | null
+    to: string | null
+    source: string | null
+  }
   warnings: string[]
   supported_dataset: string
 }
@@ -1946,6 +1952,23 @@ function ImportView() {
           <div className="step-heading"><span>2</span><div><h3>Revisar campos e amostra</h3><p>Confirme o significado das colunas; tipos inferidos são sugestões.</p></div></div>
           {!profile ? <div className="step-empty">O perfil do arquivo e a prévia aparecerão após selecioná-lo.</div> : (
             <>
+              <div className="import-context">
+                <span className="import-context__item">
+                  Cabeçalho na linha <strong>{profile.header_row_number}</strong>
+                </span>
+                <span className="import-context__item">
+                  Período:{' '}
+                  <strong>
+                    {profile.period.from && profile.period.to
+                      ? `${profile.period.from} a ${profile.period.to}`
+                      : 'não identificado'}
+                  </strong>
+                  {profile.period.source && <em> ({profile.period.source})</em>}
+                </span>
+                <span className="import-context__item import-context__item--muted">
+                  Confira antes de importar; a origem não é alterada.
+                </span>
+              </div>
               <div className="column-map">
                 {fieldOptions.map((field) => (
                   <label key={field.key}>

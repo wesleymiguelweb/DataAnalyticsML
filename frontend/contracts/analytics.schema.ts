@@ -217,6 +217,18 @@ export const conversionFunnelSchema = z.object({
     consistent: z.boolean().nullable(),
     note: z.string(),
   }),
+  rate_intervals: z.object({
+    method: z.string(),
+    ctr: z.object({
+      low_percent: decimalString.nullable(),
+      high_percent: decimalString.nullable(),
+    }).nullable(),
+    conversion: z.object({
+      low_percent: decimalString.nullable(),
+      high_percent: decimalString.nullable(),
+    }).nullable(),
+    note: z.string(),
+  }),
   stages: z.array(z.object({
     key: z.string(),
     label: z.string(),
@@ -913,3 +925,91 @@ export const indicatorReviewSchema = z.object({
 });
 
 export type IndicatorReviewResponse = z.infer<typeof indicatorReviewSchema>;
+
+const forecastHistoryPointSchema = z.object({
+  date: z.string(),
+  value: decimalString,
+  observed: z.boolean(),
+});
+
+const forecastPointSchema = z.object({
+  date: z.string(),
+  value: decimalString,
+  lower: decimalString,
+  upper: decimalString,
+});
+
+const forecastBacktestSchema = z.object({
+  model: z.string(),
+  label: z.string(),
+  mae: decimalString.nullable(),
+  rmse: decimalString.nullable(),
+  mape_percent: decimalString.nullable(),
+  skill: decimalString.nullable(),
+  n_test: z.number().int().nonnegative().nullable(),
+});
+
+export const forecastSchema = z.object({
+  status: z.enum(['ok', 'insufficient_history']),
+  reason: z.string().nullable(),
+  metric_id: z.enum(['units_sold', 'net_revenue', 'ads_spend']),
+  label: z.string(),
+  unit: z.enum(['count', 'currency']),
+  currency_code: z.string().length(3).nullable(),
+  grain: z.literal('day'),
+  ads_grain: z.string().nullable(),
+  scope: z.object({
+    workspace_id: z.string(),
+    profile_id: z.string(),
+    sku: z.string().nullable(),
+  }),
+  period: z.object({
+    from: z.string().nullable(),
+    to: z.string().nullable(),
+  }).nullable(),
+  data_as_of: z.string().nullable(),
+  last_observation_date: z.string().nullable(),
+  calculated_at: z.string(),
+  coverage: z.object({
+    observed_days: z.number().int().nonnegative(),
+    calendar_days: z.number().int().nonnegative(),
+    density: decimalString.nullable(),
+    missing_days: z.number().int().nonnegative(),
+    incomplete_rows: z.number().int().nonnegative(),
+    excluded_rows: z.number().int().nonnegative().optional(),
+    is_complete: z.boolean(),
+  }),
+  history: z.array(forecastHistoryPointSchema),
+  forecast: z.array(forecastPointSchema),
+  model: z.object({
+    id: z.string(),
+    label: z.string(),
+    mae: decimalString.nullable(),
+    mape_percent: decimalString.nullable(),
+    skill: decimalString.nullable(),
+    beats_naive: z.boolean(),
+    n_obs: z.number().int().nonnegative(),
+    min_train: z.number().int().nonnegative(),
+    horizon: z.number().int().nonnegative(),
+  }).nullable(),
+  backtest: z.array(forecastBacktestSchema),
+  skill: decimalString.nullable(),
+  beats_naive: z.boolean(),
+  interval_level: z.number().nullable(),
+  assumptions: z.array(z.string()),
+  warnings: z.array(z.string()),
+  fingerprint: z.string().min(1),
+  methodology: z.object({
+    method: z.string(),
+    min_points: z.number().int().nonnegative().optional(),
+    min_density: z.number().optional(),
+    source: z.string().optional(),
+  }),
+  analysis_id: z.string().min(1),
+  analysis_type: z.literal('predictive'),
+  template_id: z.string(),
+  query_fingerprint: z.string(),
+  workspace_id: z.string(),
+});
+
+export type ForecastResponse = z.infer<typeof forecastSchema>;
