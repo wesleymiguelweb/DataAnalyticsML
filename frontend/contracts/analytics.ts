@@ -104,6 +104,12 @@ export interface ConversionFunnelPayload {
     consistent: boolean | null;
     note: string;
   };
+  rate_intervals: {
+    method: string;
+    ctr: { low_percent: DecimalString | null; high_percent: DecimalString | null } | null;
+    conversion: { low_percent: DecimalString | null; high_percent: DecimalString | null } | null;
+    note: string;
+  };
   stages: Array<{
     key: string;
     label: string;
@@ -933,4 +939,93 @@ export interface AdminOverviewPayload {
   operational_flow: AdminOperationalFlow;
   data_readiness: AdminReadinessItem[];
   warnings: string[];
+}
+
+export type ForecastMetric = 'units_sold' | 'net_revenue' | 'ads_spend';
+
+export interface ForecastHistoryPoint {
+  date: string;
+  value: DecimalString;
+  observed: boolean;
+}
+
+export interface ForecastPoint {
+  date: string;
+  value: DecimalString;
+  lower: DecimalString;
+  upper: DecimalString;
+}
+
+export interface ForecastBacktestRow {
+  model: string;
+  label: string;
+  mae: DecimalString | null;
+  rmse: DecimalString | null;
+  mape_percent: DecimalString | null;
+  skill: DecimalString | null;
+  n_test: number | null;
+}
+
+export interface ForecastCoverage {
+  observed_days: number;
+  calendar_days: number;
+  density: DecimalString | null;
+  missing_days: number;
+  incomplete_rows: number;
+  excluded_rows?: number;
+  is_complete: boolean;
+}
+
+export interface ForecastModel {
+  id: string;
+  label: string;
+  mae: DecimalString | null;
+  mape_percent: DecimalString | null;
+  skill: DecimalString | null;
+  beats_naive: boolean;
+  n_obs: number;
+  min_train: number;
+  horizon: number;
+}
+
+export interface ForecastPayload {
+  status: 'ok' | 'insufficient_history';
+  reason: string | null;
+  metric_id: ForecastMetric;
+  label: string;
+  unit: 'count' | 'currency';
+  currency_code: string | null;
+  grain: 'day';
+  ads_grain: string | null;
+  scope: {
+    workspace_id: string;
+    profile_id: string;
+    sku: string | null;
+  };
+  period: { from: string | null; to: string | null } | null;
+  data_as_of: string | null;
+  last_observation_date: string | null;
+  calculated_at: string;
+  coverage: ForecastCoverage;
+  history: ForecastHistoryPoint[];
+  forecast: ForecastPoint[];
+  model: ForecastModel | null;
+  backtest: ForecastBacktestRow[];
+  skill: DecimalString | null;
+  beats_naive: boolean;
+  interval_level: number | null;
+  assumptions: string[];
+  warnings: string[];
+  fingerprint: string;
+  methodology: {
+    method: string;
+    min_points?: number;
+    min_density?: number;
+    source?: string;
+  };
+  analysis_id: string;
+  analysis_type: 'predictive';
+  template_id: string;
+  query_fingerprint: string;
+  workspace_id: string;
 }
