@@ -169,6 +169,7 @@ def test_api_templates_run_and_get(monkeypatch: pytest.MonkeyPatch) -> None:
     templates = client.get("/api/v1/analytics/templates")
     assert templates.status_code == 200
     assert len(templates.json()["items"]) >= 9
+    assert len(templates.json()["routine_questions"]) == 5
 
     response = client.post(
         "/api/v1/analytics/run",
@@ -178,6 +179,8 @@ def test_api_templates_run_and_get(monkeypatch: pytest.MonkeyPatch) -> None:
     payload = response.json()
     assert payload["coverage"]["records_analyzed"] == 1
     assert payload["rows"][0]["entity_id"] == "SKU-1"
+    assert payload["visuals"][0]["visual_id"] == "profit_bridge"
+    assert payload["profile"]["entity_count"] == 1
 
     saved = client.get(f"/api/v1/analytics/runs/{payload['analysis_id']}")
     assert saved.status_code == 200

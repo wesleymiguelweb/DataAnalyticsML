@@ -39,7 +39,7 @@ class AdsAnalyticsAggregate:
     clicks: int
     spend: Decimal
     total_attributed_revenue: Decimal
-    total_attributed_orders: int
+    total_attributed_orders: int | None
     ctr_percent: Decimal | None
     cpc_amount: Decimal | None
     acos_percent: Decimal | None
@@ -112,7 +112,15 @@ class AnalyticsQueryEngine:
             tot_clicks = sum(r.clicks for r in records)
             tot_spend = sum(r.spend for r in records)
             tot_revenue = sum(r.total_attributed_revenue for r in records)
-            tot_orders = sum(r.total_attributed_units for r in records)
+            if any(r.total_attributed_units is None for r in records):
+                # Sem unidades em todas as linhas, o agregado é indisponível.
+                tot_orders = None
+            else:
+                tot_orders = sum(
+                    r.total_attributed_units
+                    for r in records
+                    if r.total_attributed_units is not None
+                )
 
             metrics = calculate_ads_metrics(
                 spend_amount=tot_spend,

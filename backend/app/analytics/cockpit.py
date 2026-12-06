@@ -12,7 +12,6 @@ publicadas completas) na mesma moeda e período.
 
 from __future__ import annotations
 
-import json
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
@@ -98,6 +97,28 @@ def _bucket_range(key: str, granularity: str) -> tuple[str, str]:
     return start.isoformat(), (start + timedelta(days=6)).isoformat()
 
 
+def _iso_day(value: Any) -> str | None:
+    """Normaliza uma data de payload (date ou ISO) sem inventar valor."""
+    if isinstance(value, date):
+        return value.isoformat()
+    text = str(value or "").strip()[:10]
+    if not text:
+        return None
+    try:
+        date.fromisoformat(text)
+    except ValueError:
+        return None
+    return text
+
+
+def _declared_period(payload: dict[str, Any]) -> tuple[str | None, str | None]:
+    start = _iso_day(payload.get("period_start"))
+    end = _iso_day(payload.get("period_end"))
+    if start is None or end is None or start > end:
+        return None, None
+    return start, end
+
+
 def _new_bucket() -> dict[str, Any]:
     return {
         "impressions": 0,
@@ -138,26 +159,22 @@ def _accumulate_ads(bucket: dict[str, Any], payload: dict[str, Any]) -> None:
     if revenue is not None:
         bucket["attributed_revenue"] += revenue
         bucket["has_attributed_revenue"] = True
-    orders = _int(
-        payload.get("total_attributed_units")
-        if payload.get("total_attributed_units") is not None
-        else payload.get("attributed_orders")
-    )
+    # Preferência pela contagem de vendas/pedidos quando a fonte a declara;
+    # unidades são um conceito diferente e não substituem pedidos.
+    orders = _int(payload.get("attributed_orders"))
+    if orders is None:
+        orders = _int(payload.get("total_attributed_units"))
     if orders is not None:
         bucket["attributed_orders"] += orders
         bucket["has_orders"] = True
-    direct = _int(
-        payload.get("direct_attributed_units")
-        if payload.get("direct_attributed_units") is not None
-        else payload.get("direct_attributed_orders")
-    )
+    direct = _int(payload.get("direct_attributed_orders"))
+    if direct is None:
+        direct = _int(payload.get("direct_attributed_units"))
     if direct is not None:
         bucket["direct_orders"] += direct
-    indirect = _int(
-        payload.get("indirect_attributed_units")
-        if payload.get("indirect_attributed_units") is not None
-        else payload.get("indirect_attributed_orders")
-    )
+    indirect = _int(payload.get("indirect_attributed_orders"))
+    if indirect is None:
+        indirect = _int(payload.get("indirect_attributed_units"))
     if indirect is not None:
         bucket["indirect_orders"] += indirect
     currency = str(payload.get("currency") or payload.get("currency_code") or "").strip()
@@ -363,11 +380,44 @@ def build_cockpit(
     if granularity not in ("week", "month"):
         granularity = "week"
 
-    buckets: dict[str, dict[str, Any]] = {}
+    warnings: list[str] = []
+    period_facts = 0
+    period_facts_included = 0
+    period_facts_excluded = 0
+    ads_for_series: list[dict[str, Any]] = []
     for fact in ad_facts:
         payload = _payload(fact)
+        period_start, period_end = _declared_period(payload)
+        if period_start is None or period_end is None or period_start == period_end:
+            ads_for_series.append(fact)
+            continue
+        period_facts += 1
+        # Um total de período só entra na série quando o bucket mensal contém
+        # o intervalo inteiro. Ele nunca é rateado entre dias ou semanas.
+        if granularity == "month" and period_start[:7] == period_end[:7]:
+            ads_for_series.append(fact)
+            period_facts_included += 1
+        else:
+            period_facts_excluded += 1
+
+    if period_facts_included:
+        warnings.append(
+            "A fonte entrega totais por período; a série mensal preserva o intervalo "
+            "declarado e não distribui o total em dias ou semanas."
+        )
+    if period_facts_excluded:
+        warnings.append(
+            f"{period_facts_excluded} fato(s) de Ads agregado(s) por período não entram "
+            f"na granularidade {granularity}; consulte em granularidade mensal."
+        )
+
+    buckets: dict[str, dict[str, Any]] = {}
+    for fact in ads_for_series:
+        payload = _payload(fact)
+        period_start, _ = _declared_period(payload)
         key = _bucket_key(
-            str(payload.get("date") or fact.get("fact_date") or ""), granularity
+            str(period_start or payload.get("date") or fact.get("fact_date") or ""),
+            granularity,
         )
         if not key:
             continue
@@ -440,7 +490,7 @@ def build_cockpit(
     }
 
     funnel = _build_funnel(
-        ad_facts,
+        ads_for_series,
         order_facts,
         workspace_id=workspace_id,
         profile_id=profile_id,
@@ -449,7 +499,7 @@ def build_cockpit(
         ads_source=ads_source,
     )
     tree = _build_tree(
-        ad_facts,
+        ads_for_series,
         order_facts,
         workspace_id=workspace_id,
         profile_id=profile_id,
@@ -481,10 +531,18 @@ def build_cockpit(
         for item in group["ads"]
     ]
     if ads:
-        def _top(field: str, reverse: bool) -> dict[str, Any] | None:
+        def _top(
+            field: str, reverse: bool, *, min_spend: Decimal | None = None
+        ) -> dict[str, Any] | None:
             candidates = [
                 item for item in ads if _dec(item.get(field)) is not None
             ]
+            if min_spend is not None:
+                candidates = [
+                    item
+                    for item in candidates
+                    if (_dec(item.get("spend")) or ZERO) >= min_spend
+                ]
             if not candidates:
                 return None
             return sorted(
@@ -493,27 +551,36 @@ def build_cockpit(
                 reverse=reverse,
             )[0]
 
+        # Evita destacar ROAS/ACOS de anúncios com gasto irrisório, que não
+        # sustentam decisão de verba.
+        currency_code = next((row["currency"] for row in series if row["currency"]), None)
+
+        def _money_label(value: Decimal | None) -> str:
+            text = _money(value)
+            return f"{currency_code} {text}" if currency_code else text
+
+        spend_floor = max(Decimal("10.00"), (total_spend or ZERO) * Decimal("0.01"))
         top_revenue = _top("attributed_revenue", True)
         if top_revenue:
             highlights.append(
                 {
                     "severity": "info",
                     "title": "Maior receita via Ads",
-                    "observation": f"{top_revenue['listing_title'] or top_revenue['ad_id']}: {_money(_dec(top_revenue['attributed_revenue']))}.",
+                    "observation": f"{top_revenue['listing_title'] or top_revenue['ad_id']}: {_money_label(_dec(top_revenue['attributed_revenue']))}.",
                     "decision_support": "Prioridade de estoque e criativo; não escalar se a margem pós-Ads for negativa.",
                 }
             )
-        best_roas = _top("roas", True)
+        best_roas = _top("roas", True, min_spend=spend_floor)
         if best_roas:
             highlights.append(
                 {
                     "severity": "info",
                     "title": "Melhor ROAS",
-                    "observation": f"{best_roas['listing_title'] or best_roas['ad_id']}: {best_roas['roas']}x.",
+                    "observation": f"{best_roas['listing_title'] or best_roas['ad_id']}: {best_roas['roas']}x (gasto ≥ {_money_label(spend_floor)}).",
                     "decision_support": "Candidato a escalar verba, desde que ACOS < break-even.",
                 }
             )
-        worst_acos = _top("acos_percent", True)
+        worst_acos = _top("acos_percent", True, min_spend=spend_floor)
         if worst_acos:
             highlights.append(
                 {
@@ -722,8 +789,15 @@ def build_cockpit(
         "highlights": highlights,
         "funnel": funnel,
         "campaign_tree": tree,
+        "ads_observation": {
+            "period_facts_declared": period_facts,
+            "period_facts_included": period_facts_included,
+            "period_facts_excluded": period_facts_excluded,
+            "daily_facts": len(ads_for_series) - period_facts_included,
+        },
         "unavailable_components": sorted(set(unavailable)),
-        "warnings": [
+        "warnings": warnings
+        + [
             "A receita orgânica é um residual (receita total − receita atribuída), não uma classificação de canal.",
             "TACOS usa receita total do perfil e do mesmo período/moeda; sem ela fica indisponível.",
             "Δ compara períodos adjacentes; sem causalidade ou incrementality.",

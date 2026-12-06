@@ -970,6 +970,59 @@
   font-size: 9px;
 }
 
+.sku-hero__title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sku-bento {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr 1fr;
+  gap: 12px;
+}
+.sku-bento__quad {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.sku-bento-card {
+  background: var(--ds-surface, #ffffff);
+  border: 1px solid var(--ds-line, #e5e7eb);
+  border-radius: 14px;
+  padding: 15px 17px;
+  box-shadow: var(--ds-shadow-1);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sku-bento-card > span {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ds-text-muted, #6b7280);
+}
+.sku-bento-card > strong {
+  font-size: 22px;
+  font-weight: 740;
+  color: var(--ds-text-strong, #111827);
+  font-variant-numeric: tabular-nums;
+}
+.sku-bento-card > small {
+  font-size: 11px;
+  color: var(--ds-text-faint, #9ca3af);
+}
+.sku-bento-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+}
+@media (max-width: 1100px) {
+  .sku-bento { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .sku-bento__quad { grid-template-columns: 1fr; }
+}
+
 @keyframes sku-fade {
   from { opacity: 0; }
   to { opacity: 1; }

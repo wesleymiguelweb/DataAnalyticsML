@@ -234,10 +234,13 @@ function QualityPanel({ data }: { data: SkuPortfolioResponse }) {
 export function SkuPortfolioView({
   openCreate,
   onOpenAnalysis,
+  onNavigate,
 }: {
   openCreate: () => void
   onOpenAnalysis: (analysisId: string) => void
+  onNavigate?: (view: string) => void
 }) {
+  const [skuTab, setSkuTab] = useState<'overview' | 'supplier'>('overview')
   const [searchInput, setSearchInput] = useState('')
   const deferredSearch = useDeferredValue(searchInput)
   const [signal, setSignal] = useState<'all' | SkuSignal>('all')
@@ -349,15 +352,20 @@ export function SkuPortfolioView({
     <div className="content sku-view">
       <section className="sku-hero">
         <div className="sku-hero__copy">
-          <span className="ds-eyebrow">Portfólio operacional</span>
-          <h2>Central de SKUs</h2>
+          <div className="sku-hero__title">
+            <h2>Produtos</h2>
+            <span className="ads-ml-pill" title="Mercado Livre">ML</span>
+          </div>
           <p>
-            Compare a economia de cada SKU, veja onde a mídia cabe na contribuição e onde o
-            problema começa antes de Ads. Toda leitura abaixo vem da API e carrega período,
-            origem e cobertura declarados.
+            Quanto cada produto deixa de lucro e como a mídia cabe na margem, SKU por SKU.
           </p>
         </div>
         <div className="sku-hero__actions">
+          {onNavigate && (
+            <button type="button" className="secondary-button" onClick={() => onNavigate('import')}>
+              Importar custo
+            </button>
+          )}
           <button
             type="button"
             className="secondary-button"
@@ -371,6 +379,40 @@ export function SkuPortfolioView({
           </button>
         </div>
       </section>
+
+      <div className="plan-tabs" role="tablist" aria-label="Abas de produtos">
+        <button
+          type="button"
+          className={skuTab === 'overview' ? 'is-active' : ''}
+          onClick={() => setSkuTab('overview')}
+        >
+          Visão geral
+        </button>
+        <button
+          type="button"
+          className={skuTab === 'supplier' ? 'is-active' : ''}
+          onClick={() => setSkuTab('supplier')}
+        >
+          Custo por fornecedor <span className="cg-badge cg-badge--lime" style={{ marginLeft: 4 }}>PRO</span>
+        </button>
+      </div>
+
+      {skuTab === 'supplier' && (
+        <section className="sku-panel">
+          <SectionHeading
+            eyebrow="Custos e fornecedores"
+            title="Cobertura de CMV por SKU"
+            description="Complete o custo unitário (COGS) em Custos gerais ou importe uma planilha de custos por SKU para liberar margem real completa."
+            actions={
+              onNavigate && (
+                <button type="button" className="primary-button" onClick={() => onNavigate('planning')}>
+                  Ir para Custos gerais →
+                </button>
+              )
+            }
+          />
+        </section>
+      )}
 
       {portfolio.isLoading && (
         <section className="sku-panel" aria-busy="true">
@@ -424,6 +466,66 @@ export function SkuPortfolioView({
           </section>
 
           <QualityPanel data={data} />
+
+          {/* Cargoos 6-Card Bento Summary */}
+          <section className="sku-bento" aria-label="Resumo visual do portfólio">
+            <div className="sku-bento__quad">
+              <article className="sku-bento-card">
+                <span>SKUs cadastrados</span>
+                <strong>{formatInteger(data.totals.sku_count)}</strong>
+                <small>{formatInteger(data.filtered_totals.sku_count)} no filtro atual</small>
+              </article>
+              <article className="sku-bento-card">
+                <span>Anúncios e unidades</span>
+                <strong>{formatInteger(data.abc.units.A.units + data.abc.units.B.units + data.abc.units.C.units + data.abc.units.outside.units)}</strong>
+                <small>{formatInteger(data.filtered_totals.ad_count)} anúncios no recorte</small>
+              </article>
+              <article className="sku-bento-card">
+                <span>Sinais do portfólio</span>
+                <div className="sku-bento-pills">
+                  <span className="cg-badge cg-badge--positive">Rentáveis {signalCount(data.totals, 'profitable')}</span>
+                  <span className="cg-badge cg-badge--warning">Atenção {signalCount(data.totals, 'break_even')}</span>
+                  <span className="cg-badge cg-badge--negative">Déficit {signalCount(data.totals, 'pre_ads_deficit') + signalCount(data.totals, 'post_ads_deficit')}</span>
+                </div>
+              </article>
+              <article className="sku-bento-card">
+                <span>Curva ABC</span>
+                <div className="ads-seg-bar" style={{ marginTop: 8 }}>
+                  <span style={{ width: `${Math.max(4, Number(data.abc.revenue.A.share_percent ?? 0))}%`, background: '#84cc16' }} />
+                  <span style={{ width: `${Math.max(4, Number(data.abc.revenue.B.share_percent ?? 0))}%`, background: '#3b82f6' }} />
+                  <span style={{ width: `${Math.max(4, Number(data.abc.revenue.C.share_percent ?? 0))}%`, background: '#a855f7' }} />
+                </div>
+                <small>
+                  A ({data.abc.revenue.A.sku_count}) · B ({data.abc.revenue.B.sku_count}) · C ({data.abc.revenue.C.sku_count})
+                </small>
+              </article>
+            </div>
+
+            <article className="sku-bento-card sku-bento-card--tall">
+              <span>Receita líquida declarada</span>
+              <strong><Money value={data.filtered_totals.net_revenue} currency={currency} /></strong>
+              <small>Contribuição pós-Ads: <Money value={data.filtered_totals.contribution_after_ads} currency={currency} tone="auto" /></small>
+              <small style={{ marginTop: 'auto' }}>Gasto em Ads: <Money value={data.filtered_totals.ads_spend} currency={currency} /></small>
+            </article>
+
+            <article className="sku-bento-card sku-bento-card--tall">
+              <span>Saúde do portfólio</span>
+              <strong>
+                {data.totals.sku_count > 0
+                  ? `${Math.round((signalCount(data.totals, 'profitable') / data.totals.sku_count) * 100)} / 100`
+                  : 'Indisponível'}
+              </strong>
+              <small>Proporção de SKUs com contribuição positiva</small>
+              <div className="ads-seg-bar" style={{ marginTop: 'auto' }}>
+                <span
+                  style={{
+                    width: `${data.totals.sku_count > 0 ? (signalCount(data.totals, 'profitable') / data.totals.sku_count) * 100 : 0}%`,
+                    background: '#84cc16',
+                  }}
+                />
+              </div>
+            </article>
+          </section>
 
           <section className="sku-kpi-grid" aria-label="Indicadores do portfólio">
             <MetricCard

@@ -267,7 +267,7 @@ export function DecisionPanel({ data, loading, companyProfit, onDecisionStatus, 
             </ul>
           )}
           <button className="decision-link" onClick={() => onNavigate('cashflow')}>
-            Abrir caixa e CMV <span aria-hidden="true">→</span>
+            Abrir fluxo de caixa <span aria-hidden="true">→</span>
           </button>
         </article>
       </div>

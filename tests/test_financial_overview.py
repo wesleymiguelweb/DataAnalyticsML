@@ -159,6 +159,13 @@ def test_five_blocks_with_explicit_formulas_and_status(tmp_path):
     assert ratio["cost_total"] == "1130.00"
     assert ratio["missing"] == []
 
+    simple = report["simple"]
+    assert simple["gross_revenue"] == "2200.00"
+    assert simple["margin_before_ads"] == "1290.00"
+    assert simple["margin_after_ads"] == "1070.00"  # 1290 - (100 + 120) Ads
+    assert simple["margin_before_ads_missing"] == []
+    assert simple["margin_after_ads_missing"] == []
+
 
 def test_missing_ads_never_becomes_zero(tmp_path):
     store = LocalStore(tmp_path / "financial-no-ads.db")
@@ -180,6 +187,9 @@ def test_missing_ads_never_becomes_zero(tmp_path):
     assert ratio["status"] == "unavailable"
     assert "ads_spend" in ratio["missing"]
     assert "ads_spend" in report["unavailable_components"]
+    assert report["simple"]["margin_before_ads"] == "1290.00"
+    assert report["simple"]["margin_after_ads"] is None
+    assert "ads_spend" in report["simple"]["margin_after_ads_missing"]
 
 
 def test_financial_overview_route(monkeypatch, tmp_path):

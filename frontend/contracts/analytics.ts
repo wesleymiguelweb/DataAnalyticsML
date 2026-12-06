@@ -745,6 +745,15 @@ export interface FinancialOverviewPayload {
   cards: FinancialOverviewCard[];
   unavailable_components: string[];
   warnings: string[];
+  simple?: FinancialSimpleSummary;
+}
+
+export interface FinancialSimpleSummary {
+  gross_revenue: DecimalString | null;
+  margin_before_ads: DecimalString | null;
+  margin_after_ads: DecimalString | null;
+  margin_before_ads_missing: string[];
+  margin_after_ads_missing: string[];
 }
 
 /** Mesa de decisão do administrador (calculada no backend). */

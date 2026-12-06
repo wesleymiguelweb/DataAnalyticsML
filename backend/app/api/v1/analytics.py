@@ -13,11 +13,18 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from backend.app.analytics.analysis_engine import (
+    ADDITIVE_METRICS,
+    QUICK_DIMENSIONS,
+    QUICK_METRICS,
     MixedCurrencyError,
+    UnknownDimensionError,
+    UnknownMetricError,
     UnknownTemplateError,
     available_templates,
     run_analysis,
+    run_quick_analysis,
 )
+from backend.app.analytics.visuals import METRIC_LABELS, METRIC_UNITS, ROUTINE_QUESTIONS
 from backend.app.analytics.planning_context import load_planning
 from backend.app.analytics.deviation_analysis import build_deviation_report
 from backend.app.analytics.forecast import ForecastError, build_forecast
@@ -40,7 +47,6 @@ from backend.app.analytics.financial_overview import build_financial_overview
 from backend.app.analytics.indicator_review import build_indicator_review
 from backend.app.analytics.conversion_funnel import build_campaign_tree, build_conversion_funnel
 from backend.app.analytics.order_dre import build_order_dre
-from backend.app.analytics.period_dre import build_period_dre
 from backend.app.core.auth import Principal, authorize_workspace, get_principal
 
 router = APIRouter(prefix="/api/v1/analytics", tags=["analytics"])
@@ -61,6 +67,21 @@ class AnalysisRunRequest(BaseModel):
     ad_id: str | None = Field(default=None, max_length=120)
     profile_id: str | None = Field(default=None, max_length=120)
     workspace_id: str = Field(default="ws_principal", min_length=1, max_length=120)
+
+
+class QuickAnalysisRequest(BaseModel):
+    dimension: Literal["account", "sku", "campaign", "ad"] = "sku"
+    metric_id: str = Field(min_length=1, max_length=80)
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    timezone: str = Field(default="America/Sao_Paulo", max_length=64)
+    sku: str | None = Field(default=None, max_length=120)
+    campaign_id: str | None = Field(default=None, max_length=120)
+    ad_id: str | None = Field(default=None, max_length=120)
+    profile_id: str | None = Field(default=None, max_length=120)
+    workspace_id: str = Field(default="ws_principal", min_length=1, max_length=120)
+    date_from: date | None = None
+    date_to: date | None = None
+    top_n: int = Field(default=10, ge=1, le=50)
 
 
 class DecisionStatusRequest(BaseModel):
@@ -259,6 +280,15 @@ def _filter_facts_by_date(
     return selected
 
 
+def _has_period_facts(facts: list[dict[str, Any]]) -> bool:
+    for fact in facts:
+        start = fact.get("period_start")
+        end = fact.get("period_end")
+        if start and end and str(start)[:10] != str(end)[:10]:
+            return True
+    return False
+
+
 def _load_ads_facts(
     store: Any,
     *,
@@ -269,9 +299,9 @@ def _load_ads_facts(
 ) -> tuple[list[dict[str, Any]], str]:
     """Fatos de Ads com fonte declarada.
 
-    Preferência para os fatos diários nativos (têm janela e regra de atribuição
-    explícitas). Sem eles, usa a planilha de Product Ads publicada. A origem
-    escolhida é devolvida para ser exibida ao usuário.
+    Preferência para os fatos nativos persistidos. A origem escolhida é
+    devolvida para ser exibida ao usuário e distingue observação diária de
+    total agregado por período — um total nunca é apresentado como dia.
     """
     native_period = store.get_ads_metric_date_range(workspace_id, profile_id)
     if native_period:
@@ -281,7 +311,7 @@ def _load_ads_facts(
             start_date=date_from,
             end_date=date_to,
         )
-        return native, "ads_daily"
+        return native, "ads_period" if _has_period_facts(native) else "ads_daily"
     imported = _filter_facts_by_date(
         store.list_silver_facts(
             workspace_id, "product_ads", limit=50000, profile_id=profile_id
@@ -297,12 +327,16 @@ def get_cockpit(
     request: Request,
     workspace_id: str = "ws_principal",
     profile_id: str = "loja_oficial",
-    granularity: Literal["week", "month"] = "week",
+    granularity: Literal["week", "month"] | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
     principal: Principal = Depends(get_principal),
 ) -> dict[str, Any]:
-    """Cockpit de Product Ads: KPIs, série, destaques, funil e árvore de campanhas."""
+    """Cockpit de Product Ads: KPIs, série, destaques, funil e árvore de campanhas.
+
+    Sem `granularity`, a leitura mensal é escolhida quando os fatos só existem
+    como totais de período; caso contrário, semanal.
+    """
     authorize_workspace(request, workspace_id, principal)
     store = getattr(request.app.state, "local_store", None)
     if store is None:
@@ -313,6 +347,9 @@ def get_cockpit(
         profile_id=profile_id,
         date_from=date_from,
         date_to=date_to,
+    )
+    selected_granularity = granularity or (
+        "month" if ads_source == "ads_period" else "week"
     )
     order_facts = _filter_facts_by_date(
         store.list_order_facts_for_analysis(workspace_id, profile_id=profile_id),
@@ -336,7 +373,7 @@ def get_cockpit(
         manual,
         workspace_id=workspace_id,
         profile_id=profile_id,
-        granularity=granularity,
+        granularity=selected_granularity,
         date_from=date_from,
         date_to=date_to,
         ads_source=ads_source,
@@ -773,7 +810,90 @@ def get_forecast(
 
 @router.get("/templates")
 def list_templates() -> dict:
-    return {"items": available_templates()}
+    return {"items": available_templates(), "routine_questions": ROUTINE_QUESTIONS}
+
+
+DIMENSION_LABELS = {
+    "account": "Visão Geral",
+    "sku": "SKU",
+    "campaign": "Campanha",
+    "ad": "Anúncio",
+}
+
+
+@router.get("/quick/options")
+def quick_options() -> dict:
+    """Dimensões e métricas permitidas para a análise 80/20 self-service."""
+    return {
+        "dimensions": [
+            {"id": dimension, "label": DIMENSION_LABELS.get(dimension, dimension)}
+            for dimension in QUICK_DIMENSIONS
+        ],
+        "metrics": [
+            {
+                "metric_id": metric_id,
+                "label": METRIC_LABELS.get(metric_id, metric_id),
+                "unit": METRIC_UNITS.get(metric_id, "ratio"),
+                "kind": "additive" if metric_id in ADDITIVE_METRICS else "ratio",
+            }
+            for metric_id in QUICK_METRICS
+        ],
+    }
+
+
+@router.post("/quick", status_code=201)
+def execute_quick_analysis(request: Request, payload: QuickAnalysisRequest) -> dict:
+    """Ranking, participação, comparação e acumulado sem SQL livre."""
+    authorize_workspace(request, payload.workspace_id)
+    repository = _repository(request)
+    filters = {
+        key: value
+        for key, value in {
+            "sku": payload.sku,
+            "campaign_id": payload.campaign_id,
+            "ad_id": payload.ad_id,
+            "profile_id": payload.profile_id,
+        }.items()
+        if value is not None
+    }
+    try:
+        run = run_quick_analysis(
+            repository.get_all(workspace_id=payload.workspace_id),
+            dimension=payload.dimension,
+            metric_id=payload.metric_id,
+            currency=payload.currency.upper() if payload.currency else None,
+            filters=filters,
+            date_from=payload.date_from,
+            date_to=payload.date_to,
+            top_n=payload.top_n,
+            timezone_name=payload.timezone,
+        )
+    except (UnknownDimensionError, UnknownMetricError) as error:
+        raise HTTPException(
+            status_code=422,
+            detail={"message": str(error), "allowed": error.allowed},
+        ) from error
+    except MixedCurrencyError as error:
+        raise HTTPException(
+            status_code=409,
+            detail={"message": str(error), "currencies": error.currencies},
+        ) from error
+
+    runs = getattr(request.app.state, "analysis_runs", None)
+    if runs is None:
+        runs = {}
+        request.app.state.analysis_runs = runs
+    run["workspace_id"] = payload.workspace_id
+    runs[run["analysis_id"]] = run
+    store = getattr(request.app.state, "local_store", None)
+    if store is not None:
+        store.save_analysis_run(run["analysis_id"], run)
+    publish("analysis.run.finished", {
+        "analysis_id": run["analysis_id"],
+        "analysis_type": run["analysis_type"],
+        "template_id": run["template_id"],
+    })
+    return run
 
 
 @router.post("/run", status_code=201)

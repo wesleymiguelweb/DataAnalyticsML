@@ -249,3 +249,93 @@ export function Skeleton({ lines = 3 }: { lines?: number }) {
     </div>
   )
 }
+
+export function SegmentedControl<T extends string>({
+  options,
+  value,
+  onChange,
+  ariaLabel,
+}: {
+  options: Array<{ value: T; label: string }>
+  value: T
+  onChange: (next: T) => void
+  ariaLabel?: string
+}) {
+  return (
+    <div className="cg-segmented" role="group" aria-label={ariaLabel}>
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          className={value === option.value ? 'is-active' : ''}
+          aria-pressed={value === option.value}
+          onClick={() => onChange(option.value)}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function FrostedEmpty({
+  label,
+  ghost,
+  action,
+  icon,
+}: {
+  label: string
+  ghost?: ReactNode
+  action?: () => void
+  icon?: ReactNode
+}) {
+  return (
+    <div className="cg-frosted-wrap">
+      {ghost && <div className="cg-frosted-ghost" aria-hidden="true">{ghost}</div>}
+      <div className="cg-frosted-pill">
+        {action ? (
+          <button type="button" onClick={action}>
+            {icon}
+            <span>{label}</span>
+          </button>
+        ) : (
+          <span>
+            {icon}
+            <span>{label}</span>
+          </span>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export function LollipopChart({
+  points,
+  color = '#84cc16',
+}: {
+  points: Array<{ label?: string; value: number | null }>
+  color?: string
+}) {
+  const numeric = points.map((p) => (p.value == null ? 0 : Math.max(0, p.value)))
+  const max = Math.max(...numeric, 1)
+  return (
+    <div className="cg-lollipop" aria-hidden="true">
+      {points.map((point, index) => {
+        const val = point.value == null ? 0 : Math.max(0, point.value)
+        const heightPct = point.value == null ? 24 : Math.max(18, Math.round((val / max) * 100))
+        return (
+          <div className="cg-lollipop__col" key={`${point.label ?? index}-${index}`} title={point.label}>
+            <div className="cg-lollipop__stem" style={{ height: `${heightPct}%` }}>
+              <span
+                className="cg-lollipop__dot"
+                style={{ background: point.value == null ? '#d1d5db' : color }}
+              />
+            </div>
+            <span className="cg-lollipop__bar" />
+            {point.label && <span className="cg-lollipop__label">{point.label}</span>}
+          </div>
+        )
+      })}
+    </div>
+  )
+}

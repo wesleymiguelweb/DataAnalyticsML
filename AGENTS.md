@@ -420,3 +420,21 @@ Regras adicionais obrigatórias:
 8. **Estoque:** snapshot não é soma; cobertura em dias exige janela de vendas declarada; sem histórico, `insufficient_history`.
 9. **Limite de fonte:** não prometer concorrência, Buy Box, visitas em tempo real ou leilão; responder `unavailable` com o motivo.
 10. **Privacidade:** `samples/` contém dados do vendedor, não versionar (exceto o README) e não enviar a serviço externo.
+
+## 18. Referências de produto salvas + regras permanentes de dados e visualização
+
+**Salvo:** 9 imagens anexadas pelo usuário em `docs/references/product-images/`; índice em `docs/references/product-reference-images.md`; **regras permanentes em `docs/references/PRODUCT_DATA_GUIDELINES.md`.**
+
+**O modelo não suporta leitura de imagens.** Não afirmar que o conteúdo visual foi visto, OCR, transcrito ou extraído. Capacidades referidas: **Dashboard completo com pedidos; Visitas e vendas; Produtos, estoque e fornecedores; Calculadoras; Publicidade com lucro por campanha; DRE e relatórios financeiros; Pesquisa de EAN em lote.** Implementar somente capacidades verificadas; `unavailable`, `partial`, `estimated`, `unavailable_components`, `coverage`, `data_as_of`, `calculated_at`, `lineage`; nada inventado.
+
+**Para todo desenvolvimento:**
+
+- **Paginação:** server-side, `page`, `page_size`, `total`, `filtered_total`, `has_more`, `next_cursor`, `tie_breaker`, `sort`, `filters`; `page_size` com teto; sem carregar 10k+ no browser; `query key` completa.
+- **Tratamento:** `Bronze` original imutável; `Silver/Gold`; `Decimal`, `no float`, `no null→0`, `no num→0`, `no fillna(0)`, `no arbitrary SQL`, `no fan-out`, `no title join`, `no duplicate`, `no external write`; `source`, `source_row`, `mapping_version`, `import_batch`, `data_source`, `workspace`, `profile`, `origin`, `currency`, `period`, `timezone`, `grain`, `status`, `metric_catalog`, `analysis_run`, `fingerprint`, `reconciliation`.
+- **Visualização:** métrica + período + unidade + moeda + origem + cobertura; `bar`, `line`, `waterfall`, `funnel`, `histogram`, `pareto`, `scatter`, `ranking` quando adequado; **pizza não para categorias não exclusivas**; gráfico só apresenta; tabela/alternativa; `unavailable`, `partial`, `estimated`; `formatMoney`, `formatPercent`, `Decimal`; `ECharts` recebe dados prontos.
+- **Calculadoras/produto:** `Cargoos`-style análise completa com `preço`, `CMV`, `taxas`, `frete`, `imposto`, `Ads`, `visitas`, `conversão`, `margem`, `lucro`, `ponto de equilíbrio`; `Decimal`, `estimated`, `unavailable`.
+- **Ads por campanha:** `contribution_after_ads`, `ACOS`, `TACOS`, `ROAS`, `CPC`, `CVR`, `CTR`, `break_even`, `metric_grain`, `ad_cost_allocation`, `origin`; **gasto de campanha não é rateado silenciosamente**; residual `unallocated`.
+- **Estoque/fornecedores:** `inventory_quantity`, `inventory_coverage_days`, `seller_shipping`, `supplier`; `snapshot`, `valid_from`, `origin`; `unavailable`, `insufficient_history`.
+- **EAN em lote:** `EAN`, `GTIN`, `SKU`, `listing_id`, `order_id`; **não vincular por título**; `sku_listing_relationship`, `source_row`, `duplicates`, `unmatched`, `pending`.
+- **DRE:** `order`, `sku`, `profile`, `period`, `currency`, `gross`, `net`, `sale_fee`, `shipping`, `tax`, `COGS`, `refund`, `contribution_before_ads`, `ads_spend`, `contribution_after_ads`, `operating_profit`, `company_profit`, `cash`, `settlement`, `caixa realizado`.
+- **Validações obrigatórias** antes de concluir qualquer tarefa + `tests`, `ruff`, `typecheck`, `lint`, `validate_metric_catalog`, `validate_analysis_catalog`, `validate_dax_contract`, `reference fixture`, `Playwright` para UI.

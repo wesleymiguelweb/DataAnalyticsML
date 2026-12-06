@@ -36,6 +36,8 @@ O diagnóstico de aderência do código aos planos está em [docs/PROJECT_ASSESS
 | [TASKS_SPEC.md](./TASKS_SPEC.md) | Tarefas entregues com evidências e backlog priorizado (P0–P7) com critérios de aceite |
 | [docs/AI_USAGE_EVIDENCE.md](./docs/AI_USAGE_EVIDENCE.md) | Evidências de utilização de IA: método, comandos executados, resultados e limites |
 | [docs/OPENCODE_PLAYBOOK.md](./docs/OPENCODE_PLAYBOOK.md) | Como orientar o OpenCode, fase por fase, para chegar à paridade Cargoos/AdMan a partir de planilhas do Mercado Livre |
+| [docs/INTELLIGENCE.md](./docs/INTELLIGENCE.md) | Camada de inteligência read-only: memória, ReAct determinístico, ferramentas, Skills, subagentes e evidências |
+| [docs/references/analyst-cheatsheets.md](./docs/references/analyst-cheatsheets.md) | Referência de estudo: funções 80/20 (Excel, DAX, SQL, Pandas), 25 bibliotecas Python e tipos de gráfico, com a leitura crítica para a stack real |
 | [docs/contracts/order_items.md](./docs/contracts/order_items.md) | Contrato do Relatório de Vendas e da DRE por pedido/SKU |
 | [docs/DEMO_GUIDE.md](./docs/DEMO_GUIDE.md) | Roteiro de demonstração individual (10–12 min) com fala, perguntas prováveis e guardrails |
 | [docs/IMPROVEMENT_CHECKLIST.md](./docs/IMPROVEMENT_CHECKLIST.md) | Checklist de melhorias com evidências, severidade e priorização |
@@ -44,7 +46,7 @@ O diagnóstico de aderência do código aos planos está em [docs/PROJECT_ASSESS
 
 A tela inicial abre com a **mesa de decisão do administrador** (`GET /api/v1/analytics/admin-overview`): uma fila priorizada de pendências com impacto declarado e a base do impacto (receita exposta, gasto ou contribuição), cobertura de CMV por SKU, prontidão dos dados, resultado operacional depois da mídia e ACOS × teto de equilíbrio. Cada decisão tem ação que leva ao módulo que resolve o problema e pode ser marcada como **Concluir** ou **Ignorar** — o andamento fica registrado por workspace, perfil e período, e a decisão pode ser reaberta. Nenhuma decisão altera campanha, preço, estoque ou orçamento externo.
 
-O bloco **Caixa e CMV** mostra o fluxo operacional por competência (entradas, CMV, tarifa, frete, imposto, Ads e resultado), com o que falta para o caixa realizado. As origens atuais têm a data do pedido, não a data de liberação; por isso o caixa realizado permanece `unavailable` com motivo, em vez de ser estimado.
+O bloco **Fluxo de Caixa** mostra o fluxo operacional por competência (entradas, CMV, tarifa, frete, imposto, Ads e resultado), com o que falta para o caixa realizado. As origens atuais têm a data do pedido, não a data de liberação; por isso o caixa realizado permanece `unavailable` com motivo, em vez de ser estimado.
 
 Logo abaixo, o **Diário da semana** (`GET/POST /api/v1/analytics/weekly-notes`) registra o que foi ajustado em campanhas, preços ou custos e por quê. O diário é append-only: cada nota guarda campanha opcional, autor e timestamp, pode ser consultada por semana e nunca sobrescreve o histórico; ele complementa a fila de decisões, sem alterar campanhas, preços ou orçamentos.
 
@@ -52,13 +54,13 @@ Abaixo, a **leitura financeira em cinco blocos**, calculada por `GET /api/v1/ana
 
 1. **Faturamento bruto** — linhas reconhecidas das vendas publicadas; canceladas e devolvidas ficam de fora. Não é caixa nem liquidação.
 2. **Faturamento pós Ads** — faturamento bruto menos gasto efetivo de Ads, somente com mesma moeda e período. Não é lucro: não desconta CMV, tarifa, frete nem imposto.
-3. **Participação dos anúncios** — receita atribuída ÷ receita total do perfil. Só existe com `total_profile_sales` aprovado em Metas e entradas; a receita das vendas publicadas não vira faturamento da conta.
+3. **Participação dos anúncios** — receita atribuída ÷ receita total do perfil. Só existe com `total_profile_sales` aprovado em Custos e Metas; a receita das vendas publicadas não vira faturamento da conta.
 4. **Funil de conversão** — impressões → cliques → vendas atribuídas → receita atribuída, com CTR/CVR e a janela de atribuição da origem.
 5. **Relação custo e receita** — (CMV + tarifa + frete + imposto do canal + Ads efetivo) ÷ receita líquida reconhecida, razão entre somas de mesmo grão.
 
 Cada bloco traz status, fórmula, origem e a lista do que falta — nenhum componente ausente é preenchido com zero. Gráficos, desvios, bases publicadas, indicadores avançados e a tabela por anúncio continuam disponíveis em **Ver diagnóstico completo**, fechado por padrão. Nada foi removido: apenas saiu da primeira dobra.
 
-A navegação tem quatro grupos com nomes diretos — **Hoje**, **Analisar** (Meu negócio, Resultado mensal, Publicidade, Produtos, Lucro por pedido, Análises), **Planejar** (Ferramentas, Rotinas, Metas e entradas, Verba de Ads, Promoções) e **Dados** (Importar planilhas, Minha empresa, Configurações). O termo técnico aparece na tela de destino, não no menu.
+A navegação tem quatro grupos simples — **Operação** (Início, Monitoramento, Anúncios e Ads, Gestão de Produtos), **Financeiro** (Lucro Real, Fechamento Mensal, Fluxo de Caixa, Custos e Metas), **Inteligência** (Laboratório, Tendências, Promoções, Calculadoras) e **Sistema** (Importar Planilhas, Dados da Empresa, Configurações).
 
 ## Cockpit de Product Ads
 
@@ -78,6 +80,29 @@ O cockpit inclui o **comparativo semana a semana** (`period_comparison` no paylo
 
 A leitura guiada de cada indicador está em `docs/DECISION_GUIDE.md`.
 
+## Resumo financeiro simples
+
+A **Início** abre com três números do mesmo período e moeda, sem misturar fontes:
+1. **Faturamento Bruto** — total reconhecido, sem cancelamentos/devoluções;
+2. **Margem Bruta / Pré-Ads** — contribuição antes da publicidade (receita líquida − CMV − imposto − tarifa − frete);
+3. **Margem Pós Ads** — contribuição pré-Ads menos gasto efetivo em publicidade.
+
+Se faltar um dado (ex.: custo unitário/COGS, imposto, frete, tarifa ou gasto em Ads), o sistema **não estima**: mostra `Indisponível`, lista o que falta e leva a **Custos e Metas** para preencher. Valores manuais seguem `metrics/manual_input_catalog.yml` (ex.: `sku_unit_cost`), com vigência, moeda, origem e aprovação; o cálculo só é concluído após o backend revalidar.
+
+## Análises e leitura visual
+
+A rota **Laboratório** reúne o workbench dos quatro tipos de análise com um painel de **análise rápida 80/20** e visuais calculados no servidor. A pergunta de rotina pode ser respondida em um clique (resultado, SKUs, anúncios que consomem contribuição, eficiência de Ads e o que mudou); o painel de análise rápida permite escolher **dimensão** (visão geral, SKU, campanha ou anúncio) e **métrica** de uma lista fechada, com período e Top N.
+
+`GET /api/v1/analytics/quick/options` devolve as allowlists. `POST /api/v1/analytics/quick` devolve ranking, participação, acumulado, comparação com o período anterior, acumulado no ano e um visual com leitura e próxima ação. Nenhuma rota aceita SQL, nome de tabela, expressão, caminho ou URL. Regras preservadas:
+
+- métricas aditivas usam participação sobre a soma positiva; entidades negativas não diluem a participação e o total do recorte inclui o efeito delas;
+- ACOS, TACOS, ROAS e margem usam **razão entre somas** e não recebem participação nem concentração;
+- um fato de período maior que o recorte é excluído, nunca rateado em dias sintéticos;
+- sem período anterior comparável, `comparison.status = unavailable` com o motivo;
+- o perfil do recorte mostra contagem, ausentes, mínimo, mediana, P90 e máximo por entidade.
+
+O motor monta **waterfall** (ponte de resultado), **funil** (impressões → cliques → unidades), **histograma** (distribuição por faixa), **Pareto** (concentração), **dispersão**, **ranking** e **tendência**. Cada visual entrega `guide.when_to_use`, `guide.example` e `guide.avoid`; a tela mostra a orientação junto do gráfico. A ponte só é publicada quando as etapas reconciliam; o funil exige contagens do mesmo processo; a tendência exige dois ou mais períodos declarados. Pizza e mapa continuam fora — a primeira porque barra ordenada lê melhor, o segundo porque não há dado geográfico confiável.
+
 ## Ferramentas e DRE Mensal
 
 A rota **Ferramentas** é o catálogo de módulos por jornada (Dinheiro, Vendas, Anúncios e Pesquisa). Os 10 módulos com fonte aparecem por padrão; os 6 sem fonte ficam escondidos atrás de **Mostrar 6 indisponíveis**, que exibe o motivo de cada um — nunca zero e nunca promessa de tempo real, concorrência, Buy Box ou Mercado Pago sem integração.
@@ -90,7 +115,7 @@ A rota **Indicadores** entrega o conjunto mostrado na série do Product Ads: **h
 
 A aba **Campanhas** agrega campanhas com mais de um anúncio: totais de investimento, receita, ACOS, ROAS e contribuição; participação de cada anúncio na receita e no gasto; evolução semanal em gráfico; concentração (maior anúncio e HHI); e a tabela expansível com cada anúncio. A aba também mostra a **distribuição financeira** — CMV, tarifa, frete, imposto do canal e Ads como parcela da receita líquida — e uma lista de **padrões, tendências e oportunidades** com evidência e confiança explícitas, sem afirmar causalidade.
 
-As metas também podem ser gravadas no grão **campanha** ou **anúncio** em Metas e entradas; elas aparecem na tela de Indicadores sem substituir a meta da conta. Clicar em um anúncio abre o **painel individual** com 12 métricas, metas específicas, status do vínculo com `listing_id` e a leitura da decisão — nada é aplicado na conta externa.
+As metas também podem ser gravadas no grão **campanha** ou **anúncio** em Custos e Metas; elas aparecem na tela de Tendências sem substituir a meta da conta. Clicar em um anúncio abre o **painel individual** com 12 métricas, metas específicas, status do vínculo com `listing_id` e a leitura da decisão — nada é aplicado na conta externa.
 
 `GET /api/v1/analytics/indicator-review?weeks=4` devolve esses blocos já agregados no backend. Médias de mercado não são afirmadas sem fonte: o painel de referências fica `Indisponível` e explica o motivo. O mesmo vale para contribuição por anúncio sem `listing_id`.
 
@@ -283,6 +308,12 @@ números continuam vindo da API.
 
 A tela de importação oferece busca local nas definições aprovadas de métricas, análises e complementação manual. A recuperação lexical retorna trechos com referências ao catálogo de origem; sem correspondência suficiente, informa que não há contexto. Não há LLM, embeddings ou envio de dados a serviços externos nesta etapa. A busca explica fórmulas e limites, mas não consulta os valores do arquivo nem calcula métricas: os números continuam sob responsabilidade do pipeline determinístico.
 
+## Camada de inteligência
+
+`POST /api/v1/intelligence/ask` responde perguntas sobre os fatos já processados usando um ciclo ReAct determinístico, sem LLM externo. A resposta vem com `evidence[]`, `trace[]`, cobertura, `data_as_of` e versão do catálogo; todo número citado foi observado em uma ferramenta read-only. Há quatro papéis (`analista`, `diagnostico_ads`, `qualidade_dados`, `previsao`) com allowlists de ferramentas e Skills em Markdown. A memória é append-only, isolada por workspace/perfil e gravada fora do banco financeiro. Sem dados, a resposta é `unavailable` — nunca zero. O contrato completo está em [docs/INTELLIGENCE.md](./docs/INTELLIGENCE.md) e a decisão em [ADR 0010](./docs/adr/0010-intelligence-layer-evidence-readonly.md).
+
+O mesmo caminho foi validado com um export real de Product Ads (nov/2026): 4.611 linhas lidas, 2.148 anúncios com atividade e R$ 7.210,43 de investimento para R$ 113.898,63 de receita atribuída (ACOS 6,33%, ROAS 15,80x). O total mensal vira fato de período e nunca é rateado em dias; TACOS, margem por anúncio e previsão diária permanecem explicitamente indisponíveis. Comandos e limitações estão em [docs/INTELLIGENCE.md](./docs/INTELLIGENCE.md#11-dados-reais-de-product-ads-novembro2026).
+
 ## Limitações importantes
 
 - A prévia de arquivos é temporária. A publicação persistente está disponível somente para itens de pedidos e Product Ads; histórico de COGS e combinação de arquivos ainda não são publicados.
@@ -295,6 +326,7 @@ A tela de importação oferece busca local nas definições aprovadas de métric
 - O ledger e fatos inseridos pela rota de métricas de Ads persistem em SQLite local. A chave natural impede duplicação e consultas filtram workspace/perfil; os fatos de Ads ainda não alimentam uma DRE ou contribuição por campanha reconciliada com vendas e custos. O escopo por workspace ainda precisa ser revisado em todos os routers e serviços.
 - Halo de Ads só é exibido quando a fonte o reporta; o hub consultado não documenta uma definição aplicável a todos os produtos, então o sistema não o deriva. Rollover de orçamento não é presumido (ver ADR 0001).
 - OAuth do Mercado Livre, servidor MCP, PostgreSQL/Alembic e implantação multiusuário hospedada ainda não estão prontos. A autenticação disponível é local e opcional; não exponha este servidor à internet como sistema empresarial.
+- A camada de inteligência é determinística e ainda não usa LLM. Ela responde intenções suportadas (definição, cobertura, cockpit, Ads e previsão) e não substitui o dashboard; a exposição como MCP e o painel de conversa ainda não existem.
 - Indicadores por SKU/campanha só são possíveis quando a origem fornece identificadores e granularidade compatíveis. O sistema não deve inventar rateios.
 
 ## Validação
