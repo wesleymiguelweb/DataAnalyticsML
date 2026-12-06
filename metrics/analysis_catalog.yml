@@ -1,0 +1,436 @@
+schema_version: 1.0.0
+catalog_version: "1.0.0"
+contract:
+  source_independent: true
+  semantic_catalog: metrics/metric_catalog.yml
+  canonical_result_envelope: frontend/contracts/analytics.ts
+  required_metadata:
+  - analysis_id
+  - analysis_type
+  - query_fingerprint
+  - metric_catalog_version
+  - analysis_catalog_version
+  - workspace_id
+  - profile_ids
+  - source_ids
+  - period
+  - timezone
+  - currency
+  - grain
+  - filters_applied
+  - data_as_of
+  - calculated_at
+  - coverage
+  - quality
+  - lineage
+  - methodology
+  - warnings
+  rules:
+  - All analysis types consume the same validated Bronze/Silver/Gold pipeline and semantic metric catalog.
+  - The API and imported files are interchangeable source adapters, not separate calculation engines.
+  - The same canonical facts, dimensions, filters, period, grain and catalog version must produce deterministic
+    equivalent results.
+  - Missing, ambiguous or invalid values remain missing or unresolved; they are never silently replaced with zero.
+  - Money is calculated using decimal arithmetic and only rounded for presentation.
+  - Aggregated ratios are recomputed from additive numerators and denominators, never averaged from row percentages.
+  - Results must expose source coverage and distinguish API, imported, manual, derived and estimated values.
+  - A source without a required field cannot support the related metric until an approved manual completion or explicit
+    estimate exists.
+  - A diagnostic association or correlation is not a causal claim.
+analysis_types:
+  descriptive:
+    label_pt: Análise descritiva
+    purpose: Descrever o que aconteceu no período selecionado.
+    questions:
+    - Quanto vendeu, gastou, recebeu e contribuiu?
+    - Como os resultados variaram por dia, SKU, anúncio, campanha e conta?
+    methods:
+    - sum_and_ratio_of_sums
+    - count_distinct_with_declared_entity
+    - mean_median_percentiles_and_dispersion
+    - time_series_and_period_comparison
+    - ranking_and_pareto
+    - financial_decomposition
+    outputs:
+    - kpis
+    - time_series
+    - rankings
+    - distributions
+    - period_comparison
+    - reconciliation_summary
+    visualizations:
+    - kpi_cards
+    - line_area_chart
+    - bar_chart
+    - stacked_bar_when_categories_are_exclusive
+    - waterfall
+    - pareto
+    - data_table
+    safeguards:
+    - Show the exact period, grain, currency, timezone and source coverage.
+    - Do not aggregate snapshots as if they were additive events.
+    - Do not calculate a ratio if its numerator or denominator is incomplete or has incompatible scope.
+  exploratory:
+    label_pt: Análise exploratória
+    purpose: Investigar os dados para descobrir padrões, diferenças, segmentos e relações ainda não especificadas.
+    questions:
+    - Quais variáveis se movem juntas?
+    - Quais SKUs, campanhas ou períodos formam grupos diferentes?
+    - Há distribuições assimétricas, concentração ou observações incomuns?
+    methods:
+    - univariate_profiling
+    - bivariate_and_multivariate_analysis
+    - pearson_and_spearman_correlation_when_assumptions_fit
+    - cross_tabulation_and_cohort_analysis
+    - distribution_and_outlier_exploration
+    - segmentation_or_clustering_optional
+    outputs:
+    - profile_report
+    - correlation_matrix_with_sample_counts
+    - segment_comparison
+    - cohort_table
+    - candidate_patterns
+    visualizations:
+    - histogram
+    - box_plot
+    - scatter_plot_with_optional_trendline
+    - correlation_heatmap
+    - small_multiples
+    - cohort_heatmap
+    safeguards:
+    - Show sample size, missingness and filters for every relationship.
+    - Correlation does not establish causation.
+    - Do not compare variables with incompatible grains, time windows, currencies or attribution windows.
+    - Mark exploratory findings as hypotheses until validated on a separate period or test.
+  diagnostic:
+    label_pt: Análise diagnóstica
+    purpose: Investigar por que um resultado mudou e quais fatores contribuíram para a diferença.
+    questions:
+    - Por que a margem caiu?
+    - Qual componente explica o aumento de custo?
+    - Quais campanhas ou anúncios contribuíram para a perda?
+    methods:
+    - variance_decomposition_against_comparable_baseline
+    - waterfall_and_profit_bridge
+    - drill_down_by_dimension
+    - cohort_and_segment_decomposition
+    - anomaly_detection_with_method_and_window
+    - contribution_ranking
+    - causal_inference_only_with_documented_design_and_assumptions
+    outputs:
+    - change_explanation
+    - ranked_contributing_factors
+    - reconciliation_differences
+    - anomaly_cases
+    - recommended_investigation_steps
+    visualizations:
+    - variance_waterfall
+    - decomposition_tree_or_drill_path
+    - before_after_comparison
+    - anomaly_timeline
+    - contribution_bar_chart
+    safeguards:
+    - Use a like-for-like baseline with the same currency, grain, scope and attribution policy.
+    - Label outputs as contributing factors unless a valid causal design is available.
+    - Never state that an ad caused a margin decline based on correlation alone.
+    - Keep source anomalies separate from business anomalies.
+  predictive:
+    label_pt: Análise preditiva
+    purpose: Estimar resultados futuros a partir de histórico suficiente e modelos validados.
+    questions:
+    - Qual a demanda provável por SKU nas próximas semanas?
+    - Qual o gasto ou receita de Ads esperado até o fim do período?
+    - Qual o risco estimado de ruptura ou de ultrapassar o orçamento?
+    methods:
+    - naive_and_seasonal_naive_baselines
+    - moving_average_and_weighted_moving_average
+    - time_series_regression_with_lags
+    - tree_based_models_optional_after_baseline_validation
+    - walk_forward_backtesting
+    - prediction_intervals_when_calibrated
+    outputs:
+    - point_forecast
+    - prediction_interval_when_validated
+    - backtest_metrics
+    - model_version_and_training_window
+    - data_sufficiency_status
+    - forecast_error_and_drift_monitoring
+    visualizations:
+    - actual_vs_forecast_line
+    - forecast_interval_band
+    - forecast_error_chart
+    - scenario_comparison
+    safeguards:
+    - Do not train on future information or randomly shuffle time-series rows.
+    - Compare every candidate model with a simple baseline using walk-forward validation.
+    - Report MAE and WAPE or an appropriate metric for zero-heavy series.
+    - Return insufficient_history or unavailable when data are not adequate.
+    - Forecasts are estimates and must never trigger external changes automatically.
+    - Show model version, training window, horizon, freshness and uncertainty.
+shared_visual_rules:
+- All chart data is produced by the analytics API using the semantic metric catalog; frontend components do not
+  implement business calculations.
+- Every visualization declares metric IDs, dimensions, grain, aggregation, units, axes, period and null policy.
+- Cards, tables, charts, drill-downs, alerts, MCP responses and exports must reuse the same query fingerprint for
+  equivalent requests.
+- Every chart has an accessible table or data-detail alternative.
+- No misleading dual axes, truncated baselines or pie charts with non-exclusive categories.
+- Display actual, manual, derived and estimated provenance distinctly.
+- Show freshness, coverage, quality warnings and data lineage in the chart detail panel.
+templates:
+  seller_economics_overview:
+    analysis_type: descriptive
+    label_pt: Visão econômica do perfil
+    description: Resume receita, unidades e contribuição por perfil e período.
+    metric_ids:
+    - net_sales
+    - units_sold
+    - contribution_before_ads
+    - contribution_after_ads
+    - tacos
+    dimensions:
+    - date
+    - profile
+    required_datasets:
+    - sales_order_items
+    optional_datasets:
+    - financial_entries
+    - product_costs
+    - tax_rules
+    - ads_performance
+    visualizations:
+    - kpi_cards
+    - time_series
+    - waterfall
+    - data_table
+    notes:
+    - TACOS permanece no grão do perfil; não adicionar dimensão de SKU/campanha a essa medida.
+  sku_profitability_review:
+    analysis_type: descriptive
+    label_pt: Rentabilidade por SKU
+    description: Apresenta receita, unidades e contribuição por SKU com cobertura de custos.
+    metric_ids:
+    - net_sales
+    - units_sold
+    - contribution_before_ads
+    - contribution_after_ads
+    - contribution_margin_after_ads
+    - inventory_coverage_days
+    dimensions:
+    - date
+    - sku
+    - product
+    - category
+    required_datasets:
+    - sales_order_items
+    - product_costs
+    optional_datasets:
+    - financial_entries
+    - tax_rules
+    - shipping_costs
+    - ads_sku_allocations
+    - inventory_snapshots
+    visualizations:
+    - kpi_cards
+    - bar_chart
+    - pareto
+    - data_table
+    notes:
+    - Margem completa só é publicada quando os componentes obrigatórios estão disponíveis.
+  ads_efficiency_review:
+    analysis_type: descriptive
+    label_pt: Eficiência de publicidade
+    description: Compara gasto, receita atribuída e eficiência na granularidade nativa disponível.
+    metric_ids:
+    - ads_spend
+    - attributed_ads_revenue
+    - roas
+    - acos
+    - ctr
+    - cpc
+    - ad_conversion_rate
+    dimensions:
+    - date
+    - campaign
+    - ad_group
+    - advertisement
+    required_datasets:
+    - ads_performance
+    optional_datasets:
+    - campaign_memberships
+    - sku_ads_allocations
+    - sales_order_items
+    visualizations:
+    - kpi_cards
+    - time_series
+    - bar_chart
+    - funnel
+    - data_table
+    notes:
+    - Não misturar pai e filhos; filtrar somente os níveis de fato disponíveis na origem.
+  sku_margin_turnover_exploration:
+    analysis_type: exploratory
+    label_pt: Relação entre margem e cobertura de estoque
+    description: Explora agrupamentos de SKUs por margem, giro e cobertura observada.
+    metric_ids:
+    - contribution_margin_after_ads
+    - inventory_coverage_days
+    - units_sold
+    dimensions:
+    - sku
+    - product
+    - category
+    - date
+    required_datasets:
+    - sales_order_items
+    - inventory_snapshots
+    - product_costs
+    optional_datasets:
+    - ads_sku_allocations
+    visualizations:
+    - scatter_plot
+    - box_plot
+    - correlation_heatmap
+    - data_table
+    notes:
+    - Relação estatística é exploratória e não comprova que uma variável causou a outra.
+  ads_efficiency_patterns:
+    analysis_type: exploratory
+    label_pt: Padrões de eficiência de Ads
+    description: Investiga distribuição e associações entre CPC, CTR, ACOS e ROAS.
+    metric_ids:
+    - cpc
+    - ctr
+    - acos
+    - roas
+    - ad_conversion_rate
+    dimensions:
+    - campaign
+    - ad_group
+    - advertisement
+    - date
+    - category
+    required_datasets:
+    - ads_performance
+    optional_datasets:
+    - catalog_links
+    - sales_order_items
+    visualizations:
+    - scatter_plot
+    - histogram
+    - box_plot
+    - correlation_heatmap
+    notes:
+    - Exibir tamanho de amostra, janela de atribuição e grão nativo.
+  profit_change_diagnosis:
+    analysis_type: diagnostic
+    label_pt: Diagnóstico de mudança na contribuição
+    description: Decompõe a variação da contribuição entre dois períodos comparáveis.
+    metric_ids:
+    - net_sales
+    - units_sold
+    - contribution_before_ads
+    - contribution_after_ads
+    - contribution_margin_after_ads
+    dimensions:
+    - date
+    - sku
+    - category
+    - campaign
+    required_datasets:
+    - sales_order_items
+    - product_costs
+    optional_datasets:
+    - financial_entries
+    - tax_rules
+    - shipping_costs
+    - ads_performance
+    - returns
+    visualizations:
+    - variance_waterfall
+    - decomposition_tree
+    - before_after
+    - data_table
+    notes:
+    - Decomposição de contribuição requer custos e regras compatíveis em ambos os períodos.
+  advertising_profit_leak:
+    analysis_type: diagnostic
+    label_pt: Anúncios consumindo contribuição
+    description: Localiza estruturas publicitárias cuja despesa ultrapassa a contribuição atribuível ou o teto de
+      equilíbrio.
+    metric_ids:
+    - ads_spend
+    - attributed_ads_revenue
+    - acos
+    - break_even_acos
+    - contribution_after_ads
+    dimensions:
+    - campaign
+    - ad_group
+    - advertisement
+    - listing
+    - sku
+    - date
+    required_datasets:
+    - ads_performance
+    - sales_order_items
+    - product_costs
+    optional_datasets:
+    - ad_financial_attributions
+    - tax_rules
+    - financial_entries
+    visualizations:
+    - contribution_bar
+    - variance_waterfall
+    - ranked_table
+    notes:
+    - Quando custo Ads não tiver vínculo no grão anunciado, mostrar não alocado ou rateio estimado.
+  sku_demand_forecast:
+    analysis_type: predictive
+    label_pt: Previsão de demanda por SKU
+    description: Prevê unidades vendidas por SKU para quatro semanas futuras quando houver histórico adequado.
+    target_metric_id: units_sold
+    horizon: 4_weeks
+    dimensions:
+    - date
+    - sku
+    - product
+    - category
+    required_datasets:
+    - sales_order_items
+    optional_datasets:
+    - inventory_snapshots
+    - price_history
+    - promotions
+    visualizations:
+    - actual_vs_forecast
+    - prediction_interval
+    - forecast_error
+    - scenario_table
+    notes:
+    - Validar por walk-forward contra baseline; não imputar dias sem vendas como zero sem confirmar cobertura.
+  ads_budget_pacing_forecast:
+    analysis_type: predictive
+    label_pt: Projeção de consumo do orçamento Ads
+    description: Projeta gasto até o fim do ciclo e risco de ultrapassar envelope/alocação.
+    target_metric_id: ads_spend
+    horizon: remaining_budget_period
+    dimensions:
+    - date
+    - profile
+    - campaign
+    - ad_group
+    required_datasets:
+    - ads_performance
+    - budget_ledger
+    optional_datasets:
+    - calendar
+    - promotions
+    - budget_plans
+    visualizations:
+    - actual_vs_forecast
+    - prediction_interval
+    - budget_pacing
+    - scenario_table
+    notes:
+    - Orçamento alocado não é gasto; gasto efetivo e saldo do ledger permanecem separados.

@@ -1,0 +1,771 @@
+import { useMemo, useState } from 'react'
+import ReactECharts from 'echarts-for-react'
+import { useQuery } from '@tanstack/react-query'
+import { api } from '../../lib/api'
+import { cockpitSchema } from '../../../frontend/contracts/analytics.schema'
+import type { CockpitPayload, CockpitSeriesRow } from '../../../frontend/contracts/analytics'
+import {
+  decimalSign,
+  escapeHtml,
+  formatInteger,
+  formatMoney,
+  formatPercent,
+  type DecimalString,
+} from '../../lib/format'
+import { PeriodComparison } from './PeriodComparison'
+import {
+  Callout,
+  DataStateBadge,
+  EmptyState,
+  MetricCard,
+  SectionHeading,
+  Skeleton,
+  SourceNote,
+  StatusPill,
+} from '../../design-system/primitives'
+import './CockpitView.css'
+
+type Props = { onNavigate: (view: string) => void }
+
+const SEVERITY_TONE: Record<string, 'info' | 'warning' | 'negative' | 'neutral'> = {
+  info: 'info',
+  attention: 'warning',
+  limitation: 'neutral',
+  negative: 'negative',
+}
+
+const ADOPTION_TONE: Record<string, 'positive' | 'negative' | 'warning' | 'neutral'> = {
+  profitable: 'positive',
+  loss: 'negative',
+  indeterminate: 'warning',
+}
+
+const ADOPTION_LABEL: Record<string, string> = {
+  profitable: 'Rentável',
+  loss: 'Prejuízo',
+  indeterminate: 'Indeterminado',
+}
+
+function Sparkline({ values, color = '#6366f1' }: { values: Array<number | null>; color?: string }) {
+  const option = useMemo(
+    () => ({
+      animation: false,
+      grid: { left: 1, right: 1, top: 4, bottom: 1 },
+      xAxis: { type: 'category', show: false, data: values.map((_, index) => index) },
+      yAxis: { type: 'value', show: false, scale: true },
+      series: [
+        {
+          type: 'line',
+          data: values,
+          showSymbol: false,
+          smooth: true,
+          lineStyle: { width: 2, color },
+          areaStyle: { color, opacity: 0.12 },
+        },
+      ],
+    }),
+    [values, color],
+  )
+  return <ReactECharts option={option} style={{ height: 34, width: '100%' }} />
+}
+
+function asChartValues(values: Array<string | number | null | undefined>): number[] {
+  return values.map((value) => (value == null ? 0 : Number(value)))
+}
+
+function Delta({ value, points = false }: { value: DecimalString | null | undefined; points?: boolean }) {
+  if (value == null) return <span className="cockpit-delta cockpit-delta--none">Indisponível</span>
+  const sign = decimalSign(value)
+  const tone = sign === 1 ? 'positive' : sign === -1 ? 'negative' : 'none'
+  return <span className={`cockpit-delta cockpit-delta--${tone}`}>{formatPercent(value)}{points ? ' p.p.' : ''}</span>
+}
+
+export function CockpitView({ onNavigate }: Props) {
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [applied, setApplied] = useState({ from: '', to: '' })
+  const [granularity, setGranularity] = useState<'week' | 'month'>('week')
+  const [adSearch, setAdSearch] = useState('')
+
+  const query = useQuery({
+    queryKey: ['cockpit', granularity, applied.from, applied.to],
+    queryFn: () => {
+      const params = new URLSearchParams({ workspace_id: 'ws_principal', profile_id: 'loja_oficial', granularity })
+      if (applied.from) params.set('date_from', applied.from)
+      if (applied.to) params.set('date_to', applied.to)
+      return api<unknown>(`/api/v1/analytics/cockpit?${params.toString()}`).then((payload) => cockpitSchema.parse(payload))
+    },
+  })
+
+  const data = query.data as CockpitPayload | undefined
+  const currency = data?.currency_code ?? 'BRL'
+  const money = (value: DecimalString | null | undefined) => formatMoney(value ?? null, currency)
+  const pct = (value: DecimalString | null | undefined) => formatPercent(value ?? null, { decimals: 2 })
+  const series = useMemo(() => data?.series ?? [], [data])
+
+  const charts = useMemo(() => {
+    if (!series.length) return null
+    const labels = series.map((row) => row.label)
+    const baseTooltip = {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' as const },
+      backgroundColor: '#172033',
+      borderWidth: 0,
+      textStyle: { color: '#ffffff', fontSize: 11 },
+    }
+    const grid = { left: 12, right: 16, top: 24, bottom: 30, containLabel: true }
+    const axisLabel = { color: '#64748b', fontSize: 10, interval: 0 }
+
+    const revenue = {
+      tooltip: baseTooltip,
+      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 10 } },
+      grid,
+      xAxis: { type: 'category', data: labels, axisLabel, axisLine: { lineStyle: { color: '#e2e8f0' } } },
+      yAxis: {
+        type: 'value',
+        axisLabel: { color: '#94a3b8', fontSize: 10, formatter: (value: number) => formatMoney(String(value), currency) },
+        splitLine: { lineStyle: { color: '#edf1f7' } },
+      },
+      series: [
+        {
+          name: 'Receita via Ads',
+          type: 'bar',
+          stack: 'receita',
+          data: series.map((row) => row.attributed_revenue),
+          itemStyle: { color: '#6366f1' },
+          barMaxWidth: 38,
+        },
+        {
+          name: 'Receita orgânica (residual)',
+          type: 'bar',
+          stack: 'receita',
+          data: series.map((row) => row.organic_revenue),
+          itemStyle: { color: '#22c55e', borderRadius: [4, 4, 0, 0] },
+          barMaxWidth: 38,
+        },
+      ],
+    }
+
+    const ratios = {
+      tooltip: {
+        ...baseTooltip,
+        formatter: (input: unknown) => {
+          const params = Array.isArray(input) ? input : [input]
+          const index = (params[0] as { dataIndex?: number })?.dataIndex ?? 0
+          const row = series[index]
+          if (!row) return ''
+          return [
+            `<strong>${escapeHtml(row.label)}</strong>`,
+            `ACOS: ${pct(row.acos_percent)}`,
+            `TACOS: ${pct(row.tacos_percent)}`,
+          ].join('<br/>')
+        },
+      },
+      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 10 } },
+      grid,
+      xAxis: { type: 'category', data: labels, axisLabel, boundaryGap: false },
+      yAxis: {
+        type: 'value',
+        axisLabel: { color: '#94a3b8', fontSize: 10, formatter: (value: number) => `${value}%` },
+        splitLine: { lineStyle: { color: '#edf1f7' } },
+      },
+      series: [
+        {
+          name: 'ACOS',
+          type: 'line',
+          smooth: true,
+          symbolSize: 7,
+          data: series.map((row) => row.acos_percent),
+          itemStyle: { color: '#6366f1' },
+        },
+        {
+          name: 'TACOS',
+          type: 'line',
+          smooth: true,
+          symbolSize: 7,
+          data: series.map((row) => row.tacos_percent),
+          itemStyle: { color: '#f97316' },
+        },
+      ],
+    }
+
+    const units = {
+      tooltip: baseTooltip,
+      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 10 } },
+      grid,
+      xAxis: { type: 'category', data: labels, axisLabel },
+      yAxis: { type: 'value', axisLabel: { color: '#94a3b8', fontSize: 10 }, splitLine: { lineStyle: { color: '#edf1f7' } } },
+      series: [
+        {
+          name: 'Vendas diretas',
+          type: 'bar',
+          stack: 'vendas',
+          data: series.map((row) => row.direct_orders),
+          itemStyle: { color: '#38bdf8' },
+          barMaxWidth: 38,
+        },
+        {
+          name: 'Vendas indiretas',
+          type: 'bar',
+          stack: 'vendas',
+          data: series.map((row) => row.indirect_orders),
+          itemStyle: { color: '#a78bfa', borderRadius: [4, 4, 0, 0] },
+          barMaxWidth: 38,
+        },
+      ],
+    }
+
+    const investment = {
+      tooltip: baseTooltip,
+      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 10 } },
+      grid,
+      xAxis: { type: 'category', data: labels, axisLabel },
+      yAxis: [
+        {
+          type: 'value',
+          axisLabel: { color: '#94a3b8', fontSize: 10, formatter: (value: number) => formatMoney(String(value), currency) },
+          splitLine: { lineStyle: { color: '#edf1f7' } },
+        },
+        {
+          type: 'value',
+          min: 0,
+          max: 100,
+          axisLabel: { color: '#94a3b8', fontSize: 10, formatter: (value: number) => `${value}%` },
+          splitLine: { show: false },
+        },
+      ],
+      series: [
+        {
+          name: 'Investido',
+          type: 'bar',
+          data: series.map((row) => row.spend),
+          itemStyle: { color: '#6366f1', borderRadius: [4, 4, 0, 0] },
+          barMaxWidth: 38,
+        },
+        {
+          name: 'Participação orgânica',
+          type: 'line',
+          yAxisIndex: 1,
+          smooth: true,
+          symbolSize: 7,
+          data: series.map((row) => row.organic_share_percent),
+          itemStyle: { color: '#22c55e' },
+        },
+      ],
+    }
+
+    const funnelRows = (data?.funnel.stages ?? []).filter(
+      (stage) => stage.unit === 'count' && stage.available && typeof stage.value === 'number',
+    )
+    const funnel = {
+      tooltip: {
+        trigger: 'item',
+        backgroundColor: '#172033',
+        borderWidth: 0,
+        textStyle: { color: '#ffffff', fontSize: 11 },
+        formatter: (input: unknown) => {
+          const params = input as { name?: string; value?: number }
+          return `<strong>${escapeHtml(params.name ?? '')}</strong><br/>${formatInteger(params.value ?? null)}`
+        },
+      },
+      series: [
+        {
+          type: 'funnel',
+          left: '8%',
+          width: '84%',
+          sort: 'descending',
+          gap: 4,
+          label: { position: 'inside', color: '#ffffff', fontSize: 11, formatter: (item: { name: string; value: number }) => `${item.name}: ${formatInteger(item.value)}` },
+          data: funnelRows.map((stage) => ({ name: stage.label, value: stage.value as number })),
+          itemStyle: { borderColor: '#ffffff', borderWidth: 2 },
+          color: ['#6366f1', '#818cf8', '#38bdf8', '#22c55e'],
+        },
+      ],
+    }
+
+    const split = {
+      tooltip: {
+        trigger: 'item',
+        backgroundColor: '#172033',
+        borderWidth: 0,
+        textStyle: { color: '#ffffff', fontSize: 11 },
+        formatter: (item: { name?: string; value?: number }) => `${item.name ?? ''}: ${item.value ?? 0}%`,
+      },
+      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 10 } },
+      series: [
+        {
+          type: 'pie',
+          radius: ['46%', '72%'],
+          center: ['50%', '44%'],
+          label: { color: '#475569', fontSize: 11, formatter: '{b}\n{d}%' },
+          data: [
+            {
+              name: 'Product Ads',
+              value: Number(data?.revenue_split.paid_share_percent ?? 0),
+              itemStyle: { color: '#6366f1' },
+            },
+            {
+              name: 'Orgânico',
+              value: Number(data?.revenue_split.organic_share_percent ?? 0),
+              itemStyle: { color: '#a78bfa' },
+            },
+          ],
+        },
+      ],
+    }
+
+    const gauge = {
+      series: [
+        {
+          type: 'gauge',
+          startAngle: 205,
+          endAngle: -25,
+          min: 0,
+          max: 100,
+          radius: '92%',
+          progress: { show: true, width: 10 },
+          axisLine: {
+            lineStyle: {
+              width: 10,
+              color: [[0.4, '#ef4444'], [0.7, '#f59e0b'], [1, '#22c55e']],
+            },
+          },
+          pointer: { show: false },
+          axisTick: { show: false },
+          splitLine: { show: false },
+          axisLabel: { show: false },
+          detail: { formatter: '{value}', fontSize: 26, offsetCenter: [0, '2%'], color: '#1e293b' },
+          data: [{ value: Number(data?.health.score ?? 0) }],
+        },
+      ],
+    }
+
+    return {
+      revenue,
+      ratios,
+      units,
+      investment,
+      funnel,
+      split,
+      gauge,
+      hasFunnel: funnelRows.length >= 2,
+      hasSplit: data?.revenue_split.status === 'complete_actual',
+      hasScore: data?.health.score != null,
+    }
+  }, [series, currency, data?.funnel.stages, data?.revenue_split, data?.health.score])
+
+  if (query.isLoading) {
+    return (
+      <div className="cockpit-view">
+        <SectionHeading eyebrow="Gestão" title="Cockpit de Product Ads" description="Preparando a leitura da operação..." />
+        <Skeleton lines={5} />
+      </div>
+    )
+  }
+
+  if (query.isError) {
+    return (
+      <div className="cockpit-view">
+        <Callout tone="negative" title="Não foi possível abrir o cockpit">
+          {(query.error as Error).message} — verifique a conexão e tente novamente.
+        </Callout>
+      </div>
+    )
+  }
+
+  if (!data || (data.status === 'unavailable' && !series.length)) {
+    return (
+      <div className="cockpit-view">
+        <SectionHeading
+          eyebrow="Gestão"
+          title="Cockpit de Product Ads"
+          description="Uma tela só para receita, custo de mídia, eficiência e o que fazer em seguida."
+        />
+        <EmptyState
+          title="Ainda não há dados publicados"
+          description="Importe o relatório de Product Ads e o Relatório de Vendas. O cockpit não inventa valores e não conecta à sua conta."
+          action={
+            <button className="ds-button ds-button--primary" onClick={() => onNavigate('import')}>
+              Importar planilhas
+            </button>
+          }
+        />
+      </div>
+    )
+  }
+
+  const kpis = data.kpis
+  const tree = data.campaign_tree
+  const allAds = tree.campaigns.flatMap((campaign) =>
+    campaign.ad_groups.flatMap((group) => group.ads.map((ad) => ({ ...ad, campaign_id: campaign.campaign_id }))),
+  )
+  const recommendations = tree.allocation_recommendations.length
+    ? tree.allocation_recommendations
+    : allAds
+        .filter((ad) => ad.decision.action === 'decrease' || ad.decision.action === 'increase')
+        .map((ad) => ({
+          ad_id: ad.ad_id,
+          campaign_id: ad.campaign_id,
+          action: ad.decision.action,
+          label: ad.decision.label,
+          reason: ad.decision.reason,
+          suggested_shift: null,
+        }))
+
+  const adTerm = adSearch.trim().toLowerCase()
+  const matchesAd = (ad: { ad_id: string; listing_title: string | null }) =>
+    !adTerm || `${ad.ad_id} ${ad.listing_title ?? ''}`.toLowerCase().includes(adTerm)
+  const filteredCampaigns = tree.campaigns
+    .map((campaign) => ({
+      ...campaign,
+      ad_groups: campaign.ad_groups
+        .map((group) => ({ ...group, ads: group.ads.filter(matchesAd) }))
+        .filter((group) => group.ads.length > 0),
+    }))
+    .filter((campaign) => campaign.ad_groups.length > 0)
+  const filteredUngrouped = tree.ungrouped_ads.filter(matchesAd)
+
+  return (
+    <div className="cockpit-view">
+      <SectionHeading
+        eyebrow="Gestão"
+        title="Cockpit de Product Ads"
+        description="Receita, investimento, eficiência e decisão em uma única leitura. Dados agregados no servidor; nenhum ausente vira zero."
+        actions={
+          <div className="cockpit-controls">
+            <div className="cockpit-period">
+              <input type="date" value={from} onChange={(event) => setFrom(event.target.value)} aria-label="Data inicial" />
+              <input type="date" value={to} onChange={(event) => setTo(event.target.value)} aria-label="Data final" />
+              <button className="ds-button" onClick={() => setApplied({ from, to })}>Aplicar</button>
+              <button className="ds-button" onClick={() => { setFrom(''); setTo(''); setApplied({ from: '', to: '' }) }}>Limpar</button>
+            </div>
+            <div className="cockpit-granularity" role="group" aria-label="Granularidade">
+              <button className={granularity === 'week' ? 'active' : ''} onClick={() => setGranularity('week')}>Semana</button>
+              <button className={granularity === 'month' ? 'active' : ''} onClick={() => setGranularity('month')}>Mês</button>
+            </div>
+          </div>
+        }
+      />
+
+      <div className="cockpit-context">
+        <DataStateBadge state={data.coverage_status} />
+        <SourceNote title={`Origem Ads: ${data.ads_source} · Origem vendas: ${data.sales_source}`}>
+          Período {data.period.from ?? 'início'} a {data.period.to ?? 'fim'} · moeda {currency} · atualizado em {data.data_as_of ?? 'não declarado'}
+        </SourceNote>
+      </div>
+
+      {data.unavailable_components.length > 0 && (
+        <Callout tone="warning" title="O que ainda não dá para afirmar">
+          Indisponível: {data.unavailable_components.join(', ')}. Nenhum desses campos foi preenchido com zero.
+        </Callout>
+      )}
+
+      <section className="cockpit-highlights" aria-label="Leia isto primeiro">
+        <div className="cockpit-highlights__head">
+          <h3>Leia isto primeiro</h3>
+          <span>{data.highlights.length} pontos de atenção</span>
+        </div>
+        <div className="cockpit-highlights__grid">
+          {data.highlights.slice(0, 8).map((item, index) => (
+            <article key={`${item.title}-${index}`} className={`cockpit-highlight cockpit-highlight--${item.severity}`}>
+              <StatusPill tone={SEVERITY_TONE[item.severity] ?? 'neutral'}>{item.title}</StatusPill>
+              <p>{item.observation}</p>
+              <strong>{item.decision_support}</strong>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <PeriodComparison comparison={data.period_comparison} currency={currency} />
+
+      <section className="cockpit-kpis">
+        <MetricCard label="Receita via Ads" value={money(kpis.attributed_revenue as DecimalString | null)} hint="Receita atribuída; não é lucro" tone="violet" />
+        <MetricCard label="Investido" value={money(kpis.spend as DecimalString | null)} hint="Gasto efetivo confirmado" />
+        <MetricCard label="ACOS" value={pct(kpis.acos_percent as DecimalString | null)} hint="Gasto ÷ receita atribuída" tone={decimalSign(kpis.acos_percent as DecimalString | null) === 1 ? 'warning' : 'neutral'} />
+        <MetricCard label="TACOS" value={pct(kpis.tacos_percent as DecimalString | null)} hint="Gasto ÷ receita total do perfil" />
+        <MetricCard label="Vendas via Ads" value={formatInteger(kpis.attributed_orders as number | null)} hint="Contagem conforme a origem" />
+        <MetricCard label="Vendas indiretas" value={formatInteger(kpis.indirect_orders as number | null)} hint="Atribuição indireta declarada" />
+        <MetricCard label="Receita da conta" value={money(kpis.account_revenue as DecimalString | null)} hint={data.account_revenue_source === 'manual_approved' ? 'Declarada e aprovada' : 'Informe em Planejamento'} />
+        <MetricCard label="Receita orgânica" value={money(kpis.organic_revenue as DecimalString | null)} hint="Residual: conta − Ads" tone="positive" />
+        <MetricCard label="Participação orgânica" value={pct(kpis.organic_share_percent as DecimalString | null)} hint="Orgânica ÷ receita da conta" />
+        <MetricCard label="ROAS" value={kpis.roas == null ? 'Indisponível' : `${kpis.roas}x`} hint="Receita atribuída ÷ gasto" />
+        <MetricCard label="CTR" value={pct(kpis.ctr_percent as DecimalString | null)} hint="Cliques ÷ impressões" />
+        <MetricCard label="CVR" value={pct(kpis.cvr_percent as DecimalString | null)} hint="Vendas atribuídas ÷ cliques" />
+      </section>
+
+      <section className="cockpit-spark-grid" aria-label="Tendência dos principais números">
+        <article className="cockpit-spark-card">
+          <div><span>Investido em Ads</span><strong>{money(kpis.spend as DecimalString | null)}</strong></div>
+          <Sparkline values={asChartValues(series.map((row) => row.spend))} color="#6366f1" />
+        </article>
+        <article className="cockpit-spark-card">
+          <div><span>Vendas por Ads</span><strong>{money(kpis.attributed_revenue as DecimalString | null)}</strong></div>
+          <Sparkline values={asChartValues(series.map((row) => row.attributed_revenue))} color="#22c55e" />
+        </article>
+        <article className="cockpit-spark-card">
+          <div><span>Unidades vendidas</span><strong>{formatInteger(kpis.attributed_orders as number | null)}</strong></div>
+          <Sparkline values={series.map((row) => row.attributed_orders ?? 0)} color="#38bdf8" />
+        </article>
+        <article className="cockpit-spark-card">
+          <div><span>Lucro depois da mídia</span><strong>{money(data.profit.last)}</strong></div>
+          <Sparkline values={asChartValues(data.profit.series.map((row) => row.lucro_liquido))} color="#facc15" />
+        </article>
+      </section>
+
+      <section className="cockpit-charts">
+        <article className="cockpit-panel">
+          <h3>Receita via Ads × orgânica</h3>
+          <p>Soma por {granularity === 'week' ? 'semana' : 'mês'} · R$ · orgânica é residual, não origem classificada</p>
+          {charts && <ReactECharts option={charts.revenue} style={{ height: 250 }} />}
+        </article>
+        <article className="cockpit-panel">
+          <h3>ACOS × TACOS</h3>
+          <p>Pontos percentuais · ACOS mede mídia; TACOS mede dependência da operação</p>
+          {charts && <ReactECharts option={charts.ratios} style={{ height: 250 }} />}
+        </article>
+        <article className="cockpit-panel">
+          <h3>Vendas diretas × indiretas</h3>
+          <p>Contagens declaradas pela fonte · não somar a pedidos distintos</p>
+          {charts && <ReactECharts option={charts.units} style={{ height: 250 }} />}
+        </article>
+        <article className="cockpit-panel">
+          <h3>Investido e participação orgânica</h3>
+          <p>Gasto efetivo (barras) × participação orgânica (linha, %)</p>
+          {charts && <ReactECharts option={charts.investment} style={{ height: 250 }} />}
+        </article>
+      </section>
+
+      <section className="cockpit-insights">
+        <article className="cockpit-panel">
+          <div className="cockpit-panel__head">
+            <div><h3>Divisão de vendas</h3><p>Product Ads × orgânico · receita do mesmo período e moeda</p></div>
+          </div>
+          {charts?.hasSplit ? (
+            <>
+              <ReactECharts option={charts.split} style={{ height: 230 }} />
+              <p className="cockpit-footnote">
+                Ads {pct(data.revenue_split.paid_share_percent)} · orgânico {pct(data.revenue_split.organic_share_percent)} · base {data.revenue_split.basis === 'manual_approved' ? 'declarada e aprovada' : 'não declarada'}
+              </p>
+            </>
+          ) : (
+            <EmptyState
+              title="Divisão indisponível"
+              description="Informe a receita total da conta em Planejamento para separar Ads do orgânico. O residual não é estimado."
+            />
+          )}
+        </article>
+
+        <article className="cockpit-panel">
+          <div className="cockpit-panel__head">
+            <div><h3>Saúde da operação</h3><p>Score e dimensões com fonte declarada</p></div>
+            <StatusPill tone={Number(data.health.score ?? 0) >= 80 ? 'positive' : Number(data.health.score ?? 0) >= 50 ? 'warning' : 'negative'}>
+              {data.health.label}
+            </StatusPill>
+          </div>
+          {charts?.hasScore ? (
+            <div className="cockpit-health">
+              <ReactECharts option={charts.gauge} style={{ height: 170, width: '100%' }} />
+              <ul>
+                {data.health.dimensions.map((dimension) => (
+                  <li key={dimension.key}>
+                    <StatusPill tone={dimension.status === 'available' ? 'positive' : 'neutral'} title={dimension.reason ?? undefined}>
+                      {dimension.status === 'available' ? 'Disponível' : 'Indisponível'}
+                    </StatusPill>
+                    <span>{dimension.label}</span>
+                    <strong>{dimension.status === 'available' ? dimension.value ?? '—' : 'sem fonte'}</strong>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <EmptyState title="Score indisponível" description="Sem pedidos reconhecidos publicados não há base para apurar cancelamentos e devoluções." />
+          )}
+          <p className="cockpit-footnote">{data.health.note}</p>
+        </article>
+      </section>
+
+      <section className="cockpit-panel cockpit-period-table">
+        <div className="cockpit-panel__head">
+          <div>
+            <h3>Período a período ({granularity === 'week' ? 'WoW' : 'MoM'})</h3>
+            <p>Comparação com o período imediatamente anterior; Δ em % ou pontos percentuais</p>
+          </div>
+        </div>
+        <div className="cockpit-table-wrap">
+          <table className="ds-table">
+            <thead>
+              <tr>
+                <th>Período</th><th>Impressões</th><th>Cliques</th><th>Investido</th><th>Receita Ads</th>
+                <th>ACOS</th><th>Δ ACOS</th><th>TACOS</th><th>Δ TACOS</th><th>Orgânica</th><th>Δ Org.</th>
+              </tr>
+            </thead>
+            <tbody>
+              {series.map((row: CockpitSeriesRow) => (
+                <tr key={row.key}>
+                  <td><strong>{row.label}</strong><small>{row.period_start} a {row.period_end}</small></td>
+                  <td>{formatInteger(row.impressions)}</td>
+                  <td>{formatInteger(row.clicks)}</td>
+                  <td>{money(row.spend)}</td>
+                  <td>{money(row.attributed_revenue)}</td>
+                  <td>{pct(row.acos_percent)}</td>
+                  <td><Delta value={row.deltas.acos_points} points /></td>
+                  <td>{pct(row.tacos_percent)}</td>
+                  <td><Delta value={row.deltas.tacos_points} points /></td>
+                  <td>{money(row.organic_revenue)}</td>
+                  <td><Delta value={row.deltas.organic_revenue_percent} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="cockpit-split">
+        <article className="cockpit-panel">
+          <div className="cockpit-panel__head">
+            <div><h3>Funil de conversão</h3><p>Impressões → cliques → vendas atribuídas → receita</p></div>
+          </div>
+          {charts?.hasFunnel && <ReactECharts option={charts.funnel} style={{ height: 240 }} />}
+          <div className="cockpit-stage-list">
+            {(data.funnel.stages ?? []).map((stage) => (
+              <div key={stage.key} className={`cockpit-stage ${stage.available ? '' : 'cockpit-stage--unavailable'}`}>
+                <div className="cockpit-stage__head">
+                  <strong>{stage.label}</strong>
+                  <span>{stage.unit === 'money' ? money(stage.value as DecimalString | null) : stage.available ? formatInteger(stage.value as number | null) : 'Indisponível'}</span>
+                </div>
+                <p>{stage.reading}</p>
+                {stage.conversion_from_previous_percent != null && (
+                  <small>
+                    Conversão {pct(stage.conversion_from_previous_percent)} · perda {pct(stage.drop_off_percent)}
+                  </small>
+                )}
+                <em>{stage.action}</em>
+              </div>
+            ))}
+          </div>
+          <p className="cockpit-footnote">
+            Sem visitas/sessões na origem, a etapa de visita não existe e não é estimada.
+          </p>
+        </article>
+
+        <article className="cockpit-panel">
+          <div className="cockpit-panel__head">
+            <div><h3>O que fazer com a verba</h3><p>Mover gastos de anúncios em prejuízo para os rentáveis</p></div>
+            <span>{recommendations.length} sugestões</span>
+          </div>
+          {recommendations.length === 0 ? (
+            <EmptyState
+              title="Sem recomendação segura"
+              description="Quando não há custo por anúncio, o sistema não sugere mover verba: não há base para afirmar rentabilidade."
+            />
+          ) : (
+            <div className="cockpit-recommendations">
+              {recommendations.slice(0, 8).map((item, index) => (
+                <div key={`${item.ad_id}-${index}`} className={`cockpit-recommendation cockpit-recommendation--${item.action}`}>
+                  <StatusPill tone={item.action === 'decrease' ? 'negative' : 'positive'}>{item.label}</StatusPill>
+                  <strong>{item.ad_id}</strong>
+                  <p>{item.reason}</p>
+                  {item.suggested_shift && <small>Realocar até {money(item.suggested_shift)}</small>}
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="cockpit-footnote">
+            Sugestões não alteram campanhas reais. Aplicação é manual e exige confirmação.
+          </p>
+        </article>
+      </section>
+
+      <section className="cockpit-panel cockpit-tree">
+        <div className="cockpit-panel__head">
+          <div>
+            <h3>Campanhas, grupos e anúncios</h3>
+            <p>{tree.campaign_count} campanhas · {tree.ad_count} anúncios · apenas gasto efetivo</p>
+          </div>
+          <label className="cockpit-search">
+            <span>Buscar anúncio, SKU ou MLB</span>
+            <input value={adSearch} onChange={(event) => setAdSearch(event.target.value)} placeholder="Ex.: MLB123 ou nome do anúncio" />
+          </label>
+        </div>
+        {filteredCampaigns.length === 0 && filteredUngrouped.length === 0 ? (
+          <EmptyState
+            title={adTerm ? 'Nenhum anúncio encontrado' : 'Nenhuma campanha publicada'}
+            description={adTerm ? 'Tente outro MLB, SKU ou parte do título do anúncio.' : 'Importe o relatório de Product Ads para desdobrar campanha, grupo e anúncio.'}
+            action={!adTerm ? <button className="ds-button" onClick={() => onNavigate('import')}>Importar</button> : undefined}
+          />
+        ) : (
+          <div className="cockpit-tree__list">
+            {filteredCampaigns.map((campaign) => (
+              <details key={campaign.campaign_id} className="cockpit-campaign">
+                <summary>
+                  <span className="cockpit-campaign__name">{campaign.campaign_name ?? campaign.campaign_id}</span>
+                  <span className="cockpit-campaign__id">{campaign.campaign_id}</span>
+                  <span>Investido <b>{money(campaign.totals.spend)}</b></span>
+                  <span>Receita <b>{money(campaign.totals.attributed_revenue)}</b></span>
+                  <span>ACOS <b>{pct(campaign.totals.acos_percent)}</b></span>
+                  <span>{campaign.ad_count} anúncios</span>
+                </summary>
+                {campaign.ad_groups.map((group) => (
+                  <div key={group.ad_group_id ?? 'sem-grupo'} className="cockpit-group">
+                    <div className="cockpit-group__head">
+                      <strong>{group.ad_group_name ?? group.ad_group_id ?? 'Sem grupo declarado'}</strong>
+                      <span>{group.ads.length} anúncios</span>
+                      <span>Investido {money(group.totals.spend)}</span>
+                      <span>ACOS {pct(group.totals.acos_percent)}</span>
+                    </div>
+                    <div className="cockpit-table-wrap">
+                      <table className="ds-table">
+                        <thead>
+                          <tr>
+                            <th>Anúncio</th><th>Impressões</th><th>Cliques</th><th>Investido</th>
+                            <th>Receita Ads</th><th>ACOS</th><th>Conversão</th><th>Dependência Ads</th><th>Break-even</th><th>Pós-Ads</th><th>Estado</th><th>Próximo passo</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {group.ads.map((ad) => (
+                            <tr key={ad.ad_id}>
+                              <td><strong>{ad.listing_title ?? ad.ad_id}</strong><small>{ad.ad_id}</small></td>
+                              <td>{formatInteger(ad.impressions)}</td>
+                              <td>{formatInteger(ad.clicks)}</td>
+                              <td>{money(ad.spend)}</td>
+                              <td>{money(ad.attributed_revenue)}</td>
+                              <td>{pct(ad.acos_percent)}</td>
+                              <td>{pct(ad.conversion_percent)}</td>
+                              <td title={`Receita reconhecida do listing: ${money(ad.recognized_revenue)}`}>{pct(ad.ads_dependency_percent)}</td>
+                              <td>{pct(ad.break_even_acos_percent)}</td>
+                              <td className={decimalSign(ad.contribution_after_ads) === -1 ? 'cockpit-negative' : 'cockpit-positive'}>
+                                {money(ad.contribution_after_ads)}
+                              </td>
+                              <td>
+                                <StatusPill tone={ADOPTION_TONE[ad.status] ?? 'neutral'} title={ad.decision.reason}>
+                                  {ADOPTION_LABEL[ad.status] ?? ad.status}
+                                </StatusPill>
+                              </td>
+                              <td><span title={ad.decision.reason}>{ad.decision.label}</span></td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ))}
+              </details>
+            ))}
+          </div>
+        )}
+        <p className="cockpit-footnote">
+          Contribuição pós-Ads exige listing_id no anúncio e no pedido. Sem isso, o estado é indeterminado e nenhum custo é copiado.
+        </p>
+      </section>
+
+      <section className="cockpit-panel cockpit-warnings">
+        <h3>Como esta leitura foi construída</h3>
+        <ul>{data.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
+        <div className="cockpit-warnings__actions">
+          <button className="ds-button" onClick={() => onNavigate('planning')}>Completar receita da conta</button>
+          <button className="ds-button" onClick={() => onNavigate('import')}>Atualizar planilhas</button>
+        </div>
+      </section>
+    </div>
+  )
+}

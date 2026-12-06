@@ -1,0 +1,899 @@
+"""Servidor FastAPI — Mercado Livre Analytics & Cockpit Operacional de Anúncios.
+
+Inspirado na engenharia da AdMan (ad-man.io):
+- Entrada manual e complementação detalhada de anúncios (Orgânico vs Ads)
+- Modalidade do anúncio: Clássico vs Premium (com tarifas e taxas fixas do ML)
+- Custos completos: COGS, Embalagem, Frete Seller, Impostos e Devoluções
+- Margem Real, Break-Even ACOS, TACOS, LISB e LISAR
+- CRUD completo e dashboards interativos com Apache ECharts e Tailwind CSS.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date
+from decimal import Decimal
+from typing import Any
+
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, Field
+
+from backend.app.analytics.ads_metrics_service import AdsMetricsService
+from backend.app.analytics.diagnostic_service import AnalysisRepository
+from backend.app.analytics.knowledge_service import KnowledgeQueryError, retrieve_knowledge
+from backend.app.api.v1.admin import router as admin_router
+from backend.app.api.v1.advertising import router as advertising_router
+from backend.app.api.v1.ads_spreadsheet import router as ads_spreadsheet_router
+from backend.app.api.v1.analytics import router as analytics_router
+from backend.app.api.v1.auth import router as auth_router
+from backend.app.api.v1.company import router as company_router
+from backend.app.api.v1.datasets import router as datasets_router
+from backend.app.api.v1.events import router as events_router
+from backend.app.api.v1.planning import router as planning_router
+from backend.app.api.v1.skus import router as skus_router
+from backend.app.budget.persistence import PersistentBudgetService
+from backend.app.company.profile import CompanyProfile
+from backend.app.core.auth import (
+    Principal,
+    auth_active,
+    auth_requested,
+    authorize_workspace,
+    get_principal,
+    require_role,
+)
+from backend.app.core.local_db import LocalStore
+from backend.app.core.masking import mask_payload
+from backend.app.core.security import masking_enabled
+from backend.app.domain.analysis import (
+    AnalysisStatus,
+    HealthCluster,
+    ListingType,
+    OperationalAnalysis,
+)
+from backend.app.domain.promotions import (
+    PromotionSimulationInput,
+    PromotionSimulatorService,
+)
+from backend.app.imports.combine_service import combine_preview
+from backend.app.imports.reporting import (
+    build_analysis_export_archive,
+    build_decision_highlights,
+)
+from backend.app.imports.service import (
+    MAX_FILE_BYTES,
+    ImportFileError,
+    parse_file,
+    profile_file,
+    validate_order_items,
+    validate_product_ads,
+)
+from backend.app.imports.sku_cost_analysis import analyze_sku_cost_coverage
+
+app = FastAPI(
+    title="Mercado Livre Analytics — Ad-Man Inspired Operations",
+    description="Plataforma de gestão analítica, margem real, vendas orgânicas vs Ads e controle orçamentário.",
+    version="0.3.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+local_store = LocalStore()
+local_store.initialize()
+app.state.local_store = local_store
+app.state.company_profile = local_store.load_company_profile() or CompanyProfile()
+
+repo = AnalysisRepository(local_store)
+app.state.analysis_repo = repo
+app.state.budget_service = PersistentBudgetService(local_store)
+app.state.ads_metrics_service = AdsMetricsService(store=local_store)
+
+app.include_router(advertising_router)
+app.include_router(skus_router)
+app.include_router(analytics_router)
+app.include_router(company_router)
+app.include_router(admin_router)
+app.include_router(auth_router)
+app.include_router(planning_router)
+app.include_router(datasets_router)
+app.include_router(events_router)
+app.include_router(ads_spreadsheet_router)
+
+
+@app.middleware("http")
+async def enforce_local_auth(request: Request, call_next):
+    store = getattr(request.app.state, "local_store", None)
+    path = request.url.path
+    if (
+        path.startswith("/api/v1")
+        and not path.startswith("/api/v1/auth")
+        and auth_requested()
+        and store is None
+    ):
+        return JSONResponse(status_code=503, content={"detail": "Autenticação habilitada, mas a persistência local está indisponível."})
+    if (
+        path.startswith("/api/v1")
+        and not path.startswith("/api/v1/auth")
+        and auth_active(store)
+        and not get_principal(request).authenticated
+    ):
+        return JSONResponse(status_code=401, content={"detail": "Sessão local necessária."})
+    return await call_next(request)
+
+
+@app.get("/health")
+def health() -> dict[str, str]:
+    """Sonda local: sem dados de negócio, sem credenciais."""
+    return {"status": "ok", "version": app.version}
+
+
+def seed_initial_data() -> None:
+    if repo.get_all():
+        return
+    samples = [
+        OperationalAnalysis(
+            id="an-001",
+            workspace_id="ws_principal",
+            profile_id="loja_oficial",
+            title="Ovo de Páscoa Trufado 500g Nobre",
+            analysis_type="diagnostic",
+            campaign_id="CAMP_PASCOA_2026",
+            campaign_name="Páscoa 2026 — Alta Performance",
+            ad_id="MLB_ANUNCIO_01",
+            ad_title="Ovo de Páscoa Trufado 500g Chocolate Nobre Artesanal",
+            sku="SKU-OVO-TRUF-500",
+            currency_code="BRL",
+            data_origin="demo_seed",
+            listing_type=ListingType.PREMIUM,
+            sale_price=Decimal("89.90"),
+            fixed_fee_per_unit=Decimal("0.00"),
+            platform_fee_percent=Decimal("17.0"),
+            cogs=Decimal("26.00"),
+            packaging_cost=Decimal("3.50"),
+            seller_shipping=Decimal("14.50"),
+            tax_rate_percent=Decimal("6.0"),
+            returns_units=2,
+            returns_amount=Decimal("179.80"),
+            organic_units=120,
+            organic_revenue=Decimal("10788.00"),
+            organic_impressions=42000,
+            organic_clicks=1800,
+            ads_units=167,
+            current_spend=Decimal("1800.00"),
+            current_revenue=Decimal("15013.30"),
+            ads_impressions=50000,
+            ads_clicks=1000,
+            target_acos_percent=Decimal("14.0"),
+            suggested_budget=Decimal("2500.00"),
+            lost_impression_share_budget=Decimal("28.5"),
+            lost_impression_share_rank=Decimal("5.2"),
+            analyst_notes="Anúncio estrela com forte tração orgânica somada ao Ads. TACOS saudável em 7.2%. Perdendo 28.5% de impressões por teto de verba.",
+            status=AnalysisStatus.APPROVED,
+        ),
+        OperationalAnalysis(
+            id="an-002",
+            workspace_id="ws_principal",
+            profile_id="loja_oficial",
+            title="Caixa Bombons Sortidos 300g Presente",
+            analysis_type="diagnostic",
+            campaign_id="CAMP_PASCOA_2026",
+            campaign_name="Páscoa 2026 — Alta Performance",
+            ad_id="MLB_ANUNCIO_02",
+            ad_title="Caixa Bombons Finos Sortidos Presenteável 300g",
+            sku="SKU-BOMBOM-300",
+            currency_code="BRL",
+            data_origin="demo_seed",
+            listing_type=ListingType.CLASSICO,
+            sale_price=Decimal("49.90"),
+            fixed_fee_per_unit=Decimal("6.00"),  # Preço < R$ 79,00
+            platform_fee_percent=Decimal("13.0"),
+            cogs=Decimal("15.50"),
+            packaging_cost=Decimal("2.20"),
+            seller_shipping=Decimal("0.00"),   # Comprador paga o frete abaixo de R$ 79
+            tax_rate_percent=Decimal("6.0"),
+            returns_units=1,
+            returns_amount=Decimal("49.90"),
+            organic_units=85,
+            organic_revenue=Decimal("4241.50"),
+            organic_impressions=28000,
+            organic_clicks=1100,
+            ads_units=180,
+            current_spend=Decimal("1200.00"),
+            current_revenue=Decimal("8982.00"),
+            ads_impressions=30000,
+            ads_clicks=600,
+            target_acos_percent=Decimal("15.0"),
+            suggested_budget=Decimal("1500.00"),
+            lost_impression_share_budget=Decimal("12.0"),
+            lost_impression_share_rank=Decimal("8.0"),
+            analyst_notes="Modalidade Clássica com taxa fixa de R$ 6,00. Desempenho dentro da meta com bom lucro residual.",
+            status=AnalysisStatus.APPROVED,
+        ),
+        OperationalAnalysis(
+            id="an-003",
+            workspace_id="ws_principal",
+            profile_id="loja_oficial",
+            title="Kit Páscoa Infantil com Mini Ovos",
+            analysis_type="diagnostic",
+            campaign_id="CAMP_PASCOA_2026",
+            campaign_name="Páscoa 2026 — Alta Performance",
+            ad_id="MLB_ANUNCIO_03",
+            ad_title="Kit Páscoa Infantil com Mini Ovos e Brinquedo",
+            sku="SKU-KIT-INFANTIL",
+            currency_code="BRL",
+            data_origin="demo_seed",
+            listing_type=ListingType.PREMIUM,
+            sale_price=Decimal("59.90"),
+            fixed_fee_per_unit=Decimal("6.00"),
+            platform_fee_percent=Decimal("17.0"),
+            cogs=Decimal("24.00"),
+            packaging_cost=Decimal("2.80"),
+            seller_shipping=Decimal("0.00"),
+            tax_rate_percent=Decimal("6.0"),
+            returns_units=0,
+            returns_amount=Decimal("0.00"),
+            organic_units=40,
+            organic_revenue=Decimal("2396.00"),
+            organic_impressions=15000,
+            organic_clicks=550,
+            ads_units=100,
+            current_spend=Decimal("900.00"),
+            current_revenue=Decimal("5990.00"),
+            ads_impressions=20000,
+            ads_clicks=400,
+            target_acos_percent=Decimal("15.0"),
+            suggested_budget=Decimal("1000.00"),
+            lost_impression_share_budget=Decimal("18.0"),
+            lost_impression_share_rank=Decimal("14.0"),
+            analyst_notes="ACOS em 15.0% no limite da meta. Lucro positivo graças ao volume orgânico complementar.",
+            status=AnalysisStatus.APPROVED,
+        ),
+        OperationalAnalysis(
+            id="an-004",
+            workspace_id="ws_principal",
+            profile_id="loja_oficial",
+            title="Barra Cobertura Chocolate 1kg Fracionada",
+            analysis_type="diagnostic",
+            campaign_id="CAMP_INSTITUCIONAL",
+            campaign_name="Institucional / Cauda Longa",
+            ad_id="MLB_ANUNCIO_04",
+            ad_title="Barra Cobertura Chocolate Confeitaria 1kg",
+            sku="SKU-BARRA-1KG",
+            currency_code="BRL",
+            data_origin="demo_seed",
+            listing_type=ListingType.PREMIUM,
+            sale_price=Decimal("38.00"),
+            fixed_fee_per_unit=Decimal("6.00"),
+            platform_fee_percent=Decimal("17.0"),
+            cogs=Decimal("21.00"),
+            packaging_cost=Decimal("1.80"),
+            seller_shipping=Decimal("0.00"),
+            tax_rate_percent=Decimal("6.0"),
+            returns_units=3,
+            returns_amount=Decimal("114.00"),
+            organic_units=15,
+            organic_revenue=Decimal("570.00"),
+            organic_impressions=8000,
+            organic_clicks=320,
+            ads_units=50,
+            current_spend=Decimal("850.00"),
+            current_revenue=Decimal("1900.00"),
+            ads_impressions=12000,
+            ads_clicks=450,
+            target_acos_percent=Decimal("12.0"),
+            suggested_budget=Decimal("200.00"),
+            lost_impression_share_budget=Decimal("4.0"),
+            lost_impression_share_rank=Decimal("12.0"),
+            analyst_notes="DRENO CRÍTICO: Anúncio premium com preço baixo (R$ 38) sofre com taxa fixa de R$ 6 + comissão de 17% + COGS. Margem pós-Ads altamente negativa.",
+            status=AnalysisStatus.DRAFT,
+        ),
+    ]
+    for s in samples:
+        repo.create(s)
+
+
+seed_initial_data()
+
+
+# --- Schemas Pydantic da API ---
+
+class AnalysisCreateRequest(BaseModel):
+    title: str
+    analysis_type: str = "diagnostic"
+    campaign_id: str | None = None
+    campaign_name: str | None = None
+    ad_id: str | None = None
+    ad_title: str | None = None
+    sku: str | None = None
+    currency_code: str = Field(default="BRL", min_length=3, max_length=3)
+    period_start: date | None = None
+    period_end: date | None = None
+    workspace_id: str = Field(default="ws_principal", min_length=1, max_length=120)
+
+    # Modalidade e Preço
+    listing_type: str = "premium"  # "classico" ou "premium"
+    sale_price: Decimal
+    fixed_fee_per_unit: Decimal = Decimal("0.0")
+    platform_fee_percent: Decimal = Decimal("16.0")
+
+    # Custos e Encargos
+    cogs: Decimal
+    packaging_cost: Decimal = Decimal("0.0")
+    seller_shipping: Decimal = Decimal("0.0")
+    tax_rate_percent: Decimal = Decimal("6.0")
+    returns_units: int = 0
+    returns_amount: Decimal = Decimal("0.0")
+
+    # Performance Orgânica
+    organic_units: int = 0
+    organic_revenue: Decimal = Decimal("0.0")
+    organic_impressions: int = 0
+    organic_clicks: int = 0
+
+    # Performance Ads
+    ads_units: int = 0
+    current_spend: Decimal = Decimal("0.0")
+    current_revenue: Decimal = Decimal("0.0")
+    ads_impressions: int = 0
+    ads_clicks: int = 0
+    target_acos_percent: Decimal = Decimal("12.0")
+    suggested_budget: Decimal = Decimal("0.0")
+    lost_impression_share_budget: Decimal = Decimal("0.0")
+    lost_impression_share_rank: Decimal = Decimal("0.0")
+
+    analyst_notes: str = ""
+    status: str = "approved"
+
+
+class AnalysisUpdateRequest(BaseModel):
+    title: str | None = None
+    currency_code: str | None = Field(default=None, min_length=3, max_length=3)
+    period_start: date | None = None
+    period_end: date | None = None
+    listing_type: str | None = None
+    sale_price: Decimal | None = None
+    fixed_fee_per_unit: Decimal | None = None
+    platform_fee_percent: Decimal | None = None
+    cogs: Decimal | None = None
+    packaging_cost: Decimal | None = None
+    seller_shipping: Decimal | None = None
+    tax_rate_percent: Decimal | None = None
+    returns_units: int | None = None
+    returns_amount: Decimal | None = None
+    organic_units: int | None = None
+    organic_revenue: Decimal | None = None
+    organic_impressions: int | None = None
+    organic_clicks: int | None = None
+    ads_units: int | None = None
+    current_spend: Decimal | None = None
+    current_revenue: Decimal | None = None
+    ads_impressions: int | None = None
+    ads_clicks: int | None = None
+    target_acos_percent: Decimal | None = None
+    suggested_budget: Decimal | None = None
+    lost_impression_share_budget: Decimal | None = None
+    lost_impression_share_rank: Decimal | None = None
+    analyst_notes: str | None = None
+    status: str | None = None
+
+
+class PromotionSimulateRequest(BaseModel):
+    sku_or_title: str = "Produto em Análise"
+    original_price: Decimal = Decimal("199.90")
+    cogs: Decimal = Decimal("105.00")
+    platform_fee_percent: Decimal = Decimal("16.0")
+    seller_shipping: Decimal = Decimal("18.00")
+    packaging_cost: Decimal = Decimal("0.00")
+    tax_rate_percent: Decimal = Decimal("0.00")
+    min_company_margin_percent: Decimal = Decimal("12.0")
+    proposed_discount_percent: Decimal = Decimal("10.0")
+    marketplace_cofunded_percent: Decimal = Decimal("0.0")
+    current_monthly_units: int = 100
+
+
+class KnowledgeQueryRequest(BaseModel):
+    question: str = Field(min_length=3, max_length=500)
+    top_k: int = Field(default=3, ge=1, le=5)
+
+
+
+# --- Endpoints da API REST ---
+
+@app.post("/api/v1/analytics/knowledge/query")
+def query_analytics_knowledge(payload: KnowledgeQueryRequest) -> dict[str, Any]:
+    try:
+        return retrieve_knowledge(payload.question, payload.top_k)
+    except KnowledgeQueryError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@app.get("/api/v1/analyses")
+def list_analyses(
+    request: Request, status: str | None = None, cluster: str | None = None,
+    workspace_id: str = "ws_principal",
+    principal: Principal = Depends(get_principal),
+) -> list[dict[str, Any]]:
+    authorize_workspace(request, workspace_id, principal)
+    items = repo.get_all(status=status, cluster=cluster, workspace_id=workspace_id)
+    return [i.to_dict() for i in items]
+
+
+@app.get("/api/v1/analyses/{analysis_id}")
+def get_analysis(
+    request: Request, analysis_id: str,
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    item = repo.get_by_id(analysis_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Análise não encontrada.")
+    try:
+        authorize_workspace(request, item.workspace_id, principal)
+    except HTTPException as error:
+        if error.status_code == 403:
+            raise HTTPException(status_code=404, detail="Análise não encontrada.") from error
+        raise
+    return item.to_dict()
+
+
+@app.post("/api/v1/analyses", status_code=201)
+def create_analysis(
+    request: Request,
+    payload: AnalysisCreateRequest,
+    principal: Principal = Depends(require_role("admin", "manager")),
+) -> dict[str, Any]:
+    authorize_workspace(request, payload.workspace_id, principal)
+    new_item = OperationalAnalysis(
+        id=str(uuid.uuid4()),
+        workspace_id=payload.workspace_id,
+        profile_id="loja_oficial",
+        title=payload.title,
+        analysis_type=payload.analysis_type,
+        campaign_id=payload.campaign_id,
+        campaign_name=payload.campaign_name,
+        ad_id=payload.ad_id,
+        ad_title=payload.ad_title,
+        sku=payload.sku,
+        currency_code=payload.currency_code,
+        period_start=payload.period_start,
+        period_end=payload.period_end,
+        data_origin="manual_entry",
+        listing_type=ListingType(payload.listing_type),
+        sale_price=Decimal(str(payload.sale_price)),
+        fixed_fee_per_unit=Decimal(str(payload.fixed_fee_per_unit)),
+        platform_fee_percent=Decimal(str(payload.platform_fee_percent)),
+        cogs=Decimal(str(payload.cogs)),
+        packaging_cost=Decimal(str(payload.packaging_cost)),
+        seller_shipping=Decimal(str(payload.seller_shipping)),
+        tax_rate_percent=Decimal(str(payload.tax_rate_percent)),
+        returns_units=payload.returns_units,
+        returns_amount=Decimal(str(payload.returns_amount)),
+        organic_units=payload.organic_units,
+        organic_revenue=Decimal(str(payload.organic_revenue)),
+        organic_impressions=payload.organic_impressions,
+        organic_clicks=payload.organic_clicks,
+        ads_units=payload.ads_units,
+        current_spend=Decimal(str(payload.current_spend)),
+        current_revenue=Decimal(str(payload.current_revenue)),
+        ads_impressions=payload.ads_impressions,
+        ads_clicks=payload.ads_clicks,
+        target_acos_percent=Decimal(str(payload.target_acos_percent)),
+        suggested_budget=Decimal(str(payload.suggested_budget)),
+        lost_impression_share_budget=Decimal(str(payload.lost_impression_share_budget)),
+        lost_impression_share_rank=Decimal(str(payload.lost_impression_share_rank)),
+        analyst_notes=payload.analyst_notes,
+        status=AnalysisStatus(payload.status),
+    )
+    created = repo.create(new_item)
+    return created.to_dict()
+
+
+@app.put("/api/v1/analyses/{analysis_id}")
+def update_analysis(
+    request: Request,
+    analysis_id: str,
+    payload: AnalysisUpdateRequest,
+    principal: Principal = Depends(require_role("admin", "manager")),
+) -> dict[str, Any]:
+    item = repo.get_by_id(analysis_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Análise não encontrada.")
+    authorize_workspace(request, item.workspace_id, principal)
+    update_data = {k: v for k, v in payload.model_dump().items() if v is not None}
+    updated = repo.update(analysis_id, update_data)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Análise não encontrada.")
+    return updated.to_dict()
+
+
+@app.delete("/api/v1/analyses/{analysis_id}")
+def delete_analysis(
+    request: Request,
+    analysis_id: str,
+    principal: Principal = Depends(require_role("admin", "manager")),
+) -> dict[str, bool]:
+    item = repo.get_by_id(analysis_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Análise não encontrada.")
+    authorize_workspace(request, item.workspace_id, principal)
+    success = repo.delete(analysis_id)
+    if not success:
+        raise HTTPException(status_code=404, detail="Análise não encontrada.")
+    return {"deleted": True}
+
+
+@app.post("/api/v1/promotions/simulate")
+def simulate_promotion(payload: PromotionSimulateRequest) -> dict[str, Any]:
+    sim_input = PromotionSimulationInput(
+        sku_or_title=payload.sku_or_title,
+        original_price=Decimal(str(payload.original_price)),
+        cogs=Decimal(str(payload.cogs)),
+        platform_fee_percent=Decimal(str(payload.platform_fee_percent)),
+        seller_shipping=Decimal(str(payload.seller_shipping)),
+        packaging_cost=Decimal(str(payload.packaging_cost)),
+        tax_rate_percent=Decimal(str(payload.tax_rate_percent)),
+        min_company_margin_percent=Decimal(str(payload.min_company_margin_percent)),
+        proposed_discount_percent=Decimal(str(payload.proposed_discount_percent)),
+        marketplace_cofunded_percent=Decimal(str(payload.marketplace_cofunded_percent)),
+        current_monthly_units=payload.current_monthly_units,
+    )
+    result = PromotionSimulatorService.simulate(sim_input)
+    return result.to_dict()
+
+
+
+@app.get("/api/v1/diagnostics/summary")
+def get_diagnostics_summary(
+    request: Request,
+    workspace_id: str = "ws_principal",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    authorize_workspace(request, workspace_id, principal)
+    all_items = repo.get_all(workspace_id=workspace_id)
+    champions = [i for i in all_items if i.health_cluster == HealthCluster.CHAMPION]
+    drains = [i for i in all_items if i.health_cluster == HealthCluster.DRAIN]
+    budget_opps = [i for i in all_items if i.health_cluster == HealthCluster.OPPORTUNITY_BUDGET]
+    rank_opps = [i for i in all_items if i.health_cluster == HealthCluster.OPPORTUNITY_RANK]
+
+    total_net_rev = sum((i.total_net_revenue for i in all_items), Decimal("0"))
+    total_organic_rev = sum((i.organic_revenue for i in all_items), Decimal("0"))
+    total_ads_rev = sum((i.current_revenue for i in all_items), Decimal("0"))
+    total_spend = sum((i.current_spend for i in all_items), Decimal("0"))
+    total_contrib = sum((i.contribution_after_ads for i in all_items), Decimal("0"))
+    total_returns = sum((i.returns_amount for i in all_items), Decimal("0"))
+    total_packaging = sum((i.total_packaging for i in all_items), Decimal("0"))
+
+    acos_medio = (total_spend / total_ads_rev * Decimal("100")) if total_ads_rev > 0 else Decimal("0")
+    tacos_medio = (total_spend / total_net_rev * Decimal("100")) if total_net_rev > 0 else Decimal("0")
+    roas_medio = (total_ads_rev / total_spend) if total_spend > 0 else Decimal("0")
+    margem_media = (total_contrib / total_net_rev * Decimal("100")) if total_net_rev > 0 else Decimal("0")
+    contrib_before_ads = sum((i.contribution_before_ads for i in all_items), Decimal("0"))
+    break_even_acos = (
+        (contrib_before_ads / total_ads_rev * Decimal("100")) if total_ads_rev > 0 else None
+    )
+
+    payload = {
+        "total_analyses": len(all_items),
+        "total_net_revenue": str(total_net_rev),
+        "total_organic_revenue": str(total_organic_rev),
+        "total_ads_revenue": str(total_ads_rev),
+        "total_spend": str(total_spend),
+        "total_contribution_after_ads": str(total_contrib),
+        "total_returns": str(total_returns),
+        "total_packaging": str(total_packaging),
+        "average_acos": str(acos_medio),
+        "average_tacos": str(tacos_medio),
+        "average_roas": str(roas_medio),
+        "average_margin": str(margem_media),
+        "global_acos_percent": str(acos_medio.quantize(Decimal("0.01"))),
+        "global_tacos_percent": str(tacos_medio.quantize(Decimal("0.01"))),
+        "break_even_acos_percent": (
+            str(break_even_acos.quantize(Decimal("0.01"))) if break_even_acos is not None else None
+        ),
+        "counts_by_cluster": {
+            "champions": len(champions),
+            "drains": len(drains),
+            "opportunity_budget": len(budget_opps),
+            "opportunity_rank": len(rank_opps),
+        },
+    }
+    return mask_payload(payload) if masking_enabled(request) else payload
+
+
+@app.post("/api/v1/imports/preview")
+async def preview_import_file(
+    file: UploadFile = File(...),
+    sheet_name: str | None = Form(default=None),
+    table_name: str | None = Form(default=None),
+) -> dict[str, Any]:
+    content = await file.read(MAX_FILE_BYTES + 1)
+    if len(content) > MAX_FILE_BYTES:
+        raise HTTPException(status_code=413, detail="O arquivo excede o limite de 10 MB.")
+    try:
+        parsed = parse_file(
+            file.filename or "upload",
+            content,
+            sheet_name=sheet_name or None,
+            table_name=table_name or None,
+        )
+    except ImportFileError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return profile_file(parsed)
+
+
+@app.post("/api/v1/imports/validate-product-ads")
+async def validate_product_ads_import(
+    file: UploadFile = File(...),
+    mapping_json: str = Form(...),
+    sheet_name: str | None = Form(default=None),
+    table_name: str | None = Form(default=None),
+    number_format: str = Form(default="pt-BR"),
+    currency_code: str = Form(default="BRL"),
+) -> dict[str, Any]:
+    import json
+
+    content = await file.read(MAX_FILE_BYTES + 1)
+    if len(content) > MAX_FILE_BYTES:
+        raise HTTPException(status_code=413, detail="O arquivo excede o limite de 10 MB.")
+    try:
+        mapping = json.loads(mapping_json)
+    except json.JSONDecodeError as error:
+        raise HTTPException(status_code=422, detail="O mapeamento enviado não é JSON válido.") from error
+    if not isinstance(mapping, dict) or not all(
+        isinstance(key, str) and isinstance(value, str) for key, value in mapping.items()
+    ):
+        raise HTTPException(status_code=422, detail="O mapeamento deve ser um objeto de campos para colunas.")
+
+    try:
+        parsed = parse_file(
+            file.filename or "upload",
+            content,
+            sheet_name=sheet_name or None,
+            table_name=table_name or None,
+        )
+        result = validate_product_ads(parsed, mapping, number_format, currency_code)
+        if result.get("status") == "validated":
+            result["decision_highlights"] = build_decision_highlights(
+                "product_ads", result, mapping
+            )
+        return result
+    except ImportFileError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@app.post("/api/v1/imports/validate-order-items")
+async def validate_order_items_import(
+    file: UploadFile = File(...),
+    mapping_json: str = Form(...),
+    sheet_name: str | None = Form(default=None),
+    table_name: str | None = Form(default=None),
+    number_format: str = Form(default="pt-BR"),
+    currency_code: str = Form(default="BRL"),
+) -> dict[str, Any]:
+    import json
+
+    content = await file.read(MAX_FILE_BYTES + 1)
+    if len(content) > MAX_FILE_BYTES:
+        raise HTTPException(status_code=413, detail="O arquivo excede o limite de 10 MB.")
+    try:
+        mapping = json.loads(mapping_json)
+    except json.JSONDecodeError as error:
+        raise HTTPException(status_code=422, detail="O mapeamento enviado não é JSON válido.") from error
+    if not isinstance(mapping, dict) or not all(
+        isinstance(key, str) and isinstance(value, str) for key, value in mapping.items()
+    ):
+        raise HTTPException(status_code=422, detail="O mapeamento deve ser um objeto de campos para colunas.")
+
+    try:
+        parsed = parse_file(
+            file.filename or "upload",
+            content,
+            sheet_name=sheet_name or None,
+            table_name=table_name or None,
+        )
+        result = validate_order_items(parsed, mapping, number_format, currency_code)
+        if result.get("status") == "validated":
+            result["decision_highlights"] = build_decision_highlights(
+                "order_items", result, mapping
+            )
+        return result
+    except ImportFileError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@app.post("/api/v1/imports/export-report")
+async def export_import_analysis_report(
+    file: UploadFile = File(...),
+    dataset_type: str = Form(...),
+    mapping_json: str = Form(...),
+    number_format: str = Form(default="pt-BR"),
+    currency_code: str = Form(default="BRL"),
+    sheet_name: str | None = Form(default=None),
+    table_name: str | None = Form(default=None),
+) -> Response:
+    import json
+
+    if dataset_type not in {"product_ads", "order_items"}:
+        raise HTTPException(status_code=422, detail="Tipo de análise sem exportação suportada.")
+    content = await file.read(MAX_FILE_BYTES + 1)
+    if len(content) > MAX_FILE_BYTES:
+        raise HTTPException(status_code=413, detail="O arquivo excede o limite de 10 MB.")
+    try:
+        mapping = json.loads(mapping_json)
+    except json.JSONDecodeError as error:
+        raise HTTPException(status_code=422, detail="O mapeamento enviado não é JSON válido.") from error
+    if not isinstance(mapping, dict) or not all(
+        isinstance(key, str) and isinstance(value, str) for key, value in mapping.items()
+    ):
+        raise HTTPException(status_code=422, detail="O mapeamento deve ser um objeto de campos para colunas.")
+
+    try:
+        parsed = parse_file(
+            file.filename or "upload",
+            content,
+            sheet_name=sheet_name or None,
+            table_name=table_name or None,
+        )
+        if dataset_type == "product_ads":
+            result = validate_product_ads(
+                parsed, mapping, number_format, currency_code, include_records=True
+            )
+        else:
+            result = validate_order_items(
+                parsed,
+                mapping,
+                number_format,
+                currency_code,
+                include_records=True,
+            )
+        if result.get("status") != "validated":
+            raise HTTPException(
+                status_code=422,
+                detail="A análise contém erros; corrija e valide os dados antes de exportar.",
+            )
+        result["decision_highlights"] = build_decision_highlights(
+            dataset_type, result, mapping
+        )
+        archive = build_analysis_export_archive(
+            dataset_type,
+            result,
+            {
+                "file_name": parsed.file_name,
+                "file_hash": parsed.file_hash,
+                "sheet_or_table": parsed.selected_table or parsed.selected_sheet,
+                "number_format": number_format,
+                "currency_code": currency_code,
+            },
+        )
+    except ImportFileError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+    return Response(
+        content=archive,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="dash-analytics-{dataset_type}-analysis.zip"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@app.post("/api/v1/imports/combine-preview")
+async def combine_import_preview(
+    left_file: UploadFile = File(...),
+    right_file: UploadFile = File(...),
+    left_key: str = Form(...),
+    right_key: str = Form(...),
+    cardinality: str = Form(...),
+    same_source_confirmed: bool = Form(default=False),
+    relationship_confirmed: bool = Form(default=False),
+    left_number_format: str = Form(default="pt-BR"),
+    right_number_format: str = Form(default="pt-BR"),
+    left_sheet_name: str | None = Form(default=None),
+    left_table_name: str | None = Form(default=None),
+    right_sheet_name: str | None = Form(default=None),
+    right_table_name: str | None = Form(default=None),
+) -> dict[str, Any]:
+    left_content = await left_file.read(MAX_FILE_BYTES + 1)
+    right_content = await right_file.read(MAX_FILE_BYTES + 1)
+    if len(left_content) > MAX_FILE_BYTES or len(right_content) > MAX_FILE_BYTES:
+        raise HTTPException(status_code=413, detail="Cada arquivo deve ter no máximo 10 MB.")
+    try:
+        left = parse_file(
+            left_file.filename or "base_a",
+            left_content,
+            sheet_name=left_sheet_name or None,
+            table_name=left_table_name or None,
+        )
+        right = parse_file(
+            right_file.filename or "base_b",
+            right_content,
+            sheet_name=right_sheet_name or None,
+            table_name=right_table_name or None,
+        )
+        return combine_preview(
+            left,
+            right,
+            left_key=left_key,
+            right_key=right_key,
+            cardinality=cardinality,
+            left_number_format=left_number_format,
+            right_number_format=right_number_format,
+            same_source_confirmed=same_source_confirmed,
+            relationship_confirmed=relationship_confirmed,
+        )
+    except ImportFileError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@app.post("/api/v1/imports/sku-cost-preview")
+async def analyze_sku_cost_preview(
+    sales_file: UploadFile = File(...),
+    costs_file: UploadFile = File(...),
+    sales_mapping_json: str = Form(...),
+    costs_mapping_json: str = Form(...),
+    sales_number_format: str = Form(default="pt-BR"),
+    costs_number_format: str = Form(default="pt-BR"),
+    currency_code: str = Form(default="BRL"),
+    sales_sheet_name: str | None = Form(default=None),
+    sales_table_name: str | None = Form(default=None),
+    costs_sheet_name: str | None = Form(default=None),
+    costs_table_name: str | None = Form(default=None),
+) -> dict[str, Any]:
+    import json
+
+    sales_content = await sales_file.read(MAX_FILE_BYTES + 1)
+    costs_content = await costs_file.read(MAX_FILE_BYTES + 1)
+    if len(sales_content) > MAX_FILE_BYTES or len(costs_content) > MAX_FILE_BYTES:
+        raise HTTPException(status_code=413, detail="Cada arquivo deve ter no máximo 10 MB.")
+    try:
+        sales_mapping = json.loads(sales_mapping_json)
+        costs_mapping = json.loads(costs_mapping_json)
+    except json.JSONDecodeError as error:
+        raise HTTPException(status_code=422, detail="Os mapeamentos enviados devem ser JSON válido.") from error
+    for mapping in (sales_mapping, costs_mapping):
+        if not isinstance(mapping, dict) or not all(
+            isinstance(key, str) and isinstance(value, str) for key, value in mapping.items()
+        ):
+            raise HTTPException(status_code=422, detail="Cada mapeamento deve ser um objeto de campos para colunas.")
+
+    try:
+        parsed_sales = parse_file(
+            sales_file.filename or "sales",
+            sales_content,
+            sheet_name=sales_sheet_name or None,
+            table_name=sales_table_name or None,
+        )
+        parsed_costs = parse_file(
+            costs_file.filename or "costs",
+            costs_content,
+            sheet_name=costs_sheet_name or None,
+            table_name=costs_table_name or None,
+        )
+        return analyze_sku_cost_coverage(
+            parsed_sales,
+            parsed_costs,
+            sales_mapping,
+            costs_mapping,
+            sales_number_format=sales_number_format,
+            costs_number_format=costs_number_format,
+            currency_code=currency_code,
+        )
+    except ImportFileError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+# A interface do produto é o app React em frontend/. Esta rota existia como
+# protótipo HTML embutido com cálculo monetário em parseFloat; foi removida para
+# manter uma única fonte de verdade visual e financeira (ADR 0006).
+@app.get("/", include_in_schema=False)
+def root() -> dict[str, str]:
+    return {
+        "message": "Interface React: npm run dev (http://localhost:5173). Documentação REST: /docs.",
+        "status": "ok",
+    }

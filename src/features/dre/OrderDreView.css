@@ -1,0 +1,21 @@
+.dre-view { display: flex; flex-direction: column; gap: 16px; }
+.dre-period { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.dre-period input { height: 34px; padding: 0 9px; border: 1px solid var(--ds-line, #e3e8f0); border-radius: 7px; background: #fff; color: #30384a; font-size: 11px; }
+.dre-source-context { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; padding: 12px 14px; border: 1px solid var(--ds-line, #e7ebf2); border-radius: 9px; background: #f8fafc; }
+.dre-source-context div { display: grid; gap: 4px; min-width: 0; }
+.dre-source-context span { color: #718096; font-size: 10px; font-weight: 700; }
+.dre-source-context strong { color: #30384a; font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.dre-source-context p { grid-column: 1 / -1; margin: 0; color: #718096; font-size: 10px; line-height: 1.5; }
+.dre-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.dre-waterfall, .dre-tables { background: var(--ds-surface, #fff); border: 1px solid var(--ds-line, #e7ebf2); border-radius: 10px; padding: 14px; }
+.dre-tables h3, .dre-waterfall h3 { margin: 0 0 12px; color: #30384a; font-size: 12px; }
+.dre-table-wrap { overflow-x: auto; }
+.dre-waterfall table, .dre-tables table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.dre-waterfall th, .dre-waterfall td, .dre-tables th, .dre-tables td { padding: 8px 6px; border-bottom: 1px solid var(--ds-line, #e7ebf2); text-align: left; }
+.dre-waterfall th, .dre-tables th { color: var(--ds-text-faint, #98a2b3); font-size: 9px; text-transform: uppercase; letter-spacing: .04em; }
+.dre-tables tbody tr:hover { background: #f8fafc; }
+.dre-health { background: var(--ds-surface, #fff); border: 1px solid var(--ds-line, #e7ebf2); border-radius: 10px; padding: 14px; }
+.dre-health h3 { margin: 0 0 12px; color: #30384a; font-size: 12px; }
+.dre-health__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+.dre-health__note { margin: 12px 0 0; color: #98a2b3; font-size: 9px; line-height: 1.4; }
+@media (max-width: 620px) { .dre-source-context { grid-template-columns: 1fr; } .dre-source-context p { grid-column: auto; } }

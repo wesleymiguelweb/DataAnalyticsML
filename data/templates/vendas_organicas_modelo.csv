@@ -1,0 +1,6 @@
+data,listing_id,titulo_anuncio,sku,tipo_anuncio,impressoes_organicas,cliques_organicos,pedidos_organicos,unidades_organicas,receita_organica_brl,tarifa_venda_brl,frete_vendedor_brl,embalagem_brl,cogs_brl,imposto_brl,cancelamentos_brl,devolucoes_brl,moeda
+2024-01-01,MLB123456789,Produto A Premium,SKU-A-001,premium,30000,600,20,24,3600.00,540.00,120.00,48.00,1440.00,216.00,0.00,0.00,BRL
+2024-01-01,MLB987654321,Produto B Premium,SKU-B-002,premium,22000,440,15,18,2700.00,405.00,90.00,36.00,1080.00,162.00,120.00,0.00,BRL
+2024-01-01,MLB111222333,Produto C Clássico,SKU-C-003,classico,18000,360,12,14,1680.00,201.60,56.00,28.00,672.00,100.80,0.00,80.00,BRL
+2024-01-02,MLB123456789,Produto A Premium,SKU-A-001,premium,32000,650,22,26,3900.00,585.00,130.00,52.00,1560.00,234.00,0.00,0.00,BRL
+2024-01-02,MLB444555666,Produto D Destaque,SKU-D-004,premium,45000,900,30,36,5400.00,810.00,180.00,72.00,2160.00,324.00,0.00,0.00,BRL

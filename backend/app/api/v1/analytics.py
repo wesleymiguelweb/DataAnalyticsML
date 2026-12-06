@@ -1,0 +1,815 @@
+"""Rotas do motor unificado de análises (descritiva, exploratória, diagnóstica, preditiva).
+
+Nenhuma rota aceita SQL, código ou caminho de arquivo. Templates vêm do catálogo
+`metrics/analysis_catalog.yml`; filtros são allowlisted.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from backend.app.analytics.analysis_engine import (
+    MixedCurrencyError,
+    UnknownTemplateError,
+    available_templates,
+    run_analysis,
+)
+from backend.app.analytics.planning_context import load_planning
+from backend.app.analytics.deviation_analysis import build_deviation_report
+from backend.app.analytics.imported_facts import summarize_imported_facts
+from backend.app.company.profile import CompanyProfile
+from backend.app.core.masking import mask_payload
+from backend.app.core.security import masking_enabled
+from backend.app.core.events import publish
+from backend.app.analytics.diagnostic_service import AnalysisRepository
+from backend.app.analytics.period_dre import build_period_dre
+from backend.app.analytics.account_health import build_account_health
+from backend.app.analytics.ad_profitability import build_ad_profitability
+from backend.app.analytics.cockpit import build_cockpit
+from backend.app.analytics.admin_overview import (
+    DECISION_IDS,
+    build_admin_overview,
+    decision_period_key,
+)
+from backend.app.analytics.financial_overview import build_financial_overview
+from backend.app.analytics.indicator_review import build_indicator_review
+from backend.app.analytics.conversion_funnel import build_campaign_tree, build_conversion_funnel
+from backend.app.analytics.order_dre import build_order_dre
+from backend.app.analytics.period_dre import build_period_dre
+from backend.app.core.auth import Principal, authorize_workspace, get_principal
+
+router = APIRouter(prefix="/api/v1/analytics", tags=["analytics"])
+
+
+def _with_mask(request: Request, payload: dict[str, Any]) -> dict[str, Any]:
+    """Aplica o mascaramento no servidor, independente de cabeçalho do cliente."""
+    return mask_payload(payload) if masking_enabled(request) else payload
+
+
+class AnalysisRunRequest(BaseModel):
+    template_id: str = Field(min_length=1, max_length=80)
+    grain: Literal["account", "sku", "campaign", "ad"] = "sku"
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    timezone: str = Field(default="America/Sao_Paulo", max_length=64)
+    sku: str | None = Field(default=None, max_length=120)
+    campaign_id: str | None = Field(default=None, max_length=120)
+    ad_id: str | None = Field(default=None, max_length=120)
+    profile_id: str | None = Field(default=None, max_length=120)
+    workspace_id: str = Field(default="ws_principal", min_length=1, max_length=120)
+
+
+class DecisionStatusRequest(BaseModel):
+    status: Literal["open", "done", "ignored"]
+    note: str | None = Field(default=None, max_length=500)
+    period_from: date | None = None
+    period_to: date | None = None
+
+
+class WeeklyNoteRequest(BaseModel):
+    note: str = Field(min_length=1, max_length=2000)
+    week_start: date
+    campaign: str | None = Field(default=None, max_length=120)
+
+
+def _repository(request: Request) -> AnalysisRepository:
+    repository = getattr(request.app.state, "analysis_repo", None)
+    if repository is None:
+        raise HTTPException(status_code=503, detail="Repositório de análises indisponível.")
+    return repository
+
+
+@router.get("/imported-summary")
+def imported_summary(
+    request: Request,
+    dataset_type: Literal["order_items", "product_ads"] = "order_items",
+    workspace_id: str = "ws_principal",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    authorize_workspace(request, workspace_id, principal)
+    store = getattr(request.app.state, "local_store", None)
+    fingerprint = store.data_fingerprint() if store is not None else "none"
+    cache_key = f"analytics:imported:{workspace_id}:{dataset_type}:{fingerprint}"
+    cached = store.get_cache(cache_key) if store is not None else None
+    if cached is not None:
+        result = cached
+    else:
+        rows = store.list_silver_facts(workspace_id, dataset_type) if store is not None else []
+        result = summarize_imported_facts(rows, dataset_type)
+        if store is not None:
+            store.set_cache(cache_key, result)
+    return mask_payload(result) if masking_enabled(request) else result
+
+
+@router.get("/deviations")
+def get_deviations(
+    request: Request,
+    dimension: Literal["sku", "campaign", "listing_type"] = "sku",
+    workspace_id: str = "ws_principal",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    authorize_workspace(request, workspace_id, principal)
+    repository = _repository(request)
+    profile = getattr(request.app.state, "company_profile", None) or CompanyProfile()
+    store = getattr(request.app.state, "local_store", None)
+    fingerprint = store.data_fingerprint() if store is not None else "none"
+    cache_key = f"analytics:deviations:{workspace_id}:{dimension}:{fingerprint}"
+    cached = store.get_cache(cache_key) if store is not None else None
+    if cached is not None:
+        result = cached
+    else:
+        result = build_deviation_report(
+            repository.get_all(workspace_id=workspace_id), dimension=dimension, profile=profile,
+            planning=load_planning(store, workspace_id=workspace_id),
+        )
+        imported = {}
+        for dataset_type in ("order_items", "product_ads"):
+            rows = store.list_silver_facts(workspace_id, dataset_type) if store is not None else []
+            imported[dataset_type] = summarize_imported_facts(rows, dataset_type)
+        result["imported"] = {
+            **imported,
+            "note": "Bases publicadas não são somadas às análises manuais.",
+        }
+        if store is not None:
+            store.set_cache(cache_key, result)
+    return mask_payload(result) if masking_enabled(request) else result
+
+
+@router.get("/order-dre")
+def get_order_dre(
+    request: Request,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    date_from: date | None = None,
+    date_to: date | None = None,
+    include_manual_cogs: bool = True,
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    authorize_workspace(request, workspace_id, principal)
+    store = getattr(request.app.state, "local_store", None)
+    if store is None:
+        raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    rows = store.list_order_facts_for_analysis(
+        workspace_id,
+        profile_id=profile_id,
+        date_from=date_from.isoformat() if date_from else None,
+        date_to=date_to.isoformat() if date_to else None,
+    )
+    manual = (
+        store.list_manual_cost_entries(workspace_id, profile_id=profile_id)
+        if include_manual_cogs
+        else []
+    )
+    result = build_order_dre(
+        rows,
+        manual,
+        workspace_id=workspace_id,
+        profile_id=profile_id,
+        include_manual_cogs=include_manual_cogs,
+        date_from=date_from,
+        date_to=date_to,
+    )
+    result["available_period"] = store.get_silver_fact_date_range(
+        workspace_id, "order_items", profile_id
+    ) or {"from": None, "to": None}
+    if result.get("mixed_currency"):
+        raise HTTPException(
+            status_code=409,
+            detail={"message": "Moedas diferentes publicadas no mesmo escopo.", "currencies": [result.get("currency_code")]},
+        )
+    return _with_mask(request, result)
+
+
+@router.get("/period-dre")
+def get_period_dre(
+    request: Request,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    granularity: Literal["month", "quarter", "year"] = "month",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """DRE gerencial mensal, trimestral ou anual com comparativo entre períodos."""
+    authorize_workspace(request, workspace_id, principal)
+    store = getattr(request.app.state, "local_store", None)
+    if store is None:
+        raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    profile = getattr(request.app.state, "company_profile", None) or CompanyProfile()
+    return _with_mask(request, build_period_dre(
+        store.list_order_facts_for_analysis(workspace_id, profile_id=profile_id),
+        store.list_manual_cost_entries(workspace_id, profile_id=profile_id),
+        store.list_ads_metrics(workspace_id=workspace_id, profile_id=profile_id),
+        profile,
+        workspace_id=workspace_id,
+        profile_id=profile_id,
+        granularity=granularity,
+    ))
+
+
+@router.get("/account-health")
+def get_account_health(
+    request: Request,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    authorize_workspace(request, workspace_id, principal)
+    store = getattr(request.app.state, "local_store", None)
+    if store is None:
+        raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    rows = store.list_order_facts_for_analysis(workspace_id, profile_id=profile_id)
+    return _with_mask(request, build_account_health(rows, workspace_id=workspace_id, profile_id=profile_id))
+
+
+@router.get("/ad-profitability")
+def get_ad_profitability(
+    request: Request,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    date_from: str | None = None,
+    date_to: str | None = None,
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    authorize_workspace(request, workspace_id, principal)
+    store = getattr(request.app.state, "local_store", None)
+    if store is None:
+        raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    ad_facts = store.list_ads_metrics(workspace_id=workspace_id, profile_id=profile_id, start_date=date_from, end_date=date_to)
+    order_facts = store.list_order_facts_for_analysis(workspace_id, profile_id=profile_id, date_from=date_from, date_to=date_to)
+    return _with_mask(request, build_ad_profitability(ad_facts, order_facts, workspace_id=workspace_id, profile_id=profile_id, date_from=date_from, date_to=date_to))
+
+
+def _filter_facts_by_date(
+    facts: list[dict[str, Any]], date_from: str | None, date_to: str | None
+) -> list[dict[str, Any]]:
+    """Filtra fatos publicados pela coluna `fact_date` (ISO), sem ler o payload."""
+    selected: list[dict[str, Any]] = []
+    for fact in facts:
+        fact_date = str(fact.get("fact_date") or "")
+        if (date_from or date_to) and not fact_date:
+            continue
+        if date_from and fact_date and fact_date < date_from:
+            continue
+        if date_to and fact_date and fact_date > date_to:
+            continue
+        selected.append(fact)
+    return selected
+
+
+def _load_ads_facts(
+    store: Any,
+    *,
+    workspace_id: str,
+    profile_id: str,
+    date_from: str | None,
+    date_to: str | None,
+) -> tuple[list[dict[str, Any]], str]:
+    """Fatos de Ads com fonte declarada.
+
+    Preferência para os fatos diários nativos (têm janela e regra de atribuição
+    explícitas). Sem eles, usa a planilha de Product Ads publicada. A origem
+    escolhida é devolvida para ser exibida ao usuário.
+    """
+    native_period = store.get_ads_metric_date_range(workspace_id, profile_id)
+    if native_period:
+        native = store.list_ads_metrics(
+            workspace_id=workspace_id,
+            profile_id=profile_id,
+            start_date=date_from,
+            end_date=date_to,
+        )
+        return native, "ads_daily"
+    imported = _filter_facts_by_date(
+        store.list_silver_facts(
+            workspace_id, "product_ads", limit=50000, profile_id=profile_id
+        ),
+        date_from,
+        date_to,
+    )
+    return imported, "imported_product_ads"
+
+
+@router.get("/cockpit")
+def get_cockpit(
+    request: Request,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    granularity: Literal["week", "month"] = "week",
+    date_from: str | None = None,
+    date_to: str | None = None,
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Cockpit de Product Ads: KPIs, série, destaques, funil e árvore de campanhas."""
+    authorize_workspace(request, workspace_id, principal)
+    store = getattr(request.app.state, "local_store", None)
+    if store is None:
+        raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    ad_facts, ads_source = _load_ads_facts(
+        store,
+        workspace_id=workspace_id,
+        profile_id=profile_id,
+        date_from=date_from,
+        date_to=date_to,
+    )
+    order_facts = _filter_facts_by_date(
+        store.list_order_facts_for_analysis(workspace_id, profile_id=profile_id),
+        date_from,
+        date_to,
+    )
+    manual = store.list_records("manual_entries", "workspace_id = ?", (workspace_id,))
+    company_profile = getattr(request.app.state, "company_profile", None) or CompanyProfile()
+    profit_report = build_period_dre(
+        order_facts,
+        store.list_manual_cost_entries(workspace_id, profile_id=profile_id),
+        ad_facts,
+        company_profile,
+        workspace_id=workspace_id,
+        profile_id=profile_id,
+        granularity="month",
+    )
+    return _with_mask(request, build_cockpit(
+        ad_facts,
+        order_facts,
+        manual,
+        workspace_id=workspace_id,
+        profile_id=profile_id,
+        granularity=granularity,
+        date_from=date_from,
+        date_to=date_to,
+        ads_source=ads_source,
+        profit_report=profit_report,
+    ))
+
+
+@router.get("/financial-overview")
+def get_financial_overview(
+    request: Request,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    date_from: str | None = None,
+    date_to: str | None = None,
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Leitura financeira da tela inicial: cinco blocos, todos apurados no backend."""
+    authorize_workspace(request, workspace_id, principal)
+    store = getattr(request.app.state, "local_store", None)
+    if store is None:
+        raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    ad_facts, ads_source = _load_ads_facts(
+        store,
+        workspace_id=workspace_id,
+        profile_id=profile_id,
+        date_from=date_from,
+        date_to=date_to,
+    )
+    order_facts = _filter_facts_by_date(
+        store.list_order_facts_for_analysis(workspace_id, profile_id=profile_id),
+        date_from,
+        date_to,
+    )
+    manual = store.list_records("manual_entries", "workspace_id = ?", (workspace_id,))
+    company_profile = getattr(request.app.state, "company_profile", None) or CompanyProfile()
+    profit_report = build_period_dre(
+        order_facts,
+        store.list_manual_cost_entries(workspace_id, profile_id=profile_id),
+        ad_facts,
+        company_profile,
+        workspace_id=workspace_id,
+        profile_id=profile_id,
+        granularity="month",
+    )
+    cockpit = build_cockpit(
+        ad_facts,
+        order_facts,
+        manual,
+        workspace_id=workspace_id,
+        profile_id=profile_id,
+        granularity="month",
+        date_from=date_from,
+        date_to=date_to,
+        ads_source=ads_source,
+        profit_report=profit_report,
+    )
+    dre = build_order_dre(
+        order_facts,
+        store.list_manual_cost_entries(workspace_id, profile_id=profile_id),
+        workspace_id=workspace_id,
+        profile_id=profile_id,
+    )
+    return _with_mask(request, build_financial_overview(
+        cockpit,
+        dre,
+        workspace_id=workspace_id,
+        profile_id=profile_id,
+    ))
+
+
+@router.get("/admin-overview")
+def get_admin_overview(
+    request: Request,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    date_from: date | None = None,
+    date_to: date | None = None,
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Mesa de decisão: CMV, fluxo operacional e o que falta para decidir."""
+    authorize_workspace(request, workspace_id, principal)
+    store = getattr(request.app.state, "local_store", None)
+    if store is None:
+        raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    date_from_text = date_from.isoformat() if date_from else None
+    date_to_text = date_to.isoformat() if date_to else None
+    ad_facts, ads_source = _load_ads_facts(
+        store,
+        workspace_id=workspace_id,
+        profile_id=profile_id,
+        date_from=date_from_text,
+        date_to=date_to_text,
+    )
+    order_facts = _filter_facts_by_date(
+        store.list_order_facts_for_analysis(workspace_id, profile_id=profile_id),
+        date_from_text,
+        date_to_text,
+    )
+    manual = store.list_records("manual_entries", "workspace_id = ?", (workspace_id,))
+    company_profile = getattr(request.app.state, "company_profile", None) or CompanyProfile()
+    order_dre = build_order_dre(
+        order_facts,
+        store.list_manual_cost_entries(workspace_id, profile_id=profile_id),
+        workspace_id=workspace_id,
+        profile_id=profile_id,
+        date_from=date_from,
+        date_to=date_to,
+    )
+    cockpit = build_cockpit(
+        ad_facts,
+        order_facts,
+        manual,
+        workspace_id=workspace_id,
+        profile_id=profile_id,
+        granularity="week",
+        date_from=date_from_text,
+        date_to=date_to_text,
+        ads_source=ads_source,
+    )
+    period_from_text = (order_dre.get("period") or {}).get("from") or (
+        cockpit.get("period") or {}
+    ).get("from")
+    period_to_text = (order_dre.get("period") or {}).get("to") or (
+        cockpit.get("period") or {}
+    ).get("to")
+    decision_statuses = store.list_decision_status(
+        workspace_id,
+        profile_id,
+        decision_period_key(period_from_text, period_to_text),
+    )
+    return _with_mask(request, build_admin_overview(
+        order_dre,
+        cockpit,
+        company_profile=company_profile,
+        workspace_id=workspace_id,
+        profile_id=profile_id,
+        decision_statuses=decision_statuses,
+    ))
+
+
+@router.patch("/admin-overview/decisions/{decision_id}")
+def update_admin_decision(
+    decision_id: str,
+    payload: DecisionStatusRequest,
+    request: Request,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Registra o andamento de uma decisão no período exibido pelo administrador."""
+    authorize_workspace(request, workspace_id, principal)
+    if decision_id not in DECISION_IDS:
+        raise HTTPException(status_code=404, detail="Decisão desconhecida.")
+    store = getattr(request.app.state, "local_store", None)
+    if store is None:
+        raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    return store.set_decision_status(
+        workspace_id=workspace_id,
+        profile_id=profile_id,
+        period_key=decision_period_key(payload.period_from, payload.period_to),
+        decision_id=decision_id,
+        status=payload.status,
+        note=payload.note,
+        updated_by=principal.operator_id,
+    )
+
+
+def _week_bounds(reference: date | None) -> tuple[date, date]:
+    base = reference or datetime.now(timezone.utc).date()
+    start = base - timedelta(days=base.weekday())
+    return start, start + timedelta(days=6)
+
+
+@router.get("/weekly-notes")
+def get_weekly_notes(
+    request: Request,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    week_start: date | None = None,
+    limit: int = 30,
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Diário semanal de ajustes: notas append-only por workspace/perfil/semana."""
+    authorize_workspace(request, workspace_id, principal)
+    store = getattr(request.app.state, "local_store", None)
+    if store is None:
+        raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    start, end = _week_bounds(week_start)
+    notes = store.list_weekly_notes(
+        workspace_id,
+        profile_id,
+        week_start=start.isoformat(),
+        limit=limit,
+    )
+    return {
+        "workspace_id": workspace_id,
+        "profile_id": profile_id,
+        "week_start": start.isoformat(),
+        "week_end": end.isoformat(),
+        "notes": notes,
+        "count": len(notes),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "scope_note": (
+            "As notas registram o que foi ajustado e por quê. Elas não alteram "
+            "campanhas, preços, estoque ou orçamentos e não substituem os fatos "
+            "financeiros."
+        ),
+    }
+
+
+@router.post("/weekly-notes", status_code=201)
+def create_weekly_note(
+    payload: WeeklyNoteRequest,
+    request: Request,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Anexa uma nota ao diário da semana; o histórico nunca é sobrescrito."""
+    authorize_workspace(request, workspace_id, principal)
+    store = getattr(request.app.state, "local_store", None)
+    if store is None:
+        raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    start, end = _week_bounds(payload.week_start)
+    note_text = payload.note.strip()
+    if not note_text:
+        raise HTTPException(status_code=422, detail="A nota não pode ficar vazia.")
+    campaign = (payload.campaign or "").strip() or None
+    return store.append_weekly_note(
+        workspace_id=workspace_id,
+        profile_id=profile_id,
+        week_start=start.isoformat(),
+        week_end=end.isoformat(),
+        campaign=campaign,
+        note=note_text,
+        author=principal.operator_id,
+    )
+
+
+@router.get("/indicator-review")
+def get_indicator_review(
+    request: Request,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    weeks: int = 4,
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Histórico semanal, metas, referências e visão Ads × loja inteira."""
+    authorize_workspace(request, workspace_id, principal)
+    store = getattr(request.app.state, "local_store", None)
+    if store is None:
+        raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    limit = max(1, min(weeks, 12))
+    ad_facts, ads_source = _load_ads_facts(
+        store, workspace_id=workspace_id, profile_id=profile_id,
+        date_from=None, date_to=None,
+    )
+    order_facts = store.list_order_facts_for_analysis(workspace_id, profile_id=profile_id)
+    manual = store.list_records("manual_entries", "workspace_id = ?", (workspace_id,))
+    company_profile = getattr(request.app.state, "company_profile", None) or CompanyProfile()
+    period_report = build_period_dre(
+        order_facts,
+        store.list_manual_cost_entries(workspace_id, profile_id=profile_id),
+        ad_facts,
+        company_profile,
+        workspace_id=workspace_id,
+        profile_id=profile_id,
+        granularity="month",
+    )
+    cockpit = build_cockpit(
+        ad_facts,
+        order_facts,
+        manual,
+        workspace_id=workspace_id,
+        profile_id=profile_id,
+        granularity="week",
+        ads_source=ads_source,
+        profit_report=period_report,
+    )
+    targets = store.list_records("targets", "workspace_id = ?", (workspace_id,))
+    guardrails = store.list_records("guardrails", "workspace_id = ?", (workspace_id,))
+    order_dre = build_order_dre(
+        order_facts,
+        store.list_manual_cost_entries(workspace_id, profile_id=profile_id),
+        workspace_id=workspace_id,
+        profile_id=profile_id,
+    )
+    return _with_mask(request, build_indicator_review(
+        cockpit, period_report, targets, guardrails,
+        weeks=limit, ad_facts=ad_facts, order_dre=order_dre,
+    ))
+
+
+@router.get("/conversion-funnel")
+def get_conversion_funnel(
+    request: Request,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    date_from: str | None = None,
+    date_to: str | None = None,
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Funil de conversao: impressoes -> cliques -> pedidos atribuidos -> receita."""
+    authorize_workspace(request, workspace_id, principal)
+    store = getattr(request.app.state, "local_store", None)
+    if store is None:
+        raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    ad_facts, ads_source = _load_ads_facts(
+        store,
+        workspace_id=workspace_id,
+        profile_id=profile_id,
+        date_from=date_from,
+        date_to=date_to,
+    )
+    order_facts = _filter_facts_by_date(
+        store.list_order_facts_for_analysis(workspace_id, profile_id=profile_id),
+        date_from,
+        date_to,
+    )
+    native_period = store.get_ads_metric_date_range(workspace_id, profile_id)
+    imported_period = store.get_silver_fact_date_range(
+        workspace_id, "product_ads", profile_id
+    )
+    sales_period = store.get_silver_fact_date_range(
+        workspace_id, "order_items", profile_id
+    )
+    selected_source_period = native_period or imported_period
+    available_period = selected_source_period or sales_period or {"from": None, "to": None}
+    result = build_conversion_funnel(
+        ad_facts,
+        order_facts,
+        workspace_id=workspace_id,
+        profile_id=profile_id,
+        date_from=date_from,
+        date_to=date_to,
+        ads_source=ads_source,
+    )
+    result["available_period"] = available_period
+    result["ads_source_period"] = selected_source_period or {"from": None, "to": None}
+    result["sales_source_period"] = sales_period or {"from": None, "to": None}
+    return _with_mask(request, result)
+
+
+@router.get("/campaign-tree")
+def get_campaign_tree(
+    request: Request,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    date_from: str | None = None,
+    date_to: str | None = None,
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Arvore campanha -> grupo -> anuncio com economia e acao sugerida."""
+    authorize_workspace(request, workspace_id, principal)
+    store = getattr(request.app.state, "local_store", None)
+    if store is None:
+        raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    ad_facts, ads_source = _load_ads_facts(
+        store,
+        workspace_id=workspace_id,
+        profile_id=profile_id,
+        date_from=date_from,
+        date_to=date_to,
+    )
+    order_facts = _filter_facts_by_date(
+        store.list_order_facts_for_analysis(workspace_id, profile_id=profile_id),
+        date_from,
+        date_to,
+    )
+    return _with_mask(request, build_campaign_tree(
+        ad_facts,
+        order_facts,
+        workspace_id=workspace_id,
+        profile_id=profile_id,
+        date_from=date_from,
+        date_to=date_to,
+        ads_source=ads_source,
+    ))
+
+
+@router.get("/templates")
+def list_templates() -> dict:
+    return {"items": available_templates()}
+
+
+@router.post("/run", status_code=201)
+def execute_analysis(request: Request, payload: AnalysisRunRequest) -> dict:
+    authorize_workspace(request, payload.workspace_id)
+    repository = _repository(request)
+    filters = {
+        key: value
+        for key, value in {
+            "sku": payload.sku,
+            "campaign_id": payload.campaign_id,
+            "ad_id": payload.ad_id,
+            "profile_id": payload.profile_id,
+        }.items()
+        if value is not None
+    }
+    try:
+        run = run_analysis(
+            repository.get_all(workspace_id=payload.workspace_id),
+            template_id=payload.template_id,
+            grain=payload.grain,
+            currency=payload.currency.upper() if payload.currency else None,
+            filters=filters,
+            timezone_name=payload.timezone,
+            planning=load_planning(
+                getattr(request.app.state, "local_store", None),
+                workspace_id=payload.workspace_id,
+            ),
+        )
+    except UnknownTemplateError as error:
+        raise HTTPException(
+            status_code=422,
+            detail={"message": str(error), "allowed": error.allowed},
+        ) from error
+    except MixedCurrencyError as error:
+        raise HTTPException(
+            status_code=409,
+            detail={"message": str(error), "currencies": error.currencies},
+        ) from error
+
+    runs = getattr(request.app.state, "analysis_runs", None)
+    if runs is None:
+        runs = {}
+        request.app.state.analysis_runs = runs
+    run["workspace_id"] = payload.workspace_id
+    runs[run["analysis_id"]] = run
+    store = getattr(request.app.state, "local_store", None)
+    if store is not None:
+        store.save_analysis_run(run["analysis_id"], run)
+    publish("analysis.run.finished", {
+        "analysis_id": run["analysis_id"],
+        "analysis_type": run["analysis_type"],
+        "template_id": run["template_id"],
+    })
+    return run
+
+
+@router.get("/runs")
+def list_runs(
+    request: Request,
+    limit: int = 50,
+    workspace_id: str = "ws_principal",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    authorize_workspace(request, workspace_id, principal)
+    store = getattr(request.app.state, "local_store", None)
+    items = store.list_analysis_runs(limit * 10) if store is not None else []
+    items = [item for item in items if item.get("workspace_id", "ws_principal") == workspace_id][:limit]
+    if not items:
+        items = [
+            item for item in (getattr(request.app.state, "analysis_runs", {}) or {}).values()
+            if item.get("workspace_id", "ws_principal") == workspace_id
+        ][:limit]
+    return {"items": items, "count": len(items)}
+
+
+@router.get("/runs/{run_id}")
+def get_run(
+    request: Request,
+    run_id: str,
+    workspace_id: str = "ws_principal",
+    principal: Principal = Depends(get_principal),
+) -> dict:
+    authorize_workspace(request, workspace_id, principal)
+    runs = getattr(request.app.state, "analysis_runs", {}) or {}
+    run = runs.get(run_id)
+    if run is None:
+        store = getattr(request.app.state, "local_store", None)
+        run = store.get_analysis_run(run_id) if store is not None else None
+    if run is None:
+        raise HTTPException(status_code=404, detail="Execução de análise não encontrada.")
+    if run.get("workspace_id", "ws_principal") != workspace_id:
+        raise HTTPException(status_code=404, detail="Execução de análise não encontrada.")
+    return run

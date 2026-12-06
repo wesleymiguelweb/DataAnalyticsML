@@ -1,0 +1,69 @@
+[project]
+name = "mercado-livre-analytics"
+version = "0.1.0"
+description = "Pipeline analitico e motor semantico para gestao financeira de vendedores do Mercado Livre"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi",
+  "uvicorn[standard]",
+  "pydantic",
+  "sqlalchemy>=2.0",
+  "alembic",
+  "psycopg[binary]",
+  "httpx",
+  "python-multipart",
+  "polars",
+  "duckdb",
+  "pyarrow",
+  "openpyxl",
+  "pandera[polars]",
+  "numpy",
+  "scipy",
+  "redis",
+  "celery",
+  "PyYAML",
+]
+
+[project.optional-dependencies]
+analytics = ["scikit-learn"]
+mcp = ["mcp[cli]"]
+observability = [
+  "opentelemetry-api",
+  "opentelemetry-sdk",
+  "opentelemetry-exporter-otlp",
+  "opentelemetry-instrumentation-fastapi",
+  "opentelemetry-instrumentation-sqlalchemy",
+]
+dbt = ["dbt-core", "dbt-postgres"]
+dev = [
+  "pytest",
+  "pytest-cov",
+  "pytest-asyncio",
+  "hypothesis",
+  "ruff",
+  "mypy",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_unused_configs = true
+
+# Resolver versões com Context7 e documentação oficial; depois gerar e versionar
+# uv.lock (ou lockfile equivalente). Não usar dependências sem lock em produção.
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["backend*"]

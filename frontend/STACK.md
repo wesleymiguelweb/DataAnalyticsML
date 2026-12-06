@@ -1,0 +1,54 @@
+# Frontend — stack de dados e visualização
+
+> **Estado:** padrões desejados. `openapi-typescript`, `decimal.js`, Vitest, Testing Library, MSW e TanStack Virtual não estão instalados; confirme em `package.json` antes de aplicar. Contratos reais: `frontend/contracts/analytics.ts` e `frontend/contracts/analytics.schema.ts`.
+
+Stack de referência: React + TypeScript estrito, contrato OpenAPI gerado (`openapi-typescript` ou ferramenta equivalente), Zod para validação runtime de payloads críticos, TanStack Query, TanStack Table, TanStack Virtual, Apache ECharts e `decimal.js` somente quando uma operação decimal no cliente for inevitável. Schemas de referência: `contracts/analytics.ts` e `contracts/analytics.schema.ts`.
+
+## Padrão obrigatório de tela
+
+- Consultar dados por hooks/API compartilhados e client tipado gerado do OpenAPI; não criar `fetch` independente em cada card/gráfico.
+- Validar envelopes de analytics, estados de cobertura e números decimais na fronteira da API com schemas Zod alinhados ao OpenAPI.
+- Query key deve incluir workspace, perfil/conta, data source, período, timezone, moeda, filtros, agrupamento, grão e versão do catálogo.
+- TanStack Query controla cache, loading, stale state, refetch e invalidação.
+- TanStack Table administra estado de tabela; ordenar/filtrar/paginar no servidor para datasets grandes.
+- TanStack Virtual limita elementos montados para listas extensas; virtualização não substitui paginação/consulta server-side.
+- ECharts recebe séries já agregadas pelo backend. Não recalcular ACOS, ROAS, TACOS, CPC, CVR ou margem no componente.
+- Cada gráfico declara seu grão, dimensão de agrupamento, métrica, unidade, política de nulos e comportamento de filtros; não somar séries de grãos incompatíveis.
+- KPI, tabela, gráfico, alerta, drill-down e exportação devem enviar filtros equivalentes e receber o mesmo catálogo semântico.
+- Não converter `null` em zero. Mostrar estados `partial`, `estimated`, `unavailable` e `stale`.
+- Exibir moeda/unidade, período, timezone, grão, fonte, última atualização, fórmula e cobertura nos detalhes.
+- Valores monetários chegam como decimal strings; não usar `Number` JavaScript para operações financeiras.
+- Percentuais chegam em pontos percentuais (`7.2` = `7,2%`); formatar com sufixo literal `%`, sem `Intl.NumberFormat` com `style: "percent"`.
+
+## Tipos de visualização
+
+Séries temporais, barras empilhadas quando partes forem mutuamente exclusivas, Pareto/ABC, dispersão margem × giro, waterfall de contribuição, funil, heatmap de risco e tabelas com drill-down.
+
+## Testes
+
+- Vitest + Testing Library para componentes e estados.
+- Playwright para fluxos completos e regressão visual com fixtures fixas.
+- Mock Service Worker somente para simular contratos HTTP nos testes, não para esconder incompatibilidades reais.
+- Em regressão visual, fixar timezone, locale, dados, fontes e dimensões do viewport.
+
+Antes de adicionar/atualizar dependências, consultar Context7 e a documentação oficial da versão escolhida, depois registrar as versões em lockfile.
+
+
+## Workbench de análise
+
+- Disponibilizar os quatro modos: **Descrever**, **Explorar**, **Diagnosticar** e **Prever**. Cada modo apresenta templates e visuais próprios, mas consome a mesma API semântica.
+- A análise inicia com uma pergunta/template, filtros globais e escopo explícito; não mostrar dezenas de gráficos sem contexto.
+- Exibir `analysis_run_id`, fingerprint, período, grão, amostra, cobertura, frescor, metodologia, versões e avisos.
+- Descritiva: KPI, séries, distribuições, ranking, Pareto e waterfall.
+- Exploratória: histogramas, boxplots, scatter, heatmap de correlação, coortes e segmentos; indicar amostra e não inferir causalidade.
+- Diagnóstica: comparação like-for-like, ponte waterfall, decomposição, anomalias e drill-down para fatos-fonte.
+- Preditiva: histórico + previsão + intervalo quando calibrado, erro do backtest, horizonte e versão do modelo; estados `insufficient_history` e `unstable_series`.
+- Cada visual tem alternativa tabular acessível, usa os mesmos filtros e não calcula fórmulas de negócio.
+
+## Complementação manual
+
+- Mostrar um estado `manual_completed` diferente de `complete_actual` e `estimated`.
+- Em um KPI incompleto, exibir os campos ausentes, quantidade de entidades afetadas e CTA contextual “Completar dados”.
+- O formulário mostra valor existente, valor proposto, unidade/moeda, vigência, justificativa, origem, impacto estimado e necessidade de aprovação.
+- A central de pendências oferece importação em lote usando `fixtures/manual_templates/manual_data_completion_template.csv`, validação prévia, conflitos, aprovações e histórico.
+- Nunca sobrescrever ou apagar o dado de origem. Mostrar valor automático e complemento manual separados no detalhe da métrica.

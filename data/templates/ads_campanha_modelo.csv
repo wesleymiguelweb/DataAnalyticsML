@@ -1,0 +1,6 @@
+data,campanha_id,campanha_nome,grupo_id,grupo_nome,anuncio_id,listing_id,titulo_anuncio,sku,tipo_anuncio,impressoes,cliques,pedidos_atribuidos,unidades_atribuidas,receita_atribuida_brl,gasto_brl,janela_atribuicao_dias,regra_atribuicao,moeda
+2024-01-01,CAMP001,Campanha Verão,GRP001,Grupo Premium,AD001,MLB123456789,Produto A Premium,SKU-A-001,premium,10000,250,8,10,1200.00,180.00,14,last_click,BRL
+2024-01-01,CAMP001,Campanha Verão,GRP001,Grupo Premium,AD002,MLB987654321,Produto B Premium,SKU-B-002,premium,8000,180,5,6,900.00,120.00,14,last_click,BRL
+2024-01-01,CAMP001,Campanha Verão,GRP002,Grupo Clássico,AD003,MLB111222333,Produto C Clássico,SKU-C-003,classico,5000,100,3,4,480.00,60.00,14,last_click,BRL
+2024-01-02,CAMP001,Campanha Verão,GRP001,Grupo Premium,AD001,MLB123456789,Produto A Premium,SKU-A-001,premium,11000,280,9,11,1350.00,195.00,14,last_click,BRL
+2024-01-02,CAMP002,Campanha Especial,GRP003,Grupo Destaque,,MLB444555666,Produto D Destaque,SKU-D-004,premium,15000,420,15,18,2250.00,310.00,14,last_click,BRL

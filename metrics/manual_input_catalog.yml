@@ -1,0 +1,121 @@
+schema_version: "1.0.0"
+catalog_version: "1.0.0"
+policy:
+  default_mode: "supplement_missing_only"
+  source_records_immutable: true
+  append_only_audit: true
+  require_effective_period_for_time_variant_values: true
+  manual_values_are_not_estimates_by_default: true
+  conflicting_source_values_require_resolution: true
+  approval_required_for_corrections: true
+  no_silent_overwrite: true
+  supported_origins: ["api", "csv_import", "xlsx_import", "erp", "manual"]
+  value_statuses: ["draft", "pending_review", "approved", "rejected", "superseded"]
+  entry_kinds: ["supplement", "correction", "relationship", "allocation", "assumption"]
+  provenance_required:
+    - "workspace_id"
+    - "profile_id"
+    - "entity_type"
+    - "entity_key"
+    - "field_code"
+    - "value"
+    - "unit_or_currency_when_applicable"
+    - "valid_from"
+    - "entry_kind"
+    - "reason"
+    - "created_by"
+    - "created_at"
+    - "status"
+
+fields:
+  sku_unit_cost:
+    label_pt: "Custo unitário de aquisição (COGS)"
+    entity_types: ["sku", "product", "variation"]
+    data_type: "decimal"
+    unit: "currency_per_unit"
+    required: ["currency", "valid_from", "reason"]
+    validation: ["value >= 0", "one_active_approved_value_per_entity_and_period"]
+    default_entry_kind: "supplement"
+    affects: ["unit_economics", "sku_profitability", "pricing", "abc_contribution"]
+
+  tax_rate:
+    label_pt: "Alíquota tributária gerencial"
+    entity_types: ["profile", "sku", "product", "category"]
+    data_type: "decimal"
+    unit: "percentage_points"
+    required: ["valid_from", "reason", "tax_basis"]
+    validation: ["0 <= value <= 100", "tax_basis_must_be_declared"]
+    default_entry_kind: "supplement"
+    affects: ["unit_economics", "sku_profitability", "pricing"]
+
+  seller_shipping_cost:
+    label_pt: "Frete suportado pelo vendedor"
+    entity_types: ["order_item", "sku", "listing", "profile"]
+    data_type: "decimal"
+    unit: "currency"
+    required: ["currency", "valid_from", "reason", "allocation_method_if_aggregated"]
+    validation: ["currency_matches_scope", "aggregated_cost_requires_explicit_allocation"]
+    default_entry_kind: "supplement"
+    affects: ["contribution_before_ads", "sku_profitability", "pricing"]
+
+  seller_funded_discount:
+    label_pt: "Desconto financiado pelo vendedor"
+    entity_types: ["order_item", "sku", "listing", "campaign"]
+    data_type: "decimal"
+    unit: "currency"
+    required: ["currency", "valid_from", "discount_funder", "reason"]
+    validation: ["discount_funder_must_be_seller_or_marketplace_or_shared"]
+    default_entry_kind: "supplement"
+    affects: ["net_sales", "contribution_before_ads", "pricing"]
+
+  inventory_quantity:
+    label_pt: "Quantidade de estoque observada"
+    entity_types: ["sku", "listing", "product", "warehouse"]
+    data_type: "decimal"
+    unit: "units"
+    required: ["observed_at", "reason"]
+    validation: ["value >= 0", "snapshot_timestamp_required"]
+    default_entry_kind: "supplement"
+    affects: ["inventory_coverage", "replenishment", "stock_alerts"]
+
+  sku_listing_relationship:
+    label_pt: "Vínculo entre SKU, produto e anúncio"
+    entity_types: ["sku_listing_link"]
+    data_type: "relationship"
+    unit: "entity_reference"
+    required: ["sku_key", "listing_key", "valid_from", "reason"]
+    validation: ["both_entities_must_exist_or_be_created_as_pending", "no_overlapping_conflicting_links"]
+    default_entry_kind: "relationship"
+    affects: ["sku_profitability", "ads_attribution", "catalog", "drill_down"]
+
+  ad_cost_allocation:
+    label_pt: "Rateio gerencial de custo publicitário"
+    entity_types: ["campaign", "ad_group", "advertisement", "listing", "sku"]
+    data_type: "allocation"
+    unit: "currency_or_percentage"
+    required: ["source_ads_fact_id", "period", "currency", "allocation_method", "reason"]
+    validation: ["allocation_total_must_not_exceed_source_cost", "unallocated_remainder_must_be_visible", "always_mark_as_estimated_allocation"]
+    default_entry_kind: "allocation"
+    result_status: "estimated"
+    affects: ["sku_ads_cost", "tacos_sku_including_estimates", "post_ads_contribution_estimated"]
+
+  total_profile_sales:
+    label_pt: "Receita total do perfil para TACOS"
+    entity_types: ["profile", "marketplace_account"]
+    data_type: "decimal"
+    unit: "currency"
+    required: ["currency", "period", "revenue_definition", "reason"]
+    revenue_definitions: ["seller_center_sales_report"]
+    validation: ["same_period_and_currency_as_ads_spend", "revenue_scope_must_be_complete"]
+    default_entry_kind: "supplement"
+    affects: ["tacos_profile"]
+
+  campaign_ad_relationship:
+    label_pt: "Vínculo temporal entre campanha, grupo e anúncio"
+    entity_types: ["campaign_ad_link", "ad_group_ad_link"]
+    data_type: "relationship"
+    unit: "entity_reference"
+    required: ["parent_key", "child_key", "valid_from", "reason"]
+    validation: ["no_conflicting_active_parent_for_same_relationship_scope"]
+    default_entry_kind: "relationship"
+    affects: ["campaign_performance", "ad_group_performance", "ad_performance", "budget_allocation"]

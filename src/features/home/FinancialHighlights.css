@@ -1,0 +1,25 @@
+.fin-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; }
+.fin-card { display:flex; flex-direction:column; gap:6px; padding:14px 15px; border:1px solid #e7eaf2; border-top:3px solid #8d97a8; border-radius:11px; background:#fff; min-width:0; }
+.fin-card--complete_actual { border-top-color:#32b98a; }
+.fin-card--partial_actual { border-top-color:#e7a64c; }
+.fin-card--unavailable { border-top-color:#cbd2dc; background:#fafbfe; }
+.fin-card__head { display:flex; align-items:flex-start; justify-content:space-between; gap:6px; }
+.fin-card__head h3 { margin:0; color:#30384a; font-size:11px; line-height:1.4; }
+.fin-card__value { color:#20283a; font-size:21px; font-weight:760; letter-spacing:-.5px; line-height:1.25; }
+.fin-card__value.is-unavailable { color:#98a2b3; font-size:14px; font-weight:650; letter-spacing:0; }
+.fin-card__formula { margin:0; color:#718096; font-size:9px; line-height:1.45; }
+.fin-card__note { margin:0; color:#98a2b3; font-size:9px; line-height:1.45; flex:1; }
+.fin-card__missing { margin:0; color:#b45309; font-size:9px; line-height:1.4; }
+.fin-card__source { margin:0; padding-top:6px; border-top:1px solid #f1f3f7; color:#a2aabd; font-size:8px; line-height:1.4; }
+.fin-card__action { align-self:flex-start; padding:0; border:0; background:transparent; color:#5657d6; font-size:10px; font-weight:700; cursor:pointer; }
+.fin-steps { list-style:none; margin:2px 0; padding:0; display:grid; gap:4px; }
+.fin-steps li { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:4px 6px; border-radius:5px; background:#f8fafc; }
+.fin-steps span { color:#94a3b8; font-size:9px; }
+.fin-steps b { color:#394258; font-size:10px; white-space:nowrap; }
+.fin-components { display:flex; flex-direction:column; gap:4px; }
+.fin-components__caption { color:#475569; font-size:9px; font-weight:700; }
+.fin-components__list { display:flex; flex-wrap:wrap; gap:3px; }
+.fin-components__list span { padding:3px 5px; border-radius:4px; background:#f1f5f9; color:#64748b; font-size:8px; }
+@media(max-width:1180px){.fin-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:760px){.fin-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media print{.fin-card{break-inside:avoid}}

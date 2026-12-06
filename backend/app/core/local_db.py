@@ -1,0 +1,1297 @@
+"""Persistência local-first em SQLite (perfil local, não produção).
+
+Uso restrito ao modo local descrito na ADR 0002. O perfil hosteado continua com
+PostgreSQL + Alembic. Nenhuma linha financeira é apagada: correções geram nova
+versão e execuções são append-only.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import secrets
+import sqlite3
+import zipfile
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+
+from backend.app.company.profile import CompanyProfile
+
+SCHEMA_VERSION = "1.9.0"
+DEFAULT_DB_PATH = Path(__file__).resolve().parents[3] / "data" / "sqlite" / "app.db"
+
+
+def _resolve_db_path(db_path: Path | None) -> Path:
+    if db_path is not None:
+        return db_path
+    override = os.getenv("LOCAL_DB_PATH")
+    return Path(override) if override else DEFAULT_DB_PATH
+
+
+class LocalStore:
+    def __init__(self, db_path: Path | None = None) -> None:
+        self.db_path = _resolve_db_path(db_path)
+
+    def _connect(self) -> sqlite3.Connection:
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        connection = sqlite3.connect(self.db_path, timeout=5)
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    @contextmanager
+    def _connection(self):
+        connection = self._connect()
+        try:
+            yield connection
+            connection.commit()
+        finally:
+            connection.close()
+
+    def initialize(self) -> None:
+        with self._connection() as connection:
+            connection.execute("PRAGMA busy_timeout = 5000")
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS local_schema_meta (
+                       version TEXT PRIMARY KEY,
+                       applied_at TEXT NOT NULL
+                   )"""
+            )
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS company_profile (
+                       id INTEGER PRIMARY KEY CHECK (id = 1),
+                       payload TEXT NOT NULL,
+                       updated_at TEXT NOT NULL
+                   )"""
+            )
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS analysis_runs (
+                       run_id TEXT PRIMARY KEY,
+                       fingerprint TEXT NOT NULL,
+                       analysis_type TEXT NOT NULL,
+                       template_id TEXT NOT NULL,
+                       created_at TEXT NOT NULL,
+                       payload TEXT NOT NULL
+                   )"""
+            )
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS analyses (
+                       analysis_id TEXT PRIMARY KEY,
+                       workspace_id TEXT NOT NULL,
+                       profile_id TEXT NOT NULL,
+                       updated_at TEXT NOT NULL,
+                       payload TEXT NOT NULL
+                   )"""
+            )
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS budget_state (
+                       id INTEGER PRIMARY KEY CHECK (id = 1),
+                       payload TEXT NOT NULL,
+                       updated_at TEXT NOT NULL
+                   )"""
+            )
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS audit_log (
+                       audit_id TEXT PRIMARY KEY,
+                       principal TEXT NOT NULL,
+                       action TEXT NOT NULL,
+                       entity_type TEXT NOT NULL,
+                       entity_id TEXT,
+                       before_json TEXT,
+                       after_json TEXT,
+                       reason TEXT,
+                       correlation_id TEXT,
+                       created_at TEXT NOT NULL
+                   )"""
+            )
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS local_operators (
+                       operator_id TEXT PRIMARY KEY,
+                       name TEXT NOT NULL,
+                       role TEXT NOT NULL,
+                       password_hash TEXT NOT NULL,
+                       active INTEGER NOT NULL DEFAULT 1,
+                       created_at TEXT NOT NULL
+                   )"""
+            )
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS workspaces (
+                       workspace_id TEXT PRIMARY KEY,
+                       name TEXT NOT NULL,
+                       created_at TEXT NOT NULL
+                   )"""
+            )
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS operator_workspaces (
+                       operator_id TEXT NOT NULL,
+                       workspace_id TEXT NOT NULL,
+                       created_at TEXT NOT NULL,
+                       PRIMARY KEY (operator_id, workspace_id)
+                   )"""
+            )
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS auth_secret (
+                       id INTEGER PRIMARY KEY CHECK (id = 1),
+                       secret TEXT NOT NULL
+                   )"""
+            )
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS targets (
+                       target_id TEXT PRIMARY KEY,
+                       workspace_id TEXT NOT NULL,
+                       profile_id TEXT NOT NULL,
+                       metric_id TEXT NOT NULL,
+                       grain TEXT NOT NULL,
+                       entity_id TEXT,
+                       period_start TEXT,
+                       period_end TEXT,
+                       payload TEXT NOT NULL,
+                       created_at TEXT NOT NULL
+                   )"""
+            )
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS guardrails (
+                       guardrail_id TEXT PRIMARY KEY,
+                       workspace_id TEXT NOT NULL,
+                       profile_id TEXT NOT NULL,
+                       metric_id TEXT NOT NULL,
+                       grain TEXT NOT NULL,
+                       entity_id TEXT,
+                       effective_from TEXT,
+                       payload TEXT NOT NULL,
+                       created_at TEXT NOT NULL
+                   )"""
+            )
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS manual_entries (
+                       entry_id TEXT PRIMARY KEY,
+                       workspace_id TEXT NOT NULL,
+                       profile_id TEXT NOT NULL,
+                       entity_type TEXT NOT NULL,
+                       entity_id TEXT NOT NULL,
+                       field_code TEXT NOT NULL,
+                       status TEXT NOT NULL,
+                       valid_from TEXT NOT NULL,
+                       payload TEXT NOT NULL,
+                       created_at TEXT NOT NULL,
+                       supersedes TEXT
+                   )"""
+            )
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS decision_status (
+                       workspace_id TEXT NOT NULL,
+                       profile_id TEXT NOT NULL,
+                       period_key TEXT NOT NULL,
+                       decision_id TEXT NOT NULL,
+                       status TEXT NOT NULL CHECK (status IN ('open', 'done', 'ignored')),
+                       note TEXT,
+                       updated_by TEXT NOT NULL,
+                       updated_at TEXT NOT NULL,
+                       PRIMARY KEY (workspace_id, profile_id, period_key, decision_id)
+                    )"""
+            )
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS weekly_notes (
+                       id INTEGER PRIMARY KEY AUTOINCREMENT,
+                       workspace_id TEXT NOT NULL,
+                       profile_id TEXT NOT NULL,
+                       week_start TEXT NOT NULL,
+                       week_end TEXT NOT NULL,
+                       campaign TEXT,
+                       note TEXT NOT NULL,
+                       author TEXT NOT NULL,
+                       created_at TEXT NOT NULL
+                    )"""
+            )
+            connection.execute(
+                """CREATE INDEX IF NOT EXISTS idx_weekly_notes_scope
+                       ON weekly_notes (workspace_id, profile_id, week_start, created_at)"""
+            )
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS quarantine_records (
+                       quarantine_id TEXT PRIMARY KEY,
+                       batch_id TEXT NOT NULL,
+                       workspace_id TEXT NOT NULL DEFAULT 'ws_principal',
+                       source_row INTEGER,
+                       reason_code TEXT NOT NULL,
+                       status TEXT NOT NULL,
+                       payload TEXT NOT NULL,
+                       created_at TEXT NOT NULL,
+                       resolved_at TEXT
+                   )"""
+            )
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS import_batches (
+                       batch_id TEXT PRIMARY KEY,
+                       workspace_id TEXT NOT NULL DEFAULT 'ws_principal',
+                       profile_id TEXT NOT NULL DEFAULT 'loja_oficial',
+                       data_source_id TEXT NOT NULL DEFAULT '',
+                       dataset_type TEXT NOT NULL,
+                       file_hash TEXT NOT NULL,
+                       status TEXT NOT NULL,
+                       rows_total INTEGER NOT NULL,
+                       rows_valid INTEGER NOT NULL,
+                       rows_quarantined INTEGER NOT NULL,
+                       committed_at TEXT NOT NULL,
+                       manifest TEXT NOT NULL
+                   )"""
+            )
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS silver_facts (
+                       fact_id TEXT PRIMARY KEY,
+                       batch_id TEXT NOT NULL,
+                       workspace_id TEXT NOT NULL DEFAULT 'ws_principal',
+                       dataset_type TEXT NOT NULL,
+                       profile_id TEXT NOT NULL,
+                       data_source_id TEXT NOT NULL DEFAULT '',
+                       grain TEXT NOT NULL,
+                       entity_id TEXT,
+                       fact_date TEXT,
+                       source_row INTEGER,
+                       payload TEXT NOT NULL,
+                       created_at TEXT NOT NULL
+                   )"""
+            )
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS ads_metrics_daily (
+                       metric_id TEXT PRIMARY KEY,
+                       workspace_id TEXT NOT NULL,
+                       profile_id TEXT NOT NULL,
+                       data_source_id TEXT NOT NULL,
+                       metric_grain TEXT NOT NULL,
+                       entity_id TEXT NOT NULL,
+                       fact_date TEXT NOT NULL,
+                       campaign_id TEXT,
+                       ad_group_id TEXT,
+                       ad_id TEXT,
+                       attribution_window_key INTEGER NOT NULL,
+                       attribution_rule_key TEXT NOT NULL,
+                       currency TEXT NOT NULL,
+                       payload TEXT NOT NULL,
+                       created_at TEXT NOT NULL,
+                       UNIQUE (workspace_id, profile_id, data_source_id, metric_grain,
+                               entity_id, fact_date, attribution_window_key, attribution_rule_key)
+                   )"""
+            )
+            self._ensure_column(connection, "import_batches", "workspace_id", "TEXT NOT NULL DEFAULT 'ws_principal'")
+            self._ensure_column(connection, "import_batches", "profile_id", "TEXT NOT NULL DEFAULT 'loja_oficial'")
+            self._ensure_column(connection, "import_batches", "data_source_id", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(connection, "quarantine_records", "workspace_id", "TEXT NOT NULL DEFAULT 'ws_principal'")
+            self._ensure_column(connection, "silver_facts", "workspace_id", "TEXT NOT NULL DEFAULT 'ws_principal'")
+            self._ensure_column(connection, "silver_facts", "data_source_id", "TEXT NOT NULL DEFAULT ''")
+            connection.execute(
+                "INSERT OR IGNORE INTO workspaces(workspace_id, name, created_at) VALUES (?, ?, ?)",
+                ("ws_principal", "Workspace principal", datetime.now(timezone.utc).isoformat()),
+            )
+            # Migra lotes legados a partir do manifesto antes de exigir escopo explícito.
+            for batch in connection.execute("SELECT batch_id, manifest FROM import_batches").fetchall():
+                try:
+                    manifest = json.loads(batch["manifest"])
+                except (TypeError, json.JSONDecodeError):
+                    manifest = {}
+                workspace_id = str(manifest.get("workspace_id") or "ws_principal")
+                profile_id = str(manifest.get("profile_id") or "loja_oficial")
+                data_source_id = str(manifest.get("data_source_id") or batch["batch_id"])
+                connection.execute(
+                    "INSERT OR IGNORE INTO workspaces(workspace_id, name, created_at) VALUES (?, ?, ?)",
+                    (workspace_id, workspace_id, datetime.now(timezone.utc).isoformat()),
+                )
+                connection.execute(
+                    "UPDATE import_batches SET workspace_id = ?, profile_id = ?, data_source_id = ? WHERE batch_id = ?",
+                    (workspace_id, profile_id, data_source_id, batch["batch_id"]),
+                )
+                connection.execute(
+                    "UPDATE silver_facts SET workspace_id = ?, data_source_id = ? WHERE batch_id = ?",
+                    (workspace_id, data_source_id, batch["batch_id"]),
+                )
+                connection.execute(
+                    "UPDATE quarantine_records SET workspace_id = ? WHERE batch_id = ?",
+                    (workspace_id, batch["batch_id"]),
+                )
+            # Operadores já existentes mantêm o acesso local que tinham antes da migração.
+            for operator in connection.execute("SELECT operator_id FROM local_operators").fetchall():
+                connection.execute(
+                    "INSERT OR IGNORE INTO operator_workspaces(operator_id, workspace_id, created_at) "
+                    "SELECT ?, workspace_id, ? FROM workspaces",
+                    (operator["operator_id"], datetime.now(timezone.utc).isoformat()),
+                )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_silver_facts_batch ON silver_facts(batch_id)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_ads_metrics_scope_date "
+                "ON ads_metrics_daily(workspace_id, profile_id, fact_date, metric_grain)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_ads_metrics_campaign "
+                "ON ads_metrics_daily(workspace_id, profile_id, campaign_id, fact_date)"
+            )
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS query_cache (
+                       cache_key TEXT PRIMARY KEY,
+                       payload TEXT NOT NULL,
+                       created_at TEXT NOT NULL
+                   )"""
+            )
+            # Tabelas para importação de Ads e orgânicos via planilha
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS ads_daily_facts (
+                       fact_id TEXT PRIMARY KEY,
+                       workspace_id TEXT NOT NULL,
+                       profile_id TEXT NOT NULL,
+                       data_source_id TEXT NOT NULL DEFAULT '',
+                       import_batch_id TEXT,
+                       fact_date TEXT NOT NULL,
+                       campaign_id TEXT,
+                       campaign_name TEXT,
+                       ad_group_id TEXT,
+                       ad_group_name TEXT,
+                       ad_id TEXT,
+                       listing_id TEXT,
+                       listing_title TEXT,
+                       sku TEXT,
+                       listing_type TEXT,
+                       impressions INTEGER,
+                       clicks INTEGER,
+                       attributed_orders INTEGER,
+                       attributed_units INTEGER,
+                       attributed_revenue TEXT,
+                       spend TEXT NOT NULL,
+                       attribution_window_days INTEGER,
+                       attribution_rule TEXT,
+                       currency TEXT NOT NULL DEFAULT 'BRL',
+                       value_origin TEXT NOT NULL DEFAULT 'imported',
+                       created_at TEXT NOT NULL
+                   )"""
+            )
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS organic_daily_facts (
+                       fact_id TEXT PRIMARY KEY,
+                       workspace_id TEXT NOT NULL,
+                       profile_id TEXT NOT NULL,
+                       data_source_id TEXT NOT NULL DEFAULT '',
+                       import_batch_id TEXT,
+                       fact_date TEXT NOT NULL,
+                       listing_id TEXT NOT NULL,
+                       listing_title TEXT,
+                       sku TEXT,
+                       listing_type TEXT,
+                       organic_impressions INTEGER,
+                       organic_clicks INTEGER,
+                       organic_orders INTEGER,
+                       organic_units INTEGER,
+                       organic_revenue TEXT,
+                       sale_fee TEXT,
+                       seller_shipping TEXT,
+                       packaging TEXT,
+                       cogs TEXT,
+                       taxes TEXT,
+                       cancellations TEXT,
+                       returns TEXT,
+                       currency TEXT NOT NULL DEFAULT 'BRL',
+                       value_origin TEXT NOT NULL DEFAULT 'imported',
+                       created_at TEXT NOT NULL
+                   )"""
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_ads_daily_facts_scope "
+                "ON ads_daily_facts(workspace_id, profile_id, fact_date)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_ads_daily_facts_listing "
+                "ON ads_daily_facts(workspace_id, profile_id, listing_id)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_organic_daily_facts_scope "
+                "ON organic_daily_facts(workspace_id, profile_id, fact_date)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_organic_daily_facts_listing "
+                "ON organic_daily_facts(workspace_id, profile_id, listing_id)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_analysis_runs_fingerprint ON analysis_runs(fingerprint)"
+            )
+            connection.execute(
+                "INSERT OR IGNORE INTO local_schema_meta(version, applied_at) VALUES (?, ?)",
+                (SCHEMA_VERSION, datetime.now(timezone.utc).isoformat()),
+            )
+
+    @staticmethod
+    def _ensure_column(connection: sqlite3.Connection, table: str, column: str, definition: str) -> None:
+        columns = {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}
+        if column not in columns:
+            connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+    @staticmethod
+    def _profile_from_payload(payload: dict[str, Any]) -> CompanyProfile:
+        def decimal_or_none(value: Any) -> Any:
+            from decimal import Decimal
+            return Decimal(str(value)) if value not in (None, "") else None
+
+        return CompanyProfile(
+            workspace_id=str(payload.get("workspace_id", "ws_principal")),
+            profile_id=str(payload.get("profile_id", "loja_oficial")),
+            tax_regime=payload.get("tax_regime", "not_declared"),
+            effective_tax_rate_percent=decimal_or_none(payload.get("effective_tax_rate_percent")),
+            monthly_fixed_cost=decimal_or_none(payload.get("monthly_fixed_cost")),
+            min_margin_guardrail_percent=decimal_or_none(payload.get("min_margin_guardrail_percent")),
+            currency_code=str(payload.get("currency_code", "BRL")),
+            timezone=str(payload.get("timezone", "America/Sao_Paulo")),
+            updated_at=(
+                datetime.fromisoformat(payload["updated_at"])
+                if payload.get("updated_at")
+                else None
+            ),
+        )
+
+    def load_company_profile(self) -> CompanyProfile | None:
+        with self._connection() as connection:
+            row = connection.execute("SELECT payload FROM company_profile WHERE id = 1").fetchone()
+        if row is None:
+            return None
+        return self._profile_from_payload(json.loads(row["payload"]))
+
+    def save_company_profile(self, profile: CompanyProfile) -> None:
+        payload = json.dumps(profile.to_dict(), sort_keys=True, default=str)
+        updated_at = profile.updated_at.isoformat() if profile.updated_at else datetime.now(timezone.utc).isoformat()
+        with self._connection() as connection:
+            connection.execute(
+                """INSERT INTO company_profile(id, payload, updated_at) VALUES (1, ?, ?)
+                   ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at""",
+                (payload, updated_at),
+            )
+
+    def save_analysis_run(self, run_id: str, payload: dict[str, Any]) -> None:
+        with self._connection() as connection:
+            connection.execute(
+                """INSERT INTO analysis_runs(run_id, fingerprint, analysis_type, template_id, created_at, payload)
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(run_id) DO NOTHING""",
+                (
+                    run_id,
+                    str(payload.get("query_fingerprint", "")),
+                    str(payload.get("analysis_type", "")),
+                    str(payload.get("template_id", "")),
+                    str(payload.get("calculated_at", "")),
+                    json.dumps(payload, sort_keys=True, default=str),
+                ),
+            )
+
+    def get_analysis_run(self, run_id: str) -> dict[str, Any] | None:
+        with self._connection() as connection:
+            row = connection.execute("SELECT payload FROM analysis_runs WHERE run_id = ?", (run_id,)).fetchone()
+        return json.loads(row["payload"]) if row else None
+
+    def list_analysis_runs(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT payload FROM analysis_runs ORDER BY created_at DESC LIMIT ?", (max(1, min(limit, 200)),)
+            ).fetchall()
+        return [json.loads(row["payload"]) for row in rows]
+
+    # ------------------------------------------------------------------
+    # Análises operacionais (payload serializado pelo repositório)
+    # ------------------------------------------------------------------
+
+    def load_analyses(self) -> list[dict[str, Any]]:
+        with self._connection() as connection:
+            rows = connection.execute("SELECT payload FROM analyses ORDER BY updated_at DESC").fetchall()
+        return [json.loads(row["payload"]) for row in rows]
+
+    def save_analysis(self, analysis_id: str, workspace_id: str, profile_id: str,
+                      updated_at: str, payload: dict[str, Any]) -> None:
+        with self._connection() as connection:
+            connection.execute(
+                """INSERT INTO analyses(analysis_id, workspace_id, profile_id, updated_at, payload)
+                   VALUES (?, ?, ?, ?, ?)
+                   ON CONFLICT(analysis_id) DO UPDATE SET
+                       workspace_id = excluded.workspace_id,
+                       profile_id = excluded.profile_id,
+                       updated_at = excluded.updated_at,
+                       payload = excluded.payload""",
+                (analysis_id, workspace_id, profile_id, updated_at,
+                 json.dumps(payload, sort_keys=True, default=str)),
+            )
+
+    def delete_analysis(self, analysis_id: str) -> None:
+        with self._connection() as connection:
+            connection.execute("DELETE FROM analyses WHERE analysis_id = ?", (analysis_id,))
+
+    # ------------------------------------------------------------------
+    # Orçamento e auditoria
+    # ------------------------------------------------------------------
+
+    def save_budget_state(self, payload: dict[str, Any]) -> None:
+        updated_at = datetime.now(timezone.utc).isoformat()
+        with self._connection() as connection:
+            connection.execute(
+                """INSERT INTO budget_state(id, payload, updated_at) VALUES (1, ?, ?)
+                   ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at""",
+                (json.dumps(payload, sort_keys=True, default=str), updated_at),
+            )
+
+    def save_budget_state_and_audit(
+        self, payload: dict[str, Any], entry: dict[str, Any]
+    ) -> None:
+        """Persiste o snapshot do orçamento e sua auditoria na mesma transação."""
+        updated_at = datetime.now(timezone.utc).isoformat()
+        with self._connection() as connection:
+            connection.execute(
+                """INSERT INTO budget_state(id, payload, updated_at) VALUES (1, ?, ?)
+                   ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at""",
+                (json.dumps(payload, sort_keys=True, default=str), updated_at),
+            )
+            self._insert_audit(connection, entry)
+
+    def load_budget_state(self) -> dict[str, Any] | None:
+        with self._connection() as connection:
+            row = connection.execute("SELECT payload FROM budget_state WHERE id = 1").fetchone()
+        return json.loads(row["payload"]) if row else None
+
+    def append_audit(self, entry: dict[str, Any]) -> None:
+        with self._connection() as connection:
+            self._insert_audit(connection, entry)
+
+    @staticmethod
+    def _insert_audit(connection: sqlite3.Connection, entry: dict[str, Any]) -> None:
+        connection.execute(
+            """INSERT INTO audit_log(audit_id, principal, action, entity_type, entity_id,
+                                      before_json, after_json, reason, correlation_id, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                entry["audit_id"],
+                entry.get("principal", "local"),
+                entry["action"],
+                entry["entity_type"],
+                entry.get("entity_id"),
+                json.dumps(entry.get("before"), sort_keys=True, default=str) if entry.get("before") is not None else None,
+                json.dumps(entry.get("after"), sort_keys=True, default=str) if entry.get("after") is not None else None,
+                entry.get("reason"),
+                entry.get("correlation_id"),
+                entry.get("created_at") or datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+
+    def list_audit(self, limit: int = 100) -> list[dict[str, Any]]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT * FROM audit_log ORDER BY created_at DESC LIMIT ?", (max(1, min(limit, 500)),)
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    # ------------------------------------------------------------------
+    # Operadores locais e segredo de sessão
+    # ------------------------------------------------------------------
+
+    def list_operators(self) -> list[dict[str, Any]]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT operator_id, name, role, active, created_at FROM local_operators ORDER BY created_at"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_operator(self, operator_id: str) -> dict[str, Any] | None:
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT * FROM local_operators WHERE operator_id = ?", (operator_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def add_operator(self, operator_id: str, name: str, role: str, password_hash: str) -> None:
+        with self._connection() as connection:
+            connection.execute(
+                """INSERT INTO local_operators(operator_id, name, role, password_hash, active, created_at)
+                   VALUES (?, ?, ?, ?, 1, ?)""",
+                (operator_id, name, role, password_hash, datetime.now(timezone.utc).isoformat()),
+            )
+            connection.execute(
+                "INSERT OR IGNORE INTO operator_workspaces(operator_id, workspace_id, created_at) "
+                "VALUES (?, 'ws_principal', ?)",
+                (operator_id, datetime.now(timezone.utc).isoformat()),
+            )
+
+    def list_workspaces(self) -> list[dict[str, Any]]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT workspace_id, name, created_at FROM workspaces ORDER BY created_at"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def create_workspace(self, workspace_id: str, name: str, operator_id: str) -> None:
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connection() as connection:
+            connection.execute(
+                "INSERT INTO workspaces(workspace_id, name, created_at) VALUES (?, ?, ?)",
+                (workspace_id, name, now),
+            )
+            connection.execute(
+                "INSERT INTO operator_workspaces(operator_id, workspace_id, created_at) VALUES (?, ?, ?)",
+                (operator_id, workspace_id, now),
+            )
+
+    def assign_operator_workspaces(self, operator_id: str, workspace_ids: list[str]) -> None:
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connection() as connection:
+            existing = {
+                row["workspace_id"]
+                for row in connection.execute("SELECT workspace_id FROM workspaces").fetchall()
+            }
+            if not workspace_ids or not set(workspace_ids).issubset(existing):
+                raise ValueError("Selecione ao menos um workspace existente.")
+            connection.execute("DELETE FROM operator_workspaces WHERE operator_id = ?", (operator_id,))
+            connection.executemany(
+                "INSERT INTO operator_workspaces(operator_id, workspace_id, created_at) VALUES (?, ?, ?)",
+                [(operator_id, workspace_id, now) for workspace_id in sorted(set(workspace_ids))],
+            )
+
+    def operator_workspace_ids(self, operator_id: str) -> tuple[str, ...]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT workspace_id FROM operator_workspaces WHERE operator_id = ? ORDER BY workspace_id",
+                (operator_id,),
+            ).fetchall()
+        return tuple(str(row["workspace_id"]) for row in rows)
+
+    def session_secret(self) -> str:
+        with self._connection() as connection:
+            row = connection.execute("SELECT secret FROM auth_secret WHERE id = 1").fetchone()
+            if row:
+                return str(row["secret"])
+            secret = secrets.token_hex(32)
+            connection.execute("INSERT INTO auth_secret(id, secret) VALUES (1, ?)", (secret,))
+            return secret
+
+    # ------------------------------------------------------------------
+    # Planejamento: metas, guardrails, entradas manuais e quarentena
+    # ------------------------------------------------------------------
+
+    def insert_record(self, table: str, columns: dict[str, Any], payload: dict[str, Any]) -> None:
+        allowed = {
+            "targets": {"target_id", "workspace_id", "profile_id", "metric_id", "grain",
+                        "entity_id", "period_start", "period_end", "payload", "created_at"},
+            "guardrails": {"guardrail_id", "workspace_id", "profile_id", "metric_id", "grain",
+                           "entity_id", "effective_from", "payload", "created_at"},
+            "manual_entries": {"entry_id", "workspace_id", "profile_id", "entity_type", "entity_id",
+                               "field_code", "status", "valid_from", "payload", "created_at", "supersedes"},
+            "quarantine_records": {"quarantine_id", "batch_id", "workspace_id", "source_row", "reason_code",
+                                   "status", "payload", "created_at", "resolved_at"},
+        }
+        if table not in allowed:
+            raise ValueError("Tabela de planejamento inválida.")
+        unknown = set(columns) - allowed[table]
+        if unknown:
+            raise ValueError(f"Colunas não permitidas: {sorted(unknown)}")
+        fields = {**columns, "payload": json.dumps(payload, sort_keys=True, default=str)}
+        keys = sorted(fields)
+        with self._connection() as connection:
+            connection.execute(
+                f"INSERT INTO {table} ({', '.join(keys)}) VALUES ({', '.join('?' for _ in keys)})",
+                tuple(fields[key] for key in keys),
+            )
+
+    def update_record_status(self, table: str, record_id: str, id_column: str,
+                             status: str, extra: dict[str, Any] | None = None,
+                             payload_patch: dict[str, Any] | None = None) -> bool:
+        with self._connection() as connection:
+            row = connection.execute(
+                f"SELECT payload FROM {table} WHERE {id_column} = ?", (record_id,)
+            ).fetchone()
+            if row is None:
+                return False
+            payload = json.loads(row["payload"])
+            if payload_patch:
+                payload.update(payload_patch)
+            payload["status"] = status
+            assignments = ["status = ?", "payload = ?"]
+            values: list[Any] = [status, json.dumps(payload, sort_keys=True, default=str)]
+            for key, value in (extra or {}).items():
+                assignments.append(f"{key} = ?")
+                values.append(value)
+            values.append(record_id)
+            connection.execute(
+                f"UPDATE {table} SET {', '.join(assignments)} WHERE {id_column} = ?",
+                tuple(values),
+            )
+            return True
+
+    def list_records(self, table: str, where: str = "", params: tuple = ()) -> list[dict[str, Any]]:
+        allowed = {"targets", "guardrails", "manual_entries", "quarantine_records"}
+        if table not in allowed:
+            raise ValueError("Tabela de planejamento inválida.")
+        query = f"SELECT * FROM {table}"
+        if where:
+            query += f" WHERE {where}"
+        query += " ORDER BY created_at DESC"
+        with self._connection() as connection:
+            rows = connection.execute(query, params).fetchall()
+        return [dict(row) for row in rows]
+
+    # ------------------------------------------------------------------
+    # Fila de decisões do administrador
+    # ------------------------------------------------------------------
+
+    def list_decision_status(
+        self,
+        workspace_id: str,
+        profile_id: str,
+        period_key: str,
+    ) -> dict[str, dict[str, Any]]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT decision_id, status, note, updated_by, updated_at "
+                "FROM decision_status "
+                "WHERE workspace_id = ? AND profile_id = ? AND period_key = ?",
+                (workspace_id, profile_id, period_key),
+            ).fetchall()
+        return {str(row["decision_id"]): dict(row) for row in rows}
+
+    def set_decision_status(
+        self,
+        *,
+        workspace_id: str,
+        profile_id: str,
+        period_key: str,
+        decision_id: str,
+        status: str,
+        updated_by: str,
+        note: str | None = None,
+    ) -> dict[str, Any]:
+        if status not in {"open", "done", "ignored"}:
+            raise ValueError("Status de decisão inválido.")
+        updated_at = datetime.now(timezone.utc).isoformat()
+        with self._connection() as connection:
+            connection.execute(
+                """INSERT INTO decision_status (
+                       workspace_id, profile_id, period_key, decision_id,
+                       status, note, updated_by, updated_at
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT (workspace_id, profile_id, period_key, decision_id)
+                   DO UPDATE SET status = excluded.status,
+                                 note = excluded.note,
+                                 updated_by = excluded.updated_by,
+                                 updated_at = excluded.updated_at""",
+                (
+                    workspace_id,
+                    profile_id,
+                    period_key,
+                    decision_id,
+                    status,
+                    note,
+                    updated_by,
+                    updated_at,
+                ),
+            )
+        return {
+            "workspace_id": workspace_id,
+            "profile_id": profile_id,
+            "period_key": period_key,
+            "decision_id": decision_id,
+            "status": status,
+            "note": note,
+            "updated_by": updated_by,
+            "updated_at": updated_at,
+        }
+
+    # ------------------------------------------------------------------
+    # Diário semanal de ajustes (append-only)
+    # ------------------------------------------------------------------
+
+    def list_weekly_notes(
+        self,
+        workspace_id: str,
+        profile_id: str,
+        *,
+        week_start: str | None = None,
+        limit: int = 30,
+    ) -> list[dict[str, Any]]:
+        safe_limit = max(1, min(limit, 100))
+        query = (
+            "SELECT id, workspace_id, profile_id, week_start, week_end, "
+            "campaign, note, author, created_at FROM weekly_notes "
+            "WHERE workspace_id = ? AND profile_id = ?"
+        )
+        params: list[Any] = [workspace_id, profile_id]
+        if week_start is not None:
+            query += " AND week_start = ?"
+            params.append(week_start)
+        query += " ORDER BY created_at DESC, id DESC LIMIT ?"
+        params.append(safe_limit)
+        with self._connection() as connection:
+            rows = connection.execute(query, tuple(params)).fetchall()
+        return [dict(row) for row in rows]
+
+    def append_weekly_note(
+        self,
+        *,
+        workspace_id: str,
+        profile_id: str,
+        week_start: str,
+        week_end: str,
+        note: str,
+        author: str,
+        campaign: str | None = None,
+    ) -> dict[str, Any]:
+        created_at = datetime.now(timezone.utc).isoformat()
+        with self._connection() as connection:
+            cursor = connection.execute(
+                """INSERT INTO weekly_notes (
+                       workspace_id, profile_id, week_start, week_end,
+                       campaign, note, author, created_at
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    workspace_id,
+                    profile_id,
+                    week_start,
+                    week_end,
+                    campaign,
+                    note,
+                    author,
+                    created_at,
+                ),
+            )
+            note_id = int(cursor.lastrowid or 0)
+        return {
+            "id": note_id,
+            "workspace_id": workspace_id,
+            "profile_id": profile_id,
+            "week_start": week_start,
+            "week_end": week_end,
+            "campaign": campaign,
+            "note": note,
+            "author": author,
+            "created_at": created_at,
+        }
+
+    # ------------------------------------------------------------------
+    # Lotes importados e fatos Silver
+    # ------------------------------------------------------------------
+
+    def get_import_batch(self, batch_id: str, workspace_id: str | None = None) -> dict[str, Any] | None:
+        with self._connection() as connection:
+            if workspace_id is None:
+                row = connection.execute("SELECT * FROM import_batches WHERE batch_id = ?", (batch_id,)).fetchone()
+            else:
+                row = connection.execute(
+                    "SELECT * FROM import_batches WHERE batch_id = ? AND workspace_id = ?",
+                    (batch_id, workspace_id),
+                ).fetchone()
+        return dict(row) if row else None
+
+    def list_import_batches(self, workspace_id: str, dataset_type: str | None = None) -> list[dict[str, Any]]:
+        where = "workspace_id = ?"
+        params: tuple = (workspace_id,)
+        if dataset_type:
+            where += " AND dataset_type = ?"
+            params += (dataset_type,)
+        query = "SELECT * FROM import_batches"
+        query += f" WHERE {where}"
+        query += " ORDER BY committed_at DESC LIMIT 200"
+        with self._connection() as connection:
+            rows = connection.execute(query, params).fetchall()
+        return [dict(row) for row in rows]
+
+    def rollback_import_batch(self, batch_id: str, workspace_id: str, reason: str) -> bool:
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT manifest FROM import_batches WHERE batch_id = ? AND workspace_id = ?",
+                (batch_id, workspace_id),
+            ).fetchone()
+            if row is None:
+                return False
+            manifest = json.loads(row["manifest"])
+            manifest["rollback_reason"] = reason
+            manifest["rolled_back_at"] = datetime.now(timezone.utc).isoformat()
+            connection.execute(
+                "UPDATE import_batches SET status = 'rolled_back', manifest = ? WHERE batch_id = ?",
+                (json.dumps(manifest, sort_keys=True, default=str), batch_id),
+            )
+            return True
+
+    def publish_import_batch(
+        self, *, batch_id: str, workspace_id: str, profile_id: str, data_source_id: str,
+        dataset_type: str, file_hash: str, rows_total: int, rows_valid: int,
+        rows_quarantined: int, committed_at: str, manifest: dict[str, Any],
+        facts: list[dict[str, Any]], quarantine: list[dict[str, Any]], audit: dict[str, Any],
+    ) -> bool:
+        """Publica manifesto, fatos, quarentena e auditoria em uma transação."""
+        with self._connection() as connection:
+            existing = connection.execute(
+                "SELECT status, rows_valid, rows_quarantined FROM import_batches "
+                "WHERE batch_id = ? AND workspace_id = ?",
+                (batch_id, workspace_id),
+            ).fetchone()
+            if existing and existing["status"] == "active":
+                return True
+            connection.execute(
+                """INSERT INTO import_batches(batch_id, workspace_id, profile_id, data_source_id,
+                       dataset_type, file_hash, status, rows_total, rows_valid, rows_quarantined,
+                       committed_at, manifest) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)
+                   ON CONFLICT(batch_id) DO UPDATE SET workspace_id=excluded.workspace_id,
+                       profile_id=excluded.profile_id, data_source_id=excluded.data_source_id,
+                       dataset_type=excluded.dataset_type, file_hash=excluded.file_hash,
+                       status='active', rows_total=excluded.rows_total, rows_valid=excluded.rows_valid,
+                       rows_quarantined=excluded.rows_quarantined, committed_at=excluded.committed_at,
+                       manifest=excluded.manifest""",
+                (batch_id, workspace_id, profile_id, data_source_id, dataset_type, file_hash,
+                 rows_total, rows_valid, rows_quarantined, committed_at,
+                 json.dumps(manifest, sort_keys=True, default=str)),
+            )
+            connection.execute(
+                "INSERT OR IGNORE INTO workspaces(workspace_id, name, created_at) VALUES (?, ?, ?)",
+                (workspace_id, workspace_id, committed_at),
+            )
+            connection.executemany(
+                """INSERT INTO silver_facts(fact_id, batch_id, workspace_id, dataset_type,
+                       profile_id, data_source_id, grain, entity_id, fact_date, source_row, payload, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                [(fact["fact_id"], batch_id, workspace_id, dataset_type, profile_id, data_source_id,
+                  fact["grain"], fact.get("entity_id"), fact.get("fact_date"), fact["source_row"],
+                  json.dumps(fact["payload"], sort_keys=True, default=str), committed_at)
+                 for fact in facts],
+            )
+            connection.executemany(
+                """INSERT INTO quarantine_records(quarantine_id, batch_id, workspace_id, source_row, reason_code,
+                       status, payload, created_at) VALUES (?, ?, ?, ?, ?, 'open', ?, ?)""",
+                [(row["quarantine_id"], batch_id, workspace_id, row["source_row"], row["reason_code"],
+                  json.dumps(row["payload"], sort_keys=True, default=str), committed_at)
+                 for row in quarantine],
+            )
+            connection.execute(
+                """INSERT INTO audit_log(audit_id, principal, action, entity_type, entity_id,
+                       before_json, after_json, reason, correlation_id, created_at)
+                   VALUES (?, ?, ?, ?, ?, NULL, ?, ?, NULL, ?)""",
+                (audit["audit_id"], audit["principal"], audit["action"], audit["entity_type"],
+                 audit["entity_id"], json.dumps(audit["after"], sort_keys=True), audit["reason"], committed_at),
+            )
+        return False
+
+    def list_order_facts_for_analysis(
+        self,
+        workspace_id: str,
+        *,
+        dataset_type: str = "order_items",
+        profile_id: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        limit: int = 50000,
+    ) -> list[dict[str, Any]]:
+        query = """SELECT f.* FROM silver_facts f
+                   JOIN import_batches b ON b.batch_id = f.batch_id
+                   WHERE b.status = 'active' AND f.workspace_id = ? AND f.dataset_type = ?"""
+        params: list[Any] = [workspace_id, dataset_type]
+        if profile_id:
+            query += " AND f.profile_id = ?"
+            params.append(profile_id)
+        if date_from:
+            query += " AND f.fact_date >= ?"
+            params.append(date_from)
+        if date_to:
+            query += " AND f.fact_date <= ?"
+            params.append(date_to)
+        query += " ORDER BY f.fact_date ASC, f.source_row ASC LIMIT ?"
+        params.append(max(1, min(int(limit), 50000)))
+        with self._connection() as connection:
+            rows = connection.execute(query, tuple(params)).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_manual_cost_entries(
+        self,
+        workspace_id: str,
+        *,
+        profile_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        rows = self.list_records(
+            "manual_entries",
+            "workspace_id = ? AND status = 'approved' AND field_code = 'sku_unit_cost'",
+            (workspace_id,),
+        )
+        items = [row for row in rows if profile_id is None or str(row.get("profile_id") or "") == profile_id]
+        return items
+
+    def list_silver_facts(
+        self, workspace_id: str, dataset_type: str | None = None, limit: int = 200,
+        profile_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        query = """SELECT f.* FROM silver_facts f
+                   JOIN import_batches b ON b.batch_id = f.batch_id
+                   WHERE b.status = 'active' AND f.workspace_id = ?"""
+        params: list[Any] = [workspace_id]
+        if dataset_type:
+            query += " AND f.dataset_type = ?"
+            params.append(dataset_type)
+        if profile_id:
+            query += " AND f.profile_id = ?"
+            params.append(profile_id)
+        query += " ORDER BY f.created_at DESC LIMIT ?"
+        params.append(max(1, min(limit, 50000)))
+        with self._connection() as connection:
+            rows = connection.execute(query, tuple(params)).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_silver_fact_date_range(
+        self, workspace_id: str, dataset_type: str, profile_id: str | None = None,
+    ) -> dict[str, str | None] | None:
+        query = """SELECT MIN(f.fact_date) AS date_from, MAX(f.fact_date) AS date_to
+                   FROM silver_facts f
+                   JOIN import_batches b ON b.batch_id = f.batch_id
+                   WHERE b.status = 'active' AND f.workspace_id = ? AND f.dataset_type = ?"""
+        params: list[Any] = [workspace_id, dataset_type]
+        if profile_id:
+            query += " AND f.profile_id = ?"
+            params.append(profile_id)
+        query += " AND f.fact_date IS NOT NULL"
+        with self._connection() as connection:
+            row = connection.execute(query, tuple(params)).fetchone()
+        if row is None or row["date_from"] is None or row["date_to"] is None:
+            return None
+        return {"from": str(row["date_from"]), "to": str(row["date_to"])}
+
+    def get_ads_metric_date_range(
+        self, workspace_id: str, profile_id: str,
+    ) -> dict[str, str | None] | None:
+        with self._connection() as connection:
+            row = connection.execute(
+                """SELECT MIN(fact_date) AS date_from, MAX(fact_date) AS date_to
+                   FROM ads_metrics_daily WHERE workspace_id = ? AND profile_id = ?""",
+                (workspace_id, profile_id),
+            ).fetchone()
+        if row is None or row["date_from"] is None or row["date_to"] is None:
+            return None
+        return {"from": str(row["date_from"]), "to": str(row["date_to"])}
+
+    # ------------------------------------------------------------------
+    # Fatos diários nativos de Ads (persistência local, append-only)
+    # ------------------------------------------------------------------
+
+    def insert_ads_metric(self, payload: dict[str, Any]) -> bool:
+        """Insere um fato diário sem sobrescrever uma observação já registrada.
+
+        ``False`` indica colisão de ID ou chave natural. Valores monetários e
+        atribuição completa permanecem no payload canônico; colunas separadas
+        servem apenas para escopo, unicidade e filtros.
+        """
+
+        attribution_rule = payload.get("attribution_rule") or ""
+        if hasattr(attribution_rule, "value"):
+            attribution_rule = attribution_rule.value
+        window = payload.get("attribution_window_days")
+        normalized = {
+            "metric_id": str(payload["id"]),
+            "workspace_id": str(payload["workspace_id"]),
+            "profile_id": str(payload["profile_id"]),
+            "data_source_id": str(payload["data_source_id"]),
+            "metric_grain": str(payload["metric_grain"]),
+            "entity_id": str(payload["entity_id"]),
+            "fact_date": str(payload["date"]),
+            "campaign_id": payload.get("campaign_id"),
+            "ad_group_id": payload.get("ad_group_id"),
+            "ad_id": payload.get("ad_id"),
+            "attribution_window_key": int(window) if window is not None else -1,
+            "attribution_rule_key": str(attribution_rule),
+            "currency": str(payload["currency"]),
+            "payload": json.dumps(payload, sort_keys=True, default=str),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        with self._connection() as connection:
+            try:
+                connection.execute(
+                    """INSERT INTO ads_metrics_daily(
+                           metric_id, workspace_id, profile_id, data_source_id, metric_grain,
+                           entity_id, fact_date, campaign_id, ad_group_id, ad_id,
+                           attribution_window_key, attribution_rule_key, currency, payload, created_at
+                       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    tuple(normalized.values()),
+                )
+            except sqlite3.IntegrityError:
+                return False
+            connection.execute("DELETE FROM query_cache")
+        return True
+
+    def list_ads_metrics(
+        self,
+        *,
+        workspace_id: str | None = None,
+        profile_id: str | None = None,
+        data_source_id: str | None = None,
+        campaign_id: str | None = None,
+        ad_group_id: str | None = None,
+        ad_id: str | None = None,
+        grain: str | None = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
+        attribution_window_days: int | None = None,
+    ) -> list[dict[str, Any]]:
+        query = "SELECT payload FROM ads_metrics_daily WHERE 1 = 1"
+        params: list[Any] = []
+        filters = (
+            ("workspace_id", workspace_id),
+            ("profile_id", profile_id),
+            ("data_source_id", data_source_id),
+            ("campaign_id", campaign_id),
+            ("ad_group_id", ad_group_id),
+            ("ad_id", ad_id),
+            ("metric_grain", grain),
+        )
+        for column, value in filters:
+            if value is not None:
+                query += f" AND {column} = ?"
+                params.append(value)
+        if start_date is not None:
+            query += " AND fact_date >= ?"
+            params.append(start_date)
+        if end_date is not None:
+            query += " AND fact_date <= ?"
+            params.append(end_date)
+        if attribution_window_days is not None:
+            query += " AND attribution_window_key = ?"
+            params.append(attribution_window_days)
+        query += " ORDER BY fact_date, metric_id"
+        with self._connection() as connection:
+            rows = connection.execute(query, tuple(params)).fetchall()
+        return [json.loads(row["payload"]) for row in rows]
+
+    # ------------------------------------------------------------------
+    # Cache analítico e fingerprint de dados
+    # ------------------------------------------------------------------
+
+    def get_cache(self, key: str, ttl_seconds: int = 300) -> dict[str, Any] | None:
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT payload, created_at FROM query_cache WHERE cache_key = ?", (key,)
+            ).fetchone()
+        if row is None:
+            return None
+        created = datetime.fromisoformat(row["created_at"])
+        age = (datetime.now(timezone.utc) - created).total_seconds()
+        if age > ttl_seconds or age < 0:
+            return None
+        return json.loads(row["payload"])
+
+    def set_cache(self, key: str, payload: dict[str, Any]) -> None:
+        with self._connection() as connection:
+            connection.execute(
+                """INSERT INTO query_cache(cache_key, payload, created_at) VALUES (?, ?, ?)
+                   ON CONFLICT(cache_key) DO UPDATE SET payload = excluded.payload,
+                   created_at = excluded.created_at""",
+                (key, json.dumps(payload, sort_keys=True, default=str),
+                 datetime.now(timezone.utc).isoformat()),
+            )
+
+    def invalidate_cache(self, prefix: str | None = None) -> None:
+        with self._connection() as connection:
+            if prefix:
+                connection.execute("DELETE FROM query_cache WHERE cache_key LIKE ?", (f"{prefix}%",))
+            else:
+                connection.execute("DELETE FROM query_cache")
+
+    def data_fingerprint(self) -> str:
+        parts: list[str] = []
+        queries = (
+            "SELECT MAX(updated_at) FROM analyses",
+            "SELECT MAX(committed_at) FROM import_batches WHERE status = 'active'",
+            "SELECT MAX(created_at) FROM targets",
+            "SELECT MAX(created_at) FROM guardrails",
+            "SELECT MAX(created_at) FROM manual_entries WHERE status = 'approved'",
+            "SELECT MAX(created_at) FROM ads_metrics_daily",
+            "SELECT MAX(updated_at) FROM company_profile WHERE id = 1",
+        )
+        with self._connection() as connection:
+            for query in queries:
+                try:
+                    row = connection.execute(query).fetchone()
+                    parts.append(str(row[0]) if row and row[0] else "")
+                except sqlite3.OperationalError:
+                    parts.append("")
+        return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
+
+    # ------------------------------------------------------------------
+    # Backup e restauração locais
+    # ------------------------------------------------------------------
+
+    def backup_bytes(self) -> bytes:
+        self.initialize()
+        buffer = BytesIO()
+        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.write(self.db_path, arcname="app.db")
+            archive.writestr("manifest.json", json.dumps({
+                "schema_version": SCHEMA_VERSION,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "database": "app.db",
+            }, sort_keys=True))
+        return buffer.getvalue()
+
+    def restore_from_bytes(self, data: bytes) -> None:
+        with zipfile.ZipFile(BytesIO(data)) as archive:
+            if "app.db" not in archive.namelist():
+                raise ValueError("O backup não contém app.db.")
+            content = archive.read("app.db")
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        temp_path = self.db_path.with_suffix(".restore")
+        temp_path.write_bytes(content)
+        temp_path.replace(self.db_path)
+        self.initialize()
+
+    # ------------------------------------------------------------------
+    # Tabelas genéricas de Ads e Orgânicos (planilha)
+    # ------------------------------------------------------------------
+
+    _ALLOWED_TABLES = {"ads_daily_facts", "organic_daily_facts"}
+
+    def insert_generic(self, table: str, payload: dict[str, Any]) -> str:
+        """Insere um registro em uma tabela genérica de fatos (Ads ou orgânicos).
+
+        Retorna o fact_id gerado. Tabelas permitidas: ads_daily_facts, organic_daily_facts.
+        """
+        if table not in self._ALLOWED_TABLES:
+            raise ValueError(f"Tabela não permitida: {table!r}")
+        self.initialize()
+        import uuid as _uuid
+        fact_id = str(_uuid.uuid4())
+        col_names = ["fact_id"] + [k for k in payload]
+        placeholders = ", ".join("?" * len(col_names))
+        values = [fact_id] + [payload[k] for k in payload]
+        with self._connection() as conn:
+            conn.execute(
+                f"INSERT OR IGNORE INTO {table} ({', '.join(col_names)}) VALUES ({placeholders})",
+                values,
+            )
+        return fact_id
+
+    def list_generic(
+        self,
+        table: str,
+        filters: dict[str, Any] | None = None,
+        limit: int = 10_000,
+    ) -> list[dict[str, Any]]:
+        """Lista registros de uma tabela genérica com filtros opcionais por colunas exatas."""
+        if table not in self._ALLOWED_TABLES:
+            raise ValueError(f"Tabela não permitida: {table!r}")
+        self.initialize()
+        where_parts: list[str] = []
+        params: list[Any] = []
+        for key, value in (filters or {}).items():
+            where_parts.append(f"{key} = ?")
+            params.append(value)
+        where_clause = f"WHERE {' AND '.join(where_parts)}" if where_parts else ""
+        params.append(limit)
+        with self._connection() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM {table} {where_clause} ORDER BY fact_date DESC LIMIT ?",
+                params,
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def delete_generic_batch(self, table: str, import_batch_id: str) -> int:
+        """Remove todos os fatos de um batch importado (rollback de importação)."""
+        if table not in self._ALLOWED_TABLES:
+            raise ValueError(f"Tabela não permitida: {table!r}")
+        self.initialize()
+        with self._connection() as conn:
+            cursor = conn.execute(
+                f"DELETE FROM {table} WHERE import_batch_id = ?", (import_batch_id,)
+            )
+            return cursor.rowcount

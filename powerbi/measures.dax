@@ -1,0 +1,198 @@
+// MEDIDAS DAX DE REFERÊNCIA — EXPORTAÇÃO POWER BI
+// Contrato esperado das tabelas exportadas:
+// FactAdsDaily: uma linha não sobreposta por entidade/período/grão selecionado,
+// com ActualSpendAmount, AttributedRevenueAmount, Impressions, Clicks,
+// AttributedOrders, CurrencyCode e MetricGrain.
+// FactSalesDaily: NetSalesAmount, Units.
+// FactSkuProfitabilityDaily: ContributionBeforeAdsAmount, NetSalesAmount.
+// FactSkuAdsAllocationDaily: AllocatedSpendAmount, IsEstimated, AllocationMethod.
+// FactSkuAdsAttributionDaily: AttributedContributionBeforeAdsAmount,
+// AttributedRevenueAmount (mesma coorte de atribuição, SKU/listing e período).
+// FactInventorySnapshot: SnapshotDate, SellableQuantity.
+// DimDate: Date; DimSKU: SKUId; DimListing: ListingId; DimAd: AdId;
+// DimAdGroup: AdGroupId; DimCampaign: CampaignId.
+//
+// IMPORTANTE: o catálogo Python/SQL expressa percentuais em pontos percentuais
+// (ex.: 7.2 significa 7,2%). Para paridade numérica, DAX multiplica por 100.
+// O gerador do modelo Power BI deve aplicar formato literal 0.00"%" (não 0.00%),
+// pois o formato percentual nativo do Power BI multiplica o valor por 100 novamente.
+//
+// O exportador deve impedir a presença simultânea de totais de campanha e
+// seus filhos para o mesmo escopo/intervalo. O DAX não corrige fan-out de origem.
+
+[Ads Spend] =
+SUM ( FactAdsDaily[ActualSpendAmount] )
+
+[Attributed Ads Revenue] =
+SUM ( FactAdsDaily[AttributedRevenueAmount] )
+
+[ROAS] =
+DIVIDE ( [Attributed Ads Revenue], [Ads Spend] )
+
+[ACOS] =
+DIVIDE ( [Ads Spend], [Attributed Ads Revenue] ) * 100
+
+[Total Net Sales] =
+SUM ( FactSalesDaily[NetSalesAmount] )
+
+// TACOS padrão é válido no nível do perfil. Filtros inferiores não filtram
+// necessariamente a receita total; nesse contexto, a medida retorna BLANK.
+[TACOS - Profile] =
+VAR HasLowerAdsOrProductScope =
+    ISFILTERED ( DimCampaign[CampaignId] )
+        || ISFILTERED ( DimAdGroup[AdGroupId] )
+        || ISFILTERED ( DimAd[AdId] )
+        || ISFILTERED ( DimListing[ListingId] )
+        || ISFILTERED ( DimSKU[SKUId] )
+RETURN
+    IF (
+        HasLowerAdsOrProductScope,
+        BLANK (),
+        DIVIDE ( [Ads Spend], [Total Net Sales] ) * 100
+    )
+
+[Impressions] =
+SUM ( FactAdsDaily[Impressions] )
+
+[Clicks] =
+SUM ( FactAdsDaily[Clicks] )
+
+[CTR] =
+DIVIDE ( [Clicks], [Impressions] ) * 100
+
+[CPC] =
+DIVIDE ( [Ads Spend], [Clicks] )
+
+[Attributed Orders] =
+SUM ( FactAdsDaily[AttributedOrders] )
+
+[Ads Conversion Rate] =
+DIVIDE ( [Attributed Orders], [Clicks] ) * 100
+
+[Contribution Before Ads] =
+SUM ( FactSkuProfitabilityDaily[ContributionBeforeAdsAmount] )
+
+[Attributed Contribution Before Ads - SKU] =
+SUM ( FactSkuAdsAttributionDaily[AttributedContributionBeforeAdsAmount] )
+
+[Attributed Ads Revenue - SKU] =
+SUM ( FactSkuAdsAttributionDaily[AttributedRevenueAmount] )
+
+[Break-Even ACOS - SKU] =
+DIVIDE (
+    [Attributed Contribution Before Ads - SKU],
+    [Attributed Ads Revenue - SKU]
+) * 100
+
+[SKU Net Sales] =
+SUM ( FactSkuProfitabilityDaily[NetSalesAmount] )
+
+[Verified Ads Spend Mapping - SKU] =
+CALCULATE (
+    SUM ( FactSkuAdsAllocationDaily[AllocatedSpendAmount] ),
+    FactSkuAdsAllocationDaily[IsEstimated] = FALSE ()
+)
+
+[Estimated Ads Spend Mapping - SKU] =
+CALCULATE (
+    SUM ( FactSkuAdsAllocationDaily[AllocatedSpendAmount] ),
+    FactSkuAdsAllocationDaily[IsEstimated] = TRUE ()
+)
+
+[Ads Spend Mapping - SKU Including Estimates] =
+VAR VerifiedAmount = [Verified Ads Spend Mapping - SKU]
+VAR EstimatedAmount = [Estimated Ads Spend Mapping - SKU]
+RETURN
+    IF (
+        ISBLANK ( VerifiedAmount ) && ISBLANK ( EstimatedAmount ),
+        BLANK (),
+        COALESCE ( VerifiedAmount, 0 ) + COALESCE ( EstimatedAmount, 0 )
+    )
+
+// TACOS por SKU só é válido quando o gasto está mapeado ao mesmo SKU.
+// As medidas com estimativas devem manter esse estado visível no relatório.
+[TACOS - SKU - Verified Mapping] =
+DIVIDE ( [Verified Ads Spend Mapping - SKU], [SKU Net Sales] ) * 100
+
+[TACOS - SKU - Including Estimates] =
+DIVIDE ( [Ads Spend Mapping - SKU Including Estimates], [SKU Net Sales] ) * 100
+
+[Contribution After Ads - SKU - Verified Mapping] =
+VAR Contribution = [Contribution Before Ads]
+VAR AdsMapping = [Verified Ads Spend Mapping - SKU]
+RETURN
+    IF (
+        ISBLANK ( Contribution ) || ISBLANK ( AdsMapping ),
+        BLANK (),
+        Contribution - AdsMapping
+    )
+
+[Contribution After Ads - SKU - Including Estimates] =
+VAR Contribution = [Contribution Before Ads]
+VAR AdsMapping = [Ads Spend Mapping - SKU Including Estimates]
+RETURN
+    IF (
+        ISBLANK ( Contribution ) || ISBLANK ( AdsMapping ),
+        BLANK (),
+        Contribution - AdsMapping
+    )
+
+[Contribution Margin After Ads - SKU - Verified Mapping] =
+DIVIDE (
+    [Contribution After Ads - SKU - Verified Mapping],
+    [SKU Net Sales]
+) * 100
+
+[Contribution Margin After Ads - SKU - Including Estimates] =
+DIVIDE (
+    [Contribution After Ads - SKU - Including Estimates],
+    [SKU Net Sales]
+) * 100
+
+[Gross Media ROI] =
+DIVIDE (
+    [Attributed Ads Revenue] - [Ads Spend],
+    [Ads Spend]
+) * 100
+
+// O estoque é semi-aditivo. A medida abaixo soma o snapshot mais recente
+// por SKU no contexto selecionado, não a soma dos snapshots de vários dias.
+[Sellable Stock - Latest Snapshot] =
+SUMX (
+    VALUES ( DimSKU[SKUId] ),
+    VAR LastSkuSnapshotDate =
+        CALCULATE (
+            MAX ( FactInventorySnapshot[SnapshotDate] ),
+            REMOVEFILTERS ( DimDate )
+        )
+    RETURN
+        CALCULATE (
+            SUM ( FactInventorySnapshot[SellableQuantity] ),
+            FactInventorySnapshot[SnapshotDate] = LastSkuSnapshotDate
+        )
+)
+
+[Units Sold] =
+SUM ( FactSalesDaily[Units] )
+
+// A janela de vendas usada no relatório deve ser explícita e validada
+// como completa antes de esta média ser usada para cobertura de estoque.
+[Average Daily Units Sold - Selected Window] =
+DIVIDE ( [Units Sold], DISTINCTCOUNT ( DimDate[Date] ) )
+
+[Inventory Coverage Days - Selected Window] =
+DIVIDE (
+    [Sellable Stock - Latest Snapshot],
+    [Average Daily Units Sold - Selected Window]
+)
+
+// Observações obrigatórias:
+// 1. DAX usa contexto de filtro; validar cada medida em dimensões e filtros reais.
+// 2. BLANK/denominador zero deve continuar indisponível, não ser forçado a zero.
+// 3. TACOS - Profile não pode ser exibido em contexto inferior ao perfil.
+// 4. TACOS por SKU usa mapeamento explícito; medidas com estimates são identificadas.
+// 5. Break-even ACOS exige contribuição pré-Ads e receita atribuída da mesma coorte.
+// 6. Contribuição após Ads por SKU depende de contribuição completa e mapeamento Ads.
+// 6. Estoque é snapshot semi-aditivo e a janela de vendas deve ser exibida.
+// 7. Formatos percentuais precisam ser literais 0.00"%" para paridade com pontos percentuais.
+// 8. Valores calculados aqui devem ser comparados com o catálogo semântico da aplicação.

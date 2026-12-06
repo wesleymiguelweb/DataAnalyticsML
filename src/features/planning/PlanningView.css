@@ -1,0 +1,14 @@
+.plan-view { display:flex; flex-direction:column; gap:12px; }
+.plan-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.plan-card { padding:14px; }
+.plan-card h2 { margin:0 0 10px; color:#30384a; font-size:12px; }
+.plan-card h2 span { color:#98a2b3; font-size:9px; font-weight:500; }
+.plan-card form { display:flex; flex-wrap:wrap; align-items:flex-end; gap:8px; margin-bottom:12px; }
+.plan-card label { display:flex; flex-direction:column; gap:4px; min-width:130px; flex:1 1 130px; }
+.plan-card label span { color:#98a2b3; font-size:9px; font-weight:700; text-transform:uppercase; }
+.plan-card input, .plan-card select { height:34px; padding:0 9px; border:1px solid #e3e8f0; border-radius:7px; background:#fff; color:#30384a; font-size:11px; }
+.plan-card table { width:100%; border-collapse:collapse; font-size:10px; }
+.plan-card th { position:sticky; top:0; background:#f7f9fc; color:#7a8699; text-align:left; padding:7px 8px; border-bottom:1px solid #edf0f5; }
+.plan-card td { padding:7px 8px; border-bottom:1px solid #f1f3f7; color:#3b4658; font-variant-numeric:tabular-nums; }
+.plan-card td button { border:0; background:transparent; color:#0b7a5c; cursor:pointer; font-size:10px; }
+@media(max-width:760px){ .plan-grid { grid-template-columns:1fr; } .plan-card label { flex:1 1 45%; } }

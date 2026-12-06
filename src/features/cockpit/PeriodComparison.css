@@ -1,0 +1,25 @@
+.wow-panel { background:#fff; border:1px solid #e7eaf2; border-radius:11px; padding:15px 16px; box-shadow:0 3px 12px rgba(31,42,68,.025); }
+.wow-panel__head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:10px; }
+.wow-panel__head h3 { margin:0 0 3px; color:#30384a; font-size:13px; }
+.wow-panel__head p { margin:0; color:#9aa3b2; font-size:9px; line-height:1.5; }
+.wow-panel__status { padding:5px 9px; border-radius:999px; background:#f1f5f9; color:#64748b; font-size:9px; font-weight:700; white-space:nowrap; }
+.wow-table-wrap { overflow-x:auto; }
+.wow-table { width:100%; border-collapse:collapse; min-width:620px; }
+.wow-table th, .wow-table td { padding:8px 10px; border-bottom:1px solid #f1f3f7; text-align:left; }
+.wow-table thead th { color:#98a2b3; font-size:9px; font-weight:800; text-transform:uppercase; letter-spacing:.4px; }
+.wow-table tbody th { color:#475569; font-size:10px; font-weight:650; }
+.wow-table tbody td { color:#334155; font-size:10px; white-space:nowrap; }
+.wow-table tbody tr:last-child th, .wow-table tbody tr:last-child td { border-bottom:0; }
+.wow-row--unavailable td { color:#98a2b3; }
+.wow-delta { font-weight:750; }
+.wow-delta--positive { color:#20a97b; }
+.wow-delta--negative { color:#dc6570; }
+.wow-delta--neutral { color:#94a3b8; }
+.wow-reading { display:inline-block; padding:3px 7px; border-radius:999px; font-size:9px; font-weight:700; }
+.wow-reading--positive { background:#e7f7ef; color:#238866; }
+.wow-reading--negative { background:#fdecef; color:#c95c67; }
+.wow-reading--neutral { background:#eef1f7; color:#7c8697; }
+.wow-panel__note { margin:10px 0 0; color:#9aa3b2; font-size:9px; line-height:1.5; }
+.wow-panel__missing { margin:6px 0 0; color:#b45309; font-size:9px; line-height:1.5; }
+.wow-panel__empty { margin:0; padding:14px; border-radius:8px; background:#f8fafc; color:#718096; font-size:10px; }
+@media print{.wow-panel{break-inside:avoid}.wow-table{min-width:0}}

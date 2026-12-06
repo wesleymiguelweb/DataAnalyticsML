@@ -1,0 +1,936 @@
+/**
+ * Contrato comum de resposta para cards, gráficos, tabelas, alertas,
+ * consultas MCP e exportações. Valores numéricos chegam como strings decimais;
+ * o cliente não recalcula métricas financeiras.
+ */
+
+export type DecimalString = string;
+
+export type MetricStatus =
+  | "complete_actual"
+  | "partial_actual"
+  | "manual_completed"
+  | "estimated"
+  | "unavailable";
+
+export type ValueOrigin = "api" | "imported" | "manual" | "derived" | "estimated";
+export type FreshnessStatus = "fresh" | "stale" | "unknown";
+export type AnalysisType = "descriptive" | "exploratory" | "diagnostic" | "predictive";
+
+export type MetricUnit =
+  | "currency"
+  | "currency_per_click"
+  | "currency_per_order"
+  | "percent"
+  | "multiple"
+  | "count"
+  | "days"
+  | "ratio";
+
+export interface AdsTrendPoint {
+  label: string;
+  period_start: string;
+  period_end: string;
+  data_from: string;
+  data_to: string;
+  days_with_data: number;
+  spend: DecimalString | null;
+  attributed_revenue: DecimalString | null;
+  attributed_units: number | null;
+  direct_attributed_units: number | null;
+  indirect_attributed_units: number | null;
+  direct_attributed_revenue: DecimalString | null;
+  indirect_attributed_revenue: DecimalString | null;
+  acos_percent: DecimalString | null;
+  roas_multiple: DecimalString | null;
+  ctr_percent: DecimalString | null;
+  conversion_percent: DecimalString | null;
+}
+
+export interface ConversionFunnelPayload {
+  status: string;
+  coverage_status: string;
+  workspace_id: string;
+  profile_id: string;
+  period: { from: string | null; to: string | null };
+  available_period: { from: string | null; to: string | null };
+  ads_source_period: { from: string | null; to: string | null };
+  sales_source_period: { from: string | null; to: string | null };
+  currency_code: string | null;
+  mixed_currency: boolean;
+  data_as_of: string | null;
+  ads_source: string;
+  ads_metric_grain: string | null;
+  ads_time_series: { weekly: AdsTrendPoint[]; monthly: AdsTrendPoint[] };
+  paid: {
+    impressions: number | null;
+    clicks: number | null;
+    attributed_orders: number | null;
+    attributed_units: number | null;
+    direct_attributed_units: number | null;
+    indirect_attributed_units: number | null;
+    attributed_revenue: DecimalString | null;
+    direct_attributed_revenue: DecimalString | null;
+    indirect_attributed_revenue: DecimalString | null;
+    spend: DecimalString | null;
+    ctr_percent: DecimalString | null;
+    conversion_percent: DecimalString | null;
+    orders_per_impression_percent: DecimalString | null;
+    cpc: DecimalString | null;
+    acos_percent: DecimalString | null;
+    roas_multiple: DecimalString | null;
+    average_order_value: DecimalString | null;
+    rows: number;
+    currency_code: string | null;
+    mixed_currency: boolean;
+    currency_coverage_complete: boolean;
+  };
+  published: {
+    orders: number | null;
+    recognized_orders: number | null;
+    cancelled_orders: number | null;
+    returned_orders: number | null;
+    net_revenue: DecimalString | null;
+    average_order_value: DecimalString | null;
+    currency_code: string | null;
+    mixed_currency: boolean;
+    currency_coverage_complete: boolean;
+  };
+  reconciliation: {
+    attributed_orders: number | null;
+    recognized_orders: number | null;
+    unattributed_orders: number | null;
+    attributed_share_percent: DecimalString | null;
+    consistent: boolean | null;
+    note: string;
+  };
+  stages: Array<{
+    key: string;
+    label: string;
+    value: number | string | null;
+    unit: string;
+    available: boolean;
+    conversion_from_previous_percent: DecimalString | null;
+    drop_off_percent: DecimalString | null;
+    reading: string;
+    action: string;
+  }>;
+  decision_highlights: Array<{
+    severity: string;
+    title: string;
+    observation: string;
+    decision_support: string;
+  }>;
+  unavailable_components: string[];
+  warnings: string[];
+}
+
+export interface AnalyticsQueryContext {
+  workspace_id: string;
+  profile_ids: string[];
+  source_ids?: string[];
+  date_from: string;
+  date_to_exclusive: string;
+  timezone: string;
+  currency_code: string;
+  grain: string;
+  dimensions: string[];
+  filters: Record<string, unknown>;
+  metric_catalog_version: string;
+}
+
+export interface MetricValue {
+  metric_id: string;
+  value: DecimalString | null;
+  unit: MetricUnit;
+  currency_code?: string | null;
+  status: MetricStatus;
+  formula_version: string;
+  grain: string;
+  value_origins?: ValueOrigin[];
+  freshness_status?: FreshnessStatus;
+  data_as_of: string | null;
+  calculated_at: string;
+  coverage: {
+    numerator_rows?: number | null;
+    denominator_rows?: number | null;
+    expected_rows?: number | null;
+    observed_rows?: number | null;
+    is_complete: boolean;
+    missing_components?: string[];
+    notes: string[];
+  };
+  lineage: {
+    source_fact_ids: string[];
+    transform_ids: string[];
+    source_ids?: string[];
+    import_batch_ids?: string[];
+    manual_entry_ids?: string[];
+    allocation_method?: string | null;
+    is_estimated: boolean;
+  };
+  warnings: string[];
+}
+
+export interface AnalyticsResponse<Row extends Record<string, unknown>> {
+  query_fingerprint: string;
+  metric_catalog_version: string;
+  requested_context: AnalyticsQueryContext;
+  effective_context: AnalyticsQueryContext;
+  generated_at: string;
+  data_as_of: string | null;
+  calculated_at: string;
+  status: "ok" | "partial" | "unavailable";
+  coverage: {
+    is_complete: boolean;
+    datasets: string[];
+    missing_components: string[];
+  };
+  metrics: MetricValue[];
+  rows: Row[];
+  total_rows: number;
+  page: number;
+  page_size: number;
+  warnings: string[];
+}
+
+/**
+ * Um componente visual deve receber MetricValue já calculado pelo servidor.
+ * `value === null` ou status `unavailable` não pode ser convertido em zero.
+ */
+export function isMetricAvailable(metric: MetricValue): boolean {
+  return metric.value !== null && metric.status !== "unavailable";
+}
+
+
+export interface AnalysisRunSummary {
+  analysis_run_id: string;
+  analysis_type: AnalysisType;
+  status: "queued" | "running" | "complete" | "partial" | "failed" | "unavailable";
+  query_fingerprint: string;
+  metric_catalog_version: string;
+  analysis_catalog_version: string;
+  title: string;
+  period: { from: string; to_exclusive: string };
+  grain: string;
+  timezone: string;
+  currency_code: string | null;
+  sample_size: number | null;
+  coverage_status: MetricStatus;
+  coverage: {
+    is_complete: boolean;
+    included_rows: number;
+    excluded_rows: number;
+    missing_components: string[];
+    source_origins: ValueOrigin[];
+  };
+  quality: {
+    passed: boolean;
+    warnings: string[];
+    reconciliation_status: "passed" | "warning" | "failed" | "not_applicable";
+  };
+  lineage: {
+    source_ids: string[];
+    import_batch_ids: string[];
+    pipeline_run_ids: string[];
+    manual_entry_ids: string[];
+  };
+  methodology: Record<string, unknown>;
+  data_as_of: string | null;
+  calculated_at: string | null;
+  warnings: string[];
+}
+
+export interface PeriodDrePayload {
+  status: string;
+  coverage_status: string;
+  workspace_id: string;
+  profile_id: string;
+  granularity: "month" | "quarter" | "year";
+  currency_code: string;
+  tax_regime: string;
+  effective_tax_rate_percent: DecimalString | null;
+  fixed_cost_monthly: DecimalString | null;
+  period: { from: string | null; to: string | null };
+  kpis: {
+    faturamento_acumulado: DecimalString | null;
+    margem_contribuicao: DecimalString | null;
+    margem_contribuicao_percent: DecimalString | null;
+    custo_fixo_acumulado: DecimalString | null;
+    lucro_liquido: DecimalString | null;
+    lucro_liquido_percent: DecimalString | null;
+    comparacao: {
+      faturamento_percent?: DecimalString | null;
+      lucro_percent?: DecimalString | null;
+      margem_contribuicao_points?: DecimalString | null;
+    };
+    periodo_comparado: string | null;
+  };
+  series: Array<{
+    key: string;
+    label: string;
+    period_start: string;
+    period_end: string;
+    faturamento: DecimalString | null;
+    margem_contribuicao: DecimalString | null;
+    margem_contribuicao_percent: DecimalString | null;
+    cogs: DecimalString | null;
+    tarifas: DecimalString | null;
+    frete: DecimalString | null;
+    imposto_empresa: DecimalString | null;
+    contribuicao_antes_ads: DecimalString | null;
+    gasto_ads: DecimalString | null;
+    custo_fixo: DecimalString | null;
+    lucro_liquido: DecimalString | null;
+    lucro_liquido_percent: DecimalString | null;
+    coverage_status: string;
+    order_lines: number | null;
+    deltas: {
+      faturamento_percent?: DecimalString | null;
+      lucro_percent?: DecimalString | null;
+      margem_contribuicao_points?: DecimalString | null;
+    };
+    acumulado: {
+      faturamento: DecimalString | null;
+      lucro_liquido: DecimalString | null;
+      custo_fixo: DecimalString | null;
+    };
+  }>;
+  unavailable_components: string[];
+  warnings: string[];
+}
+
+/** Cockpit de Product Ads — payload já agregado no servidor. */
+export interface CockpitSeriesRow {
+  key: string;
+  label: string;
+  period_start: string;
+  period_end: string;
+  impressions: number;
+  clicks: number;
+  spend: DecimalString | null;
+  attributed_revenue: DecimalString | null;
+  attributed_orders: number | null;
+  direct_orders: number;
+  indirect_orders: number;
+  recognized_orders: number;
+  published_sales_revenue?: DecimalString | null;
+  ctr_percent: DecimalString | null;
+  cvr_percent: DecimalString | null;
+  cpc: DecimalString | null;
+  acos_percent: DecimalString | null;
+  roas: DecimalString | null;
+  tacos_percent: DecimalString | null;
+  account_revenue: DecimalString | null;
+  account_revenue_origin: "manual_approved" | null;
+  organic_revenue: DecimalString | null;
+  organic_share_percent: DecimalString | null;
+  currency: string | null;
+  deltas: {
+    attributed_revenue_percent?: DecimalString | null;
+    spend_percent?: DecimalString | null;
+    acos_points?: DecimalString | null;
+    tacos_points?: DecimalString | null;
+    organic_revenue_percent?: DecimalString | null;
+  };
+}
+
+export interface CockpitComparisonRow {
+  metric_id: string;
+  label: string;
+  unit: "currency" | "percent" | "count" | "multiple";
+  direction: "growth" | "cost" | "volume";
+  delta_unit: "percent" | "points";
+  previous: DecimalString | null;
+  current: DecimalString | null;
+  delta: DecimalString | null;
+  status: string;
+}
+
+export interface CockpitPeriodComparison {
+  status: string;
+  basis: "week" | "month";
+  current: {
+    key: string;
+    label: string;
+    period_start: string;
+    period_end: string;
+  } | null;
+  previous: {
+    key: string;
+    label: string;
+    period_start: string;
+    period_end: string;
+  } | null;
+  currency_code: string | null;
+  rows: CockpitComparisonRow[];
+  unavailable_components: string[];
+  note: string;
+}
+
+export interface CockpitAdRow {
+  ad_id: string;
+  listing_title: string | null;
+  ad_group_id: string | null;
+  impressions: number | null;
+  clicks: number | null;
+  spend: DecimalString | null;
+  attributed_revenue: DecimalString | null;
+  attributed_orders: number | null;
+  acos_percent: DecimalString | null;
+  roas: DecimalString | null;
+  break_even_acos_percent: DecimalString | null;
+  contribution_after_ads: DecimalString | null;
+  recognized_revenue: DecimalString | null;
+  conversion_percent: DecimalString | null;
+  ads_dependency_percent: DecimalString | null;
+  status: string;
+  has_listing_match: boolean;
+  decision: { action: string; label: string; reason: string };
+}
+
+export interface CockpitPayload {
+  status: string;
+  coverage_status: string;
+  workspace_id: string;
+  profile_id: string;
+  granularity: "week" | "month";
+  period: { from: string | null; to: string | null };
+  currency_code: string | null;
+  data_as_of: string | null;
+  calculated_at: string | null;
+  ads_source: string;
+  sales_source: string;
+  account_revenue_source: "manual_approved" | null;
+  kpis: Record<string, string | number | null>;
+  series: CockpitSeriesRow[];
+  period_comparison: CockpitPeriodComparison;
+  revenue_split: {
+    status: string;
+    paid_revenue: DecimalString | null;
+    organic_revenue: DecimalString | null;
+    paid_share_percent: DecimalString | null;
+    organic_share_percent: DecimalString | null;
+    basis: string | null;
+    note: string;
+  };
+  health: {
+    score: DecimalString | null;
+    label: string;
+    status: string;
+    dimensions: Array<{
+      key: string;
+      label: string;
+      status: string;
+      value: DecimalString | null;
+      unit: string;
+      reason: string | null;
+    }>;
+    unavailable_components: string[];
+    note: string;
+  };
+  profit: {
+    status: string;
+    label: string;
+    last: DecimalString | null;
+    cumulative: DecimalString | null;
+    series: Array<{ label: string; lucro_liquido: DecimalString | null }>;
+    unavailable_components: string[];
+    note: string;
+  };
+  highlights: Array<{
+    severity: string;
+    title: string;
+    observation: string;
+    decision_support: string;
+  }>;
+  funnel: ConversionFunnelPayload;
+  campaign_tree: {
+    campaign_count: number;
+    ad_count: number;
+    campaigns: Array<{
+      campaign_id: string;
+      campaign_name: string | null;
+      ad_group_count: number;
+      ad_count: number;
+      totals: {
+        spend: DecimalString | null;
+        attributed_revenue: DecimalString | null;
+        acos_percent: DecimalString | null;
+        roas: DecimalString | null;
+      };
+      ad_groups: Array<{
+        ad_group_id: string | null;
+        ad_group_name: string | null;
+        totals: {
+          spend: DecimalString | null;
+          attributed_revenue: DecimalString | null;
+          acos_percent: DecimalString | null;
+          roas: DecimalString | null;
+        };
+        ads: CockpitAdRow[];
+      }>;
+    }>;
+    ungrouped_ads: CockpitAdRow[];
+    allocation_recommendations: Array<{
+      ad_id: string;
+      campaign_id: string | null;
+      action: string;
+      label: string;
+      reason: string;
+      suggested_shift: DecimalString | null;
+    }>;
+  };
+  unavailable_components: string[];
+  warnings: string[];
+}
+
+/** Leitura de indicadores no formato da série semanal de referência. */
+export interface IndicatorWeekValue {
+  label: string;
+  unit: "currency" | "percent" | "count" | "multiple";
+  direction: "growth" | "cost" | "volume";
+  value: string | number | null;
+  change: DecimalString | null;
+  change_unit: "percent" | "points";
+  status: string;
+}
+
+export interface IndicatorWeek {
+  key: string;
+  label: string;
+  period_start: string;
+  period_end: string;
+  note: string;
+  values: Record<string, IndicatorWeekValue>;
+}
+
+export interface IndicatorGoal {
+  metric_id: string;
+  label: string;
+  actual: DecimalString | null;
+  target: DecimalString | null;
+  source: string | null;
+  verdict: string;
+  status: string;
+}
+
+export interface IndicatorReference {
+  metric_id: string;
+  label: string;
+  value: DecimalString | null;
+  source: string | null;
+  status: string;
+  note: string;
+}
+
+export interface IndicatorEntityGoal {
+  metric_id: string;
+  label: string;
+  unit: "percent" | "multiple";
+  actual: DecimalString | null;
+  target: DecimalString | null;
+  source: string | null;
+  verdict: string;
+  status: string;
+}
+
+export interface IndicatorCampaignGoals {
+  entity_id: string | null;
+  label: string | null;
+  goals: IndicatorEntityGoal[];
+}
+
+export interface IndicatorAdDetail {
+  ad_id: string | null;
+  listing_title: string | null;
+  campaign_id: string | null;
+  campaign_name: string | null;
+  ad_group_id: string | null;
+  ad_group_name: string | null;
+  metrics: Record<string, string | number | null>;
+  status: string;
+  has_listing_match: boolean;
+  decision: { action: string; label: string; reason: string };
+  goals: IndicatorEntityGoal[];
+}
+
+export interface IndicatorCampaignAd {
+  ad_id: string | null;
+  listing_title: string | null;
+  spend: DecimalString | null;
+  attributed_revenue: DecimalString | null;
+  attributed_orders: DecimalString | null;
+  acos_percent: DecimalString | null;
+  roas: DecimalString | null;
+  cvr_percent: DecimalString | null;
+  contribution_after_ads: DecimalString | null;
+  spend_share_percent: DecimalString | null;
+  revenue_share_percent: DecimalString | null;
+  contribution_share_percent: DecimalString | null;
+}
+
+export interface IndicatorCampaignWeek {
+  key: string;
+  spend: DecimalString | null;
+  attributed_revenue: DecimalString | null;
+  attributed_orders: DecimalString | null;
+  acos_percent: DecimalString | null;
+}
+
+export interface IndicatorCampaign {
+  campaign_id: string | null;
+  campaign_name: string | null;
+  ad_count: number;
+  totals: {
+    spend: DecimalString | null;
+    attributed_revenue: DecimalString | null;
+    attributed_orders: DecimalString | null;
+    acos_percent: DecimalString | null;
+    roas: DecimalString | null;
+    contribution_after_ads: DecimalString | null;
+    coverage_status: string;
+    unavailable_components: string[];
+  };
+  ads: IndicatorCampaignAd[];
+  weekly: IndicatorCampaignWeek[];
+  concentration: {
+    top_ad_revenue_share_percent: DecimalString | null;
+    hhi: DecimalString | null;
+    status: string;
+  };
+}
+
+export interface IndicatorInsight {
+  id: string;
+  type: string;
+  scope: string;
+  entity_id: string | null;
+  title: string;
+  evidence: string;
+  suggestion: string;
+  confidence: string;
+  status: string;
+}
+
+export interface IndicatorFinancialDistribution {
+  status: string;
+  revenue_base: DecimalString | null;
+  cost_total: DecimalString | null;
+  components: Array<{
+    id: string;
+    label: string;
+    value: DecimalString | null;
+    share_of_revenue_percent: DecimalString | null;
+    status: string;
+  }>;
+  by_campaign: Array<{
+    campaign_id: string | null;
+    label: string | null;
+    spend: DecimalString | null;
+    attributed_revenue: DecimalString | null;
+    share_of_ads_spend_percent: DecimalString | null;
+    share_of_ads_revenue_percent: DecimalString | null;
+  }>;
+  unavailable_components: string[];
+  note: string;
+}
+
+export interface IndicatorReviewPayload {
+  status: string;
+  workspace_id: string;
+  profile_id: string;
+  currency_code: string | null;
+  data_as_of: string | null;
+  calculated_at: string | null;
+  period: { from: string | null; to: string | null };
+  weeks: number;
+  weekly_history: IndicatorWeek[];
+  goals: IndicatorGoal[];
+  campaign_goals: IndicatorCampaignGoals[];
+  ad_details: IndicatorAdDetail[];
+  campaign_analysis: {
+    status: string;
+    campaigns: IndicatorCampaign[];
+    insights: IndicatorInsight[];
+    note: string;
+  };
+  financial_distribution: IndicatorFinancialDistribution;
+  references: IndicatorReference[];
+  store_view: {
+    ads: {
+      attributed_revenue: DecimalString | null;
+      spend: DecimalString | null;
+      contribution: DecimalString | null;
+      contribution_margin_percent: DecimalString | null;
+      status: string;
+      note: string;
+    };
+    store: {
+      revenue: DecimalString | null;
+      contribution_margin_before_ads_percent: DecimalString | null;
+      fixed_cost: DecimalString | null;
+      operational_result: DecimalString | null;
+      operational_margin_percent: DecimalString | null;
+      status: string;
+      note: string;
+    };
+    organic_revenue: DecimalString | null;
+    organic_share_percent: DecimalString | null;
+    account_revenue_source: string | null;
+  };
+  ad_highlights: {
+    best: Array<{
+      ad_id: string | null;
+      listing_title: string | null;
+      contribution_after_ads: DecimalString | null;
+      acos_percent: DecimalString | null;
+      cvr_percent: DecimalString | null;
+      decision: string;
+    }>;
+    no_direct_return: Array<{
+      ad_id: string | null;
+      listing_title: string | null;
+      campaign_id: string | null;
+      status: string;
+    }>;
+    note: string;
+  };
+  warnings: string[];
+}
+
+/** Leitura financeira de cinco blocos da tela inicial (calculada no backend). */
+export interface FinancialOverviewCard {
+  id: string;
+  label: string;
+  value: DecimalString | null;
+  unit: "currency" | "percent" | "count" | "ratio";
+  status: string;
+  formula: string;
+  source: string;
+  note: string;
+  missing: string[];
+  steps?: Array<{ id: string; label: string; value: string | number | null; unit: string }>;
+  conversion_percent?: DecimalString | null;
+  ctr_percent?: DecimalString | null;
+  components?: Array<{ id: string; label: string; value: DecimalString | null; status: string }>;
+  revenue_base?: DecimalString | null;
+  cost_total?: DecimalString | null;
+  basis?: string | null;
+}
+
+export interface FinancialOverviewPayload {
+  status: string;
+  coverage_status: string;
+  workspace_id: string;
+  profile_id: string;
+  period: {
+    from: string | null;
+    to: string | null;
+    sales_from: string | null;
+    sales_to: string | null;
+  };
+  currency_code: string | null;
+  data_as_of: string | null;
+  calculated_at: string | null;
+  ads_source: string | null;
+  sales_source: string | null;
+  account_revenue_source: string | null;
+  cards: FinancialOverviewCard[];
+  unavailable_components: string[];
+  warnings: string[];
+}
+
+/** Mesa de decisão do administrador (calculada no backend). */
+export type AdminSeverity = "critical" | "high" | "medium" | "info";
+export type AdminConfidence = "verified" | "estimated" | "unavailable";
+export type AdminDecisionStatus = "open" | "done" | "ignored";
+
+export interface AdminAction {
+  label: string;
+  view: string;
+}
+
+export interface AdminDecision {
+  id: string;
+  severity: AdminSeverity;
+  severity_label: string;
+  title: string;
+  evidence: string;
+  impact_amount: DecimalString | null;
+  impact_basis: string | null;
+  confidence: AdminConfidence;
+  action: AdminAction;
+  data_needed: string[];
+  metric_ids: string[];
+  status: AdminDecisionStatus;
+  status_note: string | null;
+  status_updated_at: string | null;
+}
+
+/** Diário semanal append-only de ajustes declarados pelo administrador. */
+export interface WeeklyNote {
+  id: number;
+  workspace_id: string;
+  profile_id: string;
+  week_start: string;
+  week_end: string;
+  campaign: string | null;
+  note: string;
+  author: string;
+  created_at: string;
+}
+
+export interface WeeklyNotesPayload {
+  workspace_id: string;
+  profile_id: string;
+  week_start: string;
+  week_end: string;
+  notes: WeeklyNote[];
+  count: number;
+  generated_at: string;
+  scope_note: string;
+}
+
+export interface AdminReadinessItem {
+  id: string;
+  label: string;
+  status: string;
+  coverage_percent: DecimalString | null;
+  detail: string;
+  missing_reason: string | null;
+  source: string;
+  revenue_exposed: DecimalString | null;
+  action: AdminAction | null;
+}
+
+export interface AdminCostGap {
+  sku: string | null;
+  label: string;
+  net_revenue: DecimalString | null;
+  quantity: DecimalString | null;
+  line_count: number;
+  reason: string;
+}
+
+export interface AdminCostCoverage {
+  status: string;
+  coverage_percent: DecimalString | null;
+  revenue_total: DecimalString | null;
+  revenue_with_known_cost: DecimalString | null;
+  revenue_without_known_cost: DecimalString | null;
+  skus_total: number;
+  skus_with_known_cost: number;
+  skus_without_known_cost: number;
+  gaps: AdminCostGap[];
+  note: string;
+  action: AdminAction;
+}
+
+export interface AdminFlowPeriod {
+  key: string;
+  label: string;
+  period_start: string;
+  period_end: string;
+  inflow: DecimalString | null;
+  cogs: DecimalString | null;
+  fees: DecimalString | null;
+  shipping: DecimalString | null;
+  tax: DecimalString | null;
+  outflow: DecimalString | null;
+  contribution_before_ads: DecimalString | null;
+  ads_spend: DecimalString | null;
+  result_after_ads: DecimalString | null;
+  orders_count: number;
+  complete_orders: number;
+  coverage_status: string;
+  missing: string[];
+}
+
+export interface AdminOperationalFlow {
+  status: string;
+  periods: AdminFlowPeriod[];
+  totals: {
+    inflow: DecimalString | null;
+    cogs: DecimalString | null;
+    fees: DecimalString | null;
+    shipping: DecimalString | null;
+    tax: DecimalString | null;
+    outflow: DecimalString | null;
+    contribution_before_ads: DecimalString | null;
+    ads_spend: DecimalString | null;
+    result_after_ads: DecimalString | null;
+    orders_count: number;
+  };
+  missing: string[];
+  note: string;
+}
+
+export interface AdminCashUnlock {
+  field: string;
+  label: string;
+  why: string;
+}
+
+export interface AdminCash {
+  status: string;
+  reason_code: string;
+  reason: string;
+  what_unlocks: AdminCashUnlock[];
+  note: string;
+}
+
+export interface AdminMedia {
+  status: string;
+  spend: DecimalString | null;
+  attributed_revenue: DecimalString | null;
+  acos_percent: DecimalString | null;
+  break_even_acos_percent: DecimalString | null;
+  above_break_even: boolean | null;
+  note: string;
+}
+
+export interface AdminBottomLine {
+  status: string;
+  gross_revenue: DecimalString | null;
+  net_revenue: DecimalString | null;
+  known_costs: DecimalString | null;
+  contribution_before_ads: DecimalString | null;
+  ads_spend: DecimalString | null;
+  result_after_ads: DecimalString | null;
+  currency_code: string | null;
+  missing: string[];
+  formula: string;
+  note: string;
+}
+
+export interface AdminOverviewPayload {
+  status: string;
+  workspace_id: string;
+  profile_id: string;
+  period: { from: string | null; to: string | null };
+  currency_code: string | null;
+  data_as_of: string | null;
+  calculated_at: string;
+  sales_source: string | null;
+  ads_source: string | null;
+  headline: { status: string; title: string; detail: string };
+  decision_count: {
+    critical: number;
+    high: number;
+    medium: number;
+    info: number;
+    open_total: number;
+    done: number;
+    ignored: number;
+    total: number;
+  };
+  decisions: AdminDecision[];
+  bottom_line: AdminBottomLine;
+  media: AdminMedia;
+  cost_coverage: AdminCostCoverage;
+  cash: AdminCash;
+  operational_flow: AdminOperationalFlow;
+  data_readiness: AdminReadinessItem[];
+  warnings: string[];
+}

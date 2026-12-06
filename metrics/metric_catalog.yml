@@ -1,0 +1,789 @@
+schema_version: "1.0.0"
+catalog_version: "1.4.0"
+policy:
+  money_representation: "decimal"
+  database_money_type: "NUMERIC"
+  api_money_serialization: "decimal_string"
+  null_is_zero: false
+  ratio_aggregation: "ratio_of_sums"
+  percentage_representation: "percentage_points"
+  rounding_stage: "presentation_only"
+  source_grain_overlap: "forbid_parent_and_child_double_count"
+
+metrics:
+  gross_item_sales:
+    name_pt: "Valor bruto das linhas de venda"
+    description: "Soma dos valores das linhas informados pela origem, antes de inferir descontos, cancelamentos, devoluções ou liquidação. Não é uma reprodução garantida da métrica Vendas do Seller Center."
+    unit: "currency"
+    aggregation: "sum"
+    source_facts: ["fact_sales_order_item", "mart_sales"]
+    valid_grains: ["order_item", "sku_day", "listing_day", "profile_day"]
+    calculation:
+      method: "sum"
+      field: "gross_amount"
+    null_policy: "unavailable_if_line_amount_missing"
+    coverage_policy: "preserve_imported_order_status_and_source_scope"
+    display:
+      decimals: 2
+      show_currency: true
+
+  order_count:
+    name_pt: "Pedidos distintos"
+    description: "Quantidade distinta de pedidos identificados no escopo. Um pedido com vários itens conta uma vez; não equivale a unidades vendidas."
+    unit: "count"
+    aggregation: "count_distinct"
+    source_facts: ["fact_sales_order", "fact_sales_order_item", "mart_sales"]
+    valid_grains: ["order_item", "profile_period"]
+    calculation:
+      method: "count_distinct"
+      field: "external_order_id"
+    null_policy: "unavailable_if_order_id_missing"
+    coverage_policy: "count_unique_order_ids_in_declared_status_scope"
+    display:
+      decimals: 0
+
+  average_item_price:
+    name_pt: "Preço médio calculado por unidade"
+    description: "Valor bruto informado nas linhas dividido pela quantidade total. É uma medida interna derivada; não garante equivalência à métrica de preço médio do Seller Center."
+    unit: "currency_per_unit"
+    aggregation: "ratio_of_sums"
+    source_facts: ["fact_sales_order_item", "mart_sales"]
+    valid_grains: ["sku_period", "listing_period", "profile_period"]
+    calculation:
+      method: "ratio_of_sums"
+      numerator: "gross_item_sales"
+      denominator: "units_sold"
+      zero_denominator: "unavailable"
+    null_policy: "unavailable_if_amount_or_units_missing"
+    coverage_policy: "same_currency_period_and_status_scope; ratio_of_compatible_sums"
+    display:
+      decimals: 2
+      show_currency: true
+
+  net_sales:
+    name_pt: "Receita líquida de vendas"
+    description: "Receita comercial após descontos, cancelamentos e devoluções reconhecidos segundo a política de competência configurada. Não equivale a recebimento/liquidação."
+    unit: "currency"
+    aggregation: "sum"
+    source_facts: ["fact_sales_order_item", "mart_sales"]
+    valid_grains: ["order_item", "sku_day", "listing_day", "profile_day"]
+    calculation:
+      method: "sum"
+      field: "net_sales_amount"
+    null_policy: "unavailable_if_required_components_missing"
+    decision:
+      question: "Quanto de receita comercial a operacao gerou no periodo?"
+      action_if_high: "Manter estrategia; decompor por SKU/canal para confirmar sustentabilidade."
+      action_if_low: "Investigar cancelamentos/devolucoes e perda de volume antes de reagir."
+      healthy_range: "Crescimento consistente vs. periodo anterior compativel."
+    coverage_policy: "require_sales_and_adjustment_coverage"
+    display:
+      decimals: 2
+      show_currency: true
+
+
+  units_sold:
+    name_pt: "Unidades vendidas"
+    description: "Quantidade de unidades vendidas em itens de pedidos válidos, segundo a política de cancelamento/devolução do período. Não equivale à quantidade de pedidos."
+    unit: "count"
+    aggregation: "sum"
+    source_facts: ["fact_sales_order_item", "mart_sales"]
+    valid_grains: ["order_item", "sku_day", "listing_day", "profile_day"]
+    calculation:
+      method: "sum"
+      field: "units_sold"
+    null_policy: "unavailable_if_sales_item_scope_missing"
+    coverage_policy: "require_declared_order_status_and_return_policy; preserve_item_grain"
+    display:
+      decimals: 0
+
+
+  ads_spend:
+    name_pt: "Gasto efetivo em publicidade"
+    description: "Despesa de publicidade confirmada pela fonte no grão nativo disponível. Orçamento reservado/alocado não é gasto."
+    unit: "currency"
+    aggregation: "sum"
+    source_facts: ["fact_ads_campaign_daily", "fact_ads_ad_group_daily", "fact_ads_daily"]
+    valid_grains: ["campaign_day", "ad_group_day", "ad_day", "profile_day"]
+    calculation:
+      method: "sum"
+      field: "actual_spend_amount"
+      source_selection: "non_overlapping_native_grain"
+    null_policy: "unavailable_when_source_metric_missing"
+    coverage_policy: "never_sum_parent_and_child_rows_for_same_scope"
+    display:
+      decimals: 2
+      show_currency: true
+
+  attributed_ads_revenue:
+    name_pt: "Receita atribuída à publicidade"
+    description: "Receita atribuída pelo modelo/janela da fonte. Não representa necessariamente receita incremental."
+    unit: "currency"
+    aggregation: "sum"
+    source_facts: ["fact_ads_campaign_daily", "fact_ads_ad_group_daily", "fact_ads_daily"]
+    valid_grains: ["campaign_day", "ad_group_day", "ad_day", "profile_day"]
+    calculation:
+      method: "sum"
+      field: "attributed_revenue_amount"
+      source_selection: "non_overlapping_native_grain"
+    null_policy: "unavailable_when_attribution_not_reported"
+    coverage_policy: "require_matching_attribution_window_and_currency"
+    display:
+      decimals: 2
+      show_currency: true
+
+  ads_attributed_revenue_direct:
+    name_pt: "Receita atribuída direta"
+    description: "Receita de vendas do mesmo produto creditada à publicidade pela regra e janela declaradas pela fonte. Não inclui vendas indiretas nem halo."
+    unit: "currency"
+    aggregation: "sum"
+    source_facts: ["fact_ads_campaign_daily", "fact_ads_ad_group_daily", "fact_ads_daily"]
+    valid_grains: ["campaign_day", "ad_group_day", "ad_day", "profile_day"]
+    calculation:
+      method: "sum"
+      field: "direct_attributed_revenue"
+      source_selection: "non_overlapping_native_grain"
+    null_policy: "unavailable_when_source_did_not_split_direct_and_indirect"
+    coverage_policy: "require_matching_attribution_window_rule_and_currency"
+    display:
+      decimals: 2
+      show_currency: true
+
+  ads_attributed_revenue_indirect:
+    name_pt: "Receita atribuída indireta"
+    description: "Receita de outros produtos do mesmo vendedor creditada à publicidade pela regra e janela declaradas pela fonte. Não inclui halo."
+    unit: "currency"
+    aggregation: "sum"
+    source_facts: ["fact_ads_campaign_daily", "fact_ads_ad_group_daily", "fact_ads_daily"]
+    valid_grains: ["campaign_day", "ad_group_day", "ad_day", "profile_day"]
+    calculation:
+      method: "sum"
+      field: "indirect_attributed_revenue"
+      source_selection: "non_overlapping_native_grain"
+    null_policy: "unavailable_when_source_did_not_split_direct_and_indirect"
+    coverage_policy: "require_matching_attribution_window_rule_and_currency"
+    display:
+      decimals: 2
+      show_currency: true
+
+  ads_halo_attributed_revenue:
+    name_pt: "Receita atribuída halo"
+    description: "Receita halo reportada explicitamente pela fonte. Permanece fora da receita atribuída total e nunca é derivada por resíduo ou rateio."
+    unit: "currency"
+    aggregation: "sum"
+    source_facts: ["fact_ads_campaign_daily", "fact_ads_ad_group_daily", "fact_ads_daily"]
+    valid_grains: ["campaign_day", "ad_group_day", "ad_day", "profile_day"]
+    calculation:
+      method: "sum"
+      field: "halo_attributed_revenue"
+      source_selection: "non_overlapping_native_grain"
+    null_policy: "unavailable_when_source_does_not_report_halo"
+    coverage_policy: "require_same_attribution_scope_and_currency_as_total"
+    display:
+      decimals: 2
+      show_currency: true
+
+  ads_attribution_window_days:
+    name_pt: "Janela de atribuição de Ads"
+    description: "Janela em dias declarada pela fonte para creditar conversões. O sistema não infere janela nem converte automaticamente entre janelas."
+    unit: "days"
+    aggregation: "single_value"
+    source_facts: ["fact_ads_campaign_daily", "fact_ads_ad_group_daily", "fact_ads_daily"]
+    valid_grains: ["campaign_period", "ad_group_period", "ad_period", "profile_period"]
+    calculation:
+      method: "declared_by_source"
+      field: "attribution_window_days"
+    null_policy: "unavailable_when_source_does_not_declare_window"
+    coverage_policy: "reject_aggregation_across_distinct_windows"
+    display:
+      decimals: 0
+      suffix: " dias"
+
+  ads_impressions_earned_share:
+    name_pt: "Impressões ganhas (participação)"
+    description: "Participação percentual das impressões ganhas no período nativo reportado pela fonte. Não é aditiva entre dias nem entre campanhas."
+    unit: "percent"
+    aggregation: "native_period_only"
+    source_facts: ["fact_ads_campaign_daily", "fact_ads_ad_group_daily", "fact_ads_daily"]
+    valid_grains: ["campaign_period", "ad_group_period", "ad_period", "profile_period"]
+    calculation:
+      method: "reported_share_not_additive"
+      field: "impressions_earned_share_percent"
+    null_policy: "unavailable_when_source_does_not_report_share"
+    coverage_policy: "require_single_native_period_and_shares_sum_to_100_percentage_points"
+    display:
+      decimals: 2
+      suffix: "%"
+
+  ads_impressions_lost_to_budget_share:
+    name_pt: "Impressões perdidas por orçamento (participação)"
+    description: "Participação percentual das impressões perdidas por orçamento no período nativo reportado pela fonte. Não é aditiva entre dias."
+    unit: "percent"
+    aggregation: "native_period_only"
+    source_facts: ["fact_ads_campaign_daily", "fact_ads_ad_group_daily", "fact_ads_daily"]
+    valid_grains: ["campaign_period", "ad_group_period", "ad_period", "profile_period"]
+    calculation:
+      method: "reported_share_not_additive"
+      field: "impressions_lost_to_budget_share_percent"
+    null_policy: "unavailable_when_source_does_not_report_share"
+    coverage_policy: "require_single_native_period_and_shares_sum_to_100_percentage_points"
+    display:
+      decimals: 2
+      suffix: "%"
+
+  ads_impressions_lost_to_rank_share:
+    name_pt: "Impressões perdidas por ranking (participação)"
+    description: "Participação percentual das impressões perdidas por ranking no período nativo reportado pela fonte. Não é aditiva entre dias."
+    unit: "percent"
+    aggregation: "native_period_only"
+    source_facts: ["fact_ads_campaign_daily", "fact_ads_ad_group_daily", "fact_ads_daily"]
+    valid_grains: ["campaign_period", "ad_group_period", "ad_period", "profile_period"]
+    calculation:
+      method: "reported_share_not_additive"
+      field: "impressions_lost_to_rank_share_percent"
+    null_policy: "unavailable_when_source_does_not_report_share"
+    coverage_policy: "require_single_native_period_and_shares_sum_to_100_percentage_points"
+    display:
+      decimals: 2
+      suffix: "%"
+
+  roas:
+    name_pt: "ROAS"
+    description: "Receita atribuída à publicidade por unidade monetária gasta."
+    unit: "multiple"
+    aggregation: "ratio_of_sums"
+    source_facts: ["fact_ads_campaign_daily", "fact_ads_ad_group_daily", "fact_ads_daily"]
+    valid_grains: ["campaign_period", "ad_group_period", "ad_period", "profile_period"]
+    calculation:
+      method: "ratio_of_sums"
+      numerator: "attributed_ads_revenue"
+      denominator: "ads_spend"
+      zero_denominator: "unavailable"
+    null_policy: "unavailable_if_numerator_or_denominator_missing"
+    coverage_policy: "require_matching_currency_period_and_attribution_window"
+    display:
+      decimals: 2
+      suffix: "x"
+
+  acos:
+    name_pt: "ACOS"
+    description: "Percentual do gasto publicitário em relação à receita atribuída à publicidade."
+    unit: "percent"
+    aggregation: "ratio_of_sums"
+    source_facts: ["fact_ads_campaign_daily", "fact_ads_ad_group_daily", "fact_ads_daily"]
+    valid_grains: ["campaign_period", "ad_group_period", "ad_period", "profile_period"]
+    calculation:
+      method: "ratio_of_sums"
+      numerator: "ads_spend"
+      denominator: "attributed_ads_revenue"
+      multiply_by: 100
+      zero_denominator: "unavailable"
+    null_policy: "unavailable_if_attributed_revenue_missing_or_zero"
+    decision:
+      question: "Quantos centavos de cada real de receita atribuida foram gastos em Ads?"
+      action_if_high: "Reduzir/pausar campanha; ACOS acima do break-even."
+      action_if_low: "Escalar campanha; ha espaco para investimento."
+      healthy_range: "ACOS <= break-even ACOS."
+    coverage_policy: "require_matching_currency_period_and_attribution_window"
+    display:
+      decimals: 2
+      suffix: "%"
+
+  tacos:
+    name_pt: "TACOS do perfil"
+    description: "Gasto publicitário em relação à receita líquida total do perfil no mesmo período e moeda. Não é atribuível a campanha/SKU sem uma alocação explícita e identificada."
+    unit: "percent"
+    aggregation: "ratio_of_sums"
+    source_facts: ["fact_ads_campaign_daily", "fact_ads_ad_group_daily", "fact_ads_daily", "fact_sales_order_item", "mart_sales"]
+    valid_grains: ["profile_period"]
+    scope_constraints:
+      allowed_grains: ["profile_period"]
+      forbidden_dimensions: ["campaign", "ad_group", "ad", "listing", "sku", "category"]
+      require_complete_sales_scope: true
+      require_matching_currency: true
+    calculation:
+      method: "ratio_of_sums"
+      numerator: "ads_spend"
+      denominator: "net_sales"
+      multiply_by: 100
+      zero_denominator: "unavailable"
+    null_policy: "unavailable_if_net_sales_missing_or_zero"
+    decision:
+      question: "Quanto do faturamento total da operacao e consumido por Ads?"
+      action_if_high: "Operacao muito dependente de Ads; revisar SEO/listing/preco."
+      action_if_low: "Espaco para investir; monitorar crescimento organico."
+      healthy_range: "Estavel ou em queda com receita organica crescendo."
+    coverage_policy: "require_same_profile_period_currency_and_complete_sales_scope; forbid_campaign_ad_group_ad_sku_listing_category_scope"
+    display:
+      decimals: 2
+      suffix: "%"
+
+  tacos_sku_verified:
+    name_pt: "TACOS por SKU — mapeamento verificado"
+    description: "Gasto de Ads mapeado ao SKU sem rateio estimado, dividido pela receita líquida do mesmo SKU e período."
+    unit: "percent"
+    aggregation: "ratio_of_sums"
+    source_facts: ["fact_sku_ads_allocation_daily", "fact_sku_profitability_daily"]
+    valid_grains: ["sku_period", "listing_period"]
+    calculation:
+      method: "ratio_of_sums"
+      numerator: "allocated_ads_spend"
+      denominator: "net_sales"
+      multiply_by: 100
+      zero_denominator: "unavailable"
+      numerator_filter:
+        is_estimated: false
+    null_policy: "unavailable_if_verified_ads_mapping_or_sku_sales_missing"
+    coverage_policy: "same_sku_period_currency; only_non_estimated_mapping; require_complete_sku_sales_scope"
+    display:
+      decimals: 2
+      suffix: "%"
+
+  tacos_sku_including_estimates:
+    name_pt: "TACOS por SKU — incluindo estimativas"
+    description: "Gasto de Ads mapeado ao SKU, incluindo rateios estimados identificados, dividido pela receita líquida do mesmo SKU e período."
+    unit: "percent"
+    aggregation: "ratio_of_sums"
+    source_facts: ["fact_sku_ads_allocation_daily", "fact_sku_profitability_daily"]
+    valid_grains: ["sku_period", "listing_period"]
+    calculation:
+      method: "ratio_of_sums"
+      numerator: "ads_spend_mapping_including_estimates"
+      denominator: "net_sales"
+      multiply_by: 100
+      zero_denominator: "unavailable"
+    null_policy: "unavailable_if_sku_sales_or_allocation_missing"
+    coverage_policy: "same_sku_period_currency; show_estimated_share_and_allocation_method"
+    result_status_policy: "estimated_if_any_numerator_component_is_estimated"
+    display:
+      decimals: 2
+      suffix: "%"
+
+  ctr:
+    name_pt: "CTR"
+    description: "Cliques divididos por impressões, calculado a partir dos totais do escopo."
+    unit: "percent"
+    aggregation: "ratio_of_sums"
+    source_facts: ["fact_ads_campaign_daily", "fact_ads_ad_group_daily", "fact_ads_daily"]
+    valid_grains: ["campaign_period", "ad_group_period", "ad_period"]
+    calculation:
+      method: "ratio_of_sums"
+      numerator_field: "clicks"
+      denominator_field: "impressions"
+      multiply_by: 100
+      zero_denominator: "unavailable"
+    null_policy: "unavailable_if_impressions_missing_or_zero"
+    coverage_policy: "require_same_native_ads_grain"
+    display:
+      decimals: 2
+      suffix: "%"
+
+  cpc:
+    name_pt: "CPC"
+    description: "Gasto efetivo dividido por cliques."
+    unit: "currency_per_click"
+    aggregation: "ratio_of_sums"
+    source_facts: ["fact_ads_campaign_daily", "fact_ads_ad_group_daily", "fact_ads_daily"]
+    valid_grains: ["campaign_period", "ad_group_period", "ad_period"]
+    calculation:
+      method: "ratio_of_sums"
+      numerator: "ads_spend"
+      denominator_field: "clicks"
+      zero_denominator: "unavailable"
+    null_policy: "unavailable_if_clicks_missing_or_zero"
+    coverage_policy: "require_same_native_ads_grain_and_currency"
+    display:
+      decimals: 2
+      show_currency: true
+
+  ad_conversion_rate:
+    name_pt: "Taxa de conversão de Ads"
+    description: "Conversões atribuídas divididas por cliques, respeitando a definição de conversão e janela da fonte."
+    unit: "percent"
+    aggregation: "ratio_of_sums"
+    source_facts: ["fact_ads_campaign_daily", "fact_ads_ad_group_daily", "fact_ads_daily"]
+    valid_grains: ["campaign_period", "ad_group_period", "ad_period"]
+    calculation:
+      method: "ratio_of_sums"
+      numerator_field: "attributed_orders"
+      denominator_field: "clicks"
+      multiply_by: 100
+      zero_denominator: "unavailable"
+    null_policy: "unavailable_if_attributed_orders_or_clicks_missing"
+    coverage_policy: "require_matching_attribution_window"
+    display:
+      decimals: 2
+      suffix: "%"
+
+  ad_order_per_impression_rate:
+    name_pt: "Pedidos atribuídos por impressão"
+    description: "Pedidos atribuídos divididos por impressões de Ads no mesmo período, grão, moeda e janela de atribuição. Não equivale a conversão por visita."
+    unit: "percent"
+    aggregation: "ratio_of_sums"
+    source_facts: ["fact_ads_campaign_daily", "fact_ads_ad_group_daily", "fact_ads_daily"]
+    valid_grains: ["campaign_period", "ad_group_period", "ad_period", "profile_period"]
+    calculation:
+      method: "ratio_of_sums"
+      numerator_field: "attributed_orders"
+      denominator_field: "impressions"
+      multiply_by: 100
+      zero_denominator: "unavailable"
+    null_policy: "unavailable_if_attributed_orders_or_impressions_missing"
+    coverage_policy: "require_matching_ads_scope_period_currency_and_attribution_window"
+    display:
+      decimals: 2
+      suffix: "%"
+
+  contribution_before_ads:
+    name_pt: "Contribuição antes de Ads"
+    description: "Receita líquida de vendas menos COGS, impostos, tarifas, frete suportado pelo vendedor, reembolsos e demais custos variáveis reconhecidos."
+    unit: "currency"
+    aggregation: "sum"
+    source_facts: ["fact_sku_profitability_daily", "mart_product_profitability"]
+    valid_grains: ["sku_day", "listing_day", "profile_day"]
+    calculation:
+      method: "sum"
+      field: "contribution_before_ads_amount"
+    null_policy: "unavailable_if_required_cost_component_missing"
+    decision:
+      question: "Quanto sobrou apos COGS, tarifa, frete, imposto e descontos, antes de Ads?"
+      action_if_high: "Ha espaco para investir em Ads; escalar campanhas com ACOS abaixo do break-even."
+      action_if_low: "Corrigir preco/custo/tarifa antes de anunciar; nao investir em Ads com contribuicao negativa."
+      healthy_range: "Positiva e estavel no periodo."
+    coverage_policy: "must_expose_cost_coverage_and_cost_version"
+    display:
+      decimals: 2
+      show_currency: true
+
+  allocated_ads_spend:
+    name_pt: "Gasto de Ads mapeado ao SKU — verificado"
+    description: "Gasto associado explicitamente ao SKU por fonte/mapeamento verificado, excluindo rateios estimados. Não substitui o gasto nativo da campanha."
+    unit: "currency"
+    aggregation: "sum"
+    source_facts: ["fact_sku_ads_allocation_daily"]
+    valid_grains: ["sku_day", "listing_day"]
+    calculation:
+      method: "sum"
+      field: "allocated_spend_amount"
+      filter:
+        is_estimated: false
+    null_policy: "unavailable_if_no_verified_mapping"
+    decision:
+      question: "Quanto do gasto de Ads esta explicitamente associado a SKUs?"
+      action_if_high: "Mapeamento completo; TACOS por SKU confiavel."
+      action_if_low: "Completar mapeamento; residuo nao alocado permanece visivel."
+      healthy_range: "Cobertura completa sem rateio estimado."
+    coverage_policy: "expose_allocation_method_and_verify_no_estimated_rows_included"
+    display:
+      decimals: 2
+      show_currency: true
+
+  estimated_ads_allocation:
+    name_pt: "Rateio estimado de Ads por SKU"
+    description: "Parcela de gasto distribuída por regra gerencial estimada. Nunca deve ser apresentada como custo diretamente reportado pela plataforma."
+    unit: "currency"
+    aggregation: "sum"
+    source_facts: ["fact_sku_ads_allocation_daily"]
+    valid_grains: ["sku_day", "listing_day"]
+    calculation:
+      method: "sum"
+      field: "allocated_spend_amount"
+      filter:
+        is_estimated: true
+    null_policy: "unavailable_if_no_estimated_allocation"
+    coverage_policy: "expose_allocation_method_version_and_estimated_flag"
+    result_status_policy: "estimated"
+    display:
+      decimals: 2
+      show_currency: true
+
+  ads_spend_mapping_including_estimates:
+    name_pt: "Gasto de Ads mapeado ao SKU — incluindo estimativas"
+    description: "Soma do gasto mapeado verificado e do rateio estimado, preservando separação e participação estimada."
+    unit: "currency"
+    aggregation: "sum_of_metrics"
+    source_facts: ["fact_sku_ads_allocation_daily"]
+    valid_grains: ["sku_day", "listing_day"]
+    calculation:
+      method: "sum_of_metrics"
+      components: ["allocated_ads_spend", "estimated_ads_allocation"]
+    null_policy: "unavailable_if_both_components_missing"
+    coverage_policy: "expose_verified_and_estimated_components_separately"
+    result_status_policy: "estimated_if_estimated_component_is_nonzero_or_present"
+    display:
+      decimals: 2
+      show_currency: true
+
+  contribution_after_ads:
+    name_pt: "Contribuição depois de Ads"
+    description: "Contribuição antes de Ads menos gasto de Ads efetivo alocado no mesmo escopo."
+    unit: "currency"
+    aggregation: "difference_of_metrics"
+    source_facts: ["fact_sku_profitability_daily", "fact_sku_ads_allocation_daily"]
+    valid_grains: ["sku_day", "listing_day", "profile_day"]
+    calculation:
+      method: "difference_of_metrics"
+      minuend: "contribution_before_ads"
+      subtrahend: "allocated_ads_spend"
+    null_policy: "unavailable_if_either_component_missing"
+    coverage_policy: "must_expose_actual_vs_estimated_ads_allocation"
+    display:
+      decimals: 2
+      show_currency: true
+
+  contribution_after_ads_including_estimates:
+    name_pt: "Contribuição depois de Ads — incluindo estimativas"
+    description: "Contribuição antes de Ads menos gasto de Ads mapeado verificado e rateios estimados. O resultado permanece identificado como estimado quando contém rateio estimado."
+    unit: "currency"
+    aggregation: "difference_of_metrics"
+    source_facts: ["fact_sku_profitability_daily", "fact_sku_ads_allocation_daily"]
+    valid_grains: ["sku_day", "listing_day", "profile_day"]
+    calculation:
+      method: "difference_of_metrics"
+      minuend: "contribution_before_ads"
+      subtrahend: "ads_spend_mapping_including_estimates"
+    null_policy: "unavailable_if_contribution_or_allocation_missing"
+    decision:
+      question: "Quanto sobrou depois de subtrair Ads da contribuicao?"
+      action_if_high: "Escalar a campanha; midia gera valor."
+      action_if_low: "Revisar targeting/criativo/preco; midia destrói valor."
+      healthy_range: "Positiva e com ACOS abaixo do break-even."
+    coverage_policy: "expose_estimated_share_and_allocation_method"
+    result_status_policy: "estimated_if_estimated_ads_component_is_included"
+    display:
+      decimals: 2
+      show_currency: true
+
+  contribution_margin_after_ads:
+    name_pt: "Margem de contribuição depois de Ads — mapeamento verificado"
+    description: "Contribuição depois de Ads dividida pela receita líquida de vendas compatível."
+    unit: "percent"
+    aggregation: "ratio_of_sums"
+    source_facts: ["fact_sku_profitability_daily", "fact_sku_ads_allocation_daily"]
+    valid_grains: ["sku_period", "listing_period", "profile_period"]
+    calculation:
+      method: "ratio_of_sums"
+      numerator: "contribution_after_ads"
+      denominator: "net_sales"
+      multiply_by: 100
+      zero_denominator: "unavailable"
+    null_policy: "unavailable_if_revenue_or_contribution_missing"
+    coverage_policy: "must_expose_actual_vs_estimated_ads_allocation"
+    display:
+      decimals: 2
+      suffix: "%"
+
+  contribution_margin_after_ads_including_estimates:
+    name_pt: "Margem de contribuição depois de Ads — incluindo estimativas"
+    description: "Contribuição após Ads incluindo rateios estimados, dividida pela receita líquida compatível do mesmo escopo. Deve permanecer marcada como estimada quando aplicável."
+    unit: "percent"
+    aggregation: "ratio_of_sums"
+    source_facts: ["fact_sku_profitability_daily", "fact_sku_ads_allocation_daily"]
+    valid_grains: ["sku_period", "listing_period", "profile_period"]
+    calculation:
+      method: "ratio_of_sums"
+      numerator: "contribution_after_ads_including_estimates"
+      denominator: "net_sales"
+      multiply_by: 100
+      zero_denominator: "unavailable"
+    null_policy: "unavailable_if_revenue_or_contribution_missing"
+    coverage_policy: "show_estimated_share_and_allocation_method"
+    result_status_policy: "estimated_if_estimated_ads_component_is_included"
+    display:
+      decimals: 2
+      suffix: "%"
+
+  cost_per_attributed_order:
+    name_pt: "Custo por pedido atribuído"
+    description: "Gasto de Ads dividido por pedidos atribuídos, não por unidades vendidas."
+    unit: "currency_per_order"
+    aggregation: "ratio_of_sums"
+    source_facts: ["fact_ads_campaign_daily", "fact_ads_ad_group_daily", "fact_ads_daily"]
+    valid_grains: ["campaign_period", "ad_group_period", "ad_period"]
+    calculation:
+      method: "ratio_of_sums"
+      numerator: "ads_spend"
+      denominator_field: "attributed_orders"
+      zero_denominator: "unavailable"
+    null_policy: "unavailable_if_attributed_orders_missing_or_zero"
+    coverage_policy: "require_same_attribution_window"
+    display:
+      decimals: 2
+      show_currency: true
+
+  inventory_coverage_days:
+    name_pt: "Cobertura de estoque em dias"
+    description: "Estoque vendável do último snapshot válido dividido pela média diária de unidades vendidas na janela selecionada."
+    unit: "days"
+    aggregation: "snapshot_over_rate"
+    source_facts: ["fact_inventory_snapshot", "fact_sales_order_item"]
+    valid_grains: ["sku_as_of_date", "profile_as_of_date"]
+    calculation:
+      method: "snapshot_over_rate"
+      numerator_field: "sellable_quantity_last_snapshot"
+      denominator_field: "average_daily_units_sold"
+      lookback_days_required: true
+      zero_denominator: "unavailable"
+    null_policy: "unavailable_if_no_valid_stock_or_sales_window"
+    decision:
+      question: "Em quantos dias o estoque vendavel se esgota?"
+      action_if_high: "Repor estoque ou liquidar excesso; capital parado."
+      action_if_low: "Risco de ruptura; priorizar reposicao e Ads dos SKUs criticos."
+      healthy_range: "Entre o minimo e o maximo configurados."
+    coverage_policy: "show_snapshot_timestamp_and_lookback_window"
+    display:
+      decimals: 1
+      suffix: " dias"
+
+  break_even_acos:
+    name_pt: "ACOS de equilíbrio"
+    description: "Contribuição pré-Ads atribuível às vendas atribuídas a Ads dividida pela receita atribuída. Só disponível quando a associação e os custos por SKU são comprovados no mesmo escopo."
+    unit: "percent"
+    aggregation: "ratio_of_sums"
+    source_facts: ["fact_sku_ads_attribution", "fact_sku_profitability_daily"]
+    valid_grains: ["sku_period", "listing_period"]
+    calculation:
+      method: "ratio_of_sums"
+      numerator_field: "attributed_contribution_before_ads_amount"
+      denominator_field: "attributed_revenue_amount"
+      multiply_by: 100
+      zero_denominator: "unavailable"
+    null_policy: "unavailable_if_attribution_or_cost_mapping_missing"
+    decision:
+      question: "Qual o ACOS maximo para nao destruir contribuicao?"
+      action_if_high: "Pausar ou reduzir campanhas acima do break-even."
+      action_if_low: "Escalar campanhas abaixo do break-even com monitoramento."
+      healthy_range: "ACOS real <= break-even ACOS."
+    coverage_policy: "never_infer_sku_attribution_from_campaign_totals"
+    display:
+      decimals: 2
+      suffix: "%"
+
+  sales_fees:
+    name_pt: "Tarifas de venda (canal)"
+    description: "Tarifas cobradas pelo canal sobre as vendas reconhecidas, preservando o valor bruto da origem."
+    unit: "currency"
+    aggregation: "sum"
+    source_facts: ["fact_sales_order_item", "mart_sales"]
+    valid_grains: ["order_item", "sku_day", "listing_day", "profile_day"]
+    calculation:
+      method: "sum"
+      field: "sale_fee_amount"
+    null_policy: "unavailable_if_line_sale_fee_missing"
+    decision:
+      question: "Quanto o canal cobrou de tarifa sobre as vendas?"
+      action_if_high: "Revisar faixa de preco e modalidade (Classico/Premium)."
+      action_if_low: "Tarifa sob controle; manter monitoramento."
+      healthy_range: "Dentro da faixa esperada para o site/modalidade."
+    coverage_policy: "require_sales_and_adjustment_coverage"
+    display:
+      decimals: 2
+      show_currency: true
+
+  seller_shipping_cost:
+    name_pt: "Frete suportado pelo vendedor"
+    description: "Frete do vendedor (envio) reconhecido sobre as vendas, sem promessa de valor final."
+    unit: "currency"
+    aggregation: "sum"
+    source_facts: ["fact_sales_order_item", "mart_sales"]
+    valid_grains: ["order_item", "sku_day", "listing_day", "profile_day"]
+    calculation:
+      method: "sum"
+      field: "shipping_cost_amount"
+    null_policy: "unavailable_if_shipping_missing"
+    decision:
+      question: "Quanto o vendedor pagou de frete?"
+      action_if_high: "Revisar embalagem, modalidade Full e politica de frete."
+      action_if_low: "Frete sob controle; manter monitoramento."
+      healthy_range: "Dentro da faixa esperada para peso/dimensao."
+    coverage_policy: "require_sales_and_adjustment_coverage"
+    display:
+      decimals: 2
+      show_currency: true
+
+  sales_taxes:
+    name_pt: "Imposto do canal (informativo)"
+    description: "Imposto declarado no relatorio de vendas. Usado apenas como controle; a visao da empresa substitui pelo imposto efetivo."
+    unit: "currency"
+    aggregation: "sum"
+    source_facts: ["fact_sales_order_item", "mart_sales"]
+    valid_grains: ["order_item", "sku_day", "listing_day", "profile_day"]
+    calculation:
+      method: "sum"
+      field: "tax_amount"
+    null_policy: "unavailable_if_tax_missing"
+    decision:
+      question: "Quanto de imposto foi declarado no relatorio de vendas?"
+      action_if_high: "Usar apenas como controle; visao Empresa substitui pelo imposto efetivo."
+      action_if_low: "Completar mapeamento se aplicavel."
+      healthy_range: "Informativo; nao somar com imposto da empresa."
+    coverage_policy: "require_sales_and_adjustment_coverage"
+    display:
+      decimals: 2
+      show_currency: true
+
+  sales_discounts:
+    name_pt: "Descontos concedidos"
+    description: "Descontos concedidos nas vendas reconhecidas, preservando a origem."
+    unit: "currency"
+    aggregation: "sum"
+    source_facts: ["fact_sales_order_item", "mart_sales"]
+    valid_grains: ["order_item", "sku_day", "listing_day", "profile_day"]
+    calculation:
+      method: "sum"
+      field: "discount_amount"
+    null_policy: "unavailable_if_discount_missing"
+    decision:
+      question: "Quanto foi descontado nas vendas?"
+      action_if_high: "Revisar politica de desconto e impacto na margem."
+      action_if_low: "Descontos sob controle."
+      healthy_range: "Dentro da politica comercial."
+    coverage_policy: "require_sales_and_adjustment_coverage"
+    display:
+      decimals: 2
+      show_currency: true
+
+  cogs:
+    name_pt: "Custo dos produtos vendidos (CMV)"
+    description: "CMV reconhecido sobre as vendas, com fonte explicita (origem ou manual aprovado) e vigencia."
+    unit: "currency"
+    aggregation: "sum"
+    source_facts: ["fact_sales_order_item", "fact_sku_profitability_daily", "mart_product_profitability"]
+    valid_grains: ["order_item", "sku_day", "listing_day", "profile_day"]
+    calculation:
+      method: "sum"
+      field: "cogs_amount"
+    null_policy: "unavailable_if_cogs_missing"
+    decision:
+      question: "Quanto custou o produto vendido?"
+      action_if_high: "Revisar fornecedor/embalagem/frete de entrada."
+      action_if_low: "Cadastrar custo por SKU com vigencia; sem CMV nenhuma margem e confiavel."
+      healthy_range: "Cobertura completa (complete_actual)."
+    coverage_policy: "require_cost_coverage_and_cost_version"
+    display:
+      decimals: 2
+      show_currency: true
+
+  contribution_margin_before_ads:
+    name_pt: "Margem de contribuicao antes de Ads"
+    description: "Contribuicao antes de Ads dividida pela receita liquida de vendas compativel."
+    unit: "percent"
+    aggregation: "ratio_of_sums"
+    source_facts: ["fact_sales_order_item", "fact_sku_profitability_daily", "mart_product_profitability"]
+    valid_grains: ["order_item", "sku_period", "listing_period", "profile_period"]
+    calculation:
+      method: "ratio_of_sums"
+      numerator: "contribution_before_ads"
+      denominator: "net_sales"
+      multiply_by: 100
+      zero_denominator: "unavailable"
+    null_policy: "unavailable_if_revenue_or_contribution_missing"
+    decision:
+      question: "Qual percentual da receita liquida vira contribuicao antes de Ads?"
+      action_if_high: "Manter estrutura de custos; buscar escala."
+      action_if_low: "Revisar preco, CMV, tarifa e frete ate atingir o guardrail configurado."
+      healthy_range: "Acima do guardrail de margem da empresa."
+    coverage_policy: "must_expose_cost_coverage_and_cost_version"
+    display:
+      decimals: 2
+      suffix: "%"

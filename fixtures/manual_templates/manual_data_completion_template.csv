@@ -1,0 +1,5 @@
+entity_type,entity_key,field_code,value,unit,currency,valid_from,valid_to,period_from,period_to,observed_at,related_entity_type,related_entity_key,tax_basis,discount_funder,entry_kind,reason,allocation_method,source_ads_fact_id
+sku,SKU-001,sku_unit_cost,19.90,currency_per_unit,BRL,2026-01-01,,2026-01-01,2026-01-31,,,,,,supplement,Custo informado pelo vendedor,,
+profile,PROFILE-001,tax_rate,8.5,percentage_points,,2026-01-01,,2026-01-01,2026-01-31,,,,sales_revenue,,supplement,Alíquota gerencial validada pelo responsável,,
+listing,MLB000000000,seller_shipping_cost,7.50,currency,BRL,2026-01-01,,2026-01-01,2026-01-31,,,,,,supplement,Custo de frete suportado pelo vendedor,,
+sku_listing_link,SKU-001,sku_listing_relationship,,,,2026-01-01,,,,,listing,MLB000000000,,,relationship,Vínculo revisado pelo vendedor,,

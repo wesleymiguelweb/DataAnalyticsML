@@ -1,0 +1,23 @@
+name: mercado_livre_analytics
+version: "1.0.0"
+config-version: 2
+profile: mercado_livre_analytics
+
+model-paths: ["models"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+seed-paths: ["seeds"]
+snapshot-paths: ["snapshots"]
+analysis-paths: ["analyses"]
+
+models:
+  mercado_livre_analytics:
+    staging:
+      +materialized: view
+    intermediate:
+      +materialized: ephemeral
+    marts:
+      +materialized: table
+
+# Não criar models concretos até o pipeline publicar os schemas Silver aprovados.
+# Use `dbt debug`, `dbt parse` e `dbt test` após configurar profiles.yml local.

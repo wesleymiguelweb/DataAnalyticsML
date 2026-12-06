@@ -1,0 +1,255 @@
+.cashflow-view {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cashflow-metrics {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cashflow-metrics .ds-metric-card__value {
+  font-size: 18px;
+}
+
+.cashflow-panel {
+  padding: 16px;
+  border: 1px solid #e7eaf2;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.cashflow-panel__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.cashflow-panel__head h2 {
+  margin: 0 0 3px;
+  color: #30384a;
+  font-size: 15px;
+}
+
+.cashflow-panel__head p {
+  margin: 0;
+  max-width: 760px;
+  color: #8792a4;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.cashflow-table {
+  margin-top: 12px;
+}
+
+.cashflow-table table {
+  font-size: 10px;
+}
+
+.cashflow-table th {
+  white-space: nowrap;
+}
+
+.cashflow-table td small {
+  display: block;
+  color: #98a2b3;
+  font-size: 8px;
+}
+
+.cashflow-table--compact {
+  margin-top: 10px;
+}
+
+.cashflow-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.cashflow-coverage {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.cashflow-coverage strong {
+  color: #30384a;
+  font-size: 26px;
+  letter-spacing: -0.02em;
+}
+
+.cashflow-coverage span {
+  color: #8792a4;
+  font-size: 9px;
+}
+
+.cashflow-progress {
+  height: 8px;
+  margin: 8px 0 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #eef1f7;
+}
+
+.cashflow-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #5b5ce2, #32b98a);
+}
+
+.cashflow-coverage__line {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: #718096;
+  font-size: 9px;
+}
+
+.cashflow-unlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cashflow-unlock li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid #f0f2f6;
+}
+
+.cashflow-unlock li:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.cashflow-unlock strong {
+  color: #30384a;
+  font-size: 10px;
+}
+
+.cashflow-unlock span {
+  color: #8792a4;
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.cashflow-note {
+  margin: 8px 0;
+  color: #8792a4;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.cashflow-count {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #eef1f7;
+  color: #718096;
+  font-size: 9px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.cashflow-readiness {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.cashflow-readiness__item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 11px 12px;
+  border: 1px solid #e7eaf2;
+  border-left: 3px solid #32b98a;
+  border-radius: 9px;
+  background: #fbfcfe;
+}
+
+.cashflow-readiness__item--partial_actual { border-left-color: #e7a64c; }
+.cashflow-readiness__item--unavailable { border-left-color: #94a3b8; }
+
+.cashflow-readiness__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cashflow-readiness__top strong {
+  color: #30384a;
+  font-size: 10px;
+}
+
+.cashflow-readiness__item p {
+  margin: 0;
+  flex: 1;
+  color: #718096;
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.cashflow-readiness__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #98a2b3;
+  font-size: 8px;
+}
+
+.cashflow-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #5657d6;
+  font-size: 9px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.cashflow-link:hover {
+  text-decoration: underline;
+}
+
+.cashflow-method summary {
+  cursor: pointer;
+  color: #30384a;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.cashflow-method p,
+.cashflow-method li {
+  color: #718096;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.cashflow-method ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+@media (max-width: 1180px) {
+  .cashflow-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cashflow-readiness { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 820px) {
+  .cashflow-columns { grid-template-columns: 1fr; }
+  .cashflow-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cashflow-readiness { grid-template-columns: 1fr; }
+}

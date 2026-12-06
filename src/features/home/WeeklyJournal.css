@@ -1,0 +1,157 @@
+.weekly-journal {
+  margin-bottom: 20px;
+  padding: 18px;
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-radius-lg);
+  background: var(--ds-surface);
+  box-shadow: var(--ds-shadow-1);
+}
+
+.weekly-journal__nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.weekly-journal .ds-section-heading {
+  flex-wrap: wrap;
+}
+
+.weekly-journal__nav .secondary-button {
+  height: 30px;
+  padding: 0 10px;
+  font-size: var(--ds-text-2xs);
+}
+
+.weekly-journal__week {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 12px;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-xs);
+}
+
+.weekly-journal__week strong {
+  color: var(--ds-text-strong);
+  font-size: var(--ds-text-sm);
+}
+
+.weekly-journal__form {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-radius-md);
+  background: var(--ds-surface-subtle);
+}
+
+.weekly-journal__field {
+  display: grid;
+  gap: 4px;
+}
+
+.weekly-journal__field > span {
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-2xs);
+  font-weight: var(--ds-weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.weekly-journal__field input,
+.weekly-journal__field textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--ds-line-strong);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-surface);
+  color: var(--ds-text);
+  font: inherit;
+  font-size: var(--ds-text-sm);
+}
+
+.weekly-journal__field textarea {
+  min-height: 64px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.weekly-journal__field input:focus-visible,
+.weekly-journal__field textarea:focus-visible {
+  outline: 2px solid var(--ds-focus-ring);
+  outline-offset: 1px;
+}
+
+.weekly-journal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.weekly-journal__hint {
+  color: var(--ds-text-faint);
+  font-size: var(--ds-text-2xs);
+}
+
+.weekly-journal__error {
+  margin: 0;
+  color: var(--ds-negative);
+  font-size: var(--ds-text-xs);
+}
+
+.weekly-journal__list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.weekly-journal__entry {
+  padding: 10px 12px;
+  border: 1px solid var(--ds-line);
+  border-left: 3px solid var(--ds-brand);
+  border-radius: var(--ds-radius-md);
+  background: var(--ds-surface);
+}
+
+.weekly-journal__entry-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.weekly-journal__campaign {
+  padding: 2px 8px;
+  border-radius: var(--ds-radius-pill);
+  background: var(--ds-brand-soft);
+  color: var(--ds-brand-ink);
+  font-size: var(--ds-text-2xs);
+  font-weight: var(--ds-weight-semibold);
+}
+
+.weekly-journal__meta {
+  color: var(--ds-text-faint);
+  font-size: var(--ds-text-2xs);
+}
+
+.weekly-journal__entry p {
+  margin: 6px 0 0;
+  color: var(--ds-text);
+  font-size: var(--ds-text-sm);
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.weekly-journal__scope {
+  margin: 10px 0 0;
+  color: var(--ds-text-faint);
+  font-size: var(--ds-text-2xs);
+  line-height: 1.5;
+}

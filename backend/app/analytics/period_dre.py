@@ -1,0 +1,313 @@
+"""DRE gerencial por período — mensal, trimestral e anual.
+
+Reaproveita `build_order_dre` para os componentes financeiros e o perfil da
+empresa para imposto efetivo e custo fixo. A visão Empresa substitui o imposto
+do canal pelo imposto efetivo (nunca soma os dois) e rateia o custo fixo
+mensal pelo número de meses do período — premissa explícita no resultado.
+
+Nenhum componente ausente vira zero. O gasto de Ads entra como investimento,
+separado da margem de contribuição, e só é deduzido quando a base de Ads
+cobre todos os fatos do período.
+"""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Any
+
+from backend.app.analytics.order_dre import build_order_dre
+from backend.app.company.profile import CompanyProfile
+
+ZERO = Decimal("0")
+HUNDRED = Decimal("100")
+QUANT = Decimal("0.01")
+
+
+def _money(value: Decimal | None) -> str | None:
+    return None if value is None else str(value.quantize(QUANT, rounding=ROUND_HALF_UP))
+
+
+def _percent(value: Decimal | None) -> str | None:
+    return None if value is None else str(value.quantize(QUANT, rounding=ROUND_HALF_UP))
+
+
+def _dec(value: Any) -> Decimal | None:
+    if value is None:
+        return None
+    if isinstance(value, Decimal):
+        return value
+    try:
+        return Decimal(str(value).strip())
+    except ArithmeticError:
+        return None
+
+
+def _payload(row: dict[str, Any]) -> dict[str, Any]:
+    """Fatos Silver vêm em `payload`; fatos diários de Ads já são o próprio dicionário."""
+    value = row.get("payload")
+    if isinstance(value, str):
+        import json
+
+        parsed = json.loads(value)
+        return parsed if isinstance(parsed, dict) else {}
+    if isinstance(value, dict):
+        return value
+    return row if isinstance(row, dict) else {}
+
+
+def _period_key(raw: str | None, granularity: str) -> str | None:
+    if not raw:
+        return None
+    try:
+        day = date.fromisoformat(str(raw)[:10])
+    except ValueError:
+        return None
+    if granularity == "year":
+        return f"{day.year:04d}"
+    if granularity == "quarter":
+        return f"{day.year:04d}-Q{(day.month - 1) // 3 + 1}"
+    return f"{day.year:04d}-{day.month:02d}"
+
+
+def _period_bounds(key: str, granularity: str) -> tuple[str, str]:
+    if granularity == "year":
+        year = int(key)
+        return f"{year:04d}-01-01", f"{year:04d}-12-31"
+    if granularity == "quarter":
+        year, quarter = key.split("-")
+        quarter_number = int(quarter[1])
+        first_month = 3 * (quarter_number - 1) + 1
+        last_month = first_month + 2
+        return (
+            f"{int(year):04d}-{first_month:02d}-01",
+            f"{int(year):04d}-{last_month:02d}-28",
+        )
+    year, month = (int(part) for part in key.split("-"))
+    start = date(year, month, 1)
+    end = (start.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+    return start.isoformat(), end.isoformat()
+
+
+def _period_label(key: str, granularity: str) -> str:
+    if granularity == "year":
+        return key
+    if granularity == "quarter":
+        year, quarter = key.split("-")
+        return f"{quarter}/{year}"
+    year, month = (int(part) for part in key.split("-"))
+    return f"{month:02d}/{str(year)[2:]}"
+
+
+def _months_in_period(granularity: str) -> int:
+    return {"month": 1, "quarter": 3, "year": 12}[granularity]
+
+
+def _ads_spend_for_period(
+    ad_facts: list[dict[str, Any]], start: str, end: str
+) -> Decimal | None:
+    values: list[Decimal] = []
+    rows = 0
+    for fact in ad_facts:
+        payload = _payload(fact)
+        raw = str(payload.get("date") or fact.get("fact_date") or "")[:10]
+        if not raw or raw < start or raw > end:
+            continue
+        rows += 1
+        spend = _dec(
+            payload.get("spend")
+            if payload.get("spend") is not None
+            else payload.get("total_spend")
+        )
+        if spend is None:
+            return None
+        values.append(spend)
+    if not rows:
+        return None
+    return sum(values, ZERO)
+
+
+def _delta(current: Decimal | None, previous: Decimal | None) -> str | None:
+    if current is None or previous in (None, ZERO):
+        return None
+    return _percent((current - previous) / previous * HUNDRED)
+
+
+def build_period_dre(
+    order_facts: list[dict[str, Any]],
+    manual_entries: list[dict[str, Any]],
+    ad_facts: list[dict[str, Any]],
+    profile: CompanyProfile,
+    *,
+    workspace_id: str,
+    profile_id: str,
+    granularity: str = "month",
+) -> dict[str, Any]:
+    if granularity not in ("month", "quarter", "year"):
+        granularity = "month"
+
+    buckets: dict[str, list[dict[str, Any]]] = {}
+    for fact in order_facts:
+        payload = _payload(fact)
+        raw = str(payload.get("order_date") or fact.get("fact_date") or "")
+        key = _period_key(raw, granularity)
+        if key:
+            buckets.setdefault(key, []).append(fact)
+
+    months = _months_in_period(granularity)
+    tax_rate = profile.effective_tax_rate_percent
+    fixed_monthly = profile.monthly_fixed_cost
+    fixed_period = fixed_monthly * months if fixed_monthly is not None else None
+
+    periods: list[dict[str, Any]] = []
+    for key in sorted(buckets):
+        start, end = _period_bounds(key, granularity)
+        dre = build_order_dre(
+            buckets[key],
+            manual_entries,
+            workspace_id=workspace_id,
+            profile_id=profile_id,
+        )
+        metrics = dre.get("metrics", {})
+        revenue = _dec(metrics.get("net_revenue"))
+        cogs = _dec(metrics.get("cogs"))
+        fees = _dec(metrics.get("sale_fee"))
+        shipping = _dec(metrics.get("shipping_cost"))
+        contribution = _dec(metrics.get("contribution_before_ads"))
+        margin = _dec(metrics.get("contribution_margin_before_ads"))
+        ads = _ads_spend_for_period(ad_facts, start, end)
+
+        company_tax = revenue * tax_rate / HUNDRED if (revenue is not None and tax_rate is not None) else None
+        company_before = (
+            revenue - cogs - fees - shipping - company_tax
+            if None not in (revenue, cogs, fees, shipping, company_tax)
+            else None
+        )
+        profit = (
+            company_before - ads - fixed_period
+            if None not in (company_before, ads, fixed_period)
+            else None
+        )
+        profit_margin = (
+            profit / revenue * HUNDRED if (profit is not None and revenue not in (None, ZERO)) else None
+        )
+
+        periods.append(
+            {
+                "key": key,
+                "label": _period_label(key, granularity),
+                "period_start": start,
+                "period_end": end,
+                "faturamento": _money(revenue),
+                "margem_contribuicao": _money(contribution),
+                "margem_contribuicao_percent": _percent(margin),
+                "cogs": _money(cogs),
+                "tarifas": _money(fees),
+                "frete": _money(shipping),
+                "imposto_empresa": _money(company_tax),
+                "contribuicao_antes_ads": _money(company_before),
+                "gasto_ads": _money(ads),
+                "custo_fixo": _money(fixed_period),
+                "lucro_liquido": _money(profit),
+                "lucro_liquido_percent": _percent(profit_margin),
+                "coverage_status": dre.get("coverage_status", "partial_actual"),
+                "order_lines": dre.get("metrics", {}).get("line_count"),
+                "deltas": {},
+            }
+        )
+
+    # Acumulados sobre os períodos disponíveis, em ordem cronológica.
+    running_revenue = ZERO
+    running_profit = ZERO
+    running_fixed = ZERO
+    has_revenue = False
+    has_profit = True
+    has_fixed = fixed_period is not None
+    for row in periods:
+        revenue = _dec(row["faturamento"])
+        profit = _dec(row["lucro_liquido"])
+        fixed = _dec(row["custo_fixo"])
+        if revenue is not None:
+            running_revenue += revenue
+            has_revenue = True
+        if profit is None:
+            has_profit = False
+        else:
+            running_profit += profit
+        if fixed is not None:
+            running_fixed += fixed
+        row["acumulado"] = {
+            "faturamento": _money(running_revenue) if has_revenue else None,
+            "lucro_liquido": _money(running_profit) if has_profit else None,
+            "custo_fixo": _money(running_fixed) if has_fixed else None,
+        }
+
+    for index, row in enumerate(periods):
+        previous = periods[index - 1] if index else None
+        if previous is None:
+            continue
+        current_revenue = _dec(row["faturamento"])
+        prior_revenue = _dec(previous["faturamento"])
+        current_profit = _dec(row["lucro_liquido"])
+        prior_profit = _dec(previous["lucro_liquido"])
+        current_margin = _dec(row["margem_contribuicao_percent"])
+        prior_margin = _dec(previous["margem_contribuicao_percent"])
+        row["deltas"] = {
+            "faturamento_percent": _delta(current_revenue, prior_revenue),
+            "lucro_percent": _delta(current_profit, prior_profit),
+            "margem_contribuicao_points": (
+                _percent(current_margin - prior_margin)
+                if current_margin is not None and prior_margin is not None
+                else None
+            ),
+        }
+
+    kpis = {
+        "faturamento_acumulado": _money(running_revenue) if has_revenue else None,
+        "margem_contribuicao": _money(_dec(periods[-1]["margem_contribuicao"])) if periods else None,
+        "margem_contribuicao_percent": _percent(_dec(periods[-1]["margem_contribuicao_percent"])) if periods else None,
+        "custo_fixo_acumulado": _money(running_fixed) if has_fixed else None,
+        "lucro_liquido": _money(_dec(periods[-1]["lucro_liquido"])) if periods else None,
+        "lucro_liquido_percent": _percent(_dec(periods[-1]["lucro_liquido_percent"])) if periods else None,
+        "comparacao": dict(periods[-1]["deltas"]) if len(periods) >= 2 else {},
+        "periodo_comparado": (
+            f"{periods[-2]['label']} → {periods[-1]['label']}" if len(periods) >= 2 else None
+        ),
+    }
+
+    unavailable: list[str] = []
+    if tax_rate is None or profile.tax_regime == "not_declared":
+        unavailable.append("company_tax")
+    if fixed_monthly is None:
+        unavailable.append("fixed_cost")
+    if not any(_dec(row["gasto_ads"]) is not None for row in periods):
+        unavailable.append("ads_spend")
+    if not any(_dec(row["lucro_liquido"]) is not None for row in periods):
+        unavailable.append("net_profit")
+
+    warnings = [
+        "O imposto da empresa substitui o imposto do canal; nenhum imposto é contado duas vezes.",
+        f"Custo fixo mensal rateado por {months} mês(es) no período; premissa explícita.",
+        "Faturamento é receita líquida reconhecida das vendas publicadas, não caixa ou liquidação.",
+        "Gasto de Ads é investimento separado da margem de contribuição; não altera o preço do produto.",
+    ]
+
+    return {
+        "status": "partial_actual" if periods else "unavailable",
+        "coverage_status": "partial_actual" if periods else "unavailable",
+        "workspace_id": workspace_id,
+        "profile_id": profile_id,
+        "granularity": granularity,
+        "currency_code": profile.currency_code,
+        "tax_regime": profile.tax_regime,
+        "effective_tax_rate_percent": _percent(tax_rate),
+        "fixed_cost_monthly": _money(fixed_monthly),
+        "period": {
+            "from": periods[0]["period_start"] if periods else None,
+            "to": periods[-1]["period_end"] if periods else None,
+        },
+        "kpis": kpis,
+        "series": periods,
+        "unavailable_components": unavailable,
+        "warnings": warnings,
+    }
