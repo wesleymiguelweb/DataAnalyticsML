@@ -2,11 +2,19 @@ import { z } from 'zod'
 
 export const taxRegimeSchema = z.enum([
   'not_declared',
+  'mei',
   'simples_nacional',
   'lucro_presumido',
   'lucro_real',
 ])
 export type TaxRegime = z.infer<typeof taxRegimeSchema>
+
+export const dreCompetenceSchema = z.enum([
+  'not_declared',
+  'invoice_issuance',
+  'order_approval',
+])
+export type DreCompetence = z.infer<typeof dreCompetenceSchema>
 
 const nullableDecimal = z.string().nullable()
 
@@ -18,6 +26,19 @@ export const companyProfileSchema = z.object({
   effective_tax_rate_percent: nullableDecimal,
   monthly_fixed_cost: nullableDecimal,
   min_margin_guardrail_percent: nullableDecimal,
+  dre_competence: dreCompetenceSchema.optional().default('not_declared'),
+  dre_competence_label: z.string().optional(),
+  packaging_cost: nullableDecimal.optional().default(null),
+  distribute_ads_cost_to_orders: z.boolean().optional().default(false),
+  separate_advertising_from_profit: z.boolean().optional().default(false),
+  deduct_ads_from_dashboard_profit: z.boolean().optional().default(false),
+  full_outsourced_distribution: z.boolean().optional().default(false),
+  full_collection_cost_per_m3: nullableDecimal.optional().default(null),
+  full_items_per_m3: nullableDecimal.optional().default(null),
+  full_collection_cost_per_unit: nullableDecimal.optional().default(null),
+  full_pay_collection_to_warehouse: z.boolean().optional().default(false),
+  flex_outsourced_distribution: z.boolean().optional().default(false),
+  flex_carrier_cost: nullableDecimal.optional().default(null),
   currency_code: z.string(),
   timezone: z.string(),
   updated_at: z.string().nullable(),

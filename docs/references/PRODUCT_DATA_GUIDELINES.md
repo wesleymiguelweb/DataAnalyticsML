@@ -154,3 +154,7 @@ Pasta: [`product-images/`](./product-images/) · índice: [`product-reference-im
 
 Orientam: dashboard com pedidos, visitas/vendas, produtos/estoque/fornecedores, calculadoras, publicidade com lucro por campanha, DRE/relatórios e pesquisa de EAN — sempre com paginação server-side, `Decimal`, `unavailable ≠ 0` e sem escrita externa (seções 1–3 acima).
 
+### Configurações importantes (transcrição, sem binário)
+
+Três capturas de configurações (Custos gerais, Custos do Full, Custos do Flex) vieram embutidas na conversa, sem arquivo na pasta de uploads. Transcrição fiel e mapeamento implementado: [`cargoos-settings.md`](./cargoos-settings.md). Resumo: regime tributário (MEI), competência da DRE (emissão da NF × aprovação do pedido), embalagem efetiva, toggles de distribuição/separação/desconto de Ads, coleta Full por m³ ÷ itens por m³ e transportadora Flex — todos persistidos no perfil da empresa e ligados à Calculadora quando aplicável.
+

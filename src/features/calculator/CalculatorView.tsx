@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { Calculator, Eraser, Info, RefreshCw, TrendingUp } from 'lucide-react'
 import { api } from '../../lib/api'
 import { decimalSign, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
 import { Callout, SegmentedControl } from '../../design-system/primitives'
 import { categoryFeesSchema, productCalculatorResultSchema, type ProductCalculatorResult } from './schema'
+import { companyProfileSchema } from '../company/schema'
 import './CalculatorView.css'
 
 type ListingMode = 'classic' | 'premium'
@@ -67,6 +68,21 @@ export function CalculatorView() {
   const [shippingSubsidyText, setShippingSubsidyText] = useState('')
   const [fixedFeeText, setFixedFeeText] = useState('')
   const [result, setResult] = useState<ProductCalculatorResult | null>(null)
+
+  const profileQuery = useQuery({
+    queryKey: ['company-profile-calc'],
+    queryFn: async () => companyProfileSchema.parse(await api<unknown>('/api/v1/company/profile')),
+  })
+  const settingsAppliedRef = useRef(false)
+  useEffect(() => {
+    if (profileQuery.data && !settingsAppliedRef.current) {
+      settingsAppliedRef.current = true
+      const packaging = profileQuery.data.packaging_cost
+      if (packaging) setPackagingText(formatMoney(packaging, 'BRL').replace('R$ ', ''))
+    }
+  }, [profileQuery.data])
+  const fullCollectionPerUnit = profileQuery.data?.full_collection_cost_per_unit ?? null
+  const flexCarrierCost = profileQuery.data?.flex_carrier_cost ?? null
 
   const mutation = useMutation({
     mutationFn: async (payload: Record<string, unknown>) => {
@@ -291,6 +307,13 @@ export function CalculatorView() {
                   </label>
                 </div>
                 <p className="calc-helper">Efeito do envio = bônus − fixo. Sem valor informado, o fixo usa a premissa de referência 2026 da faixa de preço (editável).</p>
+                {flexCarrierCost && (
+                  <div className="calc-actions">
+                    <button type="button" className="secondary-button" onClick={() => setFixedFeeText(formatMoney(flexCarrierCost, 'BRL').replace('R$ ', ''))}>
+                      Usar transportadora das configurações ({formatMoney(flexCarrierCost, 'BRL')})
+                    </button>
+                  </div>
+                )}
               </>
             )}
             {shippingMode === 'coleta' && (
@@ -310,7 +333,16 @@ export function CalculatorView() {
               </>
             )}
             {shippingMode === 'full' && (
-              <p className="calc-helper">Full: o custo dos Envios informado é deduzido em todas as vendas, além de armazenagem e coleta.</p>
+              <>
+                <p className="calc-helper">Full: o custo dos Envios informado é deduzido em todas as vendas, além de armazenagem e coleta.</p>
+                {fullCollectionPerUnit && (
+                  <div className="calc-actions">
+                    <button type="button" className="secondary-button" onClick={() => setCollectionText(formatMoney(fullCollectionPerUnit, 'BRL').replace('R$ ', ''))}>
+                      Usar coleta das configurações ({formatMoney(fullCollectionPerUnit, 'BRL')}/un)
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </div>
 

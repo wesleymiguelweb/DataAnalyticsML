@@ -17,10 +17,17 @@ import './CompanyProfileView.css'
 
 const REGIMES: Array<{ id: TaxRegime; label: string }> = [
   { id: 'not_declared', label: 'Não declarado' },
+  { id: 'mei', label: 'MEI' },
   { id: 'simples_nacional', label: 'Simples Nacional' },
   { id: 'lucro_presumido', label: 'Lucro Presumido' },
   { id: 'lucro_real', label: 'Lucro Real' },
 ]
+
+const DRE_COMPETENCES = [
+  { id: 'not_declared', label: 'Não declarada' },
+  { id: 'order_approval', label: 'Aprovação do pedido' },
+  { id: 'invoice_issuance', label: 'Emissão da nota fiscal' },
+] as const
 
 const GATE_LABELS: Record<string, string> = {
   company_net_profit: 'Lucro líquido da empresa',
@@ -41,6 +48,17 @@ function CompanyForm({ profile }: { profile: CompanyProfile }) {
   const [guardrail, setGuardrail] = useState(profile.min_margin_guardrail_percent ?? '')
   const [currency, setCurrency] = useState(profile.currency_code)
   const [timezone, setTimezone] = useState(profile.timezone)
+  const [dreCompetence, setDreCompetence] = useState(profile.dre_competence)
+  const [packagingCost, setPackagingCost] = useState(profile.packaging_cost ?? '')
+  const [distributeAds, setDistributeAds] = useState(profile.distribute_ads_cost_to_orders)
+  const [separateAds, setSeparateAds] = useState(profile.separate_advertising_from_profit)
+  const [deductAdsDashboard, setDeductAdsDashboard] = useState(profile.deduct_ads_from_dashboard_profit)
+  const [fullOutsourced, setFullOutsourced] = useState(profile.full_outsourced_distribution)
+  const [fullCollectionM3, setFullCollectionM3] = useState(profile.full_collection_cost_per_m3 ?? '')
+  const [fullItemsM3, setFullItemsM3] = useState(profile.full_items_per_m3 ?? '')
+  const [fullPayCollection, setFullPayCollection] = useState(profile.full_pay_collection_to_warehouse)
+  const [flexOutsourced, setFlexOutsourced] = useState(profile.flex_outsourced_distribution)
+  const [flexCarrierCost, setFlexCarrierCost] = useState(profile.flex_carrier_cost ?? '')
 
   const readinessQuery = useQuery({
     queryKey: ['company-readiness'],
@@ -83,6 +101,17 @@ function CompanyForm({ profile }: { profile: CompanyProfile }) {
           effective_tax_rate_percent: normalizeDecimal(taxRate),
           monthly_fixed_cost: normalizeDecimal(fixedCost),
           min_margin_guardrail_percent: normalizeDecimal(guardrail),
+          dre_competence: dreCompetence,
+          packaging_cost: normalizeDecimal(packagingCost),
+          distribute_ads_cost_to_orders: distributeAds,
+          separate_advertising_from_profit: separateAds,
+          deduct_ads_from_dashboard_profit: deductAdsDashboard,
+          full_outsourced_distribution: fullOutsourced,
+          full_collection_cost_per_m3: normalizeDecimal(fullCollectionM3),
+          full_items_per_m3: normalizeDecimal(fullItemsM3),
+          full_pay_collection_to_warehouse: fullPayCollection,
+          flex_outsourced_distribution: flexOutsourced,
+          flex_carrier_cost: normalizeDecimal(flexCarrierCost),
           currency_code: currency,
           timezone,
         }),
@@ -131,6 +160,66 @@ function CompanyForm({ profile }: { profile: CompanyProfile }) {
             <label><span>Moeda</span><input value={currency} onChange={(event) => setCurrency(event.target.value)} maxLength={3} /></label>
             <label><span>Timezone</span><input value={timezone} onChange={(event) => setTimezone(event.target.value)} /></label>
           </div>
+
+          <h3>Custos gerais</h3>
+          <p className="cmp-note">Impostos e embalagem que valem para todo o negócio.</p>
+          <label>
+            <span>Competência da DRE</span>
+            <select value={dreCompetence} onChange={(event) => setDreCompetence(event.target.value as typeof dreCompetence)}>
+              {DRE_COMPETENCES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+            </select>
+            <small>O mês em que cada venda entra no relatório. Hoje a DRE usa a data do pedido da planilha; mudar a competência só vale quando a origem trouxer a data correspondente.</small>
+          </label>
+          <label>
+            <span>Embalagem efetiva (R$)</span>
+            <input inputMode="decimal" value={packagingCost} onChange={(event) => setPackagingCost(event.target.value)} placeholder="Ex.: 1,40" />
+            <small>Valor aplicado hoje nos relatórios e como padrão da Calculadora.</small>
+          </label>
+          <label className="cmp-check">
+            <input type="checkbox" checked={distributeAds} onChange={(event) => setDistributeAds(event.target.checked)} />
+            <span><strong>Distribuir custo de Ads nos pedidos</strong><small>Ligado: cada pedido mostra uma estimativa do Ads do dia. Desligado: o Ads fica na DRE e em Publicidade.</small></span>
+          </label>
+          <label className="cmp-check">
+            <input type="checkbox" checked={separateAds} onChange={(event) => setSeparateAds(event.target.checked)} />
+            <span><strong>Separar publicidade do lucro</strong><small>Ligado: publicidade em linha à parte. Desligado: já entra no lucro líquido.</small></span>
+          </label>
+          <label className="cmp-check">
+            <input type="checkbox" checked={deductAdsDashboard} onChange={(event) => setDeductAdsDashboard(event.target.checked)} />
+            <span><strong>Descontar Ads do lucro no Dashboard</strong><small>Ligado: o card Lucro das vendas já sai descontado do Ads do período.</small></span>
+          </label>
+
+          <h3>Custos do Full</h3>
+          <p className="cmp-note">Quanto você paga para operar no Full.</p>
+          <label className="cmp-check">
+            <input type="checkbox" checked={fullOutsourced} onChange={(event) => setFullOutsourced(event.target.checked)} />
+            <span><strong>Usar distribuição terceirizada / Prep Center</strong><small>Aplica a taxa terceirizada no lugar da coleta própria.</small></span>
+          </label>
+          <label>
+            <span>Custo da coleta por m³ (R$)</span>
+            <input inputMode="decimal" value={fullCollectionM3} onChange={(event) => setFullCollectionM3(event.target.value)} placeholder="Ex.: 70,00" />
+            <small>Usado na calculadora e no lucro até a fatura fechar.</small>
+          </label>
+          <label>
+            <span>Itens por m³</span>
+            <input inputMode="decimal" value={fullItemsM3} onChange={(event) => setFullItemsM3(event.target.value)} placeholder="Ex.: 50" />
+            <small>Usado na calculadora e nos produtos sem medidas.</small>
+          </label>
+          <label className="cmp-check">
+            <input type="checkbox" checked={fullPayCollection} onChange={(event) => setFullPayCollection(event.target.checked)} />
+            <span><strong>Pagar coleta para galpão</strong><small>Inclui o custo de levar os itens até o galpão do Full.</small></span>
+          </label>
+
+          <h3>Custos do Flex</h3>
+          <p className="cmp-note">Quanto você paga por entrega no Flex.</p>
+          <label className="cmp-check">
+            <input type="checkbox" checked={flexOutsourced} onChange={(event) => setFlexOutsourced(event.target.checked)} />
+            <span><strong>Usar distribuição terceirizada / Prep Center</strong><small>Substitui a transportadora pelo custo terceirizado.</small></span>
+          </label>
+          <label>
+            <span>Transportadora (R$)</span>
+            <input inputMode="decimal" value={flexCarrierCost} onChange={(event) => setFlexCarrierCost(event.target.value)} placeholder="Ex.: 12,99" />
+            <small>Custo por entrega no Flex informado nas suas configurações.</small>
+          </label>
           <button type="submit" className="primary-button" disabled={mutation.isPending}>
             {mutation.isPending ? <Check size={14} /> : <Save size={14} />} Salvar definições
           </button>
