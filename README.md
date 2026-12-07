@@ -62,6 +62,10 @@ Cada bloco traz status, fórmula, origem e a lista do que falta — nenhum compo
 
 A navegação tem quatro grupos simples — **Operação** (Início, Monitoramento, Anúncios e Ads, Gestão de Produtos), **Financeiro** (Lucro Real, Fechamento Mensal, Fluxo de Caixa, Custos e Metas), **Inteligência** (Laboratório, Tendências, Promoções, Calculadoras) e **Sistema** (Importar Planilhas, Dados da Empresa, Configurações).
 
+## Calculadora de Produto
+
+A rota **Calculadoras** abre a calculadora unitária estilo Cargoos: preço de venda, custo do produto, tipo de anúncio (Clássico/Premium com comissão editável), envio (Full/Flex/Coleta), frete/armazenagem/coleta informados, impostos (MEI/4%/6%/personalizado) e publicidade (ROAS alvo + participação de vendas de Ads). O cálculo roda no servidor com `Decimal` (`POST /api/v1/company/pricing/product-calculator`): resultado pós/sem Ads, margem pré/pós-Ads, ROI sobre o custo, preço mínimo, TACOS do cenário, ROAS mínimo e detalhamento de custos. Valores vazios ficam `unavailable` com a lista do que falta — nunca viram zero — e todas as premissas são declaradas pelo usuário, não confirmadas pelo Mercado Livre. Referência salva em `docs/references/cargoos-calculator.md` e `docs/references/cargoos-calculator/`.
+
 ## Cockpit de Product Ads
 
 A rota **Meu negócio** (antiga "Cockpit") reúne, em uma única leitura, KPIs do período, série semanal/mensal com deltas (WoW/MoM), quatro gráficos (receita Ads × orgânica, ACOS × TACOS, vendas diretas × indiretas, investido × participação orgânica), destaques acionáveis, funil de conversão e a árvore campanha → grupo → anúncio.
