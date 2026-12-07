@@ -44,6 +44,7 @@ export const orderDreSchema = z.object({
     average_order_value: z.string().nullable().optional(),
   }),
   orders: z.array(orderDreGroupSchema),
+  orders_total: z.number().int().optional(),
   skus: z.array(orderDreGroupSchema),
   unassigned: z.boolean(),
   unassigned_net_revenue: z.string().nullable(),

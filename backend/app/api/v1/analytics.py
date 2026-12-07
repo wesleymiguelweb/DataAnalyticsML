@@ -30,6 +30,7 @@ from backend.app.analytics.deviation_analysis import build_deviation_report
 from backend.app.analytics.forecast import ForecastError, build_forecast
 from backend.app.analytics.imported_facts import summarize_imported_facts
 from backend.app.company.profile import CompanyProfile
+from backend.app.core.request_scope import current_period
 from backend.app.core.masking import mask_payload
 from backend.app.core.security import masking_enabled
 from backend.app.core.events import publish
@@ -49,12 +50,62 @@ from backend.app.analytics.conversion_funnel import build_campaign_tree, build_c
 from backend.app.analytics.order_dre import build_order_dre
 from backend.app.core.auth import Principal, authorize_workspace, get_principal
 
+ORDER_DRE_TABLE_LIMIT = 300
+
 router = APIRouter(prefix="/api/v1/analytics", tags=["analytics"])
 
 
 def _with_mask(request: Request, payload: dict[str, Any]) -> dict[str, Any]:
     """Aplica o mascaramento no servidor, independente de cabeçalho do cliente."""
+    _explain_ads_outside_period(request, payload)
     return mask_payload(payload) if masking_enabled(request) else payload
+
+
+ADS_MISSING_TITLE = "Sem base de Ads publicada"
+
+
+def _explain_ads_outside_period(request: Request, payload: dict[str, Any]) -> None:
+    """Troca "sem base de Ads" por "Ads fora do período" quando há relatório publicado que não cabe no recorte.
+
+    Sem isso, escolher "últimos 7 dias" com um relatório mensal de Ads fazia as telas dizerem que não
+    existe base de Ads, o que leva a pessoa a importar de novo um arquivo que já está publicado.
+    """
+    explicit = request.query_params.get("date_from") or request.query_params.get("date_to")
+    store = getattr(request.app.state, "local_store", None)
+    if (current_period() is None and not explicit) or store is None or not hasattr(store, "list_ads_report_periods"):
+        return
+    periods = store.list_ads_report_periods(
+        request.query_params.get("workspace_id", "ws_principal"),
+        request.query_params.get("profile_id", "loja_oficial"),
+    )
+    if not periods:
+        return
+
+    def br(iso: str) -> str:
+        return f"{iso[8:10]}/{iso[5:7]}/{iso[0:4]}"
+
+    spans = ", ".join(f"{br(p['period_start'])} a {br(p['period_end'])}" for p in periods)
+    text = (
+        f"Há relatório de Ads publicado ({spans}), mas o período dele não cabe inteiro no recorte escolhido; "
+        "o gasto não é repartido por dia. Para ver Ads, escolha \"Período dos Ads\" no seletor do topo."
+    )
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            if node.get("title") == ADS_MISSING_TITLE:
+                node["title"] = "Ads publicados fora deste período"
+                for field in ("observation", "evidence"):
+                    if field in node:
+                        node[field] = text
+            if node.get("missing_reason") == "Sem base de Ads publicada.":
+                node["missing_reason"] = text
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(payload)
 
 
 class AnalysisRunRequest(BaseModel):
@@ -174,6 +225,9 @@ def get_order_dre(
     store = getattr(request.app.state, "local_store", None)
     if store is None:
         raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    scope = current_period()
+    if date_from is None and date_to is None and scope is not None:
+        date_from, date_to = scope.date_from, scope.date_to
     rows = store.list_order_facts_for_analysis(
         workspace_id,
         profile_id=profile_id,
@@ -197,6 +251,11 @@ def get_order_dre(
     result["available_period"] = store.get_silver_fact_date_range(
         workspace_id, "order_items", profile_id
     ) or {"from": None, "to": None}
+    # A lista de pedidos é detalhe de tela: os totais acima usam todos os pedidos do período; a tabela
+    # mostra os mais recentes. Lista completa e filtros ficam na tela Consultas (paginada no servidor).
+    orders = sorted(result.get("orders") or [], key=lambda item: (item.get("order_date") or "", item.get("key") or ""), reverse=True)
+    result["orders_total"] = len(orders)
+    result["orders"] = orders[:ORDER_DRE_TABLE_LIMIT]
     if result.get("mixed_currency"):
         raise HTTPException(
             status_code=409,
@@ -341,6 +400,9 @@ def get_cockpit(
     store = getattr(request.app.state, "local_store", None)
     if store is None:
         raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    scope = current_period()
+    if date_from is None and date_to is None and scope is not None:
+        date_from, date_to = scope.iso_from, scope.iso_to
     ad_facts, ads_source = _load_ads_facts(
         store,
         workspace_id=workspace_id,
@@ -377,6 +439,7 @@ def get_cockpit(
         date_from=date_from,
         date_to=date_to,
         ads_source=ads_source,
+        sales_coverage=store.get_order_lines_date_range(workspace_id, profile_id),
         profit_report=profit_report,
     ))
 
@@ -428,6 +491,7 @@ def get_financial_overview(
         date_from=date_from,
         date_to=date_to,
         ads_source=ads_source,
+        sales_coverage=store.get_order_lines_date_range(workspace_id, profile_id),
         profit_report=profit_report,
     )
     dre = build_order_dre(
@@ -444,6 +508,13 @@ def get_financial_overview(
     ))
 
 
+def _whole_months(date_from: date | None, date_to: date | None) -> bool:
+    """O período começa no dia 1º e termina no último dia de um mês."""
+    if date_from is None or date_to is None or date_from.day != 1:
+        return False
+    return (date_to + timedelta(days=1)).day == 1
+
+
 @router.get("/admin-overview")
 def get_admin_overview(
     request: Request,
@@ -458,6 +529,9 @@ def get_admin_overview(
     store = getattr(request.app.state, "local_store", None)
     if store is None:
         raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    scope = current_period()
+    if date_from is None and date_to is None and scope is not None:
+        date_from, date_to = scope.date_from, scope.date_to
     date_from_text = date_from.isoformat() if date_from else None
     date_to_text = date_to.isoformat() if date_to else None
     ad_facts, ads_source = _load_ads_facts(
@@ -492,7 +566,18 @@ def get_admin_overview(
         date_from=date_from_text,
         date_to=date_to_text,
         ads_source=ads_source,
+        sales_coverage=store.get_order_lines_date_range(workspace_id, profile_id),
     )
+    if (cockpit.get("kpis") or {}).get("spend") is None and _whole_months(date_from, date_to):
+        # Relatório de Ads mensal não entra em baldes semanais: o total do período vem da visão mensal,
+        # o mesmo número do Resumo e do Funil por mês. As semanas continuam sem o gasto mensal.
+        monthly = build_cockpit(
+            ad_facts, order_facts, manual, workspace_id=workspace_id, profile_id=profile_id,
+            granularity="month", date_from=date_from_text, date_to=date_to_text, ads_source=ads_source,
+            sales_coverage=store.get_order_lines_date_range(workspace_id, profile_id),
+        )
+        if (monthly.get("kpis") or {}).get("spend") is not None:
+            cockpit = {**cockpit, "kpis": monthly["kpis"], "revenue_split": monthly["revenue_split"]}
     period_from_text = (order_dre.get("period") or {}).get("from") or (
         cockpit.get("period") or {}
     ).get("from")
@@ -651,6 +736,7 @@ def get_indicator_review(
         profile_id=profile_id,
         granularity="week",
         ads_source=ads_source,
+        sales_coverage=store.get_order_lines_date_range(workspace_id, profile_id),
         profit_report=period_report,
     )
     targets = store.list_records("targets", "workspace_id = ?", (workspace_id,))

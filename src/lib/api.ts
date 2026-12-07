@@ -1,3 +1,5 @@
+import { withPeriod } from './period'
+
 export class ApiError extends Error {
   readonly status: number
   readonly path: string
@@ -43,7 +45,7 @@ export function isMaskSensitiveCosts(): boolean {
 }
 
 export async function api<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
+  const response = await fetch(withPeriod(path), {
     ...options,
     headers: {
       'Content-Type': 'application/json',

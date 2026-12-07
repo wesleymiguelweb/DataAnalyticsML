@@ -32,6 +32,9 @@ from backend.app.api.v1.company import router as company_router
 from backend.app.api.v1.datasets import router as datasets_router
 from backend.app.api.v1.events import router as events_router
 from backend.app.api.v1.intelligence import router as intelligence_router
+from backend.app.api.v1.ml_reports import router as ml_reports_router
+from backend.app.api.v1.query import router as query_router
+from backend.app.api.v1.management import router as management_router
 from backend.app.api.v1.planning import router as planning_router
 from backend.app.api.v1.skus import router as skus_router
 from backend.app.budget.persistence import PersistentBudgetService
@@ -45,6 +48,14 @@ from backend.app.core.auth import (
     require_role,
 )
 from backend.app.core.local_db import LocalStore
+from backend.app.core.request_scope import (
+    PeriodError,
+    begin_flags,
+    end_flags,
+    parse_period,
+    reset_period,
+    set_period,
+)
 from backend.app.core.masking import mask_payload
 from backend.app.core.security import masking_enabled
 from backend.app.domain.analysis import (
@@ -84,6 +95,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Periodo-Aplicado", "X-Leitura-Cortada"],
 )
 
 local_store = LocalStore()
@@ -92,6 +104,7 @@ app.state.local_store = local_store
 app.state.company_profile = local_store.load_company_profile() or CompanyProfile()
 
 repo = AnalysisRepository(local_store)
+repo.published_store_provider = lambda: getattr(app.state, "local_store", local_store)
 app.state.analysis_repo = repo
 app.state.budget_service = PersistentBudgetService(local_store)
 app.state.ads_metrics_service = AdsMetricsService(store=local_store)
@@ -107,6 +120,32 @@ app.include_router(datasets_router)
 app.include_router(events_router)
 app.include_router(intelligence_router)
 app.include_router(ads_spreadsheet_router)
+app.include_router(ml_reports_router)
+app.include_router(query_router)
+app.include_router(management_router)
+
+
+@app.middleware("http")
+async def apply_analysis_period(request: Request, call_next):
+    """Período global da interface (``period_from``/``period_to``) aplicado às leituras desta requisição."""
+    if not request.url.path.startswith("/api/v1"):
+        return await call_next(request)
+    try:
+        period = parse_period(request.query_params.get("period_from"), request.query_params.get("period_to"))
+    except PeriodError as error:
+        return JSONResponse(status_code=422, content={"detail": str(error)})
+    period_token = set_period(period)
+    flags_token = begin_flags()
+    try:
+        response = await call_next(request)
+    finally:
+        flags = end_flags(flags_token)
+        reset_period(period_token)
+    if period is not None:
+        response.headers["X-Periodo-Aplicado"] = f"{period.iso_from or ''}..{period.iso_to or ''}"
+    if flags.get("truncated"):
+        response.headers["X-Leitura-Cortada"] = "1"
+    return response
 
 
 @app.middleware("http")

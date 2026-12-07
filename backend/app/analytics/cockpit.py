@@ -225,6 +225,8 @@ def _series_row(
     account = manual.get(key)
     account_origin = "manual_approved" if account is not None else None
     published_revenue = bucket["sales_revenue"] if bucket["has_sales_revenue"] else None
+    if account is None and bucket.get("published_as_account") and published_revenue is not None:
+        account, account_origin = published_revenue, "published_sales"
 
     organic = account - revenue if account is not None and revenue is not None else None
     ctr = _ratio(Decimal(bucket["clicks"]), Decimal(bucket["impressions"])) if bucket["impressions"] else None
@@ -376,6 +378,7 @@ def build_cockpit(
     date_to: str | None = None,
     ads_source: str = "ads_daily",
     profit_report: dict[str, Any] | None = None,
+    sales_coverage: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     if granularity not in ("week", "month"):
         granularity = "week"
@@ -443,6 +446,19 @@ def build_cockpit(
     if date_to:
         ordered_keys = [key for key in ordered_keys if _bucket_range(key, granularity)[0] <= date_to]
 
+    # Receita da conta: a declaração manual aprovada vence; sem ela, as vendas publicadas valem como
+    # receita total quando a base de vendas cobre o período inteiro (o relatório de vendas do ML traz
+    # todas as vendas da conta). Período coberto em parte continua sem TACOS e sem orgânico.
+    covered_from = (sales_coverage or {}).get("from")
+    covered_to = (sales_coverage or {}).get("to")
+    for key in ordered_keys:
+        if key in manual or not covered_from or not covered_to:
+            continue
+        start, end = _bucket_range(key, granularity)
+        # Balde cortado pelo período escolhido tem só parte das vendas: fica de fora.
+        inside_period = (not date_from or start >= date_from) and (not date_to or end <= date_to)
+        if inside_period and start >= covered_from and end <= covered_to and buckets[key]["has_sales_revenue"]:
+            buckets[key]["published_as_account"] = True
     series = [_series_row(key, buckets[key], granularity, manual) for key in ordered_keys]
     for index, row in enumerate(series):
         previous = series[index - 1] if index else None
@@ -462,8 +478,10 @@ def build_cockpit(
 
     total_spend = _sum_field("spend")
     total_revenue = _sum_field("attributed_revenue")
-    total_account = _sum_field("account_revenue")
-    total_organic = _sum_field("organic_revenue")
+    # Receita da conta só soma quando todos os baldes a têm: soma de parte dos baldes não é o período.
+    complete_account = bool(series) and all(row["account_revenue"] is not None for row in series)
+    total_account = _sum_field("account_revenue") if complete_account else None
+    total_organic = _sum_field("organic_revenue") if complete_account else None
     total_impressions = sum(row["impressions"] for row in series)
     total_clicks = sum(row["clicks"] for row in series)
     total_orders = sum(row["attributed_orders"] or 0 for row in series)
@@ -507,6 +525,7 @@ def build_cockpit(
         date_to=date_to,
         ads_source=ads_source,
     )
+    _trim_campaign_tree(tree)
 
     highlights: list[dict[str, Any]] = list(funnel["decision_highlights"])
     if total_account is None:
@@ -515,12 +534,12 @@ def build_cockpit(
                 "severity": "attention",
                 "title": "Falta a receita total da conta",
                 "observation": (
-                    "TACOS e participação orgânica ficam indisponíveis; a receita das vendas publicadas "
-                    "não é declarada como faturamento total do perfil."
+                    "TACOS e participação orgânica ficam indisponíveis: a base de vendas não cobre "
+                    "inteiro cada mês ou semana do período (ou a semana foi cortada pelo período escolhido)."
                 ),
                 "decision_support": (
-                    "Informe a receita total por semana/mês em Planejamento (campo total_profile_sales, "
-                    "com aprovação) para liberar TACOS e orgânica."
+                    "Veja por mês com o mês inteiro escolhido no topo, ou importe a planilha de vendas que cubra "
+                    "o período inteiro. A receita também pode ser informada em Custos e despesas (total_profile_sales)."
                 ),
             }
         )
@@ -778,6 +797,7 @@ def build_cockpit(
         "sales_source": "published_order_items",
         "account_revenue_source": (
             "manual_approved" if any(row["account_revenue_origin"] == "manual_approved" for row in series)
+            else "published_sales" if any(row["account_revenue_origin"] == "published_sales" for row in series)
             else None
         ),
         "kpis": kpis,
@@ -804,3 +824,28 @@ def build_cockpit(
             "Nenhuma recomendação altera campanhas ou orçamentos externos.",
         ],
     }
+
+
+TREE_ADS_PER_GROUP = 30
+
+
+def _trim_campaign_tree(tree: dict[str, Any]) -> None:
+    """Mantém na tela os anúncios de maior gasto de cada grupo; os totais continuam com todos.
+
+    Com milhares de anúncios a resposta passava de 1,5 MB e a tela filtrava tudo no navegador. A lista
+    completa, com filtro e paginação no servidor, fica em Consultas (base Ads, agrupar por anúncio).
+    """
+    hidden_total = 0
+    for campaign in tree.get("campaigns") or []:
+        for group in campaign.get("ad_groups") or []:
+            ads = list(group.get("ads") or [])
+            ads.sort(key=lambda ad: Decimal(str(ad.get("spend") or "0")), reverse=True)
+            group["ads_total"] = len(ads)
+            group["ads_hidden"] = max(0, len(ads) - TREE_ADS_PER_GROUP)
+            hidden_total += group["ads_hidden"]
+            group["ads"] = ads[:TREE_ADS_PER_GROUP]
+    if hidden_total:
+        tree.setdefault("warnings", []).append(
+            f"Mostrando até {TREE_ADS_PER_GROUP} anúncios de maior gasto por campanha ({hidden_total} ocultos). "
+            "Totais das campanhas incluem todos. Lista completa em Consultas → Ads, agrupar por anúncio."
+        )

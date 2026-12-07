@@ -1,0 +1,337 @@
+"""Importação direta dos relatórios do Mercado Livre, sem mapear colunas à mão.
+
+Dois relatórios são reconhecidos pelo cabeçalho, não pelo nome do arquivo:
+
+- ``ml_sales``: Vendas BR (Seller Center → Vendas → Exportar). Vira fatos ``order_items`` com a
+  versão mais recente de cada item valendo quando exportações se sobrepõem.
+- ``ml_ads``: relatório de Product Ads por anúncio (Mercado Ads → Exportar). Vira fatos de período
+  em ``ads_metrics_daily``; um período que se sobrepõe a outro já publicado (sem ser idêntico) é
+  recusado, porque somar os dois contaria o gasto duas vezes.
+
+O fluxo é sempre prévia → confirmação. A prévia não grava nada e mostra o que foi reconhecido,
+o período tirado dos dados, os totais, o que vai para quarentena e o que muda na base.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import uuid
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+
+from backend.app.core.local_db import LocalStore
+from backend.app.imports import ml_campaign_report, ml_sales_report
+from backend.app.imports.ml_ads_report import (
+    MlAdsReport,
+    MlAdsReportError,
+    import_ml_ads_report,
+    parse_ml_ads_workbook,
+)
+
+KINDS = ("ml_sales", "ml_ads", "ml_campaigns")
+ADS_PERIOD_NOTE = (
+    "Gasto e receita atribuída vêm por anúncio e campanha, para o período inteiro do relatório. "
+    "Telas com recorte menor que esse período não usam este relatório (o gasto não é repartido por dia)."
+)
+MAX_BYTES = ml_sales_report.MAX_BYTES
+
+
+class MlReportError(ValueError):
+    """Arquivo não reconhecido ou publicação recusada."""
+
+
+def _ratio(numerator: Decimal, denominator: Decimal) -> str | None:
+    return None if denominator == 0 else str((numerator / denominator).quantize(Decimal("0.0001")))
+
+
+def _parse_ads(content: bytes, file_name: str) -> MlAdsReport | None:
+    try:
+        return parse_ml_ads_workbook(content, file_name=file_name)
+    except (MlAdsReportError, ValueError, KeyError):
+        return None
+
+
+def detect(content: bytes, file_name: str) -> str | None:
+    if ml_sales_report.detect(content, file_name):
+        return "ml_sales"
+    if file_name.lower().endswith((".xlsx", ".xlsm")) and _parse_ads(content, file_name) is not None:
+        return "ml_ads"
+    if ml_campaign_report.detect(content, file_name):
+        return "ml_campaigns"
+    return None
+
+
+def _ads_summary(report: MlAdsReport) -> dict[str, Any]:
+    active = [row for row in report.rows if row.has_activity]
+    spend = sum((row.spend for row in active), Decimal(0))
+    revenue = sum((row.attributed_revenue for row in active), Decimal(0))
+    return {
+        "detected": "ml_ads",
+        "label": "Product Ads por anúncio (Mercado Ads)",
+        "file_name": report.file_name,
+        "file_hash": report.file_sha256,
+        "sheet": report.sheet_name,
+        "currency_code": "BRL",
+        "period": {"from": report.period_start.isoformat(), "to": report.period_end.isoformat()},
+        "rows_read": report.total_rows,
+        "rows_valid": len(active),
+        "rows_without_activity": report.total_rows - len(active),
+        "rows_quarantined": 0,
+        "campaigns": len({row.campaign for row in active}),
+        "ads": len({row.ad_id for row in active}),
+        "impressions": sum(row.impressions for row in active),
+        "clicks": sum(row.clicks for row in active),
+        "orders": sum(row.total_orders for row in active),
+        "spend": str(spend),
+        "attributed_revenue": str(revenue),
+        "acos_percent": _ratio(spend * 100, revenue),
+        "roas": _ratio(revenue, spend),
+        "warnings": [*report.notes, ADS_PERIOD_NOTE],
+    }
+
+
+def _ads_overlap(store: LocalStore, workspace_id: str, profile_id: str, start: str, end: str) -> dict[str, Any]:
+    """Classifica os relatórios de Ads já publicados em relação ao novo período.
+
+    - ``identical``: mesmo período (republicar não duplica);
+    - ``superseded``: mesmo início e fim anterior, dentro do mesmo mês — é o acompanhamento do mês em
+      andamento (01–07/12 e depois 01–14/12). O mais curto é revertido e o novo entra no lugar;
+    - ``overlapping``: qualquer outra sobreposição, recusada para não contar gasto em dobro.
+    """
+    periods = store.list_ads_report_periods(workspace_id, profile_id)
+    same = [p for p in periods if p["period_start"] == start and p["period_end"] == end]
+    superseded = [
+        p for p in periods
+        if p["period_start"] == start and p["period_end"] < end and p["period_start"][:7] == end[:7]
+        and str(p.get("batch_id") or "").startswith("batch-")
+    ]
+    overlapping = [
+        p for p in periods
+        if not (p["period_end"] < start or p["period_start"] > end) and p not in same and p not in superseded
+    ]
+    return {"identical": same, "superseded": superseded, "overlapping": overlapping}
+
+
+def preview(content: bytes, file_name: str, store: LocalStore, workspace_id: str, profile_id: str) -> dict[str, Any]:
+    kind = detect(content, file_name)
+    if kind is None:
+        return {
+            "detected": None,
+            "message": (
+                "Este arquivo não é o relatório de Vendas nem o de Product Ads por anúncio do Mercado Livre. "
+                "Use a importação com mapeamento de colunas."
+            ),
+        }
+    if kind == "ml_campaigns":
+        campaigns = ml_campaign_report.parse(content, file_name)
+        result = ml_campaign_report.summary(campaigns)
+        result["changes"] = {"rule": "Semanas já publicadas da mesma campanha e espaço são substituídas por esta versão."}
+        return result
+    if kind == "ml_sales":
+        report = ml_sales_report.parse(content, file_name)
+        result = ml_sales_report.summary(report)
+        period = report.period
+        if period:
+            existing = store.existing_order_item_keys(workspace_id, profile_id, period[0].isoformat(), period[1].isoformat())
+            keys = {f"{r['order_id']}|{r['order_item_id']}" for r in report.records}
+            result["changes"] = {
+                "new_items": len(keys - existing),
+                "updated_items": len(keys & existing),
+                "rule": "Itens já publicados são substituídos pela versão deste arquivo (status e valores mais recentes).",
+            }
+        return result
+    ads = _parse_ads(content, file_name)
+    assert ads is not None
+    result = _ads_summary(ads)
+    overlap = _ads_overlap(store, workspace_id, profile_id, ads.period_start.isoformat(), ads.period_end.isoformat())
+    result["changes"] = {
+        "already_published_same_period": bool(overlap["identical"]),
+        "replaces_periods": [{"from": p["period_start"], "to": p["period_end"]} for p in overlap["superseded"]],
+        "conflicting_periods": [
+            {"from": p["period_start"], "to": p["period_end"], "source": p["data_source_id"]}
+            for p in overlap["overlapping"]
+        ],
+        "rule": "Períodos de Ads não podem se sobrepor: o mesmo gasto seria contado duas vezes.",
+    }
+    if overlap["overlapping"]:
+        result["blocking"] = (
+            "Já existe relatório de Ads com período que se sobrepõe a este sem ser igual. "
+            "Reverta o lote anterior ou exporte períodos que não se sobreponham (por exemplo, mês a mês)."
+        )
+    return result
+
+
+def _batch_id(store: LocalStore, workspace_id: str, profile_id: str, kind: str, file_hash: str, version: str) -> tuple[str, bool]:
+    base = "batch-" + hashlib.sha256(f"{workspace_id}|{profile_id}|{kind}|{version}|{file_hash}".encode()).hexdigest()[:16]
+    existing = store.get_import_batch(base, workspace_id)
+    if existing and existing["status"] == "active":
+        return base, True
+    if existing:
+        # O mesmo arquivo foi publicado e revertido: nova versão do lote, sem reaproveitar os fatos antigos.
+        return f"{base}-{uuid.uuid4().hex[:6]}", False
+    return base, False
+
+
+def commit(
+    store: LocalStore, content: bytes, file_name: str, *, workspace_id: str, profile_id: str, principal_id: str,
+) -> dict[str, Any]:
+    kind = detect(content, file_name)
+    if kind is None:
+        raise MlReportError("Arquivo não reconhecido como relatório de Vendas ou de Product Ads do Mercado Livre.")
+    committed_at = datetime.now(UTC).isoformat()
+    if kind == "ml_sales":
+        return _commit_sales(store, content, file_name, workspace_id, profile_id, principal_id, committed_at)
+    if kind == "ml_campaigns":
+        return _commit_campaigns(store, content, file_name, workspace_id, profile_id, principal_id, committed_at)
+    return _commit_ads(store, content, file_name, workspace_id, profile_id, principal_id, committed_at)
+
+
+def _audit(principal_id: str, batch_id: str, kind: str, rows: int) -> dict[str, Any]:
+    return {
+        "audit_id": str(uuid.uuid4()), "principal": principal_id, "action": "import.commit",
+        "entity_type": "import_batch", "entity_id": batch_id,
+        "after": {"dataset_type": kind, "rows_valid": rows}, "reason": "relatorio_mercado_livre",
+    }
+
+
+def _commit_sales(
+    store: LocalStore, content: bytes, file_name: str, workspace_id: str, profile_id: str,
+    principal_id: str, committed_at: str,
+) -> dict[str, Any]:
+    report = ml_sales_report.parse(content, file_name)
+    if not report.records:
+        raise MlReportError("Nenhuma venda legível no arquivo; nada foi publicado.")
+    batch_id, idempotent = _batch_id(store, workspace_id, profile_id, "ml_sales", report.file_hash, ml_sales_report.SOURCE_VERSION)
+    summary = ml_sales_report.summary(report)
+    if idempotent:
+        current = store.get_import_batch(batch_id, workspace_id) or {}
+        return {"batch_id": batch_id, "kind": "ml_sales", "status": "active", "idempotent": True,
+                "rows_valid": current.get("rows_valid"), "rows_quarantined": current.get("rows_quarantined"),
+                "period": summary["period"]}
+    data_source_id = f"src-ml-vendas-{profile_id}"
+    manifest = {
+        "kind": "ml_sales", "source_version": ml_sales_report.SOURCE_VERSION, "file_name": file_name,
+        "file_hash": report.file_hash, "sheet_or_table": report.sheet, "header_row": report.header_row,
+        "mapping": summary["mapping"], "mapping_version": ml_sales_report.SOURCE_VERSION,
+        "currency_code": report.currency, "period": summary["period"], "workspace_id": workspace_id,
+        "profile_id": profile_id, "data_source_id": data_source_id, "write_mode": "upsert_por_item",
+        "reconciliation": summary["reconciliation"], "warnings": summary["warnings"], "committed_at": committed_at,
+    }
+    facts = [
+        {"fact_id": str(uuid.uuid4()), "grain": "order_item", "entity_id": record["order_id"],
+         "fact_date": record["order_date"], "source_row": record["source_row"],
+         "payload": {**record, "import_batch_id": batch_id, "data_source_id": data_source_id}}
+        for record in report.records
+    ]
+    quarantine = [
+        {"quarantine_id": str(uuid.uuid4()), "source_row": q["source_row"], "reason_code": q["reason_code"],
+         "payload": {"message": q["message"]}}
+        for q in report.quarantine
+    ]
+    store.publish_import_batch(
+        batch_id=batch_id, workspace_id=workspace_id, profile_id=profile_id, data_source_id=data_source_id,
+        dataset_type="order_items", file_hash=report.file_hash, rows_total=report.rows_read,
+        rows_valid=len(facts), rows_quarantined=len(quarantine), committed_at=committed_at, manifest=manifest,
+        facts=facts, quarantine=quarantine, audit=_audit(principal_id, batch_id, "ml_sales", len(facts)),
+    )
+    return {"batch_id": batch_id, "kind": "ml_sales", "status": "active", "idempotent": False,
+            "rows_valid": len(facts), "rows_quarantined": len(quarantine), "period": summary["period"],
+            "warnings": summary["warnings"]}
+
+
+def _commit_ads(
+    store: LocalStore, content: bytes, file_name: str, workspace_id: str, profile_id: str,
+    principal_id: str, committed_at: str,
+) -> dict[str, Any]:
+    report = _parse_ads(content, file_name)
+    if report is None:
+        raise MlReportError("Relatório de Ads ilegível.")
+    start, end = report.period_start.isoformat(), report.period_end.isoformat()
+    batch_id, idempotent = _batch_id(store, workspace_id, profile_id, "ml_ads", report.file_sha256, "ml_ads_por_anuncio/v1")
+    if idempotent:
+        current = store.get_import_batch(batch_id, workspace_id) or {}
+        return {"batch_id": batch_id, "kind": "ml_ads", "status": "active", "idempotent": True,
+                "rows_valid": current.get("rows_valid"), "period": {"from": start, "to": end}}
+    overlap = _ads_overlap(store, workspace_id, profile_id, start, end)
+    if overlap["overlapping"] or overlap["identical"]:
+        periods = ", ".join(f"{p['period_start']}–{p['period_end']}" for p in overlap["overlapping"] + overlap["identical"])
+        raise MlReportError(
+            f"Já há Ads publicados em {periods}. Publicar {start}–{end} contaria gasto em dobro. "
+            "Reverta o lote anterior em Importar → Lotes publicados ou exporte um período que não se sobreponha."
+        )
+    data_source_id = f"src-{batch_id.removeprefix('batch-')}"
+    summary = _ads_summary(report)
+    manifest = {
+        "kind": "ml_ads", "source_version": "ml_ads_por_anuncio/v1", "file_name": file_name,
+        "file_hash": report.file_sha256, "sheet_or_table": report.sheet_name, "period": {"from": start, "to": end},
+        "workspace_id": workspace_id, "profile_id": profile_id, "data_source_id": data_source_id,
+        "write_mode": "append_periodo_unico", "warnings": summary["warnings"], "committed_at": committed_at,
+        "totals": {k: summary[k] for k in ("spend", "attributed_revenue", "impressions", "clicks", "orders")},
+    }
+    # O lote é registrado antes dos fatos para a leitura de Ads já respeitar o status dele.
+    store.publish_import_batch(
+        batch_id=batch_id, workspace_id=workspace_id, profile_id=profile_id, data_source_id=data_source_id,
+        dataset_type="ml_ads_period", file_hash=report.file_sha256, rows_total=report.total_rows,
+        rows_valid=summary["rows_valid"], rows_quarantined=0, committed_at=committed_at, manifest=manifest,
+        facts=[], quarantine=[], audit=_audit(principal_id, batch_id, "ml_ads", summary["rows_valid"]),
+    )
+    result = import_ml_ads_report(
+        store, report, workspace_id=workspace_id, profile_id=profile_id, data_source_id=data_source_id,
+        import_batch_id=batch_id,
+    )
+    # Só depois de o novo estar gravado: o relatório mais curto do mesmo mês sai de cena (fica guardado).
+    replaced = []
+    for previous in overlap["superseded"]:
+        store.rollback_import_batch(
+            str(previous["batch_id"]), workspace_id,
+            f"Substituído pelo relatório de Ads {start}–{end}, que amplia o mesmo mês.",
+        )
+        replaced.append({"from": previous["period_start"], "to": previous["period_end"]})
+    return {"batch_id": batch_id, "kind": "ml_ads", "status": "active", "idempotent": False,
+            "rows_valid": result.inserted, "rows_quarantined": 0, "duplicates": result.duplicates,
+            "period": {"from": start, "to": end}, "replaced": replaced, "warnings": list(result.warnings)}
+
+
+def _commit_campaigns(
+    store: LocalStore, content: bytes, file_name: str, workspace_id: str, profile_id: str,
+    principal_id: str, committed_at: str,
+) -> dict[str, Any]:
+    report = ml_campaign_report.parse(content, file_name)
+    if not report.rows:
+        raise MlReportError("Nenhuma linha de campanha legível no arquivo; nada foi publicado.")
+    batch_id, idempotent = _batch_id(store, workspace_id, profile_id, "ml_campaigns", report.file_hash,
+                                     ml_campaign_report.SOURCE_VERSION)
+    summary = ml_campaign_report.summary(report)
+    if idempotent:
+        current = store.get_import_batch(batch_id, workspace_id) or {}
+        return {"batch_id": batch_id, "kind": "ml_campaigns", "status": "active", "idempotent": True,
+                "rows_valid": current.get("rows_valid"), "period": summary["period"]}
+    data_source_id = f"src-ml-campanhas-{profile_id}"
+    manifest = {
+        "kind": "ml_campaigns", "source_version": ml_campaign_report.SOURCE_VERSION, "file_name": file_name,
+        "file_hash": report.file_hash, "sheet_or_table": report.sheet, "period": summary["period"],
+        "workspace_id": workspace_id, "profile_id": profile_id, "data_source_id": data_source_id,
+        "write_mode": "upsert_por_campanha_semana_espaco", "warnings": summary["warnings"], "committed_at": committed_at,
+        "campaign_settings": summary["campaign_settings"],
+    }
+    facts = [
+        {"fact_id": str(uuid.uuid4()), "grain": "campaign_week_placement", "entity_id": row["campaign_name"],
+         "fact_date": row["week_to"], "source_row": row["source_row"],
+         "payload": {**row, "import_batch_id": batch_id, "data_source_id": data_source_id}}
+        for row in report.rows
+    ]
+    quarantine = [
+        {"quarantine_id": str(uuid.uuid4()), "source_row": q["source_row"], "reason_code": q["reason_code"],
+         "payload": {"message": q["message"]}}
+        for q in report.quarantine
+    ]
+    store.publish_import_batch(
+        batch_id=batch_id, workspace_id=workspace_id, profile_id=profile_id, data_source_id=data_source_id,
+        dataset_type="ml_campaign_placement", file_hash=report.file_hash, rows_total=summary["rows_read"],
+        rows_valid=len(facts), rows_quarantined=len(quarantine), committed_at=committed_at, manifest=manifest,
+        facts=facts, quarantine=quarantine, audit=_audit(principal_id, batch_id, "ml_campaigns", len(facts)),
+    )
+    return {"batch_id": batch_id, "kind": "ml_campaigns", "status": "active", "idempotent": False,
+            "rows_valid": len(facts), "rows_quarantined": len(quarantine), "period": summary["period"],
+            "warnings": summary["warnings"]}

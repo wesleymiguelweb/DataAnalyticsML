@@ -1,13 +1,14 @@
-import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { fieldList } from '../../lib/labels'
 import { api } from '../../lib/api'
-import { formatMoney, formatPercent, type DecimalString } from '../../lib/format'
+import { compareDecimals, formatDate, formatMoney, formatPercent, type DecimalString } from '../../lib/format'
 import {
   MetricCard,
   SectionHeading,
   EmptyState,
   StatusPill,
   Callout,
+  DataStateBadge,
 } from '../../design-system/primitives'
 import { orderDreSchema, accountHealthSchema, type OrderDre, type OrderDreGroup } from './schema'
 import './OrderDreView.css'
@@ -17,21 +18,11 @@ type Props = { onNavigate: (view: string) => void }
 // no default date range
 
 export function OrderDreView({ onNavigate }: Props) {
-  const [dateFrom, setDateFrom] = useState('')
-  const [dateTo, setDateTo] = useState('')
-  const [applied, setApplied] = useState({ from: '', to: '' })
-
-  const url = useMemo(() => {
-    const params = new URLSearchParams()
-    params.set('workspace_id', 'ws_principal')
-    params.set('profile_id', 'loja_oficial')
-    if (applied.from) params.set('date_from', applied.from)
-    if (applied.to) params.set('date_to', applied.to)
-    return `/api/v1/analytics/order-dre?${params.toString()}`
-  }, [applied])
+  // Período = seletor do topo (vale para todas as telas).
+  const url = '/api/v1/analytics/order-dre?workspace_id=ws_principal&profile_id=loja_oficial'
 
   const query = useQuery({
-    queryKey: ['order-dre', applied.from, applied.to],
+    queryKey: ['order-dre'],
     queryFn: async () => orderDreSchema.parse(await api<unknown>(url)),
   })
   const healthQuery = useQuery({
@@ -47,11 +38,7 @@ export function OrderDreView({ onNavigate }: Props) {
   const money = (value: DecimalString | null | undefined) =>
     formatMoney(value ?? null, data?.currency_code ?? 'BRL')
   const periodLabel = (period: { from: string | null; to: string | null }) =>
-    period.from && period.to ? `${period.from} a ${period.to}` : 'Sem datas disponíveis'
-
-  const applyRange = (from: string, to: string) => {
-    setApplied({ from, to })
-  }
+    period.from && period.to ? `${formatDate(period.from)} a ${formatDate(period.to)}` : 'Sem datas disponíveis'
 
   if (query.isLoading) {
     return <div className="dre-view"><SectionHeading title="DRE por pedidos" description="Carregando..." /></div>
@@ -84,7 +71,7 @@ export function OrderDreView({ onNavigate }: Props) {
 
   const m = data.metrics
   const waterfall = [
-    { label: 'Receita líquida', value: m.net_revenue, tone: 'neutral' },
+    { label: 'Receita reconhecida', value: m.net_revenue, tone: 'neutral' },
     { label: 'Tarifas do canal', value: m.sale_fee, tone: 'negative' },
     { label: 'Frete do vendedor', value: m.shipping_cost, tone: 'negative' },
     { label: 'Imposto do canal', value: m.tax_amount, tone: 'negative' },
@@ -92,20 +79,20 @@ export function OrderDreView({ onNavigate }: Props) {
     { label: 'Contribuição antes de Ads', value: m.contribution_before_ads, tone: 'positive' },
   ]
 
+  // Tabelas da tela mostram o topo; totais acima usam tudo. Lista completa, com filtro e CSV, em Vendas.
+  const TABLE_ROWS = 50
+  const skuRows = [...data.skus]
+    .sort((a, b) => compareDecimals(b.net_revenue ?? '0', a.net_revenue ?? '0'))
+    .slice(0, TABLE_ROWS)
+  const orderRows = data.orders.slice(0, TABLE_ROWS)
+  const ordersTotal = data.orders_total ?? data.orders.length
+
   return (
     <div className="dre-view">
       <SectionHeading
         eyebrow="Financeiro"
         title="DRE por pedidos"
         description="Visão gerencial pela data do pedido na planilha. Pedido não representa dinheiro recebido ou liquidado."
-        actions={
-          <div className="dre-period">
-            <input type="date" aria-label="Data inicial" min={data.available_period.from ?? undefined} max={dateTo || data.available_period.to || undefined} value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
-            <input type="date" aria-label="Data final" min={dateFrom || data.available_period.from || undefined} max={data.available_period.to ?? undefined} value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
-            <button className="ds-button" onClick={() => applyRange(dateFrom, dateTo)}>Aplicar</button>
-            <button className="ds-button" onClick={() => { setDateFrom(''); setDateTo(''); applyRange('', '') }}>Limpar</button>
-          </div>
-        }
       />
 
       <section className="dre-source-context" aria-label="Período e origem dos dados">
@@ -116,7 +103,7 @@ export function OrderDreView({ onNavigate }: Props) {
 
       {data.unavailable_components.length > 0 && (
         <Callout tone="warning" title="Cobertura parcial">
-          Componentes indisponíveis: {data.unavailable_components.join(', ')}. Mapeie os campos na importação ou cadastre custos para completar a DRE.
+          Ainda sem dados para: {fieldList(data.unavailable_components)}. Informe o custo do produto em Custos e dados › Custos e despesas para completar a DRE.
         </Callout>
       )}
       {data.mixed_currency && (
@@ -126,7 +113,7 @@ export function OrderDreView({ onNavigate }: Props) {
       )}
 
       <div className="dre-cards">
-        <MetricCard label="Receita líquida" value={money(m.net_revenue)} tone="neutral" />
+        <MetricCard label="Receita reconhecida" value={money(m.net_revenue)} hint="Vendas sem as canceladas e devolvidas" tone="neutral" />
         <MetricCard label="Contribuição pré-Ads" value={money(m.contribution_before_ads)} tone="positive" />
         <MetricCard label="Margem pré-Ads" value={formatPercent(m.contribution_margin_before_ads, { decimals: 2 })} tone="neutral" />
         <MetricCard label="COGS" value={money(m.cogs)} tone="neutral" />
@@ -139,7 +126,7 @@ export function OrderDreView({ onNavigate }: Props) {
         <section className="dre-health">
           <h3>Saúde da conta (inspirado no Metrify)</h3>
           <div className="dre-health__grid">
-            <MetricCard label="Score" value={healthQuery.data.score ?? 'Indisponível'} tone={Number(healthQuery.data.score ?? 0) >= 80 ? 'positive' : Number(healthQuery.data.score ?? 0) >= 50 ? 'warning' : 'negative'} />
+            <MetricCard label="Score" value={healthQuery.data.score ?? '—'} tone={Number(healthQuery.data.score ?? 0) >= 80 ? 'positive' : Number(healthQuery.data.score ?? 0) >= 50 ? 'warning' : 'negative'} />
             <MetricCard label="Status" value={healthQuery.data.label} tone="neutral" />
             <MetricCard label="Pedidos" value={String(healthQuery.data.total_orders)} tone="neutral" />
             <MetricCard label="Cancelamentos" value={`${healthQuery.data.cancelled_orders} (${healthQuery.data.cancellation_rate_percent ?? '0'}%)`} tone="neutral" />
@@ -175,12 +162,18 @@ export function OrderDreView({ onNavigate }: Props) {
 
       <section className="dre-tables">
         <h3>Pedidos</h3>
+        {ordersTotal > orderRows.length && (
+          <p className="dre-table-note">
+            Mostrando os {orderRows.length} pedidos mais recentes de {ordersTotal}. Os totais acima usam todos.
+            Para filtrar e exportar todos, use Vendas › Consulta livre (agrupar por Pedido).
+          </p>
+        )}
         <div className="dre-table-wrap">
           <table className="ds-table">
             <thead>
               <tr>
                 <th>Pedido</th>
-                <th>Receita líquida</th>
+                <th>Receita reconhecida</th>
                 <th>Tarifa</th>
                 <th>Frete</th>
                 <th>Imposto</th>
@@ -191,7 +184,7 @@ export function OrderDreView({ onNavigate }: Props) {
               </tr>
             </thead>
             <tbody>
-              {data.orders.map((row: OrderDreGroup) => (
+              {orderRows.map((row: OrderDreGroup) => (
                 <tr key={row.key}>
                   <td>{row.key}</td>
                   <td>{money(row.net_revenue)}</td>
@@ -201,7 +194,7 @@ export function OrderDreView({ onNavigate }: Props) {
                   <td>{money(row.cogs)}</td>
                   <td>{money(row.contribution_before_ads)}</td>
                   <td>{formatPercent(row.contribution_margin_before_ads, { decimals: 2 })}</td>
-                  <td><StatusPill tone={row.incomplete ? 'warning' : 'positive'}>{row.coverage_status}</StatusPill></td>
+                  <td><DataStateBadge state={row.coverage_status} /></td>
                 </tr>
               ))}
             </tbody>
@@ -209,12 +202,17 @@ export function OrderDreView({ onNavigate }: Props) {
         </div>
 
         <h3>SKUs</h3>
+        {data.skus.length > skuRows.length && (
+          <p className="dre-table-note">
+            Os {skuRows.length} SKUs de maior receita líquida, de {data.skus.length}. Os demais estão em Vendas › Produtos e SKUs.
+          </p>
+        )}
         <div className="dre-table-wrap">
           <table className="ds-table">
             <thead>
               <tr>
                 <th>SKU</th>
-                <th>Receita líquida</th>
+                <th>Receita reconhecida</th>
                 <th>Tarifa</th>
                 <th>Frete</th>
                 <th>Imposto</th>
@@ -225,7 +223,7 @@ export function OrderDreView({ onNavigate }: Props) {
               </tr>
             </thead>
             <tbody>
-              {data.skus.map((row: OrderDreGroup) => (
+              {skuRows.map((row: OrderDreGroup) => (
                 <tr key={row.key}>
                   <td>{row.key}</td>
                   <td>{money(row.net_revenue)}</td>
@@ -235,7 +233,7 @@ export function OrderDreView({ onNavigate }: Props) {
                   <td>{money(row.cogs)}</td>
                   <td>{money(row.contribution_before_ads)}</td>
                   <td>{formatPercent(row.contribution_margin_before_ads, { decimals: 2 })}</td>
-                  <td><StatusPill tone={row.incomplete ? 'warning' : 'positive'}>{row.coverage_status}</StatusPill></td>
+                  <td><DataStateBadge state={row.coverage_status} /></td>
                 </tr>
               ))}
             </tbody>

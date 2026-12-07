@@ -1,0 +1,74 @@
+"""Rotas da importação direta dos relatórios do Mercado Livre (prévia e publicação)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from starlette.concurrency import run_in_threadpool
+
+from backend.app.core.auth import Principal, authorize_workspace, get_principal, require_role
+from backend.app.core.local_db import LocalStore
+from backend.app.imports import ml_reports_service as service
+from backend.app.imports.ml_sales_report import MlSalesReportError
+
+router = APIRouter(prefix="/api/v1/ml-reports", tags=["ml-reports"])
+
+
+def _store(request: Request) -> LocalStore:
+    store = getattr(request.app.state, "local_store", None)
+    if not isinstance(store, LocalStore):
+        raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    return store
+
+
+async def _read(file: UploadFile) -> bytes:
+    content = await file.read(service.MAX_BYTES + 1)
+    if len(content) > service.MAX_BYTES:
+        raise HTTPException(status_code=413, detail=f"O arquivo passa de {service.MAX_BYTES // (1024 * 1024)} MB.")
+    if not content:
+        raise HTTPException(status_code=422, detail="Arquivo vazio.")
+    return content
+
+
+@router.post("/preview")
+async def preview_report(
+    request: Request,
+    file: UploadFile = File(...),
+    workspace_id: str = Form("ws_principal"),
+    profile_id: str = Form("loja_oficial"),
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Reconhece o relatório e mostra o que seria publicado. Não grava nada."""
+    authorize_workspace(request, workspace_id, principal)
+    content = await _read(file)
+    try:
+        # Leitura do XLSX é CPU: roda fora do loop para não travar as outras requisições.
+        return await run_in_threadpool(
+            service.preview, content, file.filename or "arquivo.xlsx", _store(request), workspace_id, profile_id,
+        )
+    except (MlSalesReportError, service.MlReportError) as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@router.post("/commit", status_code=201)
+async def commit_report(
+    request: Request,
+    file: UploadFile = File(...),
+    workspace_id: str = Form("ws_principal"),
+    profile_id: str = Form("loja_oficial"),
+    confirm: bool = Form(False),
+    principal: Principal = Depends(require_role("admin", "manager")),
+) -> dict[str, Any]:
+    """Publica o relatório depois que a pessoa conferiu a prévia (``confirm=true``)."""
+    authorize_workspace(request, workspace_id, principal)
+    if not confirm:
+        raise HTTPException(status_code=422, detail="Confira a prévia e confirme a publicação.")
+    content = await _read(file)
+    try:
+        return await run_in_threadpool(
+            service.commit, _store(request), content, file.filename or "arquivo.xlsx",
+            workspace_id=workspace_id, profile_id=profile_id, principal_id=principal.operator_id,
+        )
+    except (MlSalesReportError, service.MlReportError) as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { fieldList } from '../../lib/labels'
 import ReactECharts from 'echarts-for-react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../lib/api'
@@ -22,7 +23,7 @@ type Props = { onNavigate: (view: string) => void }
 const GRANULARITY_LABEL = { month: 'Mensal', quarter: 'Trimestral', year: 'Anual' } as const
 
 function Delta({ value, points = false }: { value: DecimalString | null | undefined; points?: boolean }) {
-  if (value == null) return <span className="tools-delta tools-delta--none">Indisponível</span>
+  if (value == null) return <span className="tools-delta tools-delta--none">—</span>
   const sign = decimalSign(value)
   return (
     <span className={`tools-delta tools-delta--${sign === 1 ? 'positive' : sign === -1 ? 'negative' : 'none'}`}>
@@ -163,12 +164,12 @@ export function PeriodDreView({ onNavigate }: Props) {
 
       {data.unavailable_components.length > 0 && (
         <Callout tone="warning" title="Resultado incompleto">
-          Indisponível: {data.unavailable_components.join(', ')}. Declare regime tributário, alíquota e custo fixo em Empresa para liberar o lucro líquido.
+          Ainda sem dados para: {fieldList(data.unavailable_components)}. Declare regime tributário, alíquota e custo fixo em Empresa e impostos para liberar o lucro líquido.
         </Callout>
       )}
 
       <section className="tools-kpis">
-        <MetricCard label="Faturamento acumulado" value={money(kpis.faturamento_acumulado)} hint="Receita líquida reconhecida no período" tone="neutral" />
+        <MetricCard label="Receita reconhecida" value={money(kpis.faturamento_acumulado)} hint="Vendas sem as canceladas e devolvidas. O faturamento bruto do Resumo inclui todas as vendas." tone="neutral" />
         <MetricCard
           label="Margem de contribuição"
           value={`${money(kpis.margem_contribuicao)} · ${pct(kpis.margem_contribuicao_percent)}`}
