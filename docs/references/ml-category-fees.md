@@ -43,6 +43,10 @@ Consequência prática para o app:
 
 - Abaixo de R$ 79, `sale_fee` da planilha **mistura** comissão % + custo fixo/operação. Por isso a taxa efetiva derivada é apresentada **por faixa de preço unitário** — uma taxa só para a categoria inteira esconderia o degrau dos R$ 79.
 - Acima de R$ 79 o custo fixo some, mas entra o **custo dos Envios** (Full/Coleta/Agências) conforme peso/dimensões/reputação. O app não inventa esse valor: ele vem como `marketplace_shipping_cost` informado ou da coluna de frete da planilha.
+- **Calculadora por modalidade** (como nas capturas salvas):
+  - **Full**: custo dos Envios informado deduzido integralmente + armazenagem (30d) + coleta do Full.
+  - **Flex**: efeito = **bônus − custo fixo**. A opção **“Frete rápido grátis (zera o bônus)”** marca o bônus como R$ 0,00; desmarcada, o bônus é informado. Sem custo fixo digitado, usa-se a premissa 2026 por faixa (≤19: 6,25; 19–48,99: 6,65; 49–78,99: 7,75; ≥79: 0), editável.
+  - **Coleta**: custo de envio informado deduzido; com **“Frete rápido grátis”** marcado, dedução integral; desmarcado, deduz-se o **subsídio/bônus do frete** informado. Sem subsídio informado, o envio fica `unavailable` — nunca zero presumido.
 
 ## 3. Custo dos Envios (Full/Coleta/Agências) e reputação
 

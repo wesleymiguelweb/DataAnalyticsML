@@ -62,6 +62,10 @@ class ProductCalculatorRequest(BaseModel):
     visit_to_sale_percent: str | None = Field(default=None, max_length=20)
     listing_type: Literal["classic", "premium"] = "classic"
     shipping_mode: Literal["full", "flex", "coleta"] = "full"
+    free_fast_shipping: bool = False
+    flex_bonus_amount: str | None = Field(default=None, max_length=20)
+    shipping_subsidy_amount: str | None = Field(default=None, max_length=20)
+    fixed_fee_amount: str | None = Field(default=None, max_length=20)
     currency_code: str = Field(default="BRL", min_length=3, max_length=3)
 
 
@@ -228,6 +232,10 @@ def calculate_product(
             visit_to_sale_percent=dec(payload.visit_to_sale_percent),
             listing_type=payload.listing_type,
             shipping_mode=payload.shipping_mode,
+            free_fast_shipping=payload.free_fast_shipping,
+            flex_bonus_amount=dec(payload.flex_bonus_amount),
+            shipping_subsidy_amount=dec(payload.shipping_subsidy_amount),
+            fixed_fee_amount=dec(payload.fixed_fee_amount),
             currency_code=payload.currency_code.upper(),
         )
     except (InvalidCalculatorInput, InvalidOperation) as error:
