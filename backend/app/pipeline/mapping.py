@@ -112,6 +112,15 @@ class ColumnMapper:
         return mapping
 
 
+_PT_BR_GROUPED = re.compile(r"[+-]?\d{1,3}(\.\d{3})+(,\d+)?")
+_EN_US_GROUPED = re.compile(r"[+-]?\d{1,3}(,\d{3})+(\.\d+)?")
+_MESES_PT = {
+    "janeiro": 1, "fevereiro": 2, "março": 3, "marco": 3, "abril": 4, "maio": 5, "junho": 6,
+    "julho": 7, "agosto": 8, "setembro": 9, "outubro": 10, "novembro": 11, "dezembro": 12,
+}
+_DATA_POR_EXTENSO = re.compile(r"(\d{1,2})\s+de\s+([a-zç]+)\s+de\s+(\d{4})", re.IGNORECASE)
+
+
 class ValueNormalizer:
     """Normaliza valores textuais para tipos Decimal, int, date estritos."""
 
@@ -132,8 +141,14 @@ class ValueNormalizer:
         text = text.replace("%", "").strip()
 
         if number_format == "pt-BR":
+            # Ponto só é milhar quando separa grupos de três dígitos ("1.234,56"). "50.28" não é um
+            # número brasileiro válido: recusar evita ler R$ 50,28 como R$ 5.028 sem aviso.
+            if "." in text and not _PT_BR_GROUPED.fullmatch(text):
+                return None
             text = text.replace(".", "").replace(",", ".")
         elif number_format == "en-US":
+            if "," in text and not _EN_US_GROUPED.fullmatch(text):
+                return None
             text = text.replace(",", "")
         elif "," in text and "." in text:
             # Auto mode is retained for existing callers; imports should select a locale explicitly.
@@ -178,4 +193,21 @@ class ValueNormalizer:
                 return datetime.strptime(text, fmt).date()
             except ValueError:
                 continue
+        # Data com hora ("03/12/2026 13:47", "2026-12-03T13:47:00") e data por extenso, como sai do
+        # relatório de vendas do Mercado Livre ("3 de dezembro de 2026 13:47 hs.").
+        head = re.split(r"[ T]", text, maxsplit=1)[0]
+        if head != text:
+            for fmt in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y", "%d/%m/%y"):
+                try:
+                    return datetime.strptime(head, fmt).date()
+                except ValueError:
+                    continue
+        match = _DATA_POR_EXTENSO.search(text)
+        if match:
+            month = _MESES_PT.get(match.group(2).lower())
+            if month:
+                try:
+                    return date(int(match.group(3)), month, int(match.group(1)))
+                except ValueError:
+                    return None
         return None

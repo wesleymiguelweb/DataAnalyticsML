@@ -73,8 +73,8 @@ export function AdvertisingView({
   openEdit,
   funnel,
   funnelLoading,
-  funnelRange,
-  setFunnelRange,
+  funnelRange: _funnelRange,
+  setFunnelRange: _setFunnelRange,
   openImports,
   onOpenCalculator,
   onRefresh,
@@ -189,35 +189,6 @@ export function AdvertisingView({
         </div>
 
         <div className="ads-hero__controls">
-          <div className="ads-date-range" aria-label="Período de publicidade">
-            <input
-              type="date"
-              value={funnelRange.from}
-              min={funnel?.available_period.from ?? undefined}
-              max={funnelRange.to || funnel?.available_period.to || undefined}
-              onChange={(e) => setFunnelRange({ ...funnelRange, from: e.target.value })}
-              aria-label="Data inicial"
-            />
-            <span>→</span>
-            <input
-              type="date"
-              value={funnelRange.to}
-              min={funnelRange.from || funnel?.available_period.from || undefined}
-              max={funnel?.available_period.to ?? undefined}
-              onChange={(e) => setFunnelRange({ ...funnelRange, to: e.target.value })}
-              aria-label="Data final"
-            />
-            {(funnelRange.from || funnelRange.to) && (
-              <button
-                type="button"
-                className="secondary-button"
-                style={{ height: 28, padding: '0 8px', fontSize: 10 }}
-                onClick={() => setFunnelRange({ from: '', to: '' })}
-              >
-                Limpar
-              </button>
-            )}
-          </div>
           <button
             type="button"
             className="icon-button"

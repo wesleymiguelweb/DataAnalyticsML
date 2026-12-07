@@ -1,0 +1,330 @@
+import { Fragment, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ChevronDown, ChevronRight, Save } from 'lucide-react'
+import { Callout, Skeleton, StatusPill, type Tone } from '../../design-system/primitives'
+import { api } from '../../lib/api'
+import { formatDecimal, formatMoney, formatPercent } from '../../lib/format'
+import { parseMoneyInput } from './budgetStatus'
+
+type Metrics = {
+  spend: string | null
+  attributed_revenue: string | null
+  clicks: string | null
+  impressions: string | null
+  orders: string | null
+  cpc: string | null
+  revenue_per_click: string | null
+  ctr: string | null
+  cvr: string | null
+  acos: string | null
+  roas: string | null
+  cpc_max: string | null
+}
+type Flagged = Metrics & { listing_id: string; title: string | null; flag: string; text: string }
+type Recommendation = { action: string; text: string; suggested_roas_target?: string; final_roas_target?: string; suggested_daily_budget?: string }
+type Campaign = Metrics & {
+  campaign: string
+  status: string | null
+  daily_budget: string | null
+  roas_target: string | null
+  acos_max: string | null
+  acos_max_source: 'campanha' | 'conta' | null
+  budget_use_pct: string | null
+  spend_per_day: string | null
+  objective_yield_pct: string | null
+  recommendation: Recommendation
+  flagged_listings: Flagged[]
+  flagged_count: number
+  wasted_spend: string | null
+  weekly: Array<{ week_from: string; cpc: string | null; spend: string | null; clicks: string | null; roas: string | null; days_covered?: number; partial?: boolean }>
+}
+type CpcData = {
+  month: string
+  simulated_acos_max?: string | null
+  ads_coverage_days: number
+  account: Metrics & { acos_max: string | null; objective_yield_pct: string | null; wasted_spend: string | null; no_sale_spend_all: string | null }
+  campaigns: Campaign[]
+  levers: string
+  rules: Record<string, string>
+  warnings: string[]
+}
+
+const ACCOUNT_KEY = '__conta__'
+const ACTION: Record<string, { label: string; tone: Tone }> = {
+  subir_roas_objetivo: { label: 'Subir ROAS objetivo', tone: 'negative' },
+  baixar_roas_objetivo: { label: 'Baixar ROAS objetivo', tone: 'positive' },
+  aumentar_orcamento: { label: 'Aumentar orçamento', tone: 'positive' },
+  manter: { label: 'Manter', tone: 'neutral' },
+  pouco_dado: { label: 'Pouco dado', tone: 'neutral' },
+  pausada: { label: 'Pausada', tone: 'neutral' },
+  definir_acos: { label: 'Defina o ACOS máximo', tone: 'warning' },
+}
+const FLAG: Record<string, string> = {
+  cliques_sem_venda: 'Cliques sem venda',
+  acos_acima: 'ACOS acima do máximo',
+  cpc_alto: 'CPC alto',
+}
+
+function monthLabel(month: string): string {
+  const names = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
+  return `${names[Number(month.slice(5, 7)) - 1]} de ${month.slice(0, 4)}`
+}
+
+const num = (value: string | null | undefined, places = 0) => formatDecimal(value ?? null, places) ?? '—'
+const toInput = (value: string | null) => (value == null ? '' : value.replace('.', ','))
+const week = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
+
+function cpcTone(cpc: string | null, max: string | null): string {
+  if (!cpc || !max) return ''
+  return Number(cpc) > Number(max) ? 'mv-neg' : 'mv-pos'
+}
+
+/**
+ * Controle de CPC e ROAS objetivo. O vendedor não define lance no Product Ads: o Mercado Livre
+ * ajusta o CPC para buscar o ROAS objetivo da campanha. A tela mostra o CPC que cabe na margem
+ * (CPC máximo = receita por clique × ACOS máximo) e o ajuste de ROAS objetivo ou orçamento que
+ * leva cada campanha até lá. Nada é alterado no Mercado Livre.
+ */
+export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => void }) {
+  const queryClient = useQueryClient()
+  const [month, setMonth] = useState<string | null>(null)
+  const [open, setOpen] = useState<string | null>(null)
+  const [targets, setTargets] = useState<Record<string, string>>({})
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState('')
+  const [simulated, setSimulated] = useState<string | null>(null)
+
+  const query = useQuery({
+    queryKey: ['cpc-control', month, simulated],
+    queryFn: () => {
+      const params = new URLSearchParams()
+      if (month) params.set('month', month)
+      if (simulated) params.set('acos_max', simulated)
+      const qs = params.toString()
+      return api<CpcData>(`/api/v1/management/cpc${qs ? `?${qs}` : ''}`)
+    },
+  })
+  const data = query.data
+  const activeMonth = month ?? data?.month ?? ''
+
+  const save = useMutation({
+    mutationFn: (items: Array<{ scope: string; scope_key: string; acos_max_pct: string | null }>) =>
+      api<{ saved: number }>('/api/v1/management/ads-targets', { method: 'PUT', body: JSON.stringify({ items }) }),
+    onSuccess: async () => {
+      setTargets({})
+      setSimulated(null)
+      setSaved('ACOS máximo salvo. As versões anteriores ficam no histórico.')
+      await queryClient.invalidateQueries({ queryKey: ['cpc-control'] })
+    },
+    onError: (err: Error) => setError(err.message),
+  })
+  const submit = () => {
+    setError('')
+    setSaved('')
+    const items = []
+    for (const [key, value] of Object.entries(targets)) {
+      const parsed = parseMoneyInput(value)
+      if (parsed === 'invalid') {
+        setError('ACOS máximo inválido. Use, por exemplo, 10 ou 8,5 (em %).')
+        return
+      }
+      items.push({ scope: key === ACCOUNT_KEY ? 'conta' : 'campanha', scope_key: key, acos_max_pct: parsed })
+    }
+    if (items.length) save.mutate(items)
+  }
+
+  const simulate = () => {
+    setError('')
+    const parsed = parseMoneyInput(targets[ACCOUNT_KEY] ?? '')
+    if (parsed === 'invalid' || parsed === null) {
+      setError('Digite o ACOS máximo da conta para simular (ex.: 10 ou 8,5).')
+      return
+    }
+    setSimulated(parsed)
+  }
+
+  if (query.isLoading) return <div className="content"><Skeleton lines={8} /></div>
+  if (query.isError || !data) {
+    return <div className="content"><Callout tone="negative" title="Não foi possível ler o controle de CPC">{(query.error as Error | null)?.message ?? 'Erro.'}</Callout></div>
+  }
+
+  const a = data.account
+  const accountValue = targets[ACCOUNT_KEY] ?? toInput(a.acos_max)
+  const changed = Object.keys(targets).length
+
+  return (
+    <div className="content ab cpc">
+      <header className="ab-head">
+        <div>
+          <h2>CPC e ROAS objetivo — {monthLabel(activeMonth)}</h2>
+          <p>{data.levers} Relatório de Ads cobre {data.ads_coverage_days} dia(s) do mês.</p>
+        </div>
+        <div className="cpc-head-controls">
+          <label className="ab-account">
+            ACOS máximo da conta (%)
+            <input inputMode="decimal" placeholder="ex.: 10" value={accountValue} aria-label="ACOS máximo da conta em %"
+              onChange={(event) => { setSaved(''); setTargets((current) => ({ ...current, [ACCOUNT_KEY]: event.target.value })) }} />
+          </label>
+          <button type="button" className="secondary-button" onClick={simulate} disabled={targets[ACCOUNT_KEY] === undefined}
+            title="Recalcula com o ACOS digitado sem gravar">
+            Simular
+          </button>
+          <button type="button" className="primary-button" onClick={submit} disabled={!changed || save.isPending}>
+            <Save size={14} /> {save.isPending ? 'Salvando…' : `Salvar${changed ? ` (${changed})` : ''}`}
+          </button>
+          <label className="ab-month">
+            Mês
+            <input type="month" value={activeMonth} onChange={(event) => { setMonth(event.target.value || null); setOpen(null) }} />
+          </label>
+        </div>
+      </header>
+
+      {data.warnings.map((warning) => <Callout key={warning} tone="info" title="Leia antes">{warning}</Callout>)}
+      {error && <Callout tone="negative" title="Não salvo">{error}</Callout>}
+      {data.simulated_acos_max && (
+        <div className="bb-simulation" role="status">
+          <span><b>Simulação:</b> números e recomendações com ACOS máximo de {data.simulated_acos_max.replace('.', ',')}%. Nada foi salvo.</span>
+          <button type="button" className="link-button" onClick={() => setSimulated(null)}>Voltar ao ACOS salvo</button>
+        </div>
+      )}
+      {saved && <Callout tone="positive" title="Salvo">{saved}</Callout>}
+
+      <section className="cpc-kpis" aria-label="Resumo da conta">
+        <div><span>CPC médio</span><strong>{formatMoney(a.cpc)}</strong><small>{num(a.clicks)} cliques · {formatMoney(a.spend)}</small></div>
+        <div><span>Receita por clique</span><strong>{formatMoney(a.revenue_per_click)}</strong><small>conversão {formatPercent(a.cvr, { decimals: 2 })}</small></div>
+        <div>
+          <span>CPC máximo</span>
+          <strong className={cpcTone(a.cpc, a.cpc_max)}>{formatMoney(a.cpc_max)}</strong>
+          <small>{a.acos_max ? `receita por clique × ${num(a.acos_max, 1)}%` : 'defina o ACOS máximo'}</small>
+        </div>
+        <div><span>ACOS real</span><strong>{formatPercent(a.acos, { decimals: 2 })}</strong><small>máximo {a.acos_max ? formatPercent(a.acos_max) : '—'}</small></div>
+        <div><span>Aproveitamento do objetivo</span><strong>{formatPercent(a.objective_yield_pct, { decimals: 0 })}</strong><small>ROAS real ÷ ROAS objetivo</small></div>
+        <div>
+          <span>Cliques sem venda</span>
+          <strong className="mv-neg">{formatMoney(a.wasted_spend)}</strong>
+          <small>com cliques suficientes · {formatMoney(a.no_sale_spend_all)} sem venda atribuída (todos)</small>
+        </div>
+      </section>
+
+      <section className="mv-card">
+        <div className="table-wrap">
+          <table className="mv-table ab-table cpc-table">
+            <thead>
+              <tr>
+                <th aria-label="Detalhe" />
+                <th>Campanha</th>
+                <th className="num">Orçamento/dia</th>
+                <th className="num">ROAS objetivo</th>
+                <th className="num">ROAS real</th>
+                <th className="num">CPC · máximo</th>
+                <th className="num">Cliques · conversão</th>
+                <th className="num">ACOS</th>
+                <th>O que fazer</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.campaigns.map((row) => {
+                const action = ACTION[row.recommendation.action] ?? { label: row.recommendation.action, tone: 'neutral' as Tone }
+                const expanded = open === row.campaign
+                const override = targets[row.campaign] ?? (row.acos_max_source === 'campanha' ? toInput(row.acos_max) : '')
+                return (
+                  <Fragment key={row.campaign}>
+                    <tr>
+                      <td>
+                        <button type="button" className="bb-expand" onClick={() => setOpen(expanded ? null : row.campaign)} aria-expanded={expanded}
+                          aria-label={`Detalhe de ${row.campaign}`}>
+                          {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                        </button>
+                      </td>
+                      <td>
+                        <strong>{row.campaign}</strong>
+                        <small>{row.status ?? 'status não informado'}{row.flagged_count ? ` · ${row.flagged_count} anúncio(s) para revisar` : ''}</small>
+                      </td>
+                      <td className="num">
+                        {formatMoney(row.daily_budget)}
+                        <small>{row.budget_use_pct ? `${num(row.budget_use_pct)}% usado (${formatMoney(row.spend_per_day)}/dia)` : '—'}</small>
+                      </td>
+                      <td className="num">
+                        {num(row.roas_target, 1)}
+                        {row.recommendation.suggested_roas_target && <small className="cpc-suggest">→ {num(row.recommendation.suggested_roas_target, 1)}</small>}
+                      </td>
+                      <td className="num">{num(row.roas, 2)}<small>{row.objective_yield_pct ? `${num(row.objective_yield_pct)}% do objetivo` : '—'}</small></td>
+                      <td className="num">
+                        <span className={cpcTone(row.cpc, row.cpc_max)}>{formatMoney(row.cpc)}</span>
+                        <small>máx. {formatMoney(row.cpc_max)}</small>
+                      </td>
+                      <td className="num">{num(row.clicks)}<small>{formatPercent(row.cvr, { decimals: 2 })} · {num(row.orders)} vendas</small></td>
+                      <td className="num">{formatPercent(row.acos, { decimals: 2 })}<small>máx. {row.acos_max ? formatPercent(row.acos_max) : '—'}</small></td>
+                      <td className="cpc-action">
+                        <StatusPill tone={action.tone}>{action.label}</StatusPill>
+                        <small>{row.recommendation.text}</small>
+                      </td>
+                    </tr>
+                    {expanded && (
+                      <tr className="bb-detail">
+                        <td />
+                        <td colSpan={8}>
+                          <div className="cpc-detail">
+                            <div>
+                              <strong>CPC por semana</strong>
+                              <p>Relatório de campanhas por espaço. Semana incompleta fica marcada: gasto e cliques dela não comparam com as cheias.</p>
+                              {row.weekly.length === 0 ? <p className="mv-muted">Sem semanas publicadas.</p> : (
+                                <table className="cpc-weeks">
+                                  <thead><tr><th>Semana</th><th className="num">CPC</th><th className="num">Cliques</th><th className="num">Gasto</th><th className="num">ROAS</th></tr></thead>
+                                  <tbody>
+                                    {row.weekly.slice(-8).map((w) => (
+                                      <tr key={w.week_from} className={w.partial ? 'cpc-week--partial' : undefined}>
+                                        <td>{week(w.week_from)}{w.partial && <small> {w.days_covered} de 7 dias</small>}</td>
+                                        <td className="num">{formatMoney(w.cpc)}</td>
+                                        <td className="num">{num(w.clicks)}</td>
+                                        <td className="num">{formatMoney(w.spend)}</td>
+                                        <td className="num">{num(w.roas, 2)}</td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              )}
+                              <label className="ab-account cpc-override">
+                                ACOS máximo desta campanha (%)
+                                <input inputMode="decimal" placeholder={a.acos_max ? `conta: ${toInput(a.acos_max)}` : 'ex.: 12'} value={override}
+                                  aria-label={`ACOS máximo de ${row.campaign}`}
+                                  onChange={(event) => { setSaved(''); setTargets((current) => ({ ...current, [row.campaign]: event.target.value })) }} />
+                                <small>Vazio = usa o da conta. Use para campanha de lançamento ou de giro, que aceita ACOS diferente.</small>
+                              </label>
+                            </div>
+                            <div>
+                              <strong>Anúncios para revisar ({row.flagged_count})</strong>
+                              <p>{data.rules.listing}</p>
+                              {row.flagged_listings.length === 0 ? <p className="mv-muted">Nenhum anúncio fora da regra.</p> : (
+                                <ul className="cpc-flags">
+                                  {row.flagged_listings.map((item) => (
+                                    <li key={item.listing_id}>
+                                      <span className="mv-title" title={item.title ?? undefined}>{item.title ?? item.listing_id}</span>
+                                      <small>
+                                        <b>{FLAG[item.flag] ?? item.flag}</b> · {item.listing_id} · gasto {formatMoney(item.spend)} · CPC {formatMoney(item.cpc)}
+                                      </small>
+                                      <small>{item.text}</small>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+        <p className="mv-muted">
+          {data.rules.cpc_max} {data.rules.suggested_roas} {data.rules.sample} {data.rules.scale} {data.rules.steps}
+          {' '}Receita atribuída inclui vendas indiretas (outro produto comprado depois do clique).
+          {onNavigate && <> Quanto cada campanha pode gastar no mês fica em <button type="button" className="link-button" onClick={() => onNavigate('ads-budget')}>Verba por campanha</button>.</>}
+        </p>
+      </section>
+    </div>
+  )
+}

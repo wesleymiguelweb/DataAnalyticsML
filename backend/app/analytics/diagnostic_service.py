@@ -10,6 +10,8 @@ Executa o processamento matemático completo integrando:
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from dataclasses import fields
 from datetime import date, datetime
 from decimal import Decimal
@@ -249,6 +251,8 @@ class AnalysisRepository:
 
     def __init__(self, store: LocalStore | None = None) -> None:
         self._store = store
+        # Banco onde as bases reais são publicadas; a aplicação aponta para o mesmo banco ativo das telas.
+        self.published_store_provider: Callable[[], LocalStore | None] | None = None
         self._items: dict[str, OperationalAnalysis] = {}
         if store is not None:
             for payload in store.load_analyses():
@@ -282,6 +286,11 @@ class AnalysisRepository:
         items = list(self._items.values())
         if workspace_id is not None:
             items = [i for i in items if i.workspace_id == workspace_id]
+        published_store = self.published_store_provider() if self.published_store_provider else self._store
+        if published_store is not None and published_store.has_published_data(workspace_id):
+            # Com base real publicada, a demonstração sai de todas as telas para não misturar
+            # números inventados com os da conta. Os registros continuam guardados.
+            items = [i for i in items if i.data_origin != "demo_seed"]
         if status:
             items = [i for i in items if i.status.value == status]
         if cluster:

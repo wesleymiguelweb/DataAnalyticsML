@@ -288,4 +288,18 @@ def get_company_dre(
         raise HTTPException(status_code=503, detail="Repositório de análises indisponível.")
     items = repository.get_all(workspace_id=workspace_id)
     result = build_company_dre(items, _profile(request))
+    if not items:
+        # Sem análises de produto, as somas saíam 0,00: zero não é "não há dado". As linhas ficam
+        # indisponíveis e a tela aponta para o DRE do mês, que lê as vendas importadas.
+        for line in result.get("lines") or []:
+            if isinstance(line, dict):
+                for key in ("value", "amount"):
+                    if key in line:
+                        line[key] = None
+                line["status"] = "unavailable"
+        result["totals"] = {key: None for key in (result.get("totals") or {})}
+        result["status"] = "unavailable"
+        result.setdefault("warnings", []).insert(
+            0, "Este DRE usa as análises de produto, e não há nenhuma neste workspace. Para as vendas importadas, "
+               "use Resultado › DRE do mês.")
     return mask_payload(result) if masking_enabled(request) else result

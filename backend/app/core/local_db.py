@@ -14,14 +14,15 @@ import secrets
 import sqlite3
 import zipfile
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 from backend.app.company.profile import CompanyProfile
+from backend.app.core.request_scope import cache_suffix, current_period, flag_truncated
 
-SCHEMA_VERSION = "1.9.0"
+SCHEMA_VERSION = "1.13.0"
 DEFAULT_DB_PATH = Path(__file__).resolve().parents[3] / "data" / "sqlite" / "app.db"
 
 
@@ -414,6 +415,95 @@ class LocalStore:
             )
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_analysis_runs_fingerprint ON analysis_runs(fingerprint)"
+            )
+            # Verba mensal de Ads por campanha. Append-only: cada gravação é uma versão nova com autor e
+            # horário; a leitura usa a última versão de cada campanha no mês. Verba não é despesa.
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS ads_budget_plan (
+                       entry_id TEXT PRIMARY KEY,
+                       workspace_id TEXT NOT NULL,
+                       profile_id TEXT NOT NULL,
+                       month TEXT NOT NULL,
+                       campaign TEXT NOT NULL,
+                       amount TEXT,
+                       currency TEXT NOT NULL DEFAULT 'BRL',
+                       author TEXT NOT NULL,
+                       note TEXT,
+                       created_at TEXT NOT NULL
+                   )"""
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_ads_budget_plan_scope "
+                "ON ads_budget_plan(workspace_id, profile_id, month, campaign, created_at)"
+            )
+            # Marca informada pelo usuário para anúncio, SKU ou campanha. Append-only: vale a última
+            # versão de cada chave; marca vazia desfaz a ligação sem apagar o histórico.
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS brand_mapping (
+                       entry_id TEXT PRIMARY KEY,
+                       workspace_id TEXT NOT NULL,
+                       profile_id TEXT NOT NULL,
+                       key_type TEXT NOT NULL CHECK (key_type IN ('listing', 'sku', 'campaign')),
+                       key TEXT NOT NULL,
+                       brand TEXT,
+                       author TEXT NOT NULL,
+                       source TEXT NOT NULL DEFAULT 'tela',
+                       created_at TEXT NOT NULL
+                   )"""
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_brand_mapping_scope "
+                "ON brand_mapping(workspace_id, profile_id, key_type, key, created_at)"
+            )
+            # Agrupamento de marcas: um nome de origem (ex.: marca do ERP "LAGUIOLE LA TOUR") conta como outra
+            # marca de verba ("Rofer"). Append-only; destino vazio desfaz o agrupamento.
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS brand_alias (
+                       entry_id TEXT PRIMARY KEY,
+                       workspace_id TEXT NOT NULL,
+                       profile_id TEXT NOT NULL,
+                       source_key TEXT NOT NULL,
+                       source_name TEXT NOT NULL,
+                       target_brand TEXT,
+                       author TEXT NOT NULL,
+                       created_at TEXT NOT NULL
+                   )"""
+            )
+            # ACOS máximo aceito (conta ou campanha) para o controle de CPC. Append-only, última versão vale.
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS ads_efficiency_target (
+                       entry_id TEXT PRIMARY KEY,
+                       workspace_id TEXT NOT NULL,
+                       profile_id TEXT NOT NULL,
+                       scope TEXT NOT NULL CHECK (scope IN ('conta', 'campanha')),
+                       scope_key TEXT NOT NULL,
+                       acos_max_pct TEXT,
+                       author TEXT NOT NULL,
+                       created_at TEXT NOT NULL
+                   )"""
+            )
+            # Regra de verba por marca e mês: teto em reais e/ou piso em % do faturamento da marca.
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS brand_budget_rule (
+                       entry_id TEXT PRIMARY KEY,
+                       workspace_id TEXT NOT NULL,
+                       profile_id TEXT NOT NULL,
+                       month TEXT NOT NULL,
+                       brand TEXT NOT NULL,
+                       cap_amount TEXT,
+                       floor_pct TEXT,
+                       floor_base TEXT,
+                       target_revenue TEXT,
+                       author TEXT NOT NULL,
+                       created_at TEXT NOT NULL
+                   )"""
+            )
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(brand_budget_rule)").fetchall()}
+            if "floor_amount" not in columns:
+                connection.execute("ALTER TABLE brand_budget_rule ADD COLUMN floor_amount TEXT")
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_brand_budget_rule_scope "
+                "ON brand_budget_rule(workspace_id, profile_id, month, brand, created_at)"
             )
             connection.execute(
                 "INSERT OR IGNORE INTO local_schema_meta(version, applied_at) VALUES (?, ?)",
@@ -920,6 +1010,8 @@ class LocalStore:
                 "UPDATE import_batches SET status = 'rolled_back', manifest = ? WHERE batch_id = ?",
                 (json.dumps(manifest, sort_keys=True, default=str), batch_id),
             )
+            # Telas em cache podem conter o lote revertido; o fingerprint só muda se ele era o último.
+            connection.execute("DELETE FROM query_cache")
             return True
 
     def publish_import_batch(
@@ -978,7 +1070,119 @@ class LocalStore:
                 (audit["audit_id"], audit["principal"], audit["action"], audit["entity_type"],
                  audit["entity_id"], json.dumps(audit["after"], sort_keys=True), audit["reason"], committed_at),
             )
+            connection.execute("DELETE FROM query_cache")
         return False
+
+    # Limite de linhas por leitura de fatos. Acima disso a leitura é cortada e a resposta diz que foi
+    # cortada e a resposta sai com o cabeçalho ``X-Leitura-Cortada``; o recorte de período da interface mantém as leituras abaixo dele.
+    FACTS_READ_LIMIT = 200_000
+
+    def _facts_sql(
+        self,
+        workspace_id: str,
+        *,
+        dataset_type: str | None,
+        profile_id: str | None,
+        date_from: str | None,
+        date_to: str | None,
+    ) -> tuple[str, list[Any]]:
+        """Fatos ativos do escopo, com a versão mais recente de cada item de pedido.
+
+        Relatórios de vendas exportados em datas diferentes se sobrepõem (o de dezembro repete os
+        pedidos de novembro com status atualizado). Quando o item tem chave estável
+        (``order_id`` + ``order_item_id``), vale a linha do lote publicado por último; reverter esse
+        lote faz a versão anterior voltar. Itens sem chave estável não são deduplicados (sem chave,
+        não há como saber se são o mesmo item).
+        """
+        period = current_period()
+        if date_from is None and date_to is None and period is not None:
+            date_from, date_to = period.iso_from, period.iso_to
+        where = ["b.status = 'active'", "f.workspace_id = ?"]
+        params: list[Any] = [workspace_id]
+        if dataset_type:
+            where.append("f.dataset_type = ?")
+            params.append(dataset_type)
+        if profile_id:
+            where.append("f.profile_id = ?")
+            params.append(profile_id)
+        if date_from:
+            where.append("f.fact_date >= ?")
+            params.append(date_from)
+        if date_to:
+            where.append("f.fact_date <= ?")
+            params.append(date_to)
+        query = f"""SELECT * FROM (
+                   SELECT f.*, ROW_NUMBER() OVER (
+                       PARTITION BY f.workspace_id, f.profile_id, f.dataset_type,
+                           CASE WHEN json_extract(f.payload, '$.natural_key') IS NOT NULL
+                                THEN json_extract(f.payload, '$.natural_key')
+                                WHEN json_extract(f.payload, '$.order_item_id') IS NOT NULL
+                                THEN json_extract(f.payload, '$.order_id') || '|' || json_extract(f.payload, '$.order_item_id')
+                                ELSE f.fact_id END
+                       ORDER BY b.committed_at DESC, f.source_row DESC) AS _versao
+                   FROM silver_facts f
+                   JOIN import_batches b ON b.batch_id = f.batch_id
+                   WHERE {' AND '.join(where)}
+               ) WHERE _versao = 1"""
+        return query, params
+
+    ORDER_LINE_FIELDS = (
+        "order_id", "order_date", "sku", "listing_id", "product_name", "quantity", "line_amount",
+        "sale_fee", "shipping_cost", "refund_amount", "bonus_amount", "ml_total", "order_status",
+        "order_status_original", "status_group", "listing_type", "ad_sale", "delivery", "allocated_from_pack",
+    )
+
+    def list_order_lines(
+        self,
+        workspace_id: str,
+        *,
+        profile_id: str | None,
+        date_from: str | None,
+        date_to: str | None,
+    ) -> list[dict[str, Any]]:
+        """Itens de pedido (versão mais recente) só com os campos da consulta, sem carregar o JSON inteiro."""
+        inner, params = self._facts_sql(
+            workspace_id, dataset_type="order_items", profile_id=profile_id, date_from=date_from, date_to=date_to,
+        )
+        columns = ", ".join(f"json_extract(payload, '$.{name}') AS {name}" for name in self.ORDER_LINE_FIELDS)
+        query = f"SELECT {columns} FROM ({inner}) ORDER BY fact_date ASC, source_row ASC LIMIT ?"
+        params.append(self.FACTS_READ_LIMIT + 1)
+        with self._connection() as connection:
+            rows = connection.execute(query, tuple(params)).fetchall()
+        if len(rows) > self.FACTS_READ_LIMIT:
+            flag_truncated()
+        return [dict(row) for row in rows[: self.FACTS_READ_LIMIT]]
+
+    def list_campaign_weeks(
+        self, workspace_id: str, profile_id: str, date_from: str | None = None, date_to: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Linhas campanha × semana × espaço (versão mais recente de cada uma), semanas inteiras no intervalo."""
+        inner, params = self._facts_sql(
+            workspace_id, dataset_type="ml_campaign_placement", profile_id=profile_id, date_from=None, date_to=date_to,
+        )
+        query = f"SELECT payload, fact_date FROM ({inner})"
+        if date_from:
+            query += " WHERE json_extract(payload, '$.week_from') >= ?"
+            params.append(date_from)
+        query += " ORDER BY fact_date"
+        with self._connection() as connection:
+            rows = connection.execute(query, tuple(params)).fetchall()
+        return [json.loads(row["payload"]) for row in rows]
+
+    def get_order_lines_date_range(self, workspace_id: str, profile_id: str | None) -> dict[str, str] | None:
+        """Primeira e última data de venda publicadas (sem o recorte de período), para a tela saber o que existe."""
+        query = """SELECT MIN(f.fact_date) AS d0, MAX(f.fact_date) AS d1 FROM silver_facts f
+                   JOIN import_batches b ON b.batch_id = f.batch_id
+                   WHERE b.status = 'active' AND f.workspace_id = ? AND f.dataset_type = 'order_items'"""
+        params: list[Any] = [workspace_id]
+        if profile_id:
+            query += " AND f.profile_id = ?"
+            params.append(profile_id)
+        with self._connection() as connection:
+            row = connection.execute(query, tuple(params)).fetchone()
+        if row is None or row["d0"] is None:
+            return None
+        return {"from": str(row["d0"]), "to": str(row["d1"])}
 
     def list_order_facts_for_analysis(
         self,
@@ -988,26 +1192,20 @@ class LocalStore:
         profile_id: str | None = None,
         date_from: str | None = None,
         date_to: str | None = None,
-        limit: int = 50000,
+        limit: int | None = None,
     ) -> list[dict[str, Any]]:
-        query = """SELECT f.* FROM silver_facts f
-                   JOIN import_batches b ON b.batch_id = f.batch_id
-                   WHERE b.status = 'active' AND f.workspace_id = ? AND f.dataset_type = ?"""
-        params: list[Any] = [workspace_id, dataset_type]
-        if profile_id:
-            query += " AND f.profile_id = ?"
-            params.append(profile_id)
-        if date_from:
-            query += " AND f.fact_date >= ?"
-            params.append(date_from)
-        if date_to:
-            query += " AND f.fact_date <= ?"
-            params.append(date_to)
-        query += " ORDER BY f.fact_date ASC, f.source_row ASC LIMIT ?"
-        params.append(max(1, min(int(limit), 50000)))
+        query, params = self._facts_sql(
+            workspace_id, dataset_type=dataset_type, profile_id=profile_id,
+            date_from=date_from, date_to=date_to,
+        )
+        cap = max(1, min(int(limit or self.FACTS_READ_LIMIT), self.FACTS_READ_LIMIT))
+        query += " ORDER BY fact_date ASC, source_row ASC LIMIT ?"
+        params.append(cap + 1)
         with self._connection() as connection:
             rows = connection.execute(query, tuple(params)).fetchall()
-        return [dict(row) for row in rows]
+        if len(rows) > cap:
+            flag_truncated()
+        return [{k: v for k, v in dict(row).items() if k != "_versao"} for row in rows[:cap]]
 
     def list_manual_cost_entries(
         self,
@@ -1024,24 +1222,21 @@ class LocalStore:
         return items
 
     def list_silver_facts(
-        self, workspace_id: str, dataset_type: str | None = None, limit: int = 200,
+        self, workspace_id: str, dataset_type: str | None = None, limit: int | None = None,
         profile_id: str | None = None,
     ) -> list[dict[str, Any]]:
-        query = """SELECT f.* FROM silver_facts f
-                   JOIN import_batches b ON b.batch_id = f.batch_id
-                   WHERE b.status = 'active' AND f.workspace_id = ?"""
-        params: list[Any] = [workspace_id]
-        if dataset_type:
-            query += " AND f.dataset_type = ?"
-            params.append(dataset_type)
-        if profile_id:
-            query += " AND f.profile_id = ?"
-            params.append(profile_id)
-        query += " ORDER BY f.created_at DESC LIMIT ?"
-        params.append(max(1, min(limit, 50000)))
+        """Fatos ativos (versão mais recente de cada item) no período da requisição, sem corte de 200 linhas."""
+        query, params = self._facts_sql(
+            workspace_id, dataset_type=dataset_type, profile_id=profile_id, date_from=None, date_to=None,
+        )
+        cap = max(1, min(int(limit or self.FACTS_READ_LIMIT), self.FACTS_READ_LIMIT))
+        query += " ORDER BY created_at DESC LIMIT ?"
+        params.append(cap + 1)
         with self._connection() as connection:
             rows = connection.execute(query, tuple(params)).fetchall()
-        return [dict(row) for row in rows]
+        if len(rows) > cap:
+            flag_truncated()
+        return [{k: v for k, v in dict(row).items() if k != "_versao"} for row in rows[:cap]]
 
     def get_silver_fact_date_range(
         self, workspace_id: str, dataset_type: str, profile_id: str | None = None,
@@ -1060,6 +1255,240 @@ class LocalStore:
         if row is None or row["date_from"] is None or row["date_to"] is None:
             return None
         return {"from": str(row["date_from"]), "to": str(row["date_to"])}
+
+    def save_ads_budget(
+        self, *, workspace_id: str, profile_id: str, month: str, items: list[dict[str, Any]],
+        author: str, note: str | None = None,
+    ) -> int:
+        """Grava uma versão nova da verba de cada campanha informada (``amount`` None = sem verba)."""
+        created_at = datetime.now(UTC).isoformat()
+        rows = [
+            (secrets.token_hex(12), workspace_id, profile_id, month, str(item["campaign"]),
+             None if item.get("amount") is None else str(item["amount"]), author, note, created_at)
+            for item in items
+        ]
+        with self._connection() as connection:
+            connection.executemany(
+                """INSERT INTO ads_budget_plan(entry_id, workspace_id, profile_id, month, campaign, amount,
+                       author, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                rows,
+            )
+            self._insert_audit(connection, {
+                "audit_id": secrets.token_hex(12), "principal": author, "action": "ads_budget.save",
+                "entity_type": "ads_budget_plan", "entity_id": f"{profile_id}:{month}",
+                "after": {"month": month, "campaigns": len(rows)}, "reason": note or "verba_mensal",
+            })
+        return len(rows)
+
+    def list_ads_budget(self, workspace_id: str, profile_id: str, month: str) -> list[dict[str, Any]]:
+        """Última versão da verba de cada campanha no mês."""
+        with self._connection() as connection:
+            rows = connection.execute(
+                """SELECT campaign, amount, author, created_at FROM (
+                       SELECT *, ROW_NUMBER() OVER (PARTITION BY campaign ORDER BY created_at DESC, entry_id DESC) AS v
+                       FROM ads_budget_plan WHERE workspace_id = ? AND profile_id = ? AND month = ?
+                   ) WHERE v = 1 ORDER BY campaign""",
+                (workspace_id, profile_id, month),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def save_brand_mapping(
+        self, *, workspace_id: str, profile_id: str, items: list[dict[str, Any]], author: str, source: str = "tela",
+    ) -> int:
+        created_at = datetime.now(UTC).isoformat()
+        rows = [
+            (secrets.token_hex(12), workspace_id, profile_id, item["key_type"], str(item["key"]).strip(),
+             (str(item["brand"]).strip() or None) if item.get("brand") is not None else None, author, source, created_at)
+            for item in items
+        ]
+        with self._connection() as connection:
+            connection.executemany(
+                """INSERT INTO brand_mapping(entry_id, workspace_id, profile_id, key_type, key, brand, author, source,
+                       created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                rows,
+            )
+            self._insert_audit(connection, {
+                "audit_id": secrets.token_hex(12), "principal": author, "action": "brand_mapping.save",
+                "entity_type": "brand_mapping", "entity_id": profile_id,
+                "after": {"entries": len(rows), "source": source}, "reason": "marca_do_anuncio",
+            })
+        return len(rows)
+
+    def list_brand_mapping(self, workspace_id: str, profile_id: str) -> list[dict[str, Any]]:
+        """Última versão de cada chave (anúncio, SKU ou campanha), só as que têm marca."""
+        with self._connection() as connection:
+            rows = connection.execute(
+                """SELECT key_type, key, brand, author, source, created_at FROM (
+                       SELECT *, ROW_NUMBER() OVER (PARTITION BY key_type, key ORDER BY created_at DESC, entry_id DESC) AS v
+                       FROM brand_mapping WHERE workspace_id = ? AND profile_id = ?
+                   ) WHERE v = 1 AND brand IS NOT NULL""",
+                (workspace_id, profile_id),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def save_brand_budget_rules(
+        self, *, workspace_id: str, profile_id: str, month: str, items: list[dict[str, Any]], author: str,
+    ) -> int:
+        created_at = datetime.now(UTC).isoformat()
+
+        def text(value: Any) -> str | None:
+            return None if value is None else str(value)
+
+        rows = [
+            (secrets.token_hex(12), workspace_id, profile_id, month, str(item["brand"]).strip(),
+             text(item.get("cap_amount")), text(item.get("floor_pct")), item.get("floor_base"),
+             text(item.get("target_revenue")), text(item.get("floor_amount")), author, created_at)
+            for item in items
+        ]
+        with self._connection() as connection:
+            connection.executemany(
+                """INSERT INTO brand_budget_rule(entry_id, workspace_id, profile_id, month, brand, cap_amount, floor_pct,
+                       floor_base, target_revenue, floor_amount, author, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                rows,
+            )
+            self._insert_audit(connection, {
+                "audit_id": secrets.token_hex(12), "principal": author, "action": "brand_budget.save",
+                "entity_type": "brand_budget_rule", "entity_id": f"{profile_id}:{month}",
+                "after": {"month": month, "brands": len(rows)}, "reason": "verba_por_marca",
+            })
+        return len(rows)
+
+    def list_brand_budget_rules(self, workspace_id: str, profile_id: str, month: str) -> list[dict[str, Any]]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                """SELECT brand, cap_amount, floor_pct, floor_base, target_revenue, floor_amount, author, created_at FROM (
+                       SELECT *, ROW_NUMBER() OVER (PARTITION BY lower(brand) ORDER BY created_at DESC, entry_id DESC) AS v
+                       FROM brand_budget_rule WHERE workspace_id = ? AND profile_id = ? AND month = ?
+                   ) WHERE v = 1""",
+                (workspace_id, profile_id, month),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_brand_budget_rule_versions(self, workspace_id: str, profile_id: str, month: str) -> list[dict[str, Any]]:
+        """Todas as versões das regras do mês, da mais nova para a mais antiga (quem filtra a marca é quem chama)."""
+        with self._connection() as connection:
+            rows = connection.execute(
+                """SELECT brand, cap_amount, floor_pct, floor_base, target_revenue, floor_amount, author, created_at
+                   FROM brand_budget_rule WHERE workspace_id = ? AND profile_id = ? AND month = ?
+                   ORDER BY created_at DESC, entry_id DESC""",
+                (workspace_id, profile_id, month),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def save_brand_aliases(
+        self, *, workspace_id: str, profile_id: str, items: list[dict[str, Any]], author: str,
+    ) -> int:
+        created_at = datetime.now(UTC).isoformat()
+        rows = [
+            (secrets.token_hex(12), workspace_id, profile_id, item["source_key"], item["source_name"],
+             item.get("target_brand") or None, author, created_at)
+            for item in items
+        ]
+        with self._connection() as connection:
+            connection.executemany(
+                """INSERT INTO brand_alias(entry_id, workspace_id, profile_id, source_key, source_name, target_brand,
+                       author, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                rows,
+            )
+            self._insert_audit(connection, {
+                "audit_id": secrets.token_hex(12), "principal": author, "action": "brand_alias.save",
+                "entity_type": "brand_alias", "entity_id": profile_id,
+                "after": {"entries": len(rows)}, "reason": "agrupar_marcas",
+            })
+        return len(rows)
+
+    def list_brand_aliases(self, workspace_id: str, profile_id: str) -> list[dict[str, Any]]:
+        """Último agrupamento de cada nome de origem (só os que apontam para uma marca)."""
+        with self._connection() as connection:
+            rows = connection.execute(
+                """SELECT source_key, source_name, target_brand, author, created_at FROM (
+                       SELECT *, ROW_NUMBER() OVER (PARTITION BY source_key ORDER BY created_at DESC, entry_id DESC) AS v
+                       FROM brand_alias WHERE workspace_id = ? AND profile_id = ?
+                   ) WHERE v = 1 AND target_brand IS NOT NULL""",
+                (workspace_id, profile_id),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def save_ads_targets(
+        self, *, workspace_id: str, profile_id: str, items: list[dict[str, Any]], author: str,
+    ) -> int:
+        created_at = datetime.now(UTC).isoformat()
+        rows = [
+            (secrets.token_hex(12), workspace_id, profile_id, item["scope"], str(item["scope_key"]),
+             None if item.get("acos_max_pct") is None else str(item["acos_max_pct"]), author, created_at)
+            for item in items
+        ]
+        with self._connection() as connection:
+            connection.executemany(
+                """INSERT INTO ads_efficiency_target(entry_id, workspace_id, profile_id, scope, scope_key, acos_max_pct,
+                       author, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                rows,
+            )
+            self._insert_audit(connection, {
+                "audit_id": secrets.token_hex(12), "principal": author, "action": "ads_target.save",
+                "entity_type": "ads_efficiency_target", "entity_id": profile_id,
+                "after": {"entries": len(rows)}, "reason": "acos_maximo",
+            })
+        return len(rows)
+
+    def list_ads_targets(self, workspace_id: str, profile_id: str) -> list[dict[str, Any]]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                """SELECT scope, scope_key, acos_max_pct, author, created_at FROM (
+                       SELECT *, ROW_NUMBER() OVER (PARTITION BY scope, scope_key ORDER BY created_at DESC, entry_id DESC) AS v
+                       FROM ads_efficiency_target WHERE workspace_id = ? AND profile_id = ?
+                   ) WHERE v = 1 AND acos_max_pct IS NOT NULL""",
+                (workspace_id, profile_id),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def has_published_data(self, workspace_id: str | None = None) -> bool:
+        """Existe venda ou Ads publicados (lote ativo) neste workspace?"""
+        query = "SELECT 1 FROM import_batches WHERE status = 'active'"
+        params: tuple[Any, ...] = ()
+        if workspace_id is not None:
+            query += " AND workspace_id = ?"
+            params = (workspace_id,)
+        with self._connection() as connection:
+            if connection.execute(query + " LIMIT 1", params).fetchone():
+                return True
+            ads = "SELECT 1 FROM ads_metrics_daily" + (" WHERE workspace_id = ?" if workspace_id else "") + " LIMIT 1"
+            return connection.execute(ads, params).fetchone() is not None
+
+    def list_ads_report_periods(self, workspace_id: str, profile_id: str) -> list[dict[str, Any]]:
+        """Períodos de Ads já publicados (fora lotes revertidos), por origem."""
+        with self._connection() as connection:
+            rows = connection.execute(
+                """SELECT data_source_id,
+                          COALESCE(json_extract(payload, '$.period_start'), fact_date) AS period_start,
+                          fact_date AS period_end, COUNT(*) AS facts,
+                          MAX(json_extract(payload, '$.import_batch_id')) AS batch_id
+                   FROM ads_metrics_daily
+                   WHERE workspace_id = ? AND profile_id = ? AND NOT EXISTS (
+                       SELECT 1 FROM import_batches b
+                       WHERE b.batch_id = json_extract(ads_metrics_daily.payload, '$.import_batch_id')
+                         AND b.status <> 'active')
+                   GROUP BY data_source_id, period_start, period_end
+                   ORDER BY period_start""",
+                (workspace_id, profile_id),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def existing_order_item_keys(
+        self, workspace_id: str, profile_id: str, date_from: str, date_to: str,
+    ) -> set[str]:
+        """Chaves ``pedido|item`` já publicadas no intervalo (para mostrar novos × atualizados)."""
+        with self._connection() as connection:
+            rows = connection.execute(
+                """SELECT DISTINCT json_extract(f.payload, '$.order_id') || '|' || json_extract(f.payload, '$.order_item_id') AS k
+                   FROM silver_facts f JOIN import_batches b ON b.batch_id = f.batch_id
+                   WHERE b.status = 'active' AND f.workspace_id = ? AND f.profile_id = ?
+                     AND f.dataset_type = 'order_items' AND f.fact_date BETWEEN ? AND ?
+                     AND json_extract(f.payload, '$.order_item_id') IS NOT NULL""",
+                (workspace_id, profile_id, date_from, date_to),
+            ).fetchall()
+        return {str(row["k"]) for row in rows}
 
     def get_ads_metric_date_range(
         self, workspace_id: str, profile_id: str,
@@ -1136,7 +1565,11 @@ class LocalStore:
         end_date: str | None = None,
         attribution_window_days: int | None = None,
     ) -> list[dict[str, Any]]:
-        query = "SELECT payload FROM ads_metrics_daily WHERE 1 = 1"
+        # Fatos de um lote revertido ficam guardados (append-only), mas não entram nas leituras.
+        query = """SELECT payload FROM ads_metrics_daily WHERE NOT EXISTS (
+                       SELECT 1 FROM import_batches b
+                       WHERE b.batch_id = json_extract(ads_metrics_daily.payload, '$.import_batch_id')
+                         AND b.status <> 'active')"""
         params: list[Any] = []
         filters = (
             ("workspace_id", workspace_id),
@@ -1151,12 +1584,23 @@ class LocalStore:
             if value is not None:
                 query += f" AND {column} = ?"
                 params.append(value)
+        # Fato de período (relatório mensal, por exemplo) só entra se o período inteiro couber no
+        # intervalo pedido; fato diário não tem period_start e cai na própria data.
         if start_date is not None:
-            query += " AND fact_date >= ?"
+            query += " AND COALESCE(json_extract(payload, '$.period_start'), fact_date) >= ?"
             params.append(start_date)
         if end_date is not None:
             query += " AND fact_date <= ?"
             params.append(end_date)
+        period = current_period()
+        if start_date is None and end_date is None and period is not None:
+            # Fato de período (relatório mensal) só entra se o período inteiro couber no recorte.
+            if period.iso_from:
+                query += " AND COALESCE(json_extract(payload, '$.period_start'), fact_date) >= ?"
+                params.append(period.iso_from)
+            if period.iso_to:
+                query += " AND fact_date <= ?"
+                params.append(period.iso_to)
         if attribution_window_days is not None:
             query += " AND attribution_window_key = ?"
             params.append(attribution_window_days)
@@ -1170,6 +1614,7 @@ class LocalStore:
     # ------------------------------------------------------------------
 
     def get_cache(self, key: str, ttl_seconds: int = 300) -> dict[str, Any] | None:
+        key = f"{key}:{cache_suffix()}"
         with self._connection() as connection:
             row = connection.execute(
                 "SELECT payload, created_at FROM query_cache WHERE cache_key = ?", (key,)
@@ -1183,6 +1628,7 @@ class LocalStore:
         return json.loads(row["payload"])
 
     def set_cache(self, key: str, payload: dict[str, Any]) -> None:
+        key = f"{key}:{cache_suffix()}"
         with self._connection() as connection:
             connection.execute(
                 """INSERT INTO query_cache(cache_key, payload, created_at) VALUES (?, ?, ?)

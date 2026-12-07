@@ -140,13 +140,14 @@ def build_financial_overview(
     cards.append(
         _card(
             card_id="gross_revenue",
-            label="Faturamento bruto",
+            label="Receita reconhecida",
             value=_money(gross),
             unit="currency",
             status=gross_status,
             formula="soma das linhas reconhecidas (canceladas e devolvidas excluídas)",
             source="order_items publicados",
-            note="Receita das vendas publicadas. Não é caixa nem liquidação.",
+            note=("Vendas publicadas sem as canceladas e devolvidas. O faturamento bruto do Resumo inclui todas as "
+                  "vendas (definição do Mercado Livre). Não é caixa nem liquidação."),
             missing=[] if gross is not None else ["gross_revenue"],
         )
     )
@@ -171,7 +172,7 @@ def build_financial_overview(
     cards.append(
         _card(
             card_id="after_ads_revenue",
-            label="Faturamento pós Ads",
+            label="Receita reconhecida pós Ads",
             value=_money(after),
             unit="currency",
             status=after_status,

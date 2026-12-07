@@ -1,0 +1,443 @@
+"""Rotas da leitura de gestão: resumo do período e verba × gasto de Ads."""
+
+from __future__ import annotations
+
+import re
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel, ConfigDict, Field
+
+from backend.app.analytics import brand_budget, cpc_control, management
+from backend.app.company.profile import CompanyProfile
+from backend.app.core.auth import Principal, authorize_workspace, get_principal, require_role
+from backend.app.core.local_db import LocalStore
+from backend.app.core.request_scope import current_period
+
+router = APIRouter(prefix="/api/v1/management", tags=["management"])
+MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+
+
+def _store(request: Request) -> LocalStore:
+    store = getattr(request.app.state, "local_store", None)
+    if not isinstance(store, LocalStore):
+        raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    return store
+
+
+@router.get("/summary")
+def management_summary(
+    request: Request,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Resumo do período escolhido no topo (ou do mês da última venda) contra o período anterior."""
+    authorize_workspace(request, workspace_id, principal)
+    company = getattr(request.app.state, "company_profile", None) or CompanyProfile()
+    return management.summary(
+        _store(request), period=current_period(), workspace_id=workspace_id, profile_id=profile_id,
+        company_profile=company,
+    )
+
+
+@router.get("/ads-budget")
+def get_ads_budget(
+    request: Request,
+    month: str | None = None,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Verba do mês por campanha contra o gasto dos relatórios de Ads que cabem no mês."""
+    authorize_workspace(request, workspace_id, principal)
+    store = _store(request)
+    if month is not None and not MONTH.match(month):
+        raise HTTPException(status_code=422, detail="Mês inválido: use AAAA-MM.")
+    chosen = month or management.default_budget_month(store, workspace_id, profile_id)
+    return management.ads_budget(store, workspace_id=workspace_id, profile_id=profile_id, month=chosen)
+
+
+class BudgetItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    campaign: str = Field(min_length=1, max_length=200)
+    amount: str | None = Field(default=None, max_length=20)
+
+
+class BudgetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    month: str
+    items: list[BudgetItem] = Field(min_length=1, max_length=500)
+    note: str | None = Field(default=None, max_length=300)
+    workspace_id: str = "ws_principal"
+    profile_id: str = "loja_oficial"
+
+
+@router.put("/ads-budget")
+def save_ads_budget(
+    request: Request,
+    body: BudgetRequest,
+    principal: Principal = Depends(require_role("admin", "manager")),
+) -> dict[str, Any]:
+    """Grava uma versão nova da verba (o histórico fica). Valor vazio = campanha sem verba."""
+    authorize_workspace(request, body.workspace_id, principal)
+    if not MONTH.match(body.month):
+        raise HTTPException(status_code=422, detail="Mês inválido: use AAAA-MM.")
+    items = []
+    for item in body.items:
+        amount: Decimal | None = None
+        if item.amount not in (None, ""):
+            try:
+                amount = Decimal(str(item.amount).replace(",", "."))
+            except InvalidOperation as error:
+                raise HTTPException(status_code=422, detail=f"Verba inválida para {item.campaign}.") from error
+            if amount < 0 or amount != amount.quantize(Decimal("0.01")):
+                raise HTTPException(status_code=422, detail=f"Verba de {item.campaign}: use valor positivo com até 2 casas.")
+        items.append({"campaign": item.campaign.strip(), "amount": amount})
+    store = _store(request)
+    saved = store.save_ads_budget(
+        workspace_id=body.workspace_id, profile_id=body.profile_id, month=body.month, items=items,
+        author=principal.operator_id, note=body.note,
+    )
+    result = management.ads_budget(store, workspace_id=body.workspace_id, profile_id=body.profile_id, month=body.month)
+    return {"saved": saved, **result}
+
+
+# --------------------------------------------------------------------------------------------
+# Verba por marca e marca dos anúncios
+# --------------------------------------------------------------------------------------------
+
+def _money_text(value: str | None, label: str, *, max_value: Decimal | None = None) -> Decimal | None:
+    if value in (None, ""):
+        return None
+    try:
+        amount = Decimal(str(value).replace(" ", "").replace(",", "."))
+    except InvalidOperation as error:
+        raise HTTPException(status_code=422, detail=f"{label}: valor inválido.") from error
+    if amount < 0 or amount != amount.quantize(Decimal("0.01")):
+        raise HTTPException(status_code=422, detail=f"{label}: use valor positivo com até 2 casas.")
+    if max_value is not None and amount > max_value:
+        raise HTTPException(status_code=422, detail=f"{label}: no máximo {max_value}.")
+    return amount
+
+
+@router.get("/brand-budget")
+def get_brand_budget(
+    request: Request,
+    month: str | None = None,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Teto e piso de verba por marca no mês, contra gasto, projeção e faturamento da marca."""
+    authorize_workspace(request, workspace_id, principal)
+    store = _store(request)
+    if month is not None and not MONTH.match(month):
+        raise HTTPException(status_code=422, detail="Mês inválido: use AAAA-MM.")
+    chosen = month or management.default_budget_month(store, workspace_id, profile_id)
+    return brand_budget.brand_budget(store, workspace_id=workspace_id, profile_id=profile_id, month=chosen)
+
+
+class BrandRule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    brand: str = Field(min_length=1, max_length=120)
+    cap_amount: str | None = Field(default=None, max_length=20)
+    floor_pct: str | None = Field(default=None, max_length=8)
+    floor_base: str | None = None
+    target_revenue: str | None = Field(default=None, max_length=20)
+    floor_amount: str | None = Field(default=None, max_length=20)
+
+
+class BrandRuleRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    month: str
+    items: list[BrandRule] = Field(min_length=1, max_length=200)
+    workspace_id: str = "ws_principal"
+    profile_id: str = "loja_oficial"
+
+
+def _brand_rule_items(body: BrandRuleRequest) -> list[dict[str, Any]]:
+    """Valida as regras (mesma validação para salvar e para simular)."""
+    if not MONTH.match(body.month):
+        raise HTTPException(status_code=422, detail="Mês inválido: use AAAA-MM.")
+    items = []
+    for rule in body.items:
+        name = rule.brand.strip()
+        if brand_budget.brand_key(name) == brand_budget.brand_key(brand_budget.NO_BRAND):
+            raise HTTPException(status_code=422, detail="Informe a marca dos anúncios antes de dar regra a \"Sem marca\".")
+        cap = _money_text(rule.cap_amount, f"Teto de {name}")
+        floor_pct = _money_text(rule.floor_pct, f"Piso de {name}", max_value=Decimal(100))
+        base = rule.floor_base or ("mes_anterior" if floor_pct is not None else None)
+        if base is not None and base not in brand_budget.FLOOR_BASES:
+            raise HTTPException(status_code=422, detail=f"Base do piso de {name} inválida.")
+        target = _money_text(rule.target_revenue, f"Meta de faturamento de {name}")
+        if floor_pct is not None and base == "meta" and target is None:
+            raise HTTPException(status_code=422, detail=f"Piso de {name} sobre meta: informe a meta de faturamento.")
+        floor_amount = _money_text(rule.floor_amount, f"Piso em R$ de {name}")
+        if cap is not None and floor_amount is not None and floor_amount > cap:
+            raise HTTPException(status_code=422, detail=f"{name}: o piso em R$ não pode passar do teto.")
+        items.append({"brand": name, "cap_amount": cap, "floor_pct": floor_pct,
+                      "floor_base": base if floor_pct is not None else None, "target_revenue": target,
+                      "floor_amount": floor_amount})
+    return items
+
+
+@router.post("/brand-budget/simulate")
+def simulate_brand_budget(
+    request: Request,
+    body: BrandRuleRequest,
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Calcula com as regras informadas no lugar das salvas, sem gravar nada (teste de valores)."""
+    authorize_workspace(request, body.workspace_id, principal)
+    items = _brand_rule_items(body)
+    overrides = [{k: (str(v) if isinstance(v, Decimal) else v) for k, v in item.items()} for item in items]
+    return brand_budget.brand_budget(_store(request), workspace_id=body.workspace_id, profile_id=body.profile_id,
+                                     month=body.month, rules_override=overrides)
+
+
+@router.get("/brand-budget/history")
+def get_brand_rule_history(
+    request: Request,
+    month: str,
+    brand: str,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Todas as versões da regra de uma marca no mês: valor, autor e quando mudou."""
+    authorize_workspace(request, workspace_id, principal)
+    if not MONTH.match(month):
+        raise HTTPException(status_code=422, detail="Mês inválido: use AAAA-MM.")
+    return {"month": month, "brand": brand, "versions": brand_budget.rule_history(
+        _store(request), workspace_id=workspace_id, profile_id=profile_id, month=month, brand=brand)}
+
+
+@router.put("/brand-budget")
+def save_brand_budget(
+    request: Request,
+    body: BrandRuleRequest,
+    principal: Principal = Depends(require_role("admin", "manager")),
+) -> dict[str, Any]:
+    """Grava a regra de cada marca (versão nova; o histórico fica). Campos vazios = sem teto ou sem piso."""
+    authorize_workspace(request, body.workspace_id, principal)
+    items = _brand_rule_items(body)
+    store = _store(request)
+    saved = store.save_brand_budget_rules(
+        workspace_id=body.workspace_id, profile_id=body.profile_id, month=body.month, items=items,
+        author=principal.operator_id,
+    )
+    result = brand_budget.brand_budget(store, workspace_id=body.workspace_id, profile_id=body.profile_id, month=body.month)
+    return {"saved": saved, **result}
+
+
+@router.get("/brands")
+def get_listing_brands(
+    request: Request,
+    month: str | None = None,
+    status: str = "pendentes",
+    page: int = 1,
+    page_size: int = 50,
+    search: str | None = None,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Anúncios do mês com a marca de cada um e de onde ela veio; ``pendentes`` = sem marca ou em conflito."""
+    authorize_workspace(request, workspace_id, principal)
+    store = _store(request)
+    if month is not None and not MONTH.match(month):
+        raise HTTPException(status_code=422, detail="Mês inválido: use AAAA-MM.")
+    if status not in ("pendentes", "todos"):
+        raise HTTPException(status_code=422, detail="Status deve ser pendentes ou todos.")
+    chosen = month or management.default_budget_month(store, workspace_id, profile_id)
+    return brand_budget.listing_brands(
+        store, workspace_id=workspace_id, profile_id=profile_id, month=chosen, status=status,
+        page=max(1, page), page_size=max(1, min(page_size, 200)), search=search,
+    )
+
+
+class MappingItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    key_type: str = Field(pattern="^(listing|sku|campaign)$")
+    key: str = Field(min_length=1, max_length=200)
+    brand: str | None = Field(default=None, max_length=120)
+
+
+class MappingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[MappingItem] = Field(min_length=1, max_length=5000)
+    workspace_id: str = "ws_principal"
+    profile_id: str = "loja_oficial"
+
+
+@router.put("/brands")
+def save_listing_brands(
+    request: Request,
+    body: MappingRequest,
+    principal: Principal = Depends(require_role("admin", "manager")),
+) -> dict[str, Any]:
+    """Informa a marca de anúncios, SKUs ou campanhas. Marca vazia desfaz a ligação (o histórico fica)."""
+    authorize_workspace(request, body.workspace_id, principal)
+    saved = _store(request).save_brand_mapping(
+        workspace_id=body.workspace_id, profile_id=body.profile_id,
+        items=[{"key_type": i.key_type, "key": i.key.strip().upper() if i.key_type == "listing" else i.key.strip(),
+                "brand": (i.brand or "").strip()} for i in body.items],
+        author=principal.operator_id,
+    )
+    return {"saved": saved}
+
+
+@router.post("/brands/upload")
+async def upload_listing_brands(
+    request: Request,
+    file: UploadFile = File(...),
+    workspace_id: str = Form("ws_principal"),
+    profile_id: str = Form("loja_oficial"),
+    principal: Principal = Depends(require_role("admin", "manager")),
+) -> dict[str, Any]:
+    """Planilha (XLSX ou CSV) com Marca e Anúncio (MLB), SKU ou EAN — serve a administração de pedidos do ERP.
+
+    Só as colunas de marca e de chave são lidas. Chave com duas marcas na planilha fica de fora.
+    """
+    authorize_workspace(request, workspace_id, principal)
+    limit = 20 * 1024 * 1024
+    content = await file.read(limit + 1)
+    if len(content) > limit:
+        raise HTTPException(status_code=413, detail="A planilha passa de 20 MB.")
+    try:
+        parsed = await run_in_threadpool(brand_budget.parse_mapping_file, content, file.filename or "marcas.xlsx")
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    items = parsed["items"]
+    saved = _store(request).save_brand_mapping(
+        workspace_id=workspace_id, profile_id=profile_id, items=items, author=principal.operator_id, source="planilha",
+    )
+    return {"saved": saved, "listings": sum(1 for i in items if i["key_type"] == "listing"),
+            "skus": sum(1 for i in items if i["key_type"] == "sku"), "rows_read": parsed["rows_read"],
+            "conflicts": parsed["conflicts"], "brands": parsed["brands"]}
+
+
+@router.get("/brand-aliases")
+def get_brand_aliases(
+    request: Request,
+    month: str | None = None,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Marcas vindas de planilha, a que marca de verba cada uma conta e a sugestão de agrupamento."""
+    authorize_workspace(request, workspace_id, principal)
+    store = _store(request)
+    if month is not None and not MONTH.match(month):
+        raise HTTPException(status_code=422, detail="Mês inválido: use AAAA-MM.")
+    chosen = month or management.default_budget_month(store, workspace_id, profile_id)
+    return brand_budget.alias_suggestions(store, workspace_id=workspace_id, profile_id=profile_id, month=chosen)
+
+
+class BrandAlias(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source: str = Field(min_length=1, max_length=120)
+    target_brand: str | None = Field(default=None, max_length=120)
+
+
+class BrandAliasRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[BrandAlias] = Field(min_length=1, max_length=200)
+    workspace_id: str = "ws_principal"
+    profile_id: str = "loja_oficial"
+
+
+@router.put("/brand-aliases")
+def save_brand_aliases(
+    request: Request,
+    body: BrandAliasRequest,
+    principal: Principal = Depends(require_role("admin", "manager")),
+) -> dict[str, Any]:
+    """Agrupa um nome de marca de origem numa marca de verba. Destino vazio desfaz (o histórico fica)."""
+    authorize_workspace(request, body.workspace_id, principal)
+    items = []
+    for alias in body.items:
+        source = alias.source.strip()
+        target = (alias.target_brand or "").strip() or None
+        if target and brand_budget.brand_key(target) == brand_budget.brand_key(source):
+            target = None
+        if target and brand_budget.brand_key(target) == brand_budget.brand_key(brand_budget.NO_BRAND):
+            raise HTTPException(status_code=422, detail="\"Sem marca\" não é destino de agrupamento.")
+        items.append({"source_key": brand_budget.brand_key(source), "source_name": source, "target_brand": target})
+    saved = _store(request).save_brand_aliases(
+        workspace_id=body.workspace_id, profile_id=body.profile_id, items=items, author=principal.operator_id,
+    )
+    return {"saved": saved}
+
+
+# --------------------------------------------------------------------------------------------
+# Controle de CPC e ROAS objetivo
+# --------------------------------------------------------------------------------------------
+
+@router.get("/cpc")
+def get_cpc_control(
+    request: Request,
+    month: str | None = None,
+    acos_max: str | None = None,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """CPC, receita por clique, CPC máximo e recomendação de ROAS objetivo/orçamento por campanha."""
+    authorize_workspace(request, workspace_id, principal)
+    store = _store(request)
+    if month is not None and not MONTH.match(month):
+        raise HTTPException(status_code=422, detail="Mês inválido: use AAAA-MM.")
+    chosen = month or management.default_budget_month(store, workspace_id, profile_id)
+    simulated = _money_text(acos_max, "ACOS máximo simulado", max_value=Decimal(100)) if acos_max else None
+    if simulated is not None and simulated <= 0:
+        raise HTTPException(status_code=422, detail="ACOS máximo deve ser maior que zero.")
+    return cpc_control.cpc_control(store, workspace_id=workspace_id, profile_id=profile_id, month=chosen,
+                                   acos_max_override=simulated)
+
+
+class AdsTarget(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    scope: str = Field(pattern="^(conta|campanha)$")
+    scope_key: str = Field(min_length=1, max_length=200)
+    acos_max_pct: str | None = Field(default=None, max_length=8)
+
+
+class AdsTargetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[AdsTarget] = Field(min_length=1, max_length=200)
+    workspace_id: str = "ws_principal"
+    profile_id: str = "loja_oficial"
+
+
+@router.put("/ads-targets")
+def save_ads_targets(
+    request: Request,
+    body: AdsTargetRequest,
+    principal: Principal = Depends(require_role("admin", "manager")),
+) -> dict[str, Any]:
+    """ACOS máximo da conta (scope_key ``__conta__``) ou de uma campanha. Vazio = volta a usar o da conta."""
+    authorize_workspace(request, body.workspace_id, principal)
+    items = []
+    for item in body.items:
+        value = _money_text(item.acos_max_pct, f"ACOS máximo de {item.scope_key}", max_value=Decimal(100))
+        if value is not None and value <= 0:
+            raise HTTPException(status_code=422, detail="ACOS máximo deve ser maior que zero.")
+        items.append({"scope": item.scope, "scope_key": item.scope_key.strip(), "acos_max_pct": value})
+    saved = _store(request).save_ads_targets(
+        workspace_id=body.workspace_id, profile_id=body.profile_id, items=items, author=principal.operator_id,
+    )
+    return {"saved": saved}

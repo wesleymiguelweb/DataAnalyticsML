@@ -379,6 +379,16 @@ export function SkuPortfolioView({
           </button>
         </div>
       </section>
+      {data && data.items.length === 0 && !deferredSearch.trim() && signal === 'all' && onNavigate && (
+        <div className="sku-real-data-note" role="note">
+          <strong>Esta tela lê análises de produto cadastradas, não as planilhas importadas.</strong>
+          <span>
+            Para ver faturamento, unidades, tarifa e frete por SKU com os dados do Mercado Livre no período escolhido, use Consultas.
+            Margem por SKU depende do custo do produto (Custos gerais).
+          </span>
+          <button type="button" className="primary-button" onClick={() => onNavigate('query')}>Abrir ranking de SKUs</button>
+        </div>
+      )}
 
       <div className="plan-tabs" role="tablist" aria-label="Abas de produtos">
         <button

@@ -5,12 +5,10 @@ import {
   Activity,
   BarChart3,
   Boxes,
-  Calculator,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleDollarSign,
-  ClipboardList,
   Database,
   Download,
   Eye,
@@ -18,19 +16,14 @@ import {
   HelpCircle,
   Info,
   LayoutDashboard,
-  LineChart,
   Megaphone,
   PanelLeft,
-  Plus,
   Printer,
   Search,
-  Settings,
   Sparkles,
   TrendingUp,
   Upload,
-  WalletCards,
   Wrench,
-  CalendarRange,
   Zap,
 } from 'lucide-react'
 import { SkuPortfolioView } from './features/skus/SkuPortfolioView'
@@ -53,9 +46,19 @@ import { AdvertisingView } from './features/ads/AdvertisingView'
 import { CalculatorView } from './features/calculator/CalculatorView'
 import { FrostedEmpty } from './design-system/primitives'
 import { DataContextBar, type CompanyContext } from './design-system/DataContextBar'
+import { PeriodPicker } from './features/period/PeriodPicker'
+import { usePeriod } from './features/period/usePeriod'
+import { QueryView } from './features/query/QueryView'
+import { MlReportImport } from './features/import/MlReportImport'
+import { ManagementView } from './features/management/ManagementView'
+import { AdsBudgetView } from './features/management/AdsBudgetView'
+import { CpcControlView } from './features/management/CpcControlView'
+import { BrandBudgetView } from './features/management/BrandBudgetView'
+import { DataGapsBanner } from './features/management/DataGapsBanner'
 import { conversionFunnelSchema, financialOverviewSchema, adminOverviewSchema } from '../frontend/contracts/analytics.schema'
 import type { AdminDecision, AdminDecisionStatus, AdminOverviewPayload, ConversionFunnelPayload, FinancialOverviewPayload } from '../frontend/contracts/analytics'
 import { isMaskSensitiveCosts, setMaskSensitiveCosts } from './lib/api'
+import { withPeriod } from './lib/period'
 import { subscribeEvents } from './lib/events'
 import {
   compareDecimals,
@@ -456,7 +459,8 @@ function ColumnMappingEditor({
 }
 
 const api = async <T,>(path: string, options?: RequestInit): Promise<T> => {
-  const response = await fetch(path, {
+  // Mesmo recorte de período do cliente central (lib/api.ts).
+  const response = await fetch(withPeriod(path), {
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -482,7 +486,7 @@ const money = (value: number | string) => formatMoney(String(value), 'BRL')
 const percentPoints = (value: number | string) => formatPercent(String(value))
 
 const displayCount = (value: unknown) => {
-  if (typeof value !== 'number' && typeof value !== 'string') return 'Indisponível'
+  if (typeof value !== 'number' && typeof value !== 'string') return '—'
   const parsed = Number(value)
   return Number.isFinite(parsed) ? formatInteger(parsed) : 'Indisponível'
 }
@@ -503,7 +507,7 @@ const compactMoney = (value: number | string) =>
 
 const exactDecimal = (value: string, precision: number) => {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value)
-  if (!match) return 'Indisponível'
+  if (!match) return '—'
   const [, sign, whole, fraction = ''] = match
   const scale = 10n ** BigInt(precision)
   let scaled = BigInt(whole) * scale + BigInt((fraction + '0'.repeat(precision)).slice(0, precision) || '0')
@@ -514,7 +518,7 @@ const exactDecimal = (value: string, precision: number) => {
 }
 const exactMoney = (value: string) => {
   const formatted = exactDecimal(value, 2)
-  if (formatted === 'Indisponível') return formatted
+  if (formatted === '—') return formatted
   return formatted.startsWith('-') ? `-R$ ${formatted.slice(1)}` : `R$ ${formatted}`
 }
 
@@ -602,39 +606,75 @@ const exportAnalysesCsv = (analyses: Analysis[], filePrefix: string) => {
   )
 }
 
-const navItems: Array<{ id: string; label: string; icon: typeof LayoutDashboard; badge?: string; groupLabel: string }> = [
-  { id: 'overview', label: 'Dashboard', icon: LayoutDashboard, groupLabel: 'Overview' },
-  { id: 'skus', label: 'Produtos', icon: Boxes, groupLabel: 'Overview' },
-  { id: 'advertising', label: 'Publicidade', icon: Megaphone, badge: 'PRO', groupLabel: 'Overview' },
-  { id: 'budget', label: 'Orçamento Ads', icon: WalletCards, groupLabel: 'Overview' },
-  { id: 'cockpit', label: 'Monitoramento', icon: Activity, groupLabel: 'Overview' },
+type NavArea = {
+  id: string
+  label: string
+  icon: typeof LayoutDashboard
+  tabs: Array<{ view: string; label: string }>
+}
 
-  { id: 'dre', label: 'DRE', icon: BarChart3, badge: 'PRO', groupLabel: 'Contabilidade' },
-  { id: 'dre-monthly', label: 'DRE Mensal', icon: CalendarRange, groupLabel: 'Contabilidade' },
-  { id: 'planning', label: 'Custos gerais', icon: ClipboardList, groupLabel: 'Contabilidade' },
-  { id: 'cashflow', label: 'Fluxo de Caixa', icon: CircleDollarSign, groupLabel: 'Contabilidade' },
-
-  { id: 'calculator', label: 'Calculadora', icon: Calculator, badge: 'NOVO', groupLabel: 'Playground' },
-  { id: 'analysis', label: 'Análise de Produtos', icon: Sparkles, groupLabel: 'Playground' },
-  { id: 'indicators', label: 'Tendências', icon: LineChart, groupLabel: 'Playground' },
-  { id: 'promotions', label: 'Promoções', icon: Zap, groupLabel: 'Playground' },
-  { id: 'tools', label: 'Ferramentas', icon: Wrench, groupLabel: 'Playground' },
-  { id: 'skills', label: 'Estratégias', icon: Zap, groupLabel: 'Playground' },
-
-  { id: 'import', label: 'Importar Planilhas', icon: Upload, groupLabel: 'Sistema' },
-  { id: 'company', label: 'Dados da Empresa', icon: Settings, groupLabel: 'Sistema' },
-  { id: 'admin', label: 'Configurações', icon: Database, groupLabel: 'Sistema' },
+/**
+ * Seis áreas de gestão. Cada tela antiga virou uma aba dentro de uma área; os ids das telas não
+ * mudaram, então os atalhos entre telas (onNavigate) continuam funcionando.
+ */
+const navAreas: NavArea[] = [
+  { id: 'month', label: 'Visão do mês', icon: LayoutDashboard, tabs: [
+    { view: 'month', label: 'Resumo' },
+    { view: 'overview', label: 'Painel completo' },
+  ] },
+  { id: 'sales', label: 'Vendas', icon: Boxes, tabs: [
+    { view: 'sales-products', label: 'Produtos e SKUs' },
+    { view: 'sales-period', label: 'Por mês' },
+    { view: 'sales-cancel', label: 'Cancelamentos' },
+    { view: 'query', label: 'Consulta livre' },
+  ] },
+  { id: 'ads', label: 'Ads', icon: Megaphone, tabs: [
+    { view: 'ads-brand', label: 'Verba por marca' },
+    { view: 'ads-budget', label: 'Verba por campanha' },
+    { view: 'ads-cpc', label: 'CPC e ROAS objetivo' },
+    { view: 'ads-listings', label: 'Anúncios' },
+    { view: 'ads-campaigns', label: 'Campanhas' },
+    { view: 'advertising', label: 'Publicidade (detalhe)' },
+    { view: 'cockpit', label: 'Funil' },
+  ] },
+  { id: 'result', label: 'Resultado', icon: BarChart3, tabs: [
+    { view: 'dre-monthly', label: 'DRE do mês' },
+    { view: 'dre', label: 'Por pedido e SKU' },
+    { view: 'cashflow', label: 'Fluxo de caixa' },
+  ] },
+  { id: 'data', label: 'Custos e dados', icon: Database, tabs: [
+    { view: 'import', label: 'Importar planilhas' },
+    { view: 'planning', label: 'Custos e despesas' },
+    { view: 'company', label: 'Empresa e impostos' },
+    { view: 'admin', label: 'Configurações' },
+  ] },
+  { id: 'tools', label: 'Ferramentas', icon: Wrench, tabs: [
+    { view: 'calculator', label: 'Calculadora' },
+    { view: 'promotions', label: 'Promoções' },
+    { view: 'skills', label: 'Estratégias' },
+    { view: 'indicators', label: 'Tendências' },
+    { view: 'analysis', label: 'Análise de produtos' },
+    { view: 'skus', label: 'Produtos cadastrados' },
+    { view: 'budget', label: 'Envelopes de verba' },
+    { view: 'tools', label: 'Outras' },
+  ] },
 ]
 
-const navGroups = [
-  { label: 'OVERVIEW', itemIds: ['overview', 'skus', 'advertising', 'budget'] },
-  { label: 'CONTABILIDADE', itemIds: ['dre', 'dre-monthly', 'planning', 'cashflow'] },
-  { label: 'PLAYGROUND', itemIds: ['calculator', 'analysis', 'indicators', 'promotions', 'tools'] },
-  { label: 'SISTEMA', itemIds: ['import', 'company', 'admin'] },
-]
+function areaOf(view: string): NavArea {
+  return navAreas.find((area) => area.tabs.some((tab) => tab.view === view)) ?? navAreas[0]
+}
 
 function App() {
-  const [activeView, setActiveView] = useState('overview')
+  // Assinar o período faz o App (e as telas filhas) renderizar de novo quando ele muda; cada useQuery
+  // então recalcula a chave com o período novo (main.tsx) e busca os dados do recorte certo.
+  usePeriod()
+  const [activeView, setActiveViewState] = useState('month')
+  const [lastTab, setLastTab] = useState<Record<string, string>>({})
+  const setActiveView = (view: string) => {
+    setActiveViewState(view)
+    setLastTab((current) => ({ ...current, [areaOf(view).id]: view }))
+    window.scrollTo?.(0, 0)
+  }
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [showHelp, setShowHelp] = useState(false)
   const [funnelRange, setFunnelRange] = useState({ from: '', to: '' })
@@ -651,6 +691,8 @@ function App() {
     }
   }), [queryClient])
 
+  // Consultas do painel antigo só rodam quando ele está aberto: a Visão do mês tem a sua própria.
+  const overviewOpen = activeView === 'overview'
   const summaryQuery = useQuery({
     queryKey: ['diagnostics-summary'],
     queryFn: () => api<Summary>('/api/v1/diagnostics/summary'),
@@ -670,22 +712,27 @@ function App() {
   })
   const companyDreQuery = useQuery({
     queryKey: ['company-dre'],
+    enabled: overviewOpen,
     queryFn: () => api<{ totals: { company_profit?: string | null; company_margin_percent?: string | null } }>('/api/v1/company/dre'),
   })
   const deviationsQuery = useQuery({
     queryKey: ['deviations', 'sku'],
+    enabled: overviewOpen,
     queryFn: () => api<DeviationReport>('/api/v1/analytics/deviations?dimension=sku'),
   })
   const importedOrdersQuery = useQuery({
     queryKey: ['imported', 'order_items'],
+    enabled: overviewOpen,
     queryFn: () => api<ImportedSummary>('/api/v1/analytics/imported-summary?dataset_type=order_items'),
   })
   const importedAdsQuery = useQuery({
     queryKey: ['imported', 'product_ads'],
+    enabled: overviewOpen,
     queryFn: () => api<ImportedSummary>('/api/v1/analytics/imported-summary?dataset_type=product_ads'),
   })
   const funnelQuery = useQuery({
     queryKey: ['marketplace-funnel', 'ws_principal', 'loja_oficial', funnelRange.from, funnelRange.to],
+    enabled: overviewOpen || activeView === 'advertising',
     queryFn: () => {
       const params = new URLSearchParams({ workspace_id: 'ws_principal', profile_id: 'loja_oficial' })
       if (funnelRange.from) params.set('date_from', funnelRange.from)
@@ -696,11 +743,13 @@ function App() {
   })
   const financialQuery = useQuery({
     queryKey: ['financial-overview', 'ws_principal', 'loja_oficial'],
+    enabled: overviewOpen,
     queryFn: () => api<unknown>('/api/v1/analytics/financial-overview')
       .then((payload) => financialOverviewSchema.parse(payload)),
   })
   const adminQuery = useQuery({
     queryKey: ['admin-overview', 'ws_principal', 'loja_oficial'],
+    enabled: overviewOpen,
     queryFn: () => api<unknown>('/api/v1/analytics/admin-overview')
       .then((payload) => adminOverviewSchema.parse(payload)),
   })
@@ -896,7 +945,8 @@ function App() {
       })
   }
 
-  const activeNavItem = navItems.find((item) => item.id === activeView)
+  const activeArea = areaOf(activeView)
+  const activeTab = activeArea.tabs.find((tab) => tab.view === activeView)
 
   return (
     <div className={`app-shell ${sidebarCollapsed ? 'is-collapsed' : ''}`}>
@@ -905,27 +955,17 @@ function App() {
           <div className="brand-mark"><TrendingUp size={18} /></div>
           <div><strong>Dash Analytics</strong><span>Commerce Intelligence</span></div>
         </div>
-        <nav className="nav-list">
-          {navGroups.map((group) => (
-            <div className="nav-group" key={group.label}>
-              <span className="nav-heading">{group.label}</span>
-              {group.itemIds.map((id) => {
-                const item = navItems.find((candidate) => candidate.id === id)
-                if (!item) return null
-                return (
-                  <button
-                    key={item.id}
-                    className={activeView === item.id ? 'nav-item active' : 'nav-item'}
-                    onClick={() => setActiveView(item.id)}
-                    title={item.label}
-                  >
-                    <item.icon size={17} />
-                    <span className="nav-item__label">{item.label}</span>
-                    {item.badge && <span className="nav-item__badge">{item.badge}</span>}
-                  </button>
-                )
-              })}
-            </div>
+        <nav className="nav-list" aria-label="Áreas">
+          {navAreas.map((area) => (
+            <button
+              key={area.id}
+              className={activeArea.id === area.id ? 'nav-item active' : 'nav-item'}
+              onClick={() => setActiveView(lastTab[area.id] ?? area.tabs[0].view)}
+              title={area.label}
+            >
+              <area.icon size={17} />
+              <span className="nav-item__label">{area.label}</span>
+            </button>
           ))}
         </nav>
         <div className="sidebar-footer">
@@ -959,12 +999,13 @@ function App() {
               <PanelLeft size={16} />
             </button>
             <div className="topbar-breadcrumb">
-              <span>{activeNavItem?.groupLabel ?? 'Overview'}</span>
+              <span>{activeArea.label}</span>
               <span>›</span>
-              <strong>{activeNavItem?.label ?? 'Dashboard'}</strong>
+              <strong>{activeTab?.label ?? activeArea.label}</strong>
             </div>
           </div>
           <div className="topbar-actions">
+            <PeriodPicker />
             <span className="topbar-pill" title={companyQuery.data?.tax_regime_label ?? 'Regime não declarado'}>
               <span className="topbar-pill__dot" />
               Loja Principal
@@ -991,9 +1032,27 @@ function App() {
             >
               <HelpCircle size={15} /> Ajuda
             </button>
-            <button className="primary-button" onClick={openCreate}><Plus size={16} /> Nova análise</button>
           </div>
         </header>
+
+        {activeArea.tabs.length > 1 && (
+          <nav className="area-tabs" aria-label={`Abas de ${activeArea.label}`}>
+            {activeArea.tabs.map((tab) => (
+              <button
+                key={tab.view}
+                type="button"
+                className={tab.view === activeView ? 'area-tab is-active' : 'area-tab'}
+                aria-current={tab.view === activeView ? 'page' : undefined}
+                onClick={() => setActiveView(tab.view)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </nav>
+        )}
+        {(activeArea.id === 'result' || activeArea.id === 'ads') && activeView !== 'ads-budget' && activeView !== 'ads-brand' && activeView !== 'ads-cpc' && (
+          <DataGapsBanner area={activeArea.id} onNavigate={setActiveView} />
+        )}
 
         {showHelp && (
           <div className="content" style={{ paddingBottom: 0 }}>
@@ -1072,7 +1131,17 @@ function App() {
         {activeView === 'admin' && <AdminView />}
         {activeView === 'budget' && <BudgetManagementView analyses={analyses} company={companyQuery.data} />}
         {activeView === 'promotions' && <Promotions />}
-        {activeView === 'import' && <ImportView />}
+        {activeView === 'import' && <ImportView onNavigate={setActiveView} />}
+        {activeView === 'query' && <QueryView onNavigate={setActiveView} />}
+        {activeView === 'month' && <ManagementView onNavigate={setActiveView} />}
+        {activeView === 'sales-products' && <QueryView key="sales-products" fixed initialPreset="sku" onNavigate={setActiveView} />}
+        {activeView === 'sales-period' && <QueryView key="sales-period" fixed initialPreset="mes" onNavigate={setActiveView} />}
+        {activeView === 'sales-cancel' && <QueryView key="sales-cancel" fixed initialPreset="status" onNavigate={setActiveView} />}
+        {activeView === 'ads-listings' && <QueryView key="ads-listings" fixed initialPreset="gasto_sem_venda" onNavigate={setActiveView} />}
+        {activeView === 'ads-campaigns' && <QueryView key="ads-campaigns" fixed initialPreset="campanhas" onNavigate={setActiveView} />}
+        {activeView === 'ads-budget' && <AdsBudgetView onNavigate={setActiveView} />}
+        {activeView === 'ads-brand' && <BrandBudgetView onNavigate={setActiveView} />}
+        {activeView === 'ads-cpc' && <CpcControlView onNavigate={setActiveView} />}
       </main>
 
       {showModal && (
@@ -1458,7 +1527,7 @@ function MarketplaceFunnelPanel({
   loading,
   error,
   range,
-  onRangeChange,
+  onRangeChange: _onRangeChange,
   onImport,
   compact = false,
 }: {
@@ -1473,7 +1542,7 @@ function MarketplaceFunnelPanel({
   const [trendGranularity, setTrendGranularity] = useState<'weekly' | 'monthly'>('weekly')
   const paid = data?.paid
   const scopedMoney = (value: string | null | undefined, currency = data?.paid.currency_code) => {
-    return value == null || !currency ? 'Indisponível' : formatMoney(value, currency)
+    return value == null || !currency ? '—' : formatMoney(value, currency)
   }
   const values = [
     { label: 'Impressões', value: paid?.impressions == null ? null : formatInteger(paid.impressions), hint: 'Exibições pagas do anúncio' },
@@ -1496,7 +1565,7 @@ function MarketplaceFunnelPanel({
       { label: 'Contagem Ads / clique', value: formatPercent(paid?.conversion_percent ?? null, { decimals: 2 }), hint: 'Contagem atribuída informada pela fonte ÷ cliques' },
       { label: 'Contagem Ads / impressão', value: formatPercent(paid?.orders_per_impression_percent ?? null, { decimals: 2 }), hint: 'Contagem atribuída informada pela fonte ÷ impressões' },
       { label: 'Gasto em Ads', value: scopedMoney(paid?.spend), hint: 'Gasto registrado pela fonte' },
-      { label: 'ROAS', value: paid?.roas_multiple == null ? 'Indisponível' : multiple(paid.roas_multiple), hint: 'Receita atribuída ÷ gasto' },
+      { label: 'ROAS', value: paid?.roas_multiple == null ? '—' : multiple(paid.roas_multiple), hint: 'Receita atribuída ÷ gasto' },
       { label: 'ACOS', value: formatPercent(paid?.acos_percent ?? null), hint: 'Gasto ÷ receita atribuída' },
       { label: 'CPC', value: scopedMoney(paid?.cpc), hint: 'Gasto ÷ cliques' },
     ] : []),
@@ -1506,12 +1575,8 @@ function MarketplaceFunnelPanel({
     : data?.ads_source === 'ads_daily'
       ? 'Fatos de Ads publicados no perfil'
       : 'Sem dados de Ads publicados'
-  const availableFrom = data?.available_period.from ?? ''
-  const availableTo = data?.available_period.to ?? ''
-  const selectedFrom = range.from || availableFrom
-  const selectedTo = range.to || availableTo
-  const hasSourceDates = Boolean(availableFrom && availableTo)
-  const isFullRange = !range.from && !range.to
+  // O período vem do seletor do topo; range só guarda o que outras telas ainda passam.
+  void range
   const periodLabel = (period: { from: string | null; to: string | null } | undefined) =>
     period?.from && period.to ? `${period.from} a ${period.to}` : 'Sem período disponível'
   const adsDateBasis = data?.ads_source === 'imported_product_ads'
@@ -1550,12 +1615,7 @@ function MarketplaceFunnelPanel({
         <div>
           <span className="section-kicker">DADOS DO MARKETPLACE</span>
           <h2>{compact ? 'Publicidade em um olhar' : 'Do anúncio ao pedido'}</h2>
-          <p>{sourceLabel} · período selecionável limitado às datas presentes na origem · etapas ausentes não são estimadas</p>
-        </div>
-        <div className="funnel-date-controls" aria-label="Filtrar pelo período da planilha">
-          <label>De<input type="date" value={selectedFrom} min={availableFrom || undefined} max={selectedTo || availableTo || undefined} disabled={!hasSourceDates} onChange={(event) => onRangeChange({ from: event.target.value, to: range.to || availableTo })} /></label>
-          <label>Até<input type="date" value={selectedTo} min={range.from || availableFrom || undefined} max={availableTo || undefined} disabled={!hasSourceDates} onChange={(event) => onRangeChange({ from: range.from || availableFrom, to: event.target.value })} /></label>
-          {!isFullRange && <button type="button" className="secondary-button" onClick={() => onRangeChange({ from: '', to: '' })}>Todo período</button>}
+          <p>{sourceLabel} · período escolhido no topo · etapas ausentes não são estimadas</p>
         </div>
       </div>
 
@@ -1572,7 +1632,7 @@ function MarketplaceFunnelPanel({
             {values.map((item) => (
               <article className="marketplace-metric" key={item.label} title={item.hint}>
                 <span>{item.label}<Info size={13} aria-label={item.hint} /></span>
-                <strong className={item.value === 'Indisponível' ? 'is-unavailable' : ''}>{item.value ?? 'Indisponível'}</strong>
+                <strong className={item.value === 'Indisponível' ? 'is-unavailable' : ''}>{item.value ?? '—'}</strong>
                 {!compact && <small>{item.hint}</small>}
               </article>
             ))}
@@ -1599,11 +1659,11 @@ function MarketplaceFunnelPanel({
                         <tr key={`${row.period_start}-${row.period_end}`} title={`Dados observados de ${row.data_from} a ${row.data_to}; ${row.days_with_data} dias com dados`}>
                           <td>{row.label}<small>{row.data_from} a {row.data_to} · {row.days_with_data} dias</small></td>
                           <td>{scopedMoney(row.attributed_revenue)}</td><td>{scopedMoney(row.spend)}</td>
-                          <td>{row.attributed_units == null ? 'Indisponível' : formatInteger(row.attributed_units)}</td>
-                          <td>{row.direct_attributed_units == null ? 'Indisponível' : formatInteger(row.direct_attributed_units)}</td>
-                          <td>{row.indirect_attributed_units == null ? 'Indisponível' : formatInteger(row.indirect_attributed_units)}</td>
+                          <td>{row.attributed_units == null ? '—' : formatInteger(row.attributed_units)}</td>
+                          <td>{row.direct_attributed_units == null ? '—' : formatInteger(row.direct_attributed_units)}</td>
+                          <td>{row.indirect_attributed_units == null ? '—' : formatInteger(row.indirect_attributed_units)}</td>
                           <td>{scopedMoney(row.direct_attributed_revenue)}</td><td>{scopedMoney(row.indirect_attributed_revenue)}</td>
-                          <td>{formatPercent(row.acos_percent)}</td><td>{row.roas_multiple == null ? 'Indisponível' : multiple(row.roas_multiple)}</td>
+                          <td>{formatPercent(row.acos_percent)}</td><td>{row.roas_multiple == null ? '—' : multiple(row.roas_multiple)}</td>
                           <td>{formatPercent(row.ctr_percent, { decimals: 2 })}</td><td>{formatPercent(row.conversion_percent, { decimals: 2 })}</td>
                         </tr>
                       ))}</tbody>
@@ -1623,7 +1683,7 @@ function MarketplaceFunnelPanel({
                   : 0
                 const formatted = stage.unit === 'money'
                   ? scopedMoney(stage.value == null ? null : String(stage.value))
-                  : stage.value == null ? 'Indisponível' : formatInteger(Number(stage.value))
+                  : stage.value == null ? '—' : formatInteger(Number(stage.value))
                 return (
                   <div className="marketplace-stage" key={stage.key}>
                     <div className="marketplace-stage-label"><span>{stage.label}</span><strong>{stage.available ? formatted : 'Indisponível'}</strong></div>
@@ -1870,7 +1930,7 @@ function Promotions() {
               <div className="result-metrics">
                 <div><span>Preço promocional</span><strong>{money(result.proposed_promo_price)}</strong></div>
                 <div><span>Preço piso</span><strong>{money(result.min_allowed_promo_price)}</strong></div>
-                <div><span>Aumento necessário</span><strong>{result.breakeven_volume_increase_percent == null ? 'Indisponível' : percentPoints(result.breakeven_volume_increase_percent)}</strong></div>
+                <div><span>Aumento necessário</span><strong>{result.breakeven_volume_increase_percent == null ? '—' : percentPoints(result.breakeven_volume_increase_percent)}</strong></div>
               </div>
               <section className="promotion-decision-points">
                 <h3>Pontos importantes para decisão</h3>
@@ -1898,7 +1958,7 @@ function Promotions() {
   )
 }
 
-function ImportView() {
+function ImportView({ onNavigate }: { onNavigate?: (view: string) => void } = {}) {
   const [file, setFile] = useState<File | null>(null)
   const [profile, setProfile] = useState<ImportProfile | null>(null)
   const [mapping, setMapping] = useState<Record<string, string>>({})
@@ -2075,8 +2135,9 @@ function ImportView() {
 
   return (
     <div className="content">
+      <MlReportImport onOpenQueries={onNavigate ? () => onNavigate('query') : undefined} />
       <section className="import-intro">
-        <div><div className="eyebrow">MODO SEM VÍNCULO</div><h2>Traga um arquivo e revise os dados antes de analisá-los</h2><p>O arquivo é lido sem alteração. Escolha um tipo suportado; campos e números são validados antes do relatório.</p></div>
+        <div><div className="eyebrow">OUTRAS PLANILHAS · MAPEAMENTO MANUAL</div><h2>Para outros arquivos, mapeie as colunas e revise antes de publicar</h2><p>O arquivo é lido sem alteração. Escolha um tipo suportado; campos e números são validados antes do relatório.</p></div>
         <div className="import-intro-actions">
           <label><span>Tipo de base</span><select value={datasetType} onChange={(event) => {
             const nextDataset = event.target.value as 'product_ads' | 'order_items'
@@ -2198,8 +2259,8 @@ function ImportView() {
               <div className="import-metric-grid">
                 <div><span>Gasto Ads</span><strong>{exactMoney(result.metrics.spend)}</strong></div>
                 <div><span>Receita atribuída</span><strong>{exactMoney(result.metrics.attributed_revenue ?? '0')}</strong></div>
-                <div><span>ACOS recalculado</span><strong>{result.metrics.acos_percent == null ? 'Indisponível' : `${exactDecimal(result.metrics.acos_percent, 2)}%`}</strong></div>
-                <div><span>ROAS recalculado</span><strong>{result.metrics.roas == null ? 'Indisponível' : `${exactDecimal(result.metrics.roas, 2)}x`}</strong></div>
+                <div><span>ACOS recalculado</span><strong>{result.metrics.acos_percent == null ? '—' : `${exactDecimal(result.metrics.acos_percent, 2)}%`}</strong></div>
+                <div><span>ROAS recalculado</span><strong>{result.metrics.roas == null ? '—' : `${exactDecimal(result.metrics.roas, 2)}x`}</strong></div>
                 <div><span>Cliques / impressões</span><strong>{(result.metrics.clicks ?? 0).toLocaleString('pt-BR')} / {(result.metrics.impressions ?? 0).toLocaleString('pt-BR')}</strong></div>
                 <div><span>Contagem atribuída</span><strong>{(result.metrics.attributed_orders ?? 0).toLocaleString('pt-BR')}</strong></div>
               </div>
@@ -2841,9 +2902,9 @@ function SkuCostAnalysisPanel() {
           {result.metrics && (
             <div className="combine-reconciliation sku-cost-metrics">
               <span>{result.metrics.line_count.toLocaleString('pt-BR')} linhas · {result.metrics.order_count.toLocaleString('pt-BR')} pedidos</span>
-              <span>Valor bruto das linhas: {result.metrics.gross_line_amount ? exactMoney(result.metrics.gross_line_amount) : 'Indisponível'}</span>
-              <span>COGS em linhas mapeadas: {result.metrics.cogs_amount_on_costed_lines ? exactMoney(result.metrics.cogs_amount_on_costed_lines) : 'Indisponível'}</span>
-              <span>Valor − COGS (parcial): {result.metrics.line_amount_after_cogs_on_costed_lines ? exactMoney(result.metrics.line_amount_after_cogs_on_costed_lines) : 'Indisponível'}</span>
+              <span>Valor bruto das linhas: {result.metrics.gross_line_amount ? exactMoney(result.metrics.gross_line_amount) : '—'}</span>
+              <span>COGS em linhas mapeadas: {result.metrics.cogs_amount_on_costed_lines ? exactMoney(result.metrics.cogs_amount_on_costed_lines) : '—'}</span>
+              <span>Valor − COGS (parcial): {result.metrics.line_amount_after_cogs_on_costed_lines ? exactMoney(result.metrics.line_amount_after_cogs_on_costed_lines) : '—'}</span>
               <span>Linhas sem SKU: {result.metrics.unmatched_sku_rows}</span>
               <span>Sem custo vigente: {result.metrics.missing_effective_cost_rows}</span>
             </div>

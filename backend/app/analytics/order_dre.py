@@ -354,13 +354,14 @@ def build_order_dre(
             "attributed_ads_spend": None,
             "contribution_margin_before_ads": _percent_str(totals["contribution_margin_before_ads"]),
             "average_order_value": _money_str(
-                (totals["net_revenue"] / Decimal(len(grouped_orders)))
-                if (totals["net_revenue"] is not None and grouped_orders)
+                (totals["net_revenue"] / Decimal(len({line.order_id for line in recognized_lines})))
+                if (totals["net_revenue"] is not None and recognized_lines)
                 else None
             ),
         },
         "orders": [
             {
+                "key": group["key"],
                 "order_id": group["key"],
                 "entity_id": group["key"],
                 "entity_type": "order",
@@ -387,6 +388,7 @@ def build_order_dre(
         ],
         "skus": [
             {
+                "key": group["key"],
                 "sku": group["key"],
                 "entity_id": group["key"],
                 "entity_type": "sku",

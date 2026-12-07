@@ -46,7 +46,7 @@ function Kpi({
         {status && status !== 'unavailable' && <DataStateBadge state={status} />}
       </div>
       <strong className={value == null ? 'is-unavailable' : ''}>
-        {value == null ? 'Indisponível' : formatMoney(value, currency)}
+        {value == null ? '—' : formatMoney(value, currency)}
       </strong>
       <p className="simple-kpi__hint">{hint}</p>
     </article>
@@ -74,10 +74,10 @@ export function SimpleFinancialOverview({ data, loading, onNavigate }: Props) {
     <div className="simple-financial">
       <section className="simple-kpi-grid" aria-label="Resumo financeiro principal">
         <Kpi
-          label="Faturamento Bruto"
+          label="Receita reconhecida"
           value={grossRevenue}
           currency={currency}
-          hint="Total vendido reconhecido, sem cancelamentos e devoluções."
+          hint="Vendas sem as canceladas e devolvidas. O faturamento bruto do Resumo inclui todas as vendas."
           status={grossRevenue == null ? 'unavailable' : undefined}
         />
         <Kpi

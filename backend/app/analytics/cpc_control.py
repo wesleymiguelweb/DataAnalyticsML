@@ -1,0 +1,316 @@
+"""Controle de CPC e ROAS objetivo das campanhas de Product Ads.
+
+No Product Ads o vendedor não define lance nem CPC: define, por campanha, o orçamento diário e o
+ROAS objetivo, e escolhe quais anúncios ficam na campanha. O Mercado Livre ajusta o CPC no leilão
+para buscar o ROAS objetivo. Por isso o controle aqui traduz o CPC em decisões sobre essas três
+alavancas.
+
+Contas (todas por razão das somas):
+
+- CPC = investimento ÷ cliques; receita por clique (RPC) = receita atribuída ÷ cliques;
+- ACOS real = investimento ÷ receita atribuída; ROAS real = receita ÷ investimento;
+- CPC máximo = RPC × ACOS máximo aceito (o CPC acima do qual o ACOS passa do máximo);
+- aproveitamento do objetivo = ROAS real ÷ ROAS objetivo (quanto do objetivo vira realidade);
+- ROAS objetivo sugerido = (1 ÷ ACOS máximo) ÷ aproveitamento — o objetivo a configurar para o
+  ROAS real chegar ao mínimo aceito, dado o quanto a campanha costuma entregar do objetivo;
+- uso do orçamento = gasto por dia ÷ orçamento diário.
+
+Regras de recomendação (com amostra mínima de 100 cliques e 5 vendas na campanha):
+
+- ACOS real acima do máximo → subir o ROAS objetivo para o sugerido (CPC e volume caem);
+- ACOS real até 60% do máximo e orçamento usado em 90% ou mais → aumentar orçamento em 20%;
+- ACOS real até 60% do máximo e orçamento sobrando → baixar o ROAS objetivo (ganhar volume);
+- senão → manter. Abaixo da amostra mínima → pouco dado, não mexer.
+
+Anúncios: cliques sem venda (vendas esperadas pela conversão da campanha ≥ 2 e nenhuma venda),
+ACOS acima do máximo com 50+ cliques, CPC acima do dobro da média da campanha. Receita atribuída
+inclui vendas indiretas (outro anúncio comprado depois do clique) e não prova venda incremental.
+"""
+
+from __future__ import annotations
+
+import calendar
+from collections import defaultdict
+from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
+
+from backend.app.core.local_db import LocalStore
+
+ZERO = Decimal(0)
+CENT = Decimal("0.01")
+HUNDRED = Decimal(100)
+MIN_CLICKS = Decimal(100)
+MIN_ORDERS = Decimal(5)
+SCALE_ACOS_SHARE = Decimal("0.6")
+BUDGET_LIMITED = Decimal("0.9")
+BUDGET_STEP = Decimal("1.2")
+ACCOUNT = "__conta__"
+ADS_EXPECTED_ORDERS = Decimal(2)
+
+
+def _d(value: Any) -> Decimal | None:
+    return None if value in (None, "", "-") else Decimal(str(value))
+
+
+def _s(value: Decimal | None, places: str = "0.01") -> str | None:
+    return None if value is None else str(value.quantize(Decimal(places), rounding=ROUND_HALF_UP))
+
+
+def _div(num: Decimal | None, den: Decimal | None) -> Decimal | None:
+    if num is None or den is None or den == 0:
+        return None
+    return num / den
+
+
+def _br(value: Decimal | None, places: int = 2) -> str:
+    if value is None:
+        return "—"
+    q = value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+    whole, _, frac = f"{abs(q):f}".partition(".")
+    text = f"{int(whole):,}".replace(",", ".") + (f",{frac}" if places else "")
+    return ("-" if q < 0 else "") + text
+
+
+class Acc:
+    __slots__ = ("clicks", "impressions", "orders", "revenue", "spend")
+
+    def __init__(self) -> None:
+        self.spend = ZERO
+        self.revenue = ZERO
+        self.clicks = ZERO
+        self.impressions = ZERO
+        self.orders = ZERO
+
+    def add(self, fact: dict[str, Any]) -> None:
+        self.spend += _d(fact.get("spend")) or ZERO
+        self.revenue += _d(fact.get("total_attributed_revenue") if "total_attributed_revenue" in fact else fact.get("revenue")) or ZERO
+        self.clicks += _d(fact.get("clicks")) or ZERO
+        self.impressions += _d(fact.get("impressions")) or ZERO
+        self.orders += _d(fact.get("attributed_orders") if "attributed_orders" in fact else fact.get("orders")) or ZERO
+
+    def metrics(self, acos_max: Decimal | None) -> dict[str, Any]:
+        cpc = _div(self.spend, self.clicks)
+        rpc = _div(self.revenue, self.clicks)
+        acos = _div(self.spend * HUNDRED, self.revenue)
+        cpc_max = rpc * acos_max / HUNDRED if (rpc is not None and acos_max is not None) else None
+        return {
+            "spend": _s(self.spend), "attributed_revenue": _s(self.revenue), "clicks": _s(self.clicks, "1"),
+            "impressions": _s(self.impressions, "1"), "orders": _s(self.orders, "1"),
+            "cpc": _s(cpc), "revenue_per_click": _s(rpc), "ctr": _s(_div(self.clicks * HUNDRED, self.impressions)),
+            "cvr": _s(_div(self.orders * HUNDRED, self.clicks)), "acos": _s(acos), "roas": _s(_div(self.revenue, self.spend)),
+            "cpc_max": _s(cpc_max),
+        }
+
+
+def _month_bounds(month: str) -> tuple[date, date]:
+    year, mon = int(month[:4]), int(month[5:7])
+    return date(year, mon, 1), date(year, mon, calendar.monthrange(year, mon)[1])
+
+
+MAX_DROP = Decimal("0.75")
+MIN_RAISE = Decimal("1.1")
+
+
+def _recommend(acc: Acc, acos_max: Decimal | None, roas_target: Decimal | None, budget_use: Decimal | None,
+               account_yield: Decimal | None, daily_budget: Decimal | None, status: str | None) -> dict[str, Any]:
+    if status and status.lower().startswith("paus"):
+        return {"action": "pausada", "text": "Pausada na exportação; números do período em que esteve ativa."}
+    if acos_max is None:
+        return {"action": "definir_acos", "text": "Defina o ACOS máximo da conta para receber recomendação."}
+    if acc.clicks < MIN_CLICKS or acc.orders < MIN_ORDERS:
+        return {"action": "pouco_dado", "text": f"{_br(acc.clicks, 0)} cliques e {_br(acc.orders, 0)} vendas: espere mais antes de mexer."}
+    acos = _div(acc.spend * HUNDRED, acc.revenue)
+    roas_real = _div(acc.revenue, acc.spend)
+    own_yield = _div(roas_real, roas_target) if roas_target else None
+    yield_used = own_yield if own_yield is not None else account_yield
+    if yield_used is not None:
+        yield_used = min(max(yield_used, Decimal("0.3")), Decimal("1.5"))
+    roas_min = HUNDRED / acos_max
+    if acos is None or acos > acos_max:
+        suggested = roas_min / yield_used if yield_used else roas_min
+        if roas_target is not None:
+            suggested = max(suggested, roas_target * MIN_RAISE)
+        return {
+            "action": "subir_roas_objetivo",
+            "suggested_roas_target": _s(suggested, "0.1"),
+            "text": f"ACOS {_br(acos)}% acima de {_br(acos_max)}%. Suba para {_br(suggested, 1)}: CPC e volume caem.",
+        }
+    if acos <= acos_max * SCALE_ACOS_SHARE:
+        if budget_use is not None and budget_use >= BUDGET_LIMITED and daily_budget is not None:
+            new_budget = daily_budget * BUDGET_STEP
+            return {
+                "action": "aumentar_orcamento",
+                "suggested_daily_budget": _s(new_budget),
+                "text": (f"ACOS {_br(acos)}% e orçamento {_br(budget_use * HUNDRED, 0)}% usado. "
+                         f"Suba o orçamento para R$ {_br(new_budget)}/dia."),
+            }
+        target_acos = acos_max * Decimal("0.8")
+        suggested = (HUNDRED / target_acos) / yield_used if yield_used else HUNDRED / target_acos
+        if roas_target is not None and suggested < roas_target:
+            step = max(suggested, roas_target * MAX_DROP)
+            partial = step > suggested
+            return {
+                "action": "baixar_roas_objetivo",
+                "suggested_roas_target": _s(step, "0.1"),
+                "final_roas_target": _s(suggested, "0.1"),
+                "text": (f"ACOS {_br(acos)}%"
+                         + (f", orçamento {_br(budget_use * HUNDRED, 0)}% usado" if budget_use is not None else "")
+                         + f". Baixe para {_br(step, 1)}"
+                         + (f" (alvo {_br(suggested, 1)}, até −25% por vez)" if partial else "")
+                         + "; reavalie em 14 dias."),
+            }
+    return {"action": "manter", "text": f"ACOS {_br(acos)}% dentro de {_br(acos_max)}%."}
+
+
+def cpc_control(store: LocalStore, *, workspace_id: str, profile_id: str, month: str,
+                acos_max_override: Decimal | None = None) -> dict[str, Any]:
+    """``acos_max_override`` = simulação do ACOS máximo da conta, sem gravar."""
+    start, end = _month_bounds(month)
+    facts = store.list_ads_metrics(workspace_id=workspace_id, profile_id=profile_id, grain="ad",
+                                   start_date=start.isoformat(), end_date=end.isoformat())
+    spans = {(str(f.get("period_start") or f.get("date"))[:10], str(f.get("period_end") or f.get("date"))[:10]) for f in facts}
+    days = set()
+    for a, b in spans:
+        cursor = date.fromisoformat(a)
+        while cursor <= date.fromisoformat(b):
+            days.add(cursor)
+            cursor += timedelta(days=1)
+    covered_days = len(days)
+
+    weeks = store.list_campaign_weeks(workspace_id, profile_id, (start - timedelta(weeks=8)).isoformat(), end.isoformat())
+    config: dict[str, dict[str, Any]] = {}
+    for row in sorted(weeks, key=lambda r: (r["week_to"], r.get("import_batch_id") or "")):
+        config[row["campaign_name"]] = {"daily_budget": row.get("daily_budget"), "roas_target": row.get("roas_target"),
+                                        "status": row.get("campaign_status")}
+    weekly: dict[str, dict[str, Acc]] = defaultdict(dict)
+    week_days: dict[str, int] = {}
+    for row in weeks:
+        weekly[row["campaign_name"]].setdefault(row["week_from"], Acc()).add(row)
+        covered = row.get("days_covered")
+        if covered is not None:
+            week_days[row["week_from"]] = min(week_days.get(row["week_from"], 7), int(covered))
+
+    targets = {(t["scope"], t["scope_key"]): _d(t["acos_max_pct"]) for t in store.list_ads_targets(workspace_id, profile_id)}
+    account_acos = acos_max_override if acos_max_override is not None else targets.get(("conta", ACCOUNT))
+
+    campaigns: dict[str, Acc] = defaultdict(Acc)
+    listings: dict[str, dict[str, Any]] = {}
+    total = Acc()
+    for fact in facts:
+        name = str(fact.get("campaign_name") or fact.get("campaign_id") or "(sem campanha)")
+        campaigns[name].add(fact)
+        total.add(fact)
+        key = f"{name}|{fact.get('ad_id')}"
+        item = listings.setdefault(key, {"campaign": name, "listing_id": fact.get("ad_id"), "title": fact.get("listing_title"), "acc": Acc()})
+        item["acc"].add(fact)
+
+    # Aproveitamento da conta: média ponderada pelo gasto do ROAS real ÷ objetivo das campanhas com objetivo.
+    yields_num = yields_den = ZERO
+    for name, acc in campaigns.items():
+        target = _d((config.get(name) or {}).get("roas_target"))
+        roas_real = _div(acc.revenue, acc.spend)
+        if target and roas_real is not None and acc.orders >= MIN_ORDERS:
+            yields_num += roas_real / target * acc.spend
+            yields_den += acc.spend
+    account_yield = _div(yields_num, yields_den)
+
+    rows = []
+    for name, acc in campaigns.items():
+        cfg = config.get(name) or {}
+        acos_max = targets.get(("campanha", name), account_acos)
+        daily_budget = _d(cfg.get("daily_budget"))
+        roas_target = _d(cfg.get("roas_target"))
+        per_day = _div(acc.spend, Decimal(covered_days)) if covered_days else None
+        budget_use = _div(per_day, daily_budget)
+        roas_real = _div(acc.revenue, acc.spend)
+        objective_yield = _div(roas_real, roas_target) if roas_target else None
+        campaign_cvr = _div(acc.orders, acc.clicks)
+        campaign_cpc = _div(acc.spend, acc.clicks)
+        recommendation = _recommend(acc, acos_max, roas_target, budget_use, account_yield, daily_budget, cfg.get("status"))
+        flagged = []
+        for item in listings.values():
+            if item["campaign"] != name:
+                continue
+            la: Acc = item["acc"]
+            if la.spend <= 0:
+                continue
+            expected = la.clicks * campaign_cvr if campaign_cvr is not None else None
+            la_acos = _div(la.spend * HUNDRED, la.revenue)
+            la_cpc = _div(la.spend, la.clicks)
+            reason = None
+            if la.orders == 0 and la.revenue == 0 and expected is not None and expected >= ADS_EXPECTED_ORDERS:
+                reason = ("cliques_sem_venda", f"{_br(la.clicks, 0)} cliques sem venda (a campanha converteria {_br(expected, 1)}): tirar da campanha ou pausar.")
+            elif acos_max is not None and la.clicks >= 50 and la_acos is not None and la_acos > acos_max:
+                reason = ("acos_acima", f"ACOS {_br(la_acos)}% acima do máximo com {_br(la.clicks, 0)} cliques: mover para campanha de ROAS objetivo maior ou tirar.")
+            elif campaign_cpc is not None and la.clicks >= 20 and la_cpc is not None and la_cpc > campaign_cpc * 2:
+                reason = ("cpc_alto", f"CPC R$ {_br(la_cpc)} acima do dobro da média da campanha (R$ {_br(campaign_cpc)}).")
+            if reason:
+                flagged.append({"listing_id": item["listing_id"], "title": item["title"], "flag": reason[0], "text": reason[1],
+                                **la.metrics(acos_max)})
+        flagged.sort(key=lambda x: Decimal(x["spend"] or "0"), reverse=True)
+        trend = []
+        for week_from, wa in sorted(weekly.get(name, {}).items()):
+            week_len = week_days.get(week_from, 7)
+            trend.append({"week_from": week_from, "cpc": _s(_div(wa.spend, wa.clicks)), "spend": _s(wa.spend),
+                          "clicks": _s(wa.clicks, "1"), "roas": _s(_div(wa.revenue, wa.spend)),
+                          "days_covered": week_len, "partial": week_len < 7})
+        rows.append({
+            "campaign": name,
+            "status": cfg.get("status"),
+            "daily_budget": _s(daily_budget),
+            "roas_target": _s(roas_target, "0.1"),
+            "acos_max": _s(acos_max),
+            "acos_max_source": "campanha" if ("campanha", name) in targets else ("conta" if account_acos is not None else None),
+            "budget_use_pct": _s(budget_use * HUNDRED if budget_use is not None else None, "1"),
+            "spend_per_day": _s(per_day),
+            "objective_yield_pct": _s(None if objective_yield is None else objective_yield * HUNDRED, "1"),
+            **acc.metrics(acos_max),
+            "recommendation": recommendation,
+            "flagged_listings": flagged[:15],
+            "flagged_count": len(flagged),
+            "wasted_spend": _s(sum((Decimal(x["spend"]) for x in flagged if x["flag"] == "cliques_sem_venda"), ZERO)),
+            "weekly": trend,
+        })
+    rows.sort(key=lambda r: Decimal(r["spend"] or "0"), reverse=True)
+    wasted = sum((Decimal(r["wasted_spend"] or "0") for r in rows), ZERO)
+    warnings = []
+    if not facts:
+        warnings.append("Nenhum relatório de Product Ads publicado dentro do mês.")
+    if not weeks:
+        warnings.append("Sem o relatório de campanhas por espaço, orçamento diário e ROAS objetivo ficam vazios. "
+                        "Exporte em Mercado Ads › Relatórios › Campanhas e publique em Importar planilhas.")
+    if account_acos is None:
+        warnings.append("Defina o ACOS máximo da conta: sem ele não há CPC máximo nem recomendação.")
+    if weeks:
+        warnings.append("Orçamento diário e ROAS objetivo são a configuração do dia da exportação do relatório de campanhas "
+                        "(o relatório não traz histórico). Se mudaram durante o mês, uso do orçamento e aproveitamento ficam aproximados.")
+    missing_cfg = [r["campaign"] for r in rows if r["daily_budget"] is None and Decimal(r["spend"] or "0") > 0]
+    if weeks and missing_cfg:
+        warnings.append(f"Sem orçamento/ROAS objetivo no relatório de campanhas: {', '.join(missing_cfg[:5])}.")
+    no_sale_all = ZERO
+    for item in listings.values():
+        la = item["acc"]
+        if la.spend > 0 and la.orders == 0 and la.revenue == 0:
+            no_sale_all += la.spend
+    return {
+        "month": month,
+        "simulated_acos_max": _s(acos_max_override),
+        "ads_coverage_days": covered_days,
+        "account": {**total.metrics(account_acos), "acos_max": _s(account_acos),
+                    "objective_yield_pct": _s(account_yield * HUNDRED if account_yield is not None else None, "1"),
+                    "wasted_spend": _s(wasted), "no_sale_spend_all": _s(no_sale_all)},
+        "campaigns": rows,
+        "levers": "No Product Ads você não define lance: o Mercado Livre ajusta o CPC para buscar o ROAS objetivo. "
+                  "As alavancas são o ROAS objetivo, o orçamento diário e quais anúncios ficam na campanha.",
+        "rules": {
+            "cpc_max": "CPC máximo = receita por clique × ACOS máximo.",
+            "suggested_roas": "ROAS objetivo sugerido = (1 ÷ ACOS máximo) ÷ aproveitamento do objetivo (ROAS real ÷ objetivo).",
+            "sample": "Recomendação só com 100+ cliques e 5+ vendas na campanha.",
+            "scale": "Escalar quando o ACOS real fica até 60% do máximo: com orçamento 90%+ usado, aumentar 20%; senão, baixar o ROAS objetivo.",
+            "listing": "Cliques sem venda: nenhuma venda nem receita atribuída e a conversão da campanha daria 2+ vendas.",
+            "steps": "Baixar o ROAS objetivo no máximo 25% por vez (teste de volume); subir pelo menos 10% e direto até o sugerido (proteção de margem).",
+            "no_sale_all": "Gasto sem venda atribuída (todos): qualquer anúncio com gasto e nenhuma venda atribuída, mesmo com poucos cliques.",
+        },
+        "warnings": warnings,
+    }

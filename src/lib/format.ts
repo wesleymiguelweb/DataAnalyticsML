@@ -34,7 +34,7 @@ export function formatDecimal(
 export function formatMoney(
   value: DecimalString | null | undefined,
   currency = 'BRL',
-  unavailable = 'Indisponível',
+  unavailable = '—',
 ): string {
   const formatted = formatDecimal(value, 2)
   if (formatted == null) return unavailable
@@ -52,7 +52,7 @@ export function formatPercent(
     unavailable?: string
   } = {},
 ): string {
-  const { decimals = 1, signed = false, unavailable = 'Indisponível' } = options
+  const { decimals = 1, signed = false, unavailable = '—' } = options
   const formatted = formatDecimal(value, decimals)
   if (formatted == null) return unavailable
   const positive = !formatted.startsWith('-') && /[1-9]/.test(formatted)
@@ -106,7 +106,7 @@ export function decimalRatioPercent(value: DecimalString, maximum: DecimalString
 }
 
 export function formatMultiple(  value: DecimalString | null | undefined,
-  unavailable = 'Indisponível',
+  unavailable = '—',
 ): string {
   const formatted = formatDecimal(value, 2)
   return formatted == null ? unavailable : `${formatted}x`

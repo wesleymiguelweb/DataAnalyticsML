@@ -43,7 +43,7 @@ export function CashFlowView({ onNavigate }: Props) {
         borderWidth: 0,
         textStyle: { color: '#ffffff', fontSize: 11 },
         valueFormatter: (value: unknown) => (
-          value == null ? 'Indisponível' : formatMoney(String(value), currency)
+          value == null ? '—' : formatMoney(String(value), currency)
         ),
       },
       legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 10 } },

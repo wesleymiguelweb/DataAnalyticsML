@@ -1,4 +1,5 @@
 import { decimalSign, formatDecimal, formatInteger, formatMoney, formatPercent } from '../../lib/format'
+import { fieldList } from '../../lib/labels'
 import type { CockpitComparisonRow, CockpitPeriodComparison } from '../../../frontend/contracts/analytics'
 import './PeriodComparison.css'
 
@@ -8,7 +9,7 @@ type Props = {
 }
 
 function showValue(value: string | null, unit: CockpitComparisonRow['unit'], currency: string): string {
-  if (value == null) return 'Indisponível'
+  if (value == null) return '—'
   if (unit === 'currency') return formatMoney(value, currency)
   if (unit === 'percent') return formatPercent(value, { decimals: 2 })
   if (unit === 'count') return formatInteger(Number(value))
@@ -16,7 +17,7 @@ function showValue(value: string | null, unit: CockpitComparisonRow['unit'], cur
 }
 
 function showDelta(row: CockpitComparisonRow): string {
-  if (row.delta == null) return 'Indisponível'
+  if (row.delta == null) return '—'
   const sign = decimalSign(row.delta) === 1 ? '+' : ''
   if (row.delta_unit === 'points') return `${sign}${formatDecimal(row.delta, 2)} p.p.`
   return formatPercent(row.delta, { decimals: 1, signed: true })
@@ -53,7 +54,7 @@ export function PeriodComparison({ comparison, currency }: Props) {
             {periodLabel} · moeda {comparison.currency_code ?? 'não declarada'} · variação em porcentagem para valores e em pontos percentuais para razões
           </p>
         </div>
-        <span className="wow-panel__status">{comparison.status === 'unavailable' ? 'Indisponível' : `${comparison.rows.length} indicadores`}</span>
+        <span className="wow-panel__status">{comparison.status === 'unavailable' ? '—' : `${comparison.rows.length} indicadores`}</span>
       </div>
 
       {comparison.rows.length === 0 ? (
@@ -90,7 +91,7 @@ export function PeriodComparison({ comparison, currency }: Props) {
 
       <p className="wow-panel__note">{comparison.note}</p>
       {comparison.unavailable_components.length > 0 && (
-        <p className="wow-panel__missing">Sem comparação: {comparison.unavailable_components.join(', ')}. Nenhum valor foi preenchido com zero.</p>
+        <p className="wow-panel__missing">Sem comparação para: {fieldList(comparison.unavailable_components)}. Nada disso foi preenchido com zero.</p>
       )}
     </section>
   )

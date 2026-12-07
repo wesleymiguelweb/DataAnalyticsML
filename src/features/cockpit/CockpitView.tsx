@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { fieldList } from '../../lib/labels'
 import ReactECharts from 'echarts-for-react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../lib/api'
@@ -74,25 +75,22 @@ function asChartValues(values: Array<string | number | null | undefined>): numbe
 }
 
 function Delta({ value, points = false }: { value: DecimalString | null | undefined; points?: boolean }) {
-  if (value == null) return <span className="cockpit-delta cockpit-delta--none">Indisponível</span>
+  if (value == null) return <span className="cockpit-delta cockpit-delta--none">—</span>
   const sign = decimalSign(value)
   const tone = sign === 1 ? 'positive' : sign === -1 ? 'negative' : 'none'
   return <span className={`cockpit-delta cockpit-delta--${tone}`}>{formatPercent(value)}{points ? ' p.p.' : ''}</span>
 }
 
 export function CockpitView({ onNavigate }: Props) {
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
-  const [applied, setApplied] = useState({ from: '', to: '' })
-  const [granularity, setGranularity] = useState<'week' | 'month'>('week')
+  // O período vem do seletor do topo (vale para todas as telas); aqui só a granularidade.
+  // Mês por padrão: o relatório de Product Ads sai por mês e não entra em semanas (sem rateio por dia).
+  const [granularity, setGranularity] = useState<'week' | 'month'>('month')
   const [adSearch, setAdSearch] = useState('')
 
   const query = useQuery({
-    queryKey: ['cockpit', granularity, applied.from, applied.to],
+    queryKey: ['cockpit', granularity],
     queryFn: () => {
       const params = new URLSearchParams({ workspace_id: 'ws_principal', profile_id: 'loja_oficial', granularity })
-      if (applied.from) params.set('date_from', applied.from)
-      if (applied.to) params.set('date_to', applied.to)
       return api<unknown>(`/api/v1/analytics/cockpit?${params.toString()}`).then((payload) => cockpitSchema.parse(payload))
     },
   })
@@ -428,17 +426,10 @@ export function CockpitView({ onNavigate }: Props) {
   return (
     <div className="cockpit-view">
       <SectionHeading
-        eyebrow="Gestão"
-        title="Cockpit de Product Ads"
-        description="Receita, investimento, eficiência e decisão em uma única leitura. Dados agregados no servidor; nenhum ausente vira zero."
+        title="Funil de Product Ads"
+        description="Impressões, cliques, vendas atribuídas e gasto, por semana ou mês, no período escolhido no topo."
         actions={
           <div className="cockpit-controls">
-            <div className="cockpit-period">
-              <input type="date" value={from} onChange={(event) => setFrom(event.target.value)} aria-label="Data inicial" />
-              <input type="date" value={to} onChange={(event) => setTo(event.target.value)} aria-label="Data final" />
-              <button className="ds-button" onClick={() => setApplied({ from, to })}>Aplicar</button>
-              <button className="ds-button" onClick={() => { setFrom(''); setTo(''); setApplied({ from: '', to: '' }) }}>Limpar</button>
-            </div>
             <div className="cockpit-granularity" role="group" aria-label="Granularidade">
               <button className={granularity === 'week' ? 'active' : ''} onClick={() => setGranularity('week')}>Semana</button>
               <button className={granularity === 'month' ? 'active' : ''} onClick={() => setGranularity('month')}>Mês</button>
@@ -456,7 +447,7 @@ export function CockpitView({ onNavigate }: Props) {
 
       {data.unavailable_components.length > 0 && (
         <Callout tone="warning" title="O que ainda não dá para afirmar">
-          Indisponível: {data.unavailable_components.join(', ')}. Nenhum desses campos foi preenchido com zero.
+          Ainda sem dados para: {fieldList(data.unavailable_components)}. Nada disso foi preenchido com zero.
         </Callout>
       )}
 
@@ -485,10 +476,14 @@ export function CockpitView({ onNavigate }: Props) {
         <MetricCard label="TACOS" value={pct(kpis.tacos_percent as DecimalString | null)} hint="Gasto ÷ receita total do perfil" />
         <MetricCard label="Vendas via Ads" value={formatInteger(kpis.attributed_orders as number | null)} hint="Contagem conforme a origem" />
         <MetricCard label="Vendas indiretas" value={formatInteger(kpis.indirect_orders as number | null)} hint="Atribuição indireta declarada" />
-        <MetricCard label="Receita da conta" value={money(kpis.account_revenue as DecimalString | null)} hint={data.account_revenue_source === 'manual_approved' ? 'Declarada e aprovada' : 'Informe em Planejamento'} />
+        <MetricCard label="Receita da conta" value={money(kpis.account_revenue as DecimalString | null)} hint={data.account_revenue_source === 'manual_approved'
+          ? 'Declarada e aprovada'
+          : data.account_revenue_source === 'published_sales'
+            ? 'Faturamento bruto das vendas importadas (todas as vendas)'
+            : 'Vendas importadas não cobrem o período inteiro'} />
         <MetricCard label="Receita orgânica" value={money(kpis.organic_revenue as DecimalString | null)} hint="Residual: conta − Ads" tone="positive" />
         <MetricCard label="Participação orgânica" value={pct(kpis.organic_share_percent as DecimalString | null)} hint="Orgânica ÷ receita da conta" />
-        <MetricCard label="ROAS" value={kpis.roas == null ? 'Indisponível' : `${kpis.roas}x`} hint="Receita atribuída ÷ gasto" />
+        <MetricCard label="ROAS" value={kpis.roas == null ? '—' : `${kpis.roas}x`} hint="Receita atribuída ÷ gasto" />
         <MetricCard label="CTR" value={pct(kpis.ctr_percent as DecimalString | null)} hint="Cliques ÷ impressões" />
         <MetricCard label="CVR" value={pct(kpis.cvr_percent as DecimalString | null)} hint="Vendas atribuídas ÷ cliques" />
       </section>
@@ -631,7 +626,7 @@ export function CockpitView({ onNavigate }: Props) {
               <div key={stage.key} className={`cockpit-stage ${stage.available ? '' : 'cockpit-stage--unavailable'}`}>
                 <div className="cockpit-stage__head">
                   <strong>{stage.label}</strong>
-                  <span>{stage.unit === 'money' ? money(stage.value as DecimalString | null) : stage.available ? formatInteger(stage.value as number | null) : 'Indisponível'}</span>
+                  <span>{stage.unit === 'money' ? money(stage.value as DecimalString | null) : stage.available ? formatInteger(stage.value as number | null) : '—'}</span>
                 </div>
                 <p>{stage.reading}</p>
                 {stage.conversion_from_previous_percent != null && (

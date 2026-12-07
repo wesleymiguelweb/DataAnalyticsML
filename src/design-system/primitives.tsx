@@ -14,7 +14,7 @@ export function Money({
   currency = 'BRL',
   tone = 'neutral',
   className = '',
-  unavailable = 'Indisponível',
+  unavailable = '—',
 }: {
   value: DecimalString | null | undefined
   currency?: string
@@ -38,7 +38,7 @@ export function Percent({
   signed = false,
   tone = 'neutral',
   className = '',
-  unavailable = 'Indisponível',
+  unavailable = '—',
 }: {
   value: DecimalString | null | undefined
   decimals?: number
