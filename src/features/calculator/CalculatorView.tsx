@@ -356,6 +356,13 @@ export function CalculatorView() {
           <p className="calc-helper">
             <Info size={12} /> Frete, armazenagem e coleta mudam com peso, dimensões e faixa de preço. Informe o valor válido para este anúncio; vazio fica <strong>indisponível</strong>, não vira zero.
           </p>
+          <p className="calc-helper">
+            Comissão e custo de envio exatos da sua categoria estão no{' '}
+            <a href="https://www.mercadolivre.com.br/simulador-de-custos?utm_source=vendedores&utm_medium=referral&utm_campaign=Core_SimuladorDeCustos&utm_content=cta01irparasimuladordecustos" target="_blank" rel="noreferrer">
+              simulador de custos oficial do Mercado Livre
+            </a>{' '}
+            (requer o login da sua conta; o app não coleta credenciais). Copie de lá a comissão, o custo dos Envios e o custo fixo aplicáveis e ajuste as premissas acima.
+          </p>
 
           <div className="calc-field">
             <span className="calc-field__label">Impostos</span>

@@ -80,14 +80,16 @@ Fonte secundária (Gestor Shop, 2026) com tabela oficial para reputação verde,
 
 ## 5. Como o app identifica a taxa da sua planilha
 
-1. Importe o relatório de vendas com mapeamento de `sale_fee` (coluna de tarifa), e, se a planilha tiver, `category_name` (Categoria) e `listing_type` (Tipo de anúncio).
-2. `GET /api/v1/company/pricing/category-fees` agrupa as linhas reconhecidas por **moeda × categoria × tipo × faixa de preço unitário** e devolve `effective_fee_percent = SUM(|sale_fee|) / SUM(valor da linha) × 100` (razão de somas), além de `average_fee_per_unit`, linhas, período e cobertura.
-3. Na calculadora, **“Usar taxa da planilha”** busca a faixa do preço informado para a categoria/tipo e preenche a comissão como premissa editável, citando linhas e faixa na tela.
-4. Sem categoria na planilha, o grupo é `unassigned` e a taxa **não** deve ser aplicada a um produto específico.
-5. Linhas canceladas/devolvidas ficam fora; linha sem `sale_fee` entra na cobertura como lacuna, nunca como taxa zero.
+1. (Opcional, fonte oficial) No [simulador de custos](https://www.mercadolivre.com.br/simulador-de-custos) da sua conta, anote para o anúncio: comissão da categoria, custo dos Envios (peso/faixa/reputação) e, no Flex, bônus/custo fixo. São valores por anúncio — o app não os acessa automaticamente.
+2. Importe o relatório de vendas com mapeamento de `sale_fee` (coluna de tarifa), e, se a planilha tiver, `category_name` (Categoria) e `listing_type` (Tipo de anúncio).
+3. `GET /api/v1/company/pricing/category-fees` agrupa as linhas reconhecidas por **moeda × categoria × tipo × faixa de preço unitário** e devolve `effective_fee_percent = SUM(|sale_fee|) / SUM(valor da linha) × 100` (razão de somas), além de `average_fee_per_unit`, linhas, período e cobertura.
+4. Na calculadora, **“Usar taxa da planilha”** busca a faixa do preço informado para a categoria/tipo e preenche a comissão como premissa editável, citando linhas e faixa na tela.
+5. Sem categoria na planilha, o grupo é `unassigned` e a taxa **não** deve ser aplicada a um produto específico.
+6. Linhas canceladas/devolvidas ficam fora; linha sem `sale_fee` entra na cobertura como lacuna, nunca como taxa zero.
 
 ## Fontes
 
+- Mercado Livre (oficial) — **Simulador de custos** (requer login da conta do vendedor; verificado em 06/12/2026: redireciona para identificação/QR, sem tabela pública): <https://www.mercadolivre.com.br/simulador-de-custos> — é a fonte da comissão exata por categoria, do custo dos Envios por peso/faixa/reputação e do custo fixo por logística aplicável ao seu anúncio. O app **não** faz login, scraping nem coleta credenciais: copie os valores que o simulador mostrar para o seu anúncio/categoria nas premissas da calculadora, ou importe a planilha e derive a taxa efetiva (seção 5).
 - Mercado Livre (oficial) — Universidade de Vendedores, “Como funcionam as taxas do Mercado Livre?”: <https://vendedores.mercadolivre.com.br/nota/como-funcionam-as-taxas-do-mercado-livre> (Clássico 10–14%, Premium 15–19%, custo fixo por faixa na regra anterior, categorias Livros/Supermercado com tarifa reduzida).
 - Mercado Livre (oficial) — Ajuda “Tarifas e faturamento” (1044) e “Quanto custa vender um produto?” (870): tarifa varia por tipo de anúncio, valor e categoria; custo fixo adicional em casos detalhados na tabela oficial da conta.
 - Gestor Shop (secundário, 07/05/2026, atual. 05/11/2026) — “Comissões do Mercado Livre em 2026”: custo por logística desde 02/03/2026, custo fixo Flex por faixa, custo dos Envios por preço/reputação, fontes oficiais 870/4726/40538/40545/51251 e Developers “Comissão por vender”.
