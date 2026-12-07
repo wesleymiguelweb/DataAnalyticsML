@@ -26,6 +26,7 @@ from backend.app.analytics.attribution import (
     policies_as_dicts,
 )
 from backend.app.analytics.engine import AttributionScopeError
+from backend.app.budget.allocation import recommend_allocation
 from backend.app.budget.service import (
     BudgetExceededError,
     BudgetManagementService,
@@ -50,6 +51,8 @@ from backend.app.domain.models import (
 )
 
 router = APIRouter(prefix="/api/v1/advertising", tags=["advertising"])
+
+ZERO = Decimal("0")
 
 _budget_service = BudgetManagementService()
 _ads_metrics_service = AdsMetricsService()
@@ -809,6 +812,192 @@ def budget_summary(
             for summary in summaries
         ],
     }
+
+
+@router.get("/budgets/recommendation")
+def budget_recommendation(
+    request: Request,
+    workspace_id: str = Query(min_length=1),
+    profile_id: str = "loja_oficial",
+    envelope_amount: str = "3000.00",
+    currency_code: str = "BRL",
+    test_reserve_percent: str = "10",
+    pool_id: str | None = None,
+    budget: BudgetManagementService = Depends(get_budget_service),
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Sugestão de alocação do envelope a partir dos dados disponíveis.
+
+    Fontes: fatos de Ads publicados (grão campanha) e análises operacionais
+    (contribuição antes/depois de Ads). Nenhuma campanha externa é alterada.
+    """
+    authorize_workspace(request, workspace_id, principal)
+    store = getattr(request.app.state, "local_store", None)
+    if store is None:
+        raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    try:
+        envelope = Decimal(envelope_amount)
+        reserve = Decimal(test_reserve_percent)
+    except Exception as error:
+        raise HTTPException(status_code=422, detail={"message": "Envelope e reserva devem ser decimais válidos."}) from error
+
+    import json as _json
+
+    def _fact_payload(fact: Any) -> dict[str, Any]:
+        if isinstance(fact, dict) and isinstance(fact.get("payload"), str):
+            try:
+                parsed = _json.loads(fact["payload"])
+                return parsed if isinstance(parsed, dict) else {}
+            except ValueError:
+                return {}
+        if isinstance(fact, dict) and isinstance(fact.get("payload"), dict):
+            return fact["payload"]
+        return fact if isinstance(fact, dict) else {}
+
+    def _dec(value: Any) -> Decimal | None:
+        if value is None:
+            return None
+        try:
+            return Decimal(str(value))
+        except Exception:
+            return None
+
+    campaigns: dict[str, dict[str, Any]] = {}
+
+    def _bucket(campaign_id: str, campaign_name: str | None) -> dict[str, Any]:
+        return campaigns.setdefault(
+            campaign_id,
+            {
+                "campaign_id": campaign_id,
+                "campaign_name": campaign_name or campaign_id,
+                "origin": None,
+                "spend": None,
+                "attributed_revenue": None,
+                "orders_attributed": None,
+                "contribution_before_ads": None,
+                "contribution_after_ads": None,
+                "current_allocated": None,
+                "effective_spend_recorded": None,
+                "_spend": Decimal("0"),
+                "_revenue": Decimal("0"),
+                "_orders": 0,
+                "_has_imported": False,
+            },
+        )
+
+    # 1) Fatos de Ads publicados: preferir o grão campanha (nunca somar pai+filho).
+    raw_facts: list[Any] = []
+    try:
+        from backend.app.api.v1.analytics import _load_ads_facts
+
+        loaded, ads_source = _load_ads_facts(
+            store, workspace_id=workspace_id, profile_id=profile_id, date_from=None, date_to=None
+        )
+        raw_facts = [(_fact_payload(fact)) for fact in loaded]
+    except Exception:
+        ads_source = "unavailable"
+        raw_facts = []
+    campaign_payloads = [p for p in raw_facts if str(p.get("metric_grain") or "") == "campaign"]
+    usable = campaign_payloads or [
+        p for p in raw_facts if p.get("campaign_id") or p.get("campaign_name")
+    ]
+    excluded_currency = 0
+    for payload in usable:
+        currency = str(payload.get("currency") or payload.get("currency_code") or currency_code).upper()
+        if currency != currency_code.upper():
+            excluded_currency += 1
+            continue
+        campaign_id = str(payload.get("campaign_id") or payload.get("entity_id") or "").strip()
+        campaign_name = payload.get("campaign_name")
+        if not campaign_id:
+            continue
+        bucket = _bucket(campaign_id, str(campaign_name) if campaign_name else None)
+        bucket["origin"] = ads_source
+        bucket["_has_imported"] = True
+        spend = _dec(payload.get("spend"))
+        revenue = _dec(
+            payload.get("attributed_revenue")
+            or payload.get("total_attributed_revenue")
+            or payload.get("current_revenue")
+        )
+        if spend is not None:
+            bucket["_spend"] += spend
+        if revenue is not None:
+            bucket["_revenue"] += revenue
+        orders = payload.get("attributed_orders") or payload.get("total_attributed_orders")
+        if isinstance(orders, int):
+            bucket["_orders"] += orders
+
+    # 2) Análises operacionais: contribuição por campanha (origem declarada na linha).
+    repository = getattr(request.app.state, "analysis_repo", None)
+    unassigned_analyses = 0
+    if repository is not None:
+        for item in repository.get_all(workspace_id=workspace_id):
+            if str(getattr(item, "currency_code", currency_code)).upper() != currency_code.upper():
+                continue
+            campaign_id = str(getattr(item, "campaign_id", "") or "").strip()
+            if not campaign_id:
+                unassigned_analyses += 1
+                continue
+            bucket = _bucket(campaign_id, getattr(item, "campaign_name", None))
+            if not bucket["_has_imported"]:
+                bucket["origin"] = str(getattr(item, "data_origin", "manual_entry"))
+                bucket["_spend"] += _dec(getattr(item, "current_spend", None)) or ZERO
+                bucket["_revenue"] += _dec(getattr(item, "current_revenue", None)) or ZERO
+            before = _dec(getattr(item, "contribution_before_ads", None))
+            after = _dec(getattr(item, "contribution_after_ads", None))
+            bucket["contribution_before_ads"] = (bucket["contribution_before_ads"] or ZERO) + (before or ZERO) if before is not None else bucket["contribution_before_ads"]
+            bucket["contribution_after_ads"] = (bucket["contribution_after_ads"] or ZERO) + (after or ZERO) if after is not None else bucket["contribution_after_ads"]
+
+    # 3) Alocações do envelope interno (se informado) para comparar sugerido × atual.
+    if pool_id:
+        try:
+            pool = _pool_in_scope(budget, pool_id, request, principal)
+            if pool.workspace_id != workspace_id:
+                raise HTTPException(status_code=404, detail="Envelope não encontrado.")
+            summary = budget.get_pool_financial_summary(pool.id)
+            for campaign_summary in summary.campaigns:
+                bucket = _bucket(str(campaign_summary.campaign_id), campaign_summary.campaign_name)
+                bucket["current_allocated"] = campaign_summary.allocated_amount
+                bucket["effective_spend_recorded"] = campaign_summary.effective_spend
+        except KeyError as error:
+            _raise_http(error)
+
+    ZERO_LOCAL = Decimal("0")
+    campaign_inputs: list[dict[str, Any]] = []
+    for bucket in campaigns.values():
+        campaign_inputs.append(
+            {
+                "campaign_id": bucket["campaign_id"],
+                "campaign_name": bucket["campaign_name"],
+                "origin": bucket["origin"],
+                "spend": bucket["_spend"] if bucket["_has_imported"] or bucket["_spend"] != ZERO_LOCAL else None,
+                "attributed_revenue": bucket["_revenue"] if bucket["_has_imported"] or bucket["_revenue"] != ZERO_LOCAL else None,
+                "orders_attributed": bucket["_orders"] or None,
+                "contribution_before_ads": bucket["contribution_before_ads"],
+                "contribution_after_ads": bucket["contribution_after_ads"],
+                "current_allocated": bucket["current_allocated"],
+                "effective_spend_recorded": bucket["effective_spend_recorded"],
+            }
+        )
+
+    try:
+        result = recommend_allocation(
+            envelope_amount=envelope,
+            campaigns=campaign_inputs,
+            currency_code=currency_code.upper(),
+            test_reserve_percent=reserve,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail={"message": str(error)}) from error
+    result["sources"] = {
+        "ads_facts": ads_source,
+        "operational_analyses": "analysis_repo" if repository is not None else "unavailable",
+        "excluded_other_currency_facts": excluded_currency,
+        "unassigned_analyses_excluded": unassigned_analyses,
+        "pool_id": pool_id,
+    }
+    return result
 
 
 @router.get("/budgets/ledger")

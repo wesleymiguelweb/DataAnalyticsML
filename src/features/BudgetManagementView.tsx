@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, ArrowLeftRight, Plus, RefreshCw, WalletCards } from 'lucide-react'
+import { AllocationRecommendation } from './budget/AllocationRecommendation'
 import { DataContextBar, type CompanyContext } from '../design-system/DataContextBar'
 import { api } from '../lib/api'
 import { formatDate, formatMoney, formatPercent } from '../lib/format'
@@ -174,6 +175,8 @@ export function BudgetManagementView({ analyses, company }: Props) {
       <article className="kpi-card"><div className="kpi-label">Alocado / reservado</div><div className="kpi-value">{current ? formatMoney(current.allocated_amount, currency) : '—'}</div><div className="budget-manager-small">Reservado: {current ? formatMoney(current.reserved_amount, currency) : '—'}</div></article>
       <article className="kpi-card"><div className="kpi-label">Gasto efetivo registrado</div><div className="kpi-value">{current ? formatMoney(current.effective_spend, currency) : '—'}</div><div className="budget-manager-small">Saldo: {current ? formatMoney(current.remaining_balance, currency) : '—'}</div></article>
     </section>
+
+    <AllocationRecommendation workspaceId={activeWorkspaceId} profileId={profileId} poolId={activePoolId || undefined} currency={currency} />
 
     {current && <section className="budget-manager-panel panel">
       <div className="budget-manager-heading"><div><h3>{current.name}</h3><p>Posição em {formatDate(current.data_as_of)} · valores em {currency}</p></div><span className={`budget-manager-badge ${current.has_approved_plan ? '' : 'warning'}`}>{current.has_approved_plan ? 'Plano vigente' : 'Sem plano aprovado'}</span></div>
