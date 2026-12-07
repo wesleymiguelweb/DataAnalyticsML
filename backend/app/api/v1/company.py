@@ -22,10 +22,21 @@ router = APIRouter(prefix="/api/v1/company", tags=["company"])
 
 
 class CompanyProfileUpdate(BaseModel):
-    tax_regime: Literal["not_declared", "simples_nacional", "lucro_presumido", "lucro_real"] | None = None
+    tax_regime: Literal["not_declared", "mei", "simples_nacional", "lucro_presumido", "lucro_real"] | None = None
     effective_tax_rate_percent: str | None = Field(default=None, max_length=20)
     monthly_fixed_cost: str | None = Field(default=None, max_length=20)
     min_margin_guardrail_percent: str | None = Field(default=None, max_length=20)
+    dre_competence: Literal["not_declared", "invoice_issuance", "order_approval"] | None = None
+    packaging_cost: str | None = Field(default=None, max_length=20)
+    distribute_ads_cost_to_orders: bool | None = None
+    separate_advertising_from_profit: bool | None = None
+    deduct_ads_from_dashboard_profit: bool | None = None
+    full_outsourced_distribution: bool | None = None
+    full_collection_cost_per_m3: str | None = Field(default=None, max_length=20)
+    full_items_per_m3: str | None = Field(default=None, max_length=20)
+    full_pay_collection_to_warehouse: bool | None = None
+    flex_outsourced_distribution: bool | None = None
+    flex_carrier_cost: str | None = Field(default=None, max_length=20)
     currency_code: str | None = Field(default=None, min_length=3, max_length=3)
     timezone: str | None = Field(default=None, max_length=64)
 

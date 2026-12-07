@@ -10,6 +10,11 @@
 }
 .cmp-form small { color:#98a2b3; font-size:9px; line-height:1.4; }
 .cmp-row { display:grid; grid-template-columns:1fr 2fr; gap:10px; }
+.cmp-form h3 { margin:16px 0 2px; color:#30384a; font-size:12px; }
+.cmp-note { margin:0 0 10px; color:#98a2b3; font-size:10px; }
+.cmp-form label.cmp-check { flex-direction:row; align-items:flex-start; gap:8px; }
+.cmp-form label.cmp-check input { width:16px; height:16px; margin-top:1px; accent-color:#65a30d; }
+.cmp-form label.cmp-check > span { display:flex; flex-direction:column; gap:2px; color:#30384a; font-size:11px; font-weight:600; letter-spacing:0; text-transform:none; }
 .cmp-error { color:#b4233b; font-size:10px; }
 .cmp-updated { margin:10px 0 0; color:#98a2b3; font-size:9px; }
 .cmp-gate { display:flex; align-items:flex-start; gap:9px; padding:9px 0; border-bottom:1px solid #eef1f6; }
