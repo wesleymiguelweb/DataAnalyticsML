@@ -67,7 +67,9 @@ class StagedOrderItem:
     discount_amount: Decimal | None
     refund_amount: Decimal | None
     cogs: Decimal | None
-    mapped_fields: tuple[str, ...]
+    category_name: str | None = None
+    listing_type: str | None = None
+    mapped_fields: tuple[str, ...] = ()
 
 
 
@@ -1062,6 +1064,14 @@ def validate_order_items(
             sku = str(record.get("sku") or "").strip() or None
             status = str(record.get("order_status") or "").strip() or None
             listing_id = str(record.get("listing_id") or "").strip() or None
+            category_name = str(record.get("category_name") or "").strip() or None
+            raw_listing_type = str(record.get("listing_type") or "").strip().lower()
+            if "premium" in raw_listing_type:
+                listing_type_value: str | None = "premium"
+            elif "classic" in raw_listing_type or "clássico" in raw_listing_type or "classico" in raw_listing_type:
+                listing_type_value = "classic"
+            else:
+                listing_type_value = raw_listing_type or None
 
             mapped_financial_fields = tuple(
                 sorted(field for field in ORDER_FINANCIAL_FIELDS if mapping.get(field))
@@ -1082,6 +1092,8 @@ def validate_order_items(
                 discount_amount=discount_amount,
                 refund_amount=refund_amount,
                 cogs=cogs,
+                category_name=category_name,
+                listing_type=listing_type_value,
                 mapped_fields=mapped_financial_fields,
             ))
         except ValueError as error:
@@ -1118,17 +1130,20 @@ def validate_order_items(
                 tax_amount DECIMAL(38, 10),
                 discount_amount DECIMAL(38, 10),
                 refund_amount DECIMAL(38, 10),
-                cogs DECIMAL(38, 10)
+                cogs DECIMAL(38, 10),
+                category_name VARCHAR,
+                listing_type VARCHAR
             )
             """
         )
         connection.executemany(
-            "INSERT INTO staging_order_items VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO staging_order_items VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 (
                     row.order_id, row.order_date, row.sku, row.quantity, row.line_amount,
                     row.order_status, row.order_item_id, row.listing_id, row.sale_fee, row.shipping_cost,
                     row.tax_amount, row.discount_amount, row.refund_amount, row.cogs,
+                    row.category_name, row.listing_type,
                 )
                 for row in staged
             ],
@@ -1344,6 +1359,8 @@ def validate_order_items(
                 "discount_amount": str(row.discount_amount) if row.discount_amount is not None else None,
                 "refund_amount": str(row.refund_amount) if row.refund_amount is not None else None,
                 "cogs": str(row.cogs) if row.cogs is not None else None,
+                "category_name": row.category_name,
+                "listing_type": row.listing_type,
                 "mapped_fields": list(row.mapped_fields),
             }
             for row in staged

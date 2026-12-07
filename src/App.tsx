@@ -1045,7 +1045,7 @@ function App() {
         {activeView === 'skills' && <SkillsView />}
         {activeView === 'dre-monthly' && <PeriodDreView onNavigate={setActiveView} />}
         {activeView === 'cashflow' && <CashFlowView onNavigate={setActiveView} />}
-        {activeView === 'calculator' && <CalculatorView onSaved={() => setActiveView('overview')} />}
+        {activeView === 'calculator' && <CalculatorView />}
         {activeView === 'advertising' && (
           <AdvertisingView
             analyses={analyses}

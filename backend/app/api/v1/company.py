@@ -11,6 +11,8 @@ from pydantic import BaseModel, Field
 
 from backend.app.analytics.company_dre import build_company_dre
 from backend.app.analytics.pricing import InvalidMarkupInput, price_from_profile, calculate_profit_check
+from backend.app.analytics.product_calculator import InvalidCalculatorInput, calculate_product_scenario
+from backend.app.analytics.category_fees import derive_category_fees
 from backend.app.core.masking import mask_payload
 from backend.app.core.security import masking_enabled
 from backend.app.core.auth import Principal, authorize_workspace, get_principal, require_role
@@ -43,6 +45,24 @@ class ProfitCheckRequest(BaseModel):
     declared_monthly_revenue: str = Field(max_length=20)
     units: int = Field(ge=1, le=1_000_000)
     target_sale_price: str = Field(max_length=20)
+
+
+class ProductCalculatorRequest(BaseModel):
+    sale_price: str | None = Field(default=None, max_length=20)
+    product_cost: str | None = Field(default=None, max_length=20)
+    platform_fee_percent: str | None = Field(default=None, max_length=20)
+    tax_rate_percent: str | None = Field(default=None, max_length=20)
+    marketplace_shipping_cost: str | None = Field(default=None, max_length=20)
+    storage_cost: str | None = Field(default=None, max_length=20)
+    collection_cost: str | None = Field(default=None, max_length=20)
+    packaging_cost: str | None = Field(default=None, max_length=20)
+    roas_target: str | None = Field(default=None, max_length=20)
+    ads_sales_share_percent: str | None = Field(default=None, max_length=20)
+    monthly_visits: str | None = Field(default=None, max_length=20)
+    visit_to_sale_percent: str | None = Field(default=None, max_length=20)
+    listing_type: Literal["classic", "premium"] = "classic"
+    shipping_mode: Literal["full", "flex", "coleta"] = "full"
+    currency_code: str = Field(default="BRL", min_length=3, max_length=3)
 
 
 def _profile(request: Request) -> CompanyProfile:
@@ -121,6 +141,96 @@ def calculate_markup(
             ),
         )
     except (InvalidMarkupInput, InvalidOperation) as error:
+        raise HTTPException(status_code=422, detail={"message": str(error)}) from error
+
+
+@router.get("/pricing/category-fees")
+def list_category_fees(
+    request: Request,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    currency_code: str | None = None,
+    category: str | None = None,
+    listing_type: str | None = None,
+    unit_price: str | None = None,
+    page: int = 1,
+    page_size: int = 25,
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Taxa efetiva por categoria observada nas planilhas de pedidos publicadas."""
+    authorize_workspace(request, workspace_id, principal)
+    store = getattr(request.app.state, "local_store", None)
+    if store is None:
+        raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    if page < 1 or page_size < 1 or page_size > 100:
+        raise HTTPException(status_code=422, detail={"message": "page deve ser >= 1 e page_size entre 1 e 100."})
+    try:
+        unit_price_value = Decimal(unit_price) if unit_price else None
+    except InvalidOperation as error:
+        raise HTTPException(status_code=422, detail={"message": "unit_price deve ser um decimal válido."}) from error
+
+    facts = store.list_order_facts_for_analysis(workspace_id, profile_id=profile_id)
+    result = derive_category_fees(
+        facts,
+        currency_code=currency_code,
+        category=category,
+        listing_type=listing_type,
+        unit_price=unit_price_value,
+    )
+    items = result.pop("items")
+    total = len(items)
+    start = (page - 1) * page_size
+    result.update(
+        {
+            "items": items[start : start + page_size],
+            "page": page,
+            "page_size": page_size,
+            "total": total,
+            "total_pages": (total + page_size - 1) // page_size if total else 0,
+            "has_more": start + page_size < total,
+        }
+    )
+    return result
+
+
+@router.post("/pricing/product-calculator")
+def calculate_product(
+    request: Request,
+    payload: ProductCalculatorRequest,
+    workspace_id: str = "ws_principal",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Cenário unitário estilo Cargoos, calculado no servidor com Decimal.
+
+    Todos os valores monetários e percentuais chegam como string decimal
+    (ou ``null`` quando não informados). Componente vazio nunca vira zero.
+    """
+    authorize_workspace(request, workspace_id, principal)
+
+    def dec(value: str | None) -> Decimal | None:
+        if value is None or value.strip() == "":
+            return None
+        return Decimal(value.strip())
+
+    try:
+        return calculate_product_scenario(
+            sale_price=dec(payload.sale_price),
+            product_cost=dec(payload.product_cost),
+            platform_fee_percent=dec(payload.platform_fee_percent),
+            tax_rate_percent=dec(payload.tax_rate_percent),
+            marketplace_shipping_cost=dec(payload.marketplace_shipping_cost),
+            storage_cost=dec(payload.storage_cost),
+            collection_cost=dec(payload.collection_cost),
+            packaging_cost=dec(payload.packaging_cost),
+            roas_target=dec(payload.roas_target),
+            ads_sales_share_percent=dec(payload.ads_sales_share_percent),
+            monthly_visits=dec(payload.monthly_visits),
+            visit_to_sale_percent=dec(payload.visit_to_sale_percent),
+            listing_type=payload.listing_type,
+            shipping_mode=payload.shipping_mode,
+            currency_code=payload.currency_code.upper(),
+        )
+    except (InvalidCalculatorInput, InvalidOperation) as error:
         raise HTTPException(status_code=422, detail={"message": str(error)}) from error
 
 

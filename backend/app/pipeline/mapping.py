@@ -8,7 +8,6 @@ sem converter nulos em zero silenciosamente.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -43,6 +42,8 @@ CANONICAL_ALIASES: dict[str, list[str]] = {
     "sku": ["sku", "seller_sku", "codigo_sku", "sku_vendedor", "referencia"],
     "product_name": ["produto", "nome_produto", "product_name", "descricao_produto"],
     "listing_id": ["listing_id", "mlb", "listing", "codigo_listing", "id_mlb"],
+    "category_name": ["categoria", "category", "categoria_produto", "categoria_do_produto", "category_name"],
+    "listing_type": ["tipo_anuncio", "tipo_de_anuncio", "listing_type", "tipo_publicacao", "plano_anuncio"],
     "order_id": ["order_id", "pedido", "id_pedido", "numero_pedido", "codigo_pedido"],
     "order_date": ["data_pedido", "data_da_venda", "order_date", "data_hora_pedido"],
     "order_item_id": ["order_item_id", "id_item_pedido", "item_pedido_id", "id_item"],

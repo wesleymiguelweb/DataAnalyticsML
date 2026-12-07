@@ -114,3 +114,43 @@ Ver `docs/references/product-reference-images.md`. **Não presumir que todos os 
 
 `float money`, `null→0`, `num→0`, `fillna(0)`, `dropna`, `or ZERO`, `NaN→0`, `unavailable→0`, `estimated→actual`, `SQL livre`, `SQL arbitrary`, `tabela arbitrária`, `grain assume`, `join por título`, `dupla contagem`, `fan-out`, `DISTINCT mask`, `não somar controle`, `margem sem CMV`, `Ads sem alocação`, `caixa sem liquidação`, `external write`, `invented source`, `invented endpoint`, `OCR auto approve`, `fórmula executar`, `CSV formula injection`, `full table no pagination`, `chart no alternative`, `no coverage`, `no data_as_of`, `no metric version`, `no lineage`.
 
+---
+
+## 7. Imagens de referência salvas (parte deste guia)
+
+As capturas abaixo **fazem parte deste arquivo-guia**. São referência de produto/UI; não são fonte financeira e o modelo não lê os pixels — valores e regras vêm das fontes citadas.
+
+### Calculadora Cargoos (21 capturas)
+
+Pasta: [`cargoos-calculator/`](./cargoos-calculator/) · hashes: [`SHA256SUMS.txt`](./cargoos-calculator/SHA256SUMS.txt) · especificação: [`cargoos-calculator.md`](./cargoos-calculator.md) · taxas por categoria: [`ml-category-fees.md`](./ml-category-fees.md)
+
+![Calculadora de produto — tela principal](./cargoos-calculator/calc-01.png)
+
+| Arquivo | Arquivo | Arquivo |
+|---|---|---|
+| [calc-01.png](./cargoos-calculator/calc-01.png) | [calc-08.png](./cargoos-calculator/calc-08.png) | [calc-15.png](./cargoos-calculator/calc-15.png) |
+| [calc-02.png](./cargoos-calculator/calc-02.png) | [calc-09.png](./cargoos-calculator/calc-09.png) | [calc-16.png](./cargoos-calculator/calc-16.png) |
+| [calc-03.png](./cargoos-calculator/calc-03.png) | [calc-10.png](./cargoos-calculator/calc-10.png) | [calc-17.png](./cargoos-calculator/calc-17.png) |
+| [calc-04.png](./cargoos-calculator/calc-04.png) | [calc-11.png](./cargoos-calculator/calc-11.png) | [calc-18.png](./cargoos-calculator/calc-18.png) |
+| [calc-05.png](./cargoos-calculator/calc-05.png) | [calc-12.png](./cargoos-calculator/calc-12.png) | [calc-19.png](./cargoos-calculator/calc-19.png) |
+| [calc-06.png](./cargoos-calculator/calc-06.png) | [calc-13.png](./cargoos-calculator/calc-13.png) | [calc-20.png](./cargoos-calculator/calc-20.png) |
+| [calc-07.png](./cargoos-calculator/calc-07.png) | [calc-14.png](./cargoos-calculator/calc-14.png) | [calc-21.png](./cargoos-calculator/calc-21.png) |
+
+O que estas imagens orientam (valores transcritos pelo usuário, não extraídos):
+
+- **Comissão por categoria/tipo influencia direto**: Clássico × Premium são premissas editáveis; a taxa efetiva da categoria vem da planilha (`category_name` + `listing_type` + `sale_fee`), nunca de tabela presumida — ver [`ml-category-fees.md`](./ml-category-fees.md).
+- **Faixa de preço influencia**: abaixo de R$ 79 a cobrança muda por logística (custo dos Envios × custo fixo/unidade); por isso a taxa é derivada **por faixa de preço unitário**.
+- **Resultado esperado**: prejuízo/lucro pós e sem Ads, margem, ROI sobre custo, preço mínimo, TACOS do cenário, ROAS mínimo (“sem espaço” sem lucro pré-Ads) e detalhamento (comissão, frete ML, armazenagem 30d, coleta, imposto, custo).
+
+### Referências anteriores (9 imagens)
+
+Pasta: [`product-images/`](./product-images/) · índice: [`product-reference-images.md`](./product-reference-images.md)
+
+| Arquivo | Arquivo | Arquivo |
+|---|---|---|
+| [image-01.png](./product-images/image-01.png) | [image-04.png](./product-images/image-04.png) | [image-07.png](./product-images/image-07.png) |
+| [image-02.png](./product-images/image-02.png) | [image-05.png](./product-images/image-05.png) | [image-08.png](./product-images/image-08.png) |
+| [image-03.png](./product-images/image-03.png) | [image-06.png](./product-images/image-06.png) | [image-09.png](./product-images/image-09.png) |
+
+Orientam: dashboard com pedidos, visitas/vendas, produtos/estoque/fornecedores, calculadoras, publicidade com lucro por campanha, DRE/relatórios e pesquisa de EAN — sempre com paginação server-side, `Decimal`, `unavailable ≠ 0` e sem escrita externa (seções 1–3 acima).
+
