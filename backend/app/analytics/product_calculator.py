@@ -21,6 +21,15 @@ Definições (percentuais em pontos percentuais; dinheiro ``Decimal``):
   fixos / (1 − comissão% − imposto%).
 - ``minimum_roas`` = preço × participação/100 / lucro pré-Ads, somente com
   lucro pré-Ads positivo; sem lucro pré-Ads não há espaço para Ads.
+- Envio por modalidade (como na tela de referência):
+  - **Full**: custo dos Envios informado é deduzido integralmente, além de
+    armazenagem (30d) e coleta do Full.
+  - **Flex**: efeito de envio = **bônus − custo fixo**. Com “Frete rápido
+    grátis” marcado, o bônus é zerado (linha “Bônus − fixo” da referência).
+    Sem custo fixo informado, usa-se a premissa de referência 2026 por faixa
+    de preço (≤19: 6,25; 19–48,99: 6,65; 49–78,99: 7,75; ≥79: 0), editável.
+  - **Coleta**: custo dos Envios informado deduzido; desmarcando “Frete
+    rápido grátis”, deduz-se o subsídio/bônus informado do frete.
 """
 
 from __future__ import annotations
@@ -44,7 +53,29 @@ MISSING_LABELS = {
     "packaging_cost": "Embalagem",
     "roas_target": "ROAS alvo",
     "ads_sales_share_percent": "Vendas vindas de Ads",
+    "flex_bonus_amount": "Bônus do Flex",
+    "shipping_subsidy_amount": "Subsídio/bônus do frete",
+    "fixed_fee_amount": "Custo fixo do Flex",
 }
+
+# Premissa de referência 2026 para o custo fixo do Flex por unidade
+# (tabela secundária citada em ml-category-fees.md; a tela de referência
+# confirma R$ 6,65 na faixa de R$ 19 a R$ 48,99). Editável pelo usuário.
+FLEX_FIXED_FEE_BY_BAND: tuple[tuple[Decimal | None, Decimal], ...] = (
+    (Decimal("19"), Decimal("6.25")),
+    (Decimal("49"), Decimal("6.65")),
+    (Decimal("79"), Decimal("7.75")),
+    (None, ZERO),
+)
+
+
+def flex_fixed_fee_premise(sale_price: Decimal | None) -> Decimal | None:
+    if sale_price is None:
+        return None
+    for ceiling, fee in FLEX_FIXED_FEE_BY_BAND:
+        if ceiling is None or sale_price < ceiling:
+            return fee
+    return ZERO
 
 
 class InvalidCalculatorInput(ValueError):
@@ -86,6 +117,10 @@ def calculate_product_scenario(
     visit_to_sale_percent: Decimal | None = None,
     listing_type: str = "classic",
     shipping_mode: str = "full",
+    free_fast_shipping: bool = False,
+    flex_bonus_amount: Decimal | None = None,
+    shipping_subsidy_amount: Decimal | None = None,
+    fixed_fee_amount: Decimal | None = None,
     currency_code: str = "BRL",
 ) -> dict[str, Any]:
     """Calcula o cenário unitário; ausentes viram ``unavailable``."""
@@ -98,6 +133,9 @@ def calculate_product_scenario(
         ("packaging_cost", packaging_cost),
         ("roas_target", roas_target),
         ("monthly_visits", monthly_visits),
+        ("flex_bonus_amount", flex_bonus_amount),
+        ("shipping_subsidy_amount", shipping_subsidy_amount),
+        ("fixed_fee_amount", fixed_fee_amount),
     ):
         _check_non_negative(name, value)
     for name, value in (
@@ -123,14 +161,50 @@ def calculate_product_scenario(
         missing.append("platform_fee_percent")
     if tax_rate_percent is None:
         missing.append("tax_rate_percent")
-    if marketplace_shipping_cost is None:
-        missing.append("marketplace_shipping_cost")
-    if storage_cost is None:
-        missing.append("storage_cost")
-    if collection_cost is None:
-        missing.append("collection_cost")
     if packaging_cost is None:
         missing.append("packaging_cost")
+
+    # Efeito do envio no resultado (positivo = custo deduzido; negativo = crédito).
+    shipping_effect: Decimal | None = None
+    effective_fixed_fee: Decimal | None = None
+    effective_flex_bonus: Decimal | None = None
+    effective_subsidy: Decimal | None = None
+    fixed_fee_source: str | None = None
+    if shipping_mode == "full":
+        if marketplace_shipping_cost is None:
+            missing.append("marketplace_shipping_cost")
+        if storage_cost is None:
+            missing.append("storage_cost")
+        if collection_cost is None:
+            missing.append("collection_cost")
+        if None not in (marketplace_shipping_cost, storage_cost, collection_cost):
+            shipping_effect = (marketplace_shipping_cost or ZERO) + (storage_cost or ZERO) + (collection_cost or ZERO)
+    elif shipping_mode == "flex":
+        effective_fixed_fee = fixed_fee_amount if fixed_fee_amount is not None else flex_fixed_fee_premise(sale_price)
+        fixed_fee_source = "informado pelo usuário" if fixed_fee_amount is not None else "premissa de referência 2026 por faixa de preço (editável)"
+        if effective_fixed_fee is None:
+            missing.append("fixed_fee_amount")
+        if free_fast_shipping:
+            effective_flex_bonus = ZERO
+        elif flex_bonus_amount is None:
+            missing.append("flex_bonus_amount")
+        else:
+            effective_flex_bonus = flex_bonus_amount
+        if effective_fixed_fee is not None and effective_flex_bonus is not None:
+            shipping_effect = effective_fixed_fee - effective_flex_bonus
+    else:  # coleta
+        if marketplace_shipping_cost is None:
+            missing.append("marketplace_shipping_cost")
+        if collection_cost is None:
+            missing.append("collection_cost")
+        if free_fast_shipping:
+            effective_subsidy = ZERO
+        elif shipping_subsidy_amount is None:
+            missing.append("shipping_subsidy_amount")
+        else:
+            effective_subsidy = shipping_subsidy_amount
+        if marketplace_shipping_cost is not None and collection_cost is not None and effective_subsidy is not None:
+            shipping_effect = marketplace_shipping_cost + collection_cost - effective_subsidy
 
     commission = (
         sale_price * platform_fee_percent / HUNDRED
@@ -149,15 +223,13 @@ def calculate_product_scenario(
         "coleta": "Coleta",
     }[shipping_mode]
 
-    fixed_components = [
-        product_cost,
-        packaging_cost,
-        marketplace_shipping_cost,
-        storage_cost,
-        collection_cost,
-    ]
-    fixed_complete = all(value is not None for value in fixed_components)
-    fixed_total = sum((value for value in fixed_components if value is not None), ZERO) if fixed_complete else None
+    fixed_components = [product_cost, packaging_cost]
+    fixed_complete = all(value is not None for value in fixed_components) and shipping_effect is not None
+    fixed_total = (
+        sum((value for value in fixed_components if value is not None), ZERO) + shipping_effect
+        if fixed_complete
+        else None
+    )
 
     total_pre_ads: Decimal | None = None
     if fixed_total is not None and commission is not None and tax_amount is not None:
@@ -267,21 +339,58 @@ def calculate_product_scenario(
     elif profit_pre_ads is not None:
         verdict = "profit_before_ads" if profit_pre_ads >= ZERO else "loss_before_ads"
 
+    def _line(line_id: str, label: str, amount: Decimal | None, direction: str = "debit") -> dict[str, Any]:
+        return {
+            "id": line_id,
+            "label": label,
+            "amount": _money(amount),
+            "direction": direction,
+            "status": "available" if amount is not None else "unavailable",
+        }
+
     lines = [
-        {"id": "commission", "label": f"Comissão Meli ({_pct(platform_fee_percent) or '—'}%)", "amount": _money(commission), "status": "available" if commission is not None else "unavailable"},
-        {"id": "marketplace_shipping", "label": "Frete Mercado Livre", "amount": _money(marketplace_shipping_cost), "status": "available" if marketplace_shipping_cost is not None else "unavailable"},
-        {"id": "storage", "label": "Armazenagem (30d)", "amount": _money(storage_cost), "status": "available" if storage_cost is not None else "unavailable"},
-        {"id": "collection", "label": collection_label, "amount": _money(collection_cost), "status": "available" if collection_cost is not None else "unavailable"},
-        {"id": "tax", "label": f"Impostos ({_pct(tax_rate_percent) or '—'}%)", "amount": _money(tax_amount), "status": "available" if tax_amount is not None else "unavailable"},
-        {"id": "product_cost", "label": "Custo do produto", "amount": _money(product_cost), "status": "available" if product_cost is not None else "unavailable"},
-        {"id": "packaging", "label": "Embalagem", "amount": _money(packaging_cost), "status": "available" if packaging_cost is not None else "unavailable"},
+        _line("commission", f"Comissão Meli ({_pct(platform_fee_percent) or '—'}%)", commission),
     ]
+    if shipping_mode == "full":
+        lines += [
+            _line("marketplace_shipping", "Frete Mercado Livre (custo dos Envios)", marketplace_shipping_cost),
+            _line("storage", "Armazenagem (30d)", storage_cost),
+            _line("collection", collection_label, collection_cost),
+        ]
+    elif shipping_mode == "flex":
+        lines += [
+            _line("flex_bonus", "Bônus Flex" + (" (zerado pelo frete rápido grátis)" if free_fast_shipping else ""), effective_flex_bonus, "credit"),
+            _line("fixed_fee", f"Custo fixo Flex ({fixed_fee_source or 'não informado'})", effective_fixed_fee),
+        ]
+    else:  # coleta
+        lines += [
+            _line("marketplace_shipping", "Custo de envio (Coleta)", marketplace_shipping_cost),
+            _line("collection", collection_label, collection_cost),
+            _line("shipping_subsidy", "Subsídio/bônus do frete" + (" (frete rápido grátis marcado)" if free_fast_shipping else ""), effective_subsidy, "credit"),
+        ]
+    lines += [
+        _line("tax", f"Impostos ({_pct(tax_rate_percent) or '—'}%)", tax_amount),
+        _line("product_cost", "Custo do produto", product_cost),
+        _line("packaging", "Embalagem", packaging_cost),
+    ]
+    if shipping_effect is not None:
+        lines.append(
+            _line(
+                "shipping_effect",
+                "Efeito do envio (bônus − fixo)"
+                if shipping_mode == "flex"
+                else "Efeito do envio (líquido)",
+                shipping_effect if shipping_effect >= ZERO else -shipping_effect,
+                "debit" if shipping_effect >= ZERO else "credit",
+            )
+        )
     if ads_cost_per_unit is not None and not ads_off:
         lines.append(
             {
                 "id": "advertising",
                 "label": f"Publicidade (TACOS {_pct(tacos_percent) or '—'}%)",
                 "amount": _money(ads_cost_per_unit),
+                "direction": "debit",
                 "status": "available",
             }
         )
@@ -307,9 +416,15 @@ def calculate_product_scenario(
             "visit_to_sale_percent": _pct(visit_to_sale_percent),
             "listing_type": listing_type,
             "shipping_mode": shipping_mode,
+            "free_fast_shipping": free_fast_shipping,
+            "flex_bonus_amount": _money(effective_flex_bonus),
+            "shipping_subsidy_amount": _money(effective_subsidy),
+            "fixed_fee_amount": _money(effective_fixed_fee),
+            "fixed_fee_source": fixed_fee_source,
         },
         "breakdown": lines,
         "totals": {
+            "shipping_effect": _money(shipping_effect),
             "total_costs_pre_ads": _money(total_pre_ads),
             "advertising_cost_per_unit": _money(ads_cost_per_unit),
             "total_costs_post_ads": _money(total_pre_ads + ads_cost_per_unit) if total_pre_ads is not None and ads_cost_per_unit is not None else None,
@@ -345,7 +460,7 @@ def calculate_product_scenario(
             else []
         ),
         "formula": {
-            "profit_before_ads": "preço − (comissão + frete ML + armazenagem + coleta + imposto + custo + embalagem)",
+            "profit_before_ads": "preço − comissão − imposto − custo − embalagem − efeito do envio (Full/Coleta: custo dos Envios; Flex: custo fixo − bônus)",
             "tacos_percent": "(100 / ROAS alvo) × participação de Ads / 100",
             "profit_after_ads": "lucro pré-Ads − preço × TACOS% / 100",
             "minimum_price_before_ads": "custos fixos informados / (1 − comissão% − imposto%)",

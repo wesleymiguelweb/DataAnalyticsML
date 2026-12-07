@@ -14,10 +14,12 @@ export const productCalculatorResultSchema = z.object({
       id: z.string(),
       label: z.string(),
       amount: nullableDecimal,
+      direction: z.string().optional(),
       status: z.string(),
     }).passthrough(),
   ),
   totals: z.object({
+    shipping_effect: nullableDecimal.optional(),
     total_costs_pre_ads: nullableDecimal,
     advertising_cost_per_unit: nullableDecimal,
     total_costs_post_ads: nullableDecimal,

@@ -95,6 +95,72 @@ def test_profitable_scenario_has_minimum_roas() -> None:
     assert result["results"]["profit_after_ads"] == "15.00"
 
 
+def test_flex_free_fast_zeroes_bonus_and_uses_band_fixed_fee() -> None:
+    # Como na referência: Flex marcado -> Bônus 0,00 - fixo 6,65 (faixa 19-48,99).
+    result = screenshot(
+        shipping_mode="flex",
+        free_fast_shipping=True,
+        marketplace_shipping_cost=None,
+        storage_cost=None,
+        collection_cost=None,
+    )
+
+    by_id = {line["id"]: line for line in result["breakdown"]}
+    assert by_id["flex_bonus"]["amount"] == "0.00"
+    assert by_id["flex_bonus"]["direction"] == "credit"
+    assert by_id["fixed_fee"]["amount"] == "6.65"
+    assert result["totals"]["shipping_effect"] == "6.65"
+    assert result["results"]["profit_before_ads"] == "6.10"
+
+
+def test_flex_unchecked_requires_bonus() -> None:
+    missing_bonus = screenshot(
+        shipping_mode="flex",
+        marketplace_shipping_cost=None,
+        storage_cost=None,
+        collection_cost=None,
+    )
+    assert missing_bonus["results"]["profit_before_ads"] is None
+    assert "flex_bonus_amount" in missing_bonus["unavailable_components"]
+
+    with_bonus = screenshot(
+        shipping_mode="flex",
+        marketplace_shipping_cost=None,
+        storage_cost=None,
+        collection_cost=None,
+        flex_bonus_amount=Decimal("8.90"),
+    )
+    assert with_bonus["totals"]["shipping_effect"] == "-2.25"
+    assert with_bonus["results"]["profit_before_ads"] == "15.00"
+
+
+def test_coleta_subsidy_only_when_free_fast_unchecked() -> None:
+    checked = screenshot(
+        shipping_mode="coleta",
+        free_fast_shipping=True,
+        storage_cost=None,
+        collection_cost=Decimal("1.40"),
+    )
+    # Full screenshot numbers without storage: 21 - (2.52+12.95+1.40+2.73+3.00)
+    assert checked["results"]["profit_before_ads"] == "-1.60"
+
+    unchecked = screenshot(
+        shipping_mode="coleta",
+        storage_cost=None,
+        collection_cost=Decimal("1.40"),
+        shipping_subsidy_amount=Decimal("6.10"),
+    )
+    assert unchecked["results"]["profit_before_ads"] == "4.50"
+
+    missing_subsidy = screenshot(
+        shipping_mode="coleta",
+        storage_cost=None,
+        collection_cost=Decimal("1.40"),
+    )
+    assert missing_subsidy["results"]["profit_before_ads"] is None
+    assert "shipping_subsidy_amount" in missing_subsidy["unavailable_components"]
+
+
 def test_ads_off_is_explicit_zero_spend() -> None:
     result = screenshot(roas_target=Decimal("0"), ads_sales_share_percent=None)
 

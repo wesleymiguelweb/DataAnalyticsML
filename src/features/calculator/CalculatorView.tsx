@@ -62,6 +62,10 @@ export function CalculatorView() {
   const [conversionText, setConversionText] = useState('')
   const [categoryText, setCategoryText] = useState('')
   const [categoryFeeNote, setCategoryFeeNote] = useState('')
+  const [freeFastShipping, setFreeFastShipping] = useState(true)
+  const [flexBonusText, setFlexBonusText] = useState('8,90')
+  const [shippingSubsidyText, setShippingSubsidyText] = useState('')
+  const [fixedFeeText, setFixedFeeText] = useState('')
   const [result, setResult] = useState<ProductCalculatorResult | null>(null)
 
   const mutation = useMutation({
@@ -91,6 +95,10 @@ export function CalculatorView() {
       visit_to_sale_percent: toDecimalString(conversionText),
       listing_type: listingMode,
       shipping_mode: shippingMode,
+      free_fast_shipping: freeFastShipping,
+      flex_bonus_amount: shippingMode === 'flex' && !freeFastShipping ? toDecimalString(flexBonusText) : null,
+      shipping_subsidy_amount: shippingMode === 'coleta' && !freeFastShipping ? toDecimalString(shippingSubsidyText) : null,
+      fixed_fee_amount: shippingMode === 'flex' ? toDecimalString(fixedFeeText) : null,
       currency_code: 'BRL',
     }
     const timer = window.setTimeout(() => mutation.mutate(payload), 250)
@@ -99,6 +107,7 @@ export function CalculatorView() {
   }, [
     salePriceText, costText, packagingText, feeText, freightText, storageText, collectionText,
     taxText, adsEnabled, roasText, adsShareText, visitsText, conversionText, listingMode, shippingMode,
+    freeFastShipping, flexBonusText, shippingSubsidyText, fixedFeeText,
   ])
 
   const clearExample = () => {
@@ -115,6 +124,11 @@ export function CalculatorView() {
     setAdsShareText('100')
     setVisitsText('')
     setConversionText('')
+    setFreeFastShipping(true)
+    setFlexBonusText('8,90')
+    setShippingSubsidyText('')
+    setFixedFeeText('')
+    setCategoryFeeNote('')
     priceRef.current?.focus()
   }
 
@@ -167,7 +181,7 @@ export function CalculatorView() {
   const r = result?.results
   const profitPostSign = decimalSign(r?.profit_after_ads)
   const profitPreSign = decimalSign(r?.profit_before_ads)
-  const preAdsLines = result?.breakdown.filter((line) => line.id !== 'advertising') ?? []
+  const preAdsLines = result?.breakdown.filter((line) => line.id !== 'advertising' && line.id !== 'shipping_effect') ?? []
   const adsLine = result?.breakdown.find((line) => line.id === 'advertising')
   const collectionFieldLabel =
     shippingMode === 'full' ? 'Coleta do Full' : shippingMode === 'flex' ? 'Custo da entrega Flex' : 'Coleta'
@@ -254,33 +268,83 @@ export function CalculatorView() {
               { value: 'flex', label: 'Flex' },
               { value: 'coleta', label: 'Coleta' },
             ]} />
+            {shippingMode === 'flex' && (
+              <>
+                <label className="calc-check-row">
+                  <input type="checkbox" checked={freeFastShipping} onChange={(e) => setFreeFastShipping(e.target.checked)} />
+                  <span>Frete rápido grátis (zera o bônus)</span>
+                </label>
+                <div className="calc-row-2">
+                  <label className="calc-field">
+                    <span className="calc-field__label">Bônus do Flex</span>
+                    <div className="calc-money-input">
+                      <span>R$</span>
+                      <input value={flexBonusText} disabled={freeFastShipping} onChange={(e) => setFlexBonusText(e.target.value)} inputMode="decimal" aria-label="Bônus do Flex" placeholder="Informe o bônus" />
+                    </div>
+                  </label>
+                  <label className="calc-field">
+                    <span className="calc-field__label">Custo fixo Flex</span>
+                    <div className="calc-money-input">
+                      <span>R$</span>
+                      <input value={fixedFeeText} onChange={(e) => setFixedFeeText(e.target.value)} inputMode="decimal" aria-label="Custo fixo do Flex" placeholder="Automático por faixa" />
+                    </div>
+                  </label>
+                </div>
+                <p className="calc-helper">Efeito do envio = bônus − fixo. Sem valor informado, o fixo usa a premissa de referência 2026 da faixa de preço (editável).</p>
+              </>
+            )}
+            {shippingMode === 'coleta' && (
+              <>
+                <label className="calc-check-row">
+                  <input type="checkbox" checked={freeFastShipping} onChange={(e) => setFreeFastShipping(e.target.checked)} />
+                  <span>Frete rápido grátis</span>
+                </label>
+                <label className="calc-field">
+                  <span className="calc-field__label">Subsídio/bônus do frete</span>
+                  <div className="calc-money-input">
+                    <span>R$</span>
+                    <input value={shippingSubsidyText} disabled={freeFastShipping} onChange={(e) => setShippingSubsidyText(e.target.value)} inputMode="decimal" aria-label="Subsídio ou bônus do frete" placeholder="Desmarque o frete rápido grátis para informar" />
+                  </div>
+                </label>
+                <p className="calc-helper">Com frete rápido grátis marcado, o custo de envio informado é deduzido integralmente. Desmarcado, deduz-se o subsídio informado.</p>
+              </>
+            )}
+            {shippingMode === 'full' && (
+              <p className="calc-helper">Full: o custo dos Envios informado é deduzido em todas as vendas, além de armazenagem e coleta.</p>
+            )}
           </div>
 
-          <div className="calc-row-2">
-            <label className="calc-field">
-              <span className="calc-field__label">Frete Mercado Livre</span>
-              <div className="calc-money-input">
-                <span>R$</span>
-                <input value={freightText} onChange={(e) => setFreightText(e.target.value)} inputMode="decimal" aria-label="Frete Mercado Livre" placeholder="Informe o frete" />
-              </div>
-            </label>
-            <label className="calc-field">
-              <span className="calc-field__label">Armazenagem (30d)</span>
-              <div className="calc-money-input">
-                <span>R$</span>
-                <input value={storageText} onChange={(e) => setStorageText(e.target.value)} inputMode="decimal" aria-label="Armazenagem 30 dias" placeholder="0,00 se não houver" />
-              </div>
-            </label>
-          </div>
+          {shippingMode !== 'flex' && (
+            <div className="calc-row-2">
+              <label className="calc-field">
+                <span className="calc-field__label">Frete Mercado Livre</span>
+                <div className="calc-money-input">
+                  <span>R$</span>
+                  <input value={freightText} onChange={(e) => setFreightText(e.target.value)} inputMode="decimal" aria-label="Frete Mercado Livre" placeholder="Informe o frete" />
+                </div>
+              </label>
+              {shippingMode === 'full' && (
+                <label className="calc-field">
+                  <span className="calc-field__label">Armazenagem (30d)</span>
+                  <div className="calc-money-input">
+                    <span>R$</span>
+                    <input value={storageText} onChange={(e) => setStorageText(e.target.value)} inputMode="decimal" aria-label="Armazenagem 30 dias" placeholder="0,00 se não houver" />
+                  </div>
+                </label>
+              )}
+            </div>
+          )}
 
           <div className="calc-row-2">
-            <label className="calc-field">
-              <span className="calc-field__label">{collectionFieldLabel}</span>
-              <div className="calc-money-input">
-                <span>R$</span>
-                <input value={collectionText} onChange={(e) => setCollectionText(e.target.value)} inputMode="decimal" aria-label={collectionFieldLabel} placeholder="0,00 se não houver" />
-              </div>
-            </label>
+            {shippingMode !== 'flex' && (
+              <label className="calc-field">
+                <span className="calc-field__label">{collectionFieldLabel}</span>
+                <div className="calc-money-input">
+                  <span>R$</span>
+                  <input value={collectionText} onChange={(e) => setCollectionText(e.target.value)} inputMode="decimal" aria-label={collectionFieldLabel} placeholder="0,00 se não houver" />
+                </div>
+              </label>
+            )}
             <label className="calc-field">
               <span className="calc-field__label">Embalagem</span>
               <div className="calc-money-input">
@@ -442,7 +506,9 @@ export function CalculatorView() {
             {preAdsLines.map((line) => (
               <div className="calc-line" key={line.id}>
                 <span>{line.label}</span>
-                <strong className={line.amount == null ? 'is-unavailable' : undefined}>{line.amount == null ? 'Indisponível' : `−${money(line.amount)}`}</strong>
+                <strong className={line.amount == null ? 'is-unavailable' : undefined}>
+                  {line.amount == null ? 'Indisponível' : `${line.direction === 'credit' ? '+' : '−'}${money(line.amount)}`}
+                </strong>
               </div>
             ))}
             <div className="calc-line is-total">
