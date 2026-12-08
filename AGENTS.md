@@ -367,13 +367,10 @@ project/
 │   ├── alembic/
 │   └── tests/
 ├── frontend/
-│   ├── src/
-│   │   ├── app/
-│   │   ├── features/
-│   │   ├── components/
-│   │   ├── services/
-│   │   └── hooks/
-│   └── tests/
+│   ├── contracts/          # tipos e schemas Zod dos payloads (usados por src/)
+│   └── STACK.md
+├── src/                    # app em uso (Vite + React; ver docs/adr/0012)
+│   ├── app/ api/ design-system/ features/ lib/
 ├── infra/
 │   └── docker-compose.yml
 └── docs/
