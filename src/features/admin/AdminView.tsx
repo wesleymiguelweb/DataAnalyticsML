@@ -5,6 +5,7 @@ import { api, notifyIfUnauthorized } from '../../lib/api'
 import { formatDateTime } from '../../lib/format'
 import { Callout, SectionHeading, Skeleton } from '../../design-system/primitives'
 import { useSession } from '../auth/session'
+import { ProfitSettings } from '../settings/ProfitSettings'
 import './AdminView.css'
 
 type AuthStatus = {
@@ -189,10 +190,12 @@ export function AdminView() {
   return (
     <div className="content admin-view">
       <SectionHeading
-        eyebrow="Administração local"
-        title="Auditoria e continuidade"
+        eyebrow="Configurações"
+        title="Premissas, acesso e continuidade"
         description="Análises, orçamento e perfil da empresa ficam no SQLite local. Cada mutação gera um registro append-only."
       />
+
+      <ProfitSettings />
 
       <section className="panel admin-auth">
         <div className="admin-head">

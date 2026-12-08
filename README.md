@@ -17,20 +17,13 @@ Se o Vite mostrar `Port 5173 is in use`, outro processo está segurando a porta 
 
 O perfil financeiro da empresa e as execuções de análise são persistidos localmente em `data/sqlite/app.db` (decisão registrada em [ADR 0002](./docs/adr/0002-local-first-sqlite-duckdb.md)). O diretório `data/` não é versionado. O perfil hosteado com PostgreSQL + Alembic permanece como trilha futura.
 
-## Publicar na web (uso diário)
+## Usar no dia a dia (sem custo)
 
-O mesmo app roda num container com login obrigatório, HTTPS, banco em disco persistente e backup automático: `APP_ENV=production` liga o modo web seguro. O passo a passo (Render ou servidor próprio com Docker Compose + Caddy), o primeiro acesso, a migração dos dados do computador e a rotina de backup estão em [docs/DEPLOY.md](./docs/DEPLOY.md). Decisão registrada na [ADR 0011](./docs/adr/0011-publicacao-web-de-instancia-unica.md).
+Para uso pessoal, o app roda no seu computador: no Windows, dois cliques em `iniciar.bat` (macOS/Linux: `./iniciar.sh`). Na primeira vez ele prepara tudo; depois abre em `http://localhost:8000`. Para abrir no celular na mesma rede Wi-Fi, `iniciar.bat -Rede` (com login). A tela inicial é a **História do mês**: a análise do mês em capítulos, com gráficos e o que fazer.
 
-Para testar o modo produção na própria máquina, sem Docker:
+Imposto, margem mínima e embalagem ficam em Custos e dados › Configurações (e no painel de sugestão de ACOS). O custo do produto entra por planilha em Custos e dados › Custos e despesas.
 
-```powershell
-npm run build
-$env:APP_ENV="production"; $env:SESSION_COOKIE_SECURE="false"; $env:DASH_ADMIN_PASSWORD="uma-senha-forte"
-$env:LOCAL_DB_PATH="data/sqlite/teste-web.db"   # banco separado: não mexe no do uso diário local
-python -m uvicorn backend.app.main:app --port 8000
-```
-
-Abra `http://localhost:8000` (o backend serve o `dist/`).
+Publicar num servidor 24 horas (Render, servidor próprio ou Fly.io, todos pagos) e a rotina de backup estão em [docs/DEPLOY.md](./docs/DEPLOY.md); a decisão de arquitetura, na [ADR 0011](./docs/adr/0011-publicacao-web-de-instancia-unica.md).
 
 ## Documentação de desenvolvimento
 

@@ -1,0 +1,16 @@
+.profit-settings-card { background: var(--ds-surface, #fff); border: 1px solid #e6eaf1; border-radius: 12px; padding: 14px 16px; display: grid; gap: 12px; }
+.profit-settings-card header { display: flex; gap: 10px; align-items: flex-start; color: #475569; }
+.profit-settings-card h3 { margin: 0; font-size: 14px; color: #20283a; }
+.profit-settings-card header p { margin: 2px 0 0; font-size: 12px; color: #64748b; line-height: 1.45; }
+.profit-settings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 16px; align-items: start; }
+.profit-settings label { display: grid; gap: 4px; }
+.profit-settings label span { font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .03em; }
+.profit-settings input, .profit-settings select { height: 36px; border: 1px solid #d9dfea; border-radius: 8px; padding: 0 10px; font-size: 13px; color: #20283a; background: #fff; }
+.profit-settings small { font-size: 11px; color: #8d97a8; line-height: 1.4; }
+.profit-settings__actions { grid-column: 1 / -1; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.profit-settings__actions .is-ok { font-size: 12px; color: #16a34a; font-weight: 600; }
+.profit-settings__actions .is-error { font-size: 12px; color: #b4233b; font-weight: 600; }
+.profit-settings--compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.profit-settings__loading { margin: 0; font-size: 12px; color: #8d97a8; }
+@media (max-width: 900px) { .profit-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .profit-settings, .profit-settings--compact { grid-template-columns: 1fr; } }

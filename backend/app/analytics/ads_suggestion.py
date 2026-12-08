@@ -332,6 +332,7 @@ def suggest_ads_targets(
         "tacos_real": _s(tacos_real),
         "attributed_share_pct": _s(_div(total_attributed * HUNDRED, gross_all), "0.1"),
         "gross_revenue": _s(gross_all),
+        "recognized_revenue": _s(total.revenue),
         "reserve_pct": _s(reserve),
         "reserve_source": reserve_source,
         "cost_coverage_ads_pct": _s(ads_coverage, "1"),
