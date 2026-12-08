@@ -17,7 +17,7 @@ from __future__ import annotations
 import calendar
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from typing import Any
 
 from backend.app.analytics import query_engine as engine
@@ -31,6 +31,8 @@ HUNDRED = Decimal(100)
 PACE_OVER = Decimal("1.05")
 PACE_UNDER = Decimal("0.80")
 ACCOUNT_BUDGET_KEY = "__conta__"
+# Gasto sem venda só vira "pausar" quando os cliques fariam esperar esta quantidade de vendas (mesma regra do CPC).
+EXPECTED_SALES_TO_JUDGE = Decimal(2)
 
 
 def _d(value: Any) -> Decimal | None:
@@ -353,6 +355,10 @@ def _num(value: Decimal | str | None, places: int = 2) -> str:
     return f"{sign}{grouped},{frac}" if places else f"{sign}{grouped}"
 
 
+def _br_int(value: Decimal | None) -> str:
+    return "—" if value is None else f"{int(value):,}".replace(",", ".")
+
+
 def _money(value: Decimal | str | None) -> str:
     if value is None:
         return "—"
@@ -494,19 +500,32 @@ def summary(store: LocalStore, *, period: Period | None, workspace_id: str, prof
     # Ads: anúncios com gasto, sem venda própria e sem receita atribuída no período (só com relatório
     # alinhado ao período). Anúncio sem venda própria mas com receita atribuída trouxe venda de outro
     # anúncio e fica fora desta lista.
+    # Amostra: com a conversão dos cliques da conta, quantos cliques fazem esperar 2+ vendas. Abaixo disso, zero
+    # venda é o resultado mais provável mesmo para um anúncio bom — não é motivo para pausar.
     spend_without_sales: list[dict[str, Any]] = []
+    min_clicks: Decimal | None = None
     if ads_ok and alignment.get("aligned"):
-        by_ad = _run(store, current.period, "vendas_x_ads", ["gasto_ads", "faturamento_bruto", "receita_ads"], ["anuncio"],
-                     workspace_id=workspace_id, profile_id=profile_id)
+        by_ad = _run(store, current.period, "vendas_x_ads", ["gasto_ads", "faturamento_bruto", "receita_ads", "cliques", "pedidos_ads"],
+                     ["anuncio"], workspace_id=workspace_id, profile_id=profile_id)
+        clicks_total = sum((_d(r["values"].get("cliques")) or ZERO for r in by_ad["rows"]), ZERO)
+        orders_total = sum((_d(r["values"].get("pedidos_ads")) or ZERO for r in by_ad["rows"]), ZERO)
+        if clicks_total > 0 and orders_total > 0:
+            min_clicks = (EXPECTED_SALES_TO_JUDGE * clicks_total / orders_total).to_integral_value(rounding=ROUND_CEILING)
         for r in by_ad["rows"]:
             spent = _d(r["values"].get("gasto_ads")) or ZERO
             sold = _d(r["values"].get("faturamento_bruto")) or ZERO
             attributed = _d(r["values"].get("receita_ads")) or ZERO
+            clicks = _d(r["values"].get("cliques"))
             if spent > 0 and sold == 0 and attributed == 0:
-                spend_without_sales.append({"listing_id": r["keys"]["anuncio"], "title": r.get("label"),
-                                            "spend": _s(spent), "attributed_revenue": r["values"].get("receita_ads")})
-        spend_without_sales.sort(key=lambda x: Decimal(x["spend"]), reverse=True)
+                spend_without_sales.append({
+                    "listing_id": r["keys"]["anuncio"], "title": r.get("label"), "spend": _s(spent),
+                    "attributed_revenue": r["values"].get("receita_ads"), "clicks": None if clicks is None else str(int(clicks)),
+                    "enough_clicks": bool(min_clicks is not None and clicks is not None and clicks >= min_clicks),
+                })
+        spend_without_sales.sort(key=lambda x: (not x["enough_clicks"], -Decimal(x["spend"])))
     wasted = sum((Decimal(x["spend"]) for x in spend_without_sales), ZERO)
+    judged = [x for x in spend_without_sales if x["enough_clicks"]]
+    wasted_judged = sum((Decimal(x["spend"]) for x in judged), ZERO)
 
     budget = ads_budget(store, workspace_id=workspace_id, profile_id=profile_id, month=current.end.isoformat()[:7])
 
@@ -569,12 +588,26 @@ def summary(store: LocalStore, *, period: Period | None, workspace_id: str, prof
         })
 
     actions = []
-    if spend_without_sales:
+    if judged:
+        rest = wasted - wasted_judged
         actions.append({
             "id": "gasto_sem_venda",
             "area": "Ads",
-            "title": f"{len(spend_without_sales)} anúncios gastaram {_money(wasted)} sem vender nada no período",
-            "detail": "Revisar ou pausar. Critério: gasto maior que zero, nenhuma venda do anúncio e nenhuma receita atribuída pelo Mercado Ads no mesmo período.",
+            "title": f"{len(judged)} anúncios gastaram {_money(wasted_judged)} com cliques suficientes e nenhuma venda",
+            "detail": (f"Tirar da campanha ou revisar preço e foto. Critério: {_br_int(min_clicks)}+ cliques (com a conversão "
+                       "dos cliques da conta, 2 vendas esperadas), nenhuma venda do anúncio e nenhuma receita atribuída."
+                       + (f" Outros {len(spend_without_sales) - len(judged)} anúncios somam {_money(rest)} sem venda, mas com "
+                          "poucos cliques para concluir: não pause por isso." if rest > 0 else "")),
+            "view": "ads-listings",
+        })
+    elif spend_without_sales:
+        actions.append({
+            "id": "gasto_sem_venda_amostra",
+            "area": "Ads",
+            "title": f"{len(spend_without_sales)} anúncios somam {_money(wasted)} sem venda, todos com poucos cliques",
+            "detail": (f"Nenhum chegou a {_br_int(min_clicks)} cliques, o necessário para esperar 2 vendas com a conversão da conta. "
+                       "Zero venda com poucos cliques é o resultado normal: acompanhe, não pause."
+                       if min_clicks is not None else "Sem cliques e vendas por Ads suficientes para medir a conversão da conta."),
             "view": "ads-listings",
         })
     status = budget["totals"]["status"]
@@ -655,6 +688,9 @@ def summary(store: LocalStore, *, period: Period | None, workspace_id: str, prof
         "spend_without_sales": spend_without_sales[:8],
         "spend_without_sales_total": _s(wasted),
         "spend_without_sales_count": len(spend_without_sales),
+        "spend_without_sales_judged_total": _s(wasted_judged),
+        "spend_without_sales_judged_count": len(judged),
+        "spend_without_sales_min_clicks": None if min_clicks is None else str(int(min_clicks)),
         "budget": {"month": budget["month"], "totals": budget["totals"], "coverage": budget["ads_coverage"]},
         "actions": actions,
         "data_gaps": gaps,

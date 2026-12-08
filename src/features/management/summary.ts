@@ -34,8 +34,12 @@ export type ManagementSummary = {
   margin: { repasse_ml: string | null; repasse_pct: string | null; left_after_ads_before_cost: string | null; left_after_ads_before_cost_pct: string | null; note: string }
   weeks: Array<{ week_start: string; days: number; partial: boolean; faturamento_bruto: string | null; pedidos: string | null; ticket_medio: string | null }>
   products: { gains: Mover[]; drops: Mover[] }
-  spend_without_sales: Array<{ listing_id: string; title: string | null; spend: string }>
+  spend_without_sales: Array<{ listing_id: string; title: string | null; spend: string; clicks: string | null; enough_clicks: boolean }>
   spend_without_sales_total: string | null
+  spend_without_sales_count: number
+  spend_without_sales_judged_total: string | null
+  spend_without_sales_judged_count: number
+  spend_without_sales_min_clicks: string | null
   budget: { month: string; totals: { budget: string | null; spend: string | null; projection: string | null; pct_used: string | null; status: string }; coverage: { days: number; to: string | null; complete: boolean } }
   actions: Action[]
   data_gaps: Gap[]

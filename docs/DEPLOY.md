@@ -16,13 +16,15 @@ Na primeira vez o script cria o ambiente Python, instala as dependências e comp
 
 No modo `-Rede` o Windows pode perguntar se libera o Python no firewall: libere só para redes privadas. Na rede de casa o endereço é `http` (sem cadeado); por isso não use o modo `-Rede` em Wi-Fi público.
 
-**Backup:** com o app aberto, uma cópia por dia vai para `data/backups` (mantém 14). Para ter cópia fora do computador sem pagar nada, aponte para uma pasta do OneDrive ou do Google Drive antes de iniciar:
+**Pasta de entrada:** salve as exportações do Mercado Livre em `data\entrada` (o script cria a pasta e mostra o caminho). Com o app aberto, a pasta é lida a cada 5 minutos — ou na hora, pelo botão **Sincronizar agora** em Custos e dados › Configurações › Importação. Cada arquivo vai para `processados/AAAA-MM`, `nao-usados` (relatório conhecido que o app não usa, com o motivo num `.txt`) ou `com-erro` (com o motivo). As regras são as da importação pela tela: o mesmo arquivo não duplica, períodos de Ads sobrepostos são recusados. A pasta guarda planilhas com dados de clientes: ela fica fora do Git e você pode apagar `processados` quando quiser. Para outra pasta, defina `DASH_INBOX_DIR` antes de iniciar; `DASH_INBOX_INTERVAL_MINUTES=0` desliga a leitura automática (o botão continua). Hospedado na nuvem a pasta não faz sentido (o servidor não enxerga o seu computador) e fica desligada; lá, envie vários arquivos de uma vez pela tela Importar planilhas.
+
+**Backup:** com o app aberto, uma cópia por dia vai para `data/backups` (mantém 14). Abrir e fechar o app várias vezes no dia não gera cópias extras: só grava quando a última tem mais de 24 h. Para ter cópia fora do computador sem pagar nada, aponte para uma pasta do OneDrive ou do Google Drive antes de iniciar:
 
 ```powershell
 $env:DASH_BACKUP_DIR = "$HOME\OneDrive\DashBackups"; .\iniciar.ps1
 ```
 
-Ou baixe o `.zip` em Custos e dados › Configurações › Baixar backup.
+Ou baixe o `.zip` em Custos e dados › Configurações › Acesso, backup e lotes › Baixar backup.
 
 **Limite:** o app só está disponível enquanto o computador está ligado e o script aberto.
 
@@ -146,7 +148,7 @@ A restauração confere a integridade do arquivo e se ele é mesmo um banco do D
 
 ## Backup
 
-- **Automático no servidor:** na inicialização e a cada 24 h, um snapshot consistente vai para `/var/data/backups`, mantendo os 14 mais recentes (`DASH_BACKUP_INTERVAL_HOURS`, `DASH_BACKUP_KEEP`). A tela de Configurações mostra o último.
+- **Automático no servidor:** a cada 24 h (contadas a partir do último backup, inclusive entre reinícios), um snapshot consistente vai para `/var/data/backups`, mantendo os 14 mais recentes (`DASH_BACKUP_INTERVAL_HOURS`, `DASH_BACKUP_KEEP`). A tela de Configurações mostra o último.
 - **Fora do servidor (obrigatório):** o backup automático fica no mesmo disco; se o disco ou a conta forem perdidos, ele vai junto. Baixe o `.zip` pela tela de Configurações **pelo menos uma vez por semana** e depois de cada importação grande, e guarde fora do servidor.
 - **VPS:** dá para automatizar com cron no servidor, por exemplo um snapshot diário copiado para fora:
 

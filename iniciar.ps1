@@ -61,6 +61,11 @@ $env:FRONTEND_DIST = Join-Path $PSScriptRoot 'dist'
 # Backup automático diário enquanto o app está aberto. Aponte para uma pasta do OneDrive ou Google Drive
 # (ex.: $env:DASH_BACKUP_DIR = "$HOME\OneDrive\DashBackups") para ter cópia fora do computador.
 if (-not $env:DASH_BACKUP_DIR) { $env:DASH_BACKUP_DIR = Join-Path $PSScriptRoot 'data\backups' }
+# Pasta de entrada: solte as exportações do Mercado Livre aqui; o app publica o que reconhece a cada 5 minutos.
+if (-not $env:DASH_INBOX_DIR) { $env:DASH_INBOX_DIR = Join-Path $PSScriptRoot 'data\entrada' }
+if (-not $env:DASH_INBOX_INTERVAL_MINUTES) { $env:DASH_INBOX_INTERVAL_MINUTES = '5' }
+New-Item -ItemType Directory -Force -Path $env:DASH_INBOX_DIR | Out-Null
+Write-Host "Pasta de entrada das planilhas: $env:DASH_INBOX_DIR"
 $hostAddr = '127.0.0.1'
 if ($Rede) {
   # Na rede o login é obrigatório. Sem HTTPS na rede de casa, o cookie não pode exigir HTTPS.

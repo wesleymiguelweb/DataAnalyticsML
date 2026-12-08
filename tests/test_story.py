@@ -51,15 +51,22 @@ def test_story_chapters_are_consistent_with_the_numbers(client: TestClient) -> N
     assert abs(Decimal(why["start"]) + total - Decimal(why["end"])) <= Decimal("0.01")
 
     steps = {s["id"]: s for s in body["chapters"]["flow"]["steps"]}
-    # A cascata fecha: 100 − tarifa − frete − outros = o que chega na conta.
-    closing = Decimal(100) + sum(Decimal(steps[i]["value"]) for i in ("tarifa", "frete", "outros"))
+    # A cascata fecha: 100 − tarifa − frete − cancelamentos + bônus − descontos sem coluna = o que chega na conta.
+    assert {"cancelamentos", "bonus"} <= set(steps) and steps["bonus"]["kind"] == "in"
+    middle = ("tarifa", "frete", "cancelamentos", "bonus", "ajustes")
+    closing = Decimal(100) + sum(Decimal(steps[i]["value"]) for i in middle if i in steps)
     assert abs(closing - Decimal(steps["repasse"]["value"])) <= Decimal("0.02")
     # Sem imposto e sem custo do produto, os degraus aparecem como dado ausente (nunca zero).
     assert steps["imposto"]["kind"] == "unknown" and steps["imposto"]["value"] is None
     assert steps["cmv"]["kind"] == "unknown"
 
-    impacts = [Decimal(a["impact"]) for a in body["chapters"]["actions"]["items"] if a["impact"]]
-    assert impacts == sorted(impacts, reverse=True)
+    # Ordem das ações: primeiro o comprovado nos dados (gasto sem venda com amostra), depois o que depende de premissa.
+    ids = [a["id"] for a in body["chapters"]["actions"]["items"]]
+    if "gasto_sem_venda" in ids and "acos_acima" in ids:
+        assert ids.index("gasto_sem_venda") < ids.index("acos_acima")
+    # Toda história diz até quando vão os dados e quando foi calculada.
+    assert body["calculated_at"] and {s["id"] for s in body["sources"]} >= {"vendas", "ads", "trafego"}
+    assert body["chapters"]["why"]["traffic"]["current"]["status"] == "unavailable"
     trust = {t["id"] for t in body["chapters"]["trust"]["items"]}
     assert {"custo_produto", "imposto"} <= trust
     assert body["chapters"]["trust"]["assumptions"]["tax_rate"] is None
@@ -77,3 +84,40 @@ def test_tax_setting_enters_the_flow(client: TestClient) -> None:
     assert assumptions["tax_rate"] == "6.00" and assumptions["min_margin"] == "10.00"
     cpc = client.get("/api/v1/management/cpc?month=2026-11").json()
     assert "imposto (Empresa e impostos)" not in cpc["suggestion"]["missing"]
+
+
+def test_visits_split_orders_into_traffic_and_conversion(client: TestClient) -> None:
+    from datetime import date
+
+    from backend.app.imports import ml_reports_service as service
+    from tests.test_ml_traffic_report import monthly_xlsx
+
+    seed_sales_and_ads(client)
+    store = app.state.local_store
+    service.commit(store, monthly_xlsx(2026, [(10, 31000, 620), (11, 30000, 510)], date(2026, 11, 30)), "m.xlsx",
+                   workspace_id="ws_principal", profile_id="loja_oficial", principal_id="t")
+    body = client.get("/api/v1/management/story?month=2026-11").json()
+    traffic = body["chapters"]["why"]["traffic"]
+    assert traffic["available"]
+    assert body["label"] == "novembro de 2026"  # o nome do mês não pode ser sobrescrito pelos avisos de visitas
+    assert traffic["current"]["conversion_pct"] == "1.70" and traffic["previous"]["conversion_pct"] == "2.00"
+    # Visitas por dia iguais (1.000), conversão caiu: o efeito é todo da conversão.
+    assert traffic["visits_change_pct"] == "0.0" and traffic["driver"] == "conversao"
+    assert any(t.startswith("Visitas únicas por dia") for t in body["chapters"]["why"]["text"])
+    # Novembro exportado em 30/11: a confiança avisa que o último dia está incompleto.
+    assert any(t["id"].startswith("trafego") for t in body["chapters"]["trust"]["items"])
+
+
+def test_backup_waits_for_interval_instead_of_running_on_every_start(tmp_path: Path) -> None:
+    import os
+    import time
+
+    from backend.app.core.backups import PREFIX, SUFFIX, _first_wait
+
+    assert _first_wait(tmp_path, 3600) == 0.0  # sem backup ainda: grava já
+    recent = tmp_path / f"{PREFIX}20261208-100000{SUFFIX}"
+    recent.write_bytes(b"x")
+    assert 3500 < _first_wait(tmp_path, 3600) <= 3600
+    old = time.time() - 7200
+    os.utime(recent, (old, old))
+    assert _first_wait(tmp_path, 3600) == 0.0

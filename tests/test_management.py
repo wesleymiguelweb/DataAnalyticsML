@@ -82,7 +82,12 @@ def test_summary_compares_periods_and_lists_gaps_and_actions(client: TestClient)
     assert [x["listing_id"] for x in body["spend_without_sales"]] == ["MLB77"]
     # Vendas vão até 12/11 e o período até 30/11: a comparação avisa que faltam vendas.
     assert {g["id"] for g in body["data_gaps"]} == {"custo_produto", "imposto", "vendas_atualizadas", "anterior_parcial"}
-    assert any(a["id"] == "gasto_sem_venda" for a in body["actions"])
+    # Gasto sem venda só vira "tirar dos Ads" com cliques que fariam esperar 2+ vendas; com poucos cliques a ação
+    # diz para acompanhar, não para pausar.
+    without = body["spend_without_sales"][0]
+    expected = "gasto_sem_venda" if without["enough_clicks"] else "gasto_sem_venda_amostra"
+    assert any(a["id"] == expected for a in body["actions"])
+    assert body["spend_without_sales_judged_count"] == (1 if without["enough_clicks"] else 0)
     assert body["products"]["gains"][0]["listing_id"] == "MLB1"
 
     # Semana dentro de novembro: o relatório mensal de Ads não entra e vira pendência com o período sugerido.

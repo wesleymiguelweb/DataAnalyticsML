@@ -29,6 +29,9 @@ samples/*
 
 # Estado local e banco de desenvolvimento (dados do vendedor)
 data/sqlite/
+data/backups/
+# Pasta de entrada: planilhas do Mercado Livre com dados de clientes — nunca versionar
+data/entrada/
 *.db
 *.sqlite
 *.sqlite3

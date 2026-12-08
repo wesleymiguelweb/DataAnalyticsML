@@ -1217,6 +1217,19 @@ class LocalStore:
             flag_truncated()
         return [dict(row) for row in rows[: self.FACTS_READ_LIMIT]]
 
+    def list_traffic(
+        self, workspace_id: str, profile_id: str, grain: str, date_from: str | None = None, date_to: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Visitas e vendas da conta (relatório Desempenho dos produtos), versão mais recente de cada dia ou mês."""
+        inner, params = self._facts_sql(
+            workspace_id, dataset_type="ml_traffic", profile_id=profile_id, date_from=date_from, date_to=date_to,
+        )
+        query = f"SELECT payload FROM ({inner}) WHERE json_extract(payload, '$.grain') = ? ORDER BY fact_date"
+        params.append(grain)
+        with self._connection() as connection:
+            rows = connection.execute(query, tuple(params)).fetchall()
+        return [json.loads(row["payload"]) for row in rows]
+
     def list_campaign_weeks(
         self, workspace_id: str, profile_id: str, date_from: str | None = None, date_to: str | None = None,
     ) -> list[dict[str, Any]]:

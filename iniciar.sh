@@ -30,6 +30,10 @@ fi
 export FRONTEND_DIST="$PWD/dist"
 # Backup automático diário; aponte DASH_BACKUP_DIR para uma pasta sincronizada (Drive/OneDrive) para ter cópia fora da máquina.
 export DASH_BACKUP_DIR="${DASH_BACKUP_DIR:-$PWD/data/backups}"
+# Pasta de entrada: solte as exportações do Mercado Livre aqui; o app publica o que reconhece a cada 5 minutos.
+export DASH_INBOX_DIR="${DASH_INBOX_DIR:-$PWD/data/entrada}"
+export DASH_INBOX_INTERVAL_MINUTES="${DASH_INBOX_INTERVAL_MINUTES:-5}"
+mkdir -p "$DASH_INBOX_DIR"
 HOST=127.0.0.1
 if [ "$REDE" = 1 ]; then
   HOST=0.0.0.0

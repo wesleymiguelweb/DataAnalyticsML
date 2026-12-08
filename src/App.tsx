@@ -41,7 +41,6 @@ import { CashFlowView } from './features/cashflow/CashFlowView'
 import { BudgetManagementView } from './features/BudgetManagementView'
 import { AnalysisWorkbench } from './features/analysis/AnalysisWorkbench'
 import { CompanyProfileView } from './features/company/CompanyProfileView'
-import { AdminView } from './features/admin/AdminView'
 import { PlanningView } from './features/planning/PlanningView'
 import { AdvertisingView } from './features/ads/AdvertisingView'
 import { CalculatorView } from './features/calculator/CalculatorView'
@@ -51,6 +50,8 @@ import { PeriodPicker } from './features/period/PeriodPicker'
 import { usePeriod } from './features/period/usePeriod'
 import { QueryView } from './features/query/QueryView'
 import { MlReportImport } from './features/import/MlReportImport'
+import { InboxPanel } from './features/import/InboxPanel'
+import { SettingsView, type SettingsSection } from './features/settings/SettingsView'
 import { ManagementView } from './features/management/ManagementView'
 import { AdsBudgetView } from './features/management/AdsBudgetView'
 import { CpcControlView } from './features/management/CpcControlView'
@@ -648,12 +649,12 @@ const navAreas: NavArea[] = [
     { view: 'dre-monthly', label: 'DRE do mês' },
     { view: 'dre', label: 'Por pedido e SKU' },
     { view: 'cashflow', label: 'Fluxo de caixa' },
+    { view: 'company-dre', label: 'DRE da empresa' },
   ] },
   { id: 'data', label: 'Custos e dados', icon: Database, tabs: [
     { view: 'import', label: 'Importar planilhas' },
     { view: 'planning', label: 'Custos e despesas' },
-    { view: 'company', label: 'Empresa e impostos' },
-    { view: 'admin', label: 'Configurações' },
+    { view: 'settings', label: 'Configurações' },
   ] },
   { id: 'tools', label: 'Ferramentas', icon: Wrench, tabs: [
     { view: 'calculator', label: 'Calculadora' },
@@ -677,7 +678,14 @@ function App() {
   usePeriod()
   const [activeView, setActiveViewState] = useState('story')
   const [lastTab, setLastTab] = useState<Record<string, string>>({})
-  const setActiveView = (view: string) => {
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('margem')
+  const setActiveView = (requested: string) => {
+    // Empresa e Configurações viraram seções da mesma tela (formato Cargoos); links antigos continuam valendo.
+    let view = requested
+    if (requested === 'company' || requested === 'admin') {
+      setSettingsSection(requested === 'admin' ? 'sistema' : 'margem')
+      view = 'settings'
+    }
     setActiveViewState(view)
     setLastTab((current) => ({ ...current, [areaOf(view).id]: view }))
     window.scrollTo?.(0, 0)
@@ -1142,9 +1150,9 @@ function App() {
         )}
         {activeView === 'dre' && <OrderDreView onNavigate={setActiveView} />}
         {activeView === 'analysis' && <AnalysisWorkbench />}
-        {activeView === 'company' && <CompanyProfileView />}
+        {activeView === 'company-dre' && <CompanyProfileView showForm={false} onNavigate={setActiveView} />}
+        {activeView === 'settings' && <SettingsView section={settingsSection} onSection={setSettingsSection} onNavigate={setActiveView} />}
         {activeView === 'planning' && <PlanningView />}
-        {activeView === 'admin' && <AdminView />}
         {activeView === 'budget' && <BudgetManagementView analyses={analyses} company={companyQuery.data} />}
         {activeView === 'promotions' && <Promotions />}
         {activeView === 'import' && <ImportView onNavigate={setActiveView} />}
@@ -2157,6 +2165,7 @@ function ImportView({ onNavigate }: { onNavigate?: (view: string) => void } = {}
   return (
     <div className="content">
       <MlReportImport onOpenQueries={onNavigate ? () => onNavigate('query') : undefined} />
+      <InboxPanel />
       <section className="import-intro">
         <div><div className="eyebrow">OUTRAS PLANILHAS · MAPEAMENTO MANUAL</div><h2>Para outros arquivos, mapeie as colunas e revise antes de publicar</h2><p>O arquivo é lido sem alteração. Escolha um tipo suportado; campos e números são validados antes do relatório.</p></div>
         <div className="import-intro-actions">

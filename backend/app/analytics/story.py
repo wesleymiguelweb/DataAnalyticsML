@@ -6,9 +6,11 @@ e só aparece quando o dado que ela afirma existe. Os gráficos recebem séries 
 Capítulos:
 1. Manchete — a variação do faturamento, o que a puxou e a maior tensão do mês (onde o dinheiro escapa).
 2. O que aconteceu — faturamento por semana e os indicadores contra o período anterior.
-3. Por que mudou — decomposição exata da variação em efeito volume (pedidos) e efeito ticket, e os anúncios que
+3. Por que mudou — decomposição exata da variação em efeito volume (pedidos) e efeito ticket; o ticket separado em
+   unidades por pedido e preço por unidade; visitas e conversão (relatório Desempenho dos produtos); os anúncios que
    mais subiram e caíram.
-4. Para onde vai cada R$ 100 — de faturamento bruto até a sobra antes do custo do produto (cascata).
+4. Para onde vai cada R$ 100 — de faturamento bruto até a sobra antes do custo do produto (cascata), com
+   cancelamentos, bônus do Mercado Livre e ajustes sem coluna separados.
 5. Ads — curva de concentração (gasto acumulado × receita atribuída acumulada, anúncios do menor ao maior ACOS).
 6. Marcas — participação no faturamento contra participação no investimento.
 7. O que fazer agora — ações ordenadas pelo valor em jogo.
@@ -19,12 +21,13 @@ from __future__ import annotations
 
 import calendar
 from collections import defaultdict
-from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from datetime import UTC, date, datetime
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from typing import Any
 
 from backend.app.analytics import brand_budget as brands_module
 from backend.app.analytics import cpc_control, management
+from backend.app.analytics import traffic as traffic_module
 from backend.app.core.local_db import LocalStore
 from backend.app.core.request_scope import Period
 
@@ -87,16 +90,28 @@ def _period_name(period: dict[str, Any]) -> str:
     return str(period.get("label") or f"{start:%d/%m} a {end:%d/%m}")
 
 
-def _pareto(store: LocalStore, workspace_id: str, profile_id: str, start: date, end: date) -> dict[str, Any] | None:
+def _pareto(store: LocalStore, workspace_id: str, profile_id: str, start: date, end: date,
+            sold_listings: set[str] | None = None) -> dict[str, Any] | None:
     """Curva gasto acumulado × receita atribuída acumulada, anúncios do menor para o maior ACOS (sem venda no fim)."""
     facts = store.list_ads_metrics(workspace_id=workspace_id, profile_id=profile_id, grain="ad",
                                    start_date=start.isoformat(), end_date=end.isoformat())
-    by_listing: dict[str, list[Decimal]] = defaultdict(lambda: [ZERO, ZERO])
+    by_listing: dict[str, list[Decimal]] = defaultdict(lambda: [ZERO, ZERO, ZERO, ZERO])
     for fact in facts:
         key = str(fact.get("ad_id") or "")
         by_listing[key][0] += _d(fact.get("spend")) or ZERO
         by_listing[key][1] += _d(fact.get("total_attributed_revenue")) or ZERO
-    rows = [(s, r) for s, r in by_listing.values() if s > 0 or r > 0]
+        by_listing[key][2] += _d(fact.get("clicks")) or ZERO
+        by_listing[key][3] += _d(fact.get("attributed_orders")) or ZERO
+    clicks_total = sum((v[2] for v in by_listing.values()), ZERO)
+    orders_total = sum((v[3] for v in by_listing.values()), ZERO)
+    # Mesma regra do CPC e do Resumo: só conta como "sem venda" de verdade com cliques que fariam esperar 2+ vendas.
+    min_clicks = (management.EXPECTED_SALES_TO_JUDGE * clicks_total / orders_total).to_integral_value(rounding=ROUND_CEILING) \
+        if clicks_total > 0 and orders_total > 0 else None
+    judged_ids = [key for key, v in by_listing.items()
+                  if v[0] > 0 and v[1] == 0 and min_clicks is not None and v[2] >= min_clicks]
+    judged_zero = [by_listing[key][0] for key in judged_ids]
+    organic = [key for key in judged_ids if sold_listings is not None and key in sold_listings]
+    rows = [(v[0], v[1]) for v in by_listing.values() if v[0] > 0 or v[1] > 0]
     total_spend = sum((s for s, _ in rows), ZERO)
     total_revenue = sum((r for _, r in rows), ZERO)
     if not rows or total_spend <= 0 or total_revenue <= 0:
@@ -123,6 +138,11 @@ def _pareto(store: LocalStore, workspace_id: str, profile_id: str, start: date, 
         "no_sale_listings": len(zero_sale),
         "no_sale_spend": _s(sum(zero_sale, ZERO)),
         "no_sale_spend_pct": _s(_div(sum(zero_sale, ZERO) * HUNDRED, total_spend), "0.1"),
+        "no_sale_judged_listings": len(judged_zero),
+        "no_sale_judged_spend": _s(sum(judged_zero, ZERO)),
+        "no_sale_judged_organic_listings": len(organic) if sold_listings is not None else None,
+        "min_clicks": None if min_clicks is None else _s(min_clicks, "1"),
+        "ads_conversion_pct": _s(_div(orders_total * HUNDRED, clicks_total)),
     }
 
 
@@ -142,7 +162,9 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
     cpc = cpc_control.cpc_control(store, workspace_id=workspace_id, profile_id=profile_id, month=chosen)
     sug = cpc["suggestion"]
     brands = brands_module.brand_budget(store, workspace_id=workspace_id, profile_id=profile_id, month=chosen)
-    pareto = _pareto(store, workspace_id, profile_id, start, end)
+    lines = store.list_order_lines(workspace_id, profile_id=profile_id, date_from=start.isoformat(), date_to=end.isoformat())
+    sold = {str(x["listing_id"]) for x in lines if x.get("listing_id") and (_d(x.get("line_amount")) or ZERO) > 0}
+    pareto = _pareto(store, workspace_id, profile_id, start, end, sold)
 
     k = summary["kpis"]
     comparison = summary["comparison"]
@@ -173,13 +195,44 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
         ticket = (t1 - t0) * p1
         total = f1 - f0
         driver = "volume" if abs(volume) >= abs(ticket) else "ticket"
+        units, units_prev = _d(k["unidades"]["current"]), _d(k["unidades"]["previous"])
+        ticket_parts = None
+        if units and units_prev:
+            upo1, upo0 = units / orders, units_prev / orders_prev
+            ppu1, ppu0 = gross / units, gross_prev / units_prev
+            ticket_parts = {
+                "units_per_order": _s(upo1), "units_per_order_before": _s(upo0),
+                "units_per_order_change_pct": _s(_div((upo1 - upo0) * HUNDRED, upo0), "0.1"),
+                "price_per_unit": _s(ppu1), "price_per_unit_before": _s(ppu0),
+                "price_per_unit_change_pct": _s(_div((ppu1 - ppu0) * HUNDRED, ppu0), "0.1"),
+            }
         why = {
             "available": True, "unit": unit, "start": _s(f0), "volume_effect": _s(volume), "ticket_effect": _s(ticket),
             "end": _s(f1), "total_change": _s(total), "driver": driver,
             "orders_change_pct": _s(_div((p1 - p0) * HUNDRED, p0), "0.1"),
             "ticket_change_pct": _s(_div((t1 - t0) * HUNDRED, t0), "0.1"),
-            "ticket_now": _s(t1), "ticket_before": _s(t0),
+            "ticket_now": _s(t1), "ticket_before": _s(t0), "ticket_parts": ticket_parts,
         }
+
+    prev_period = summary["previous_period"]
+    traffic_now = traffic_module.period_traffic(store, workspace_id, profile_id, start, end)
+    traffic_prev = traffic_module.period_traffic(store, workspace_id, profile_id, date.fromisoformat(prev_period["from"]),
+                                                 date.fromisoformat(prev_period["to"]))
+    traffic: dict[str, Any] = {"current": traffic_now, "previous": traffic_prev, "available": False}
+    v1, v0 = _d(traffic_now.get("visits_per_day")), _d(traffic_prev.get("visits_per_day"))
+    c1, c0 = _d(traffic_now.get("conversion_pct")), _d(traffic_prev.get("conversion_pct"))
+    if None not in (v1, v0, c1, c0) and v0 and c0:
+        assert v1 is not None and v0 is not None and c1 is not None and c0 is not None
+        # Vendas por dia (contagem do Mercado Livre) = visitas por dia × conversão; ΔV = ΔVis·c0 + Vis1·Δc (exato).
+        traffic_effect = (v1 - v0) * c0 / HUNDRED
+        conversion_effect = v1 * (c1 - c0) / HUNDRED
+        traffic.update({
+            "available": True,
+            "visits_change_pct": _s(_div((v1 - v0) * HUNDRED, v0), "0.1"),
+            "conversion_change_pct": _s(_div((c1 - c0) * HUNDRED, c0), "0.1"),
+            "traffic_effect_sales_per_day": _s(traffic_effect), "conversion_effect_sales_per_day": _s(conversion_effect),
+            "driver": "visitas" if abs(traffic_effect) >= abs(conversion_effect) else "conversao",
+        })
 
     # ---------------- 4. Para onde vai cada R$ 100 ----------------
     fee = _d(k["tarifa_pct"]["current"])
@@ -191,13 +244,24 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
     if None not in (fee, freight, repasse):
         assert fee is not None and freight is not None and repasse is not None
         other = HUNDRED - fee - freight - repasse
+        line_gross = sum((_d(x.get("line_amount")) or ZERO for x in lines), ZERO)
+        refund_pct = _div(sum((_d(x.get("refund_amount")) or ZERO for x in lines), ZERO) * HUNDRED, line_gross)
+        bonus_pct = _div(sum((_d(x.get("bonus_amount")) or ZERO for x in lines), ZERO) * HUNDRED, line_gross)
         flow = [
             {"id": "faturamento", "label": "Faturamento bruto", "value": "100.00", "kind": "total"},
             {"id": "tarifa", "label": "Tarifa do Mercado Livre", "value": _s(-fee), "kind": "out"},
             {"id": "frete", "label": "Frete pago por você", "value": _s(-freight), "kind": "out"},
-            {"id": "outros", "label": "Cancelamentos, devoluções e ajustes", "value": _s(-other), "kind": "out"},
-            {"id": "repasse", "label": "Chega na sua conta", "value": _s(repasse), "kind": "total"},
         ]
+        if refund_pct is not None and bonus_pct is not None:
+            # Sobra = o que o total do Mercado Livre desconta sem coluna própria no relatório (ex.: cupom do vendedor).
+            unexplained = other - refund_pct + bonus_pct
+            flow.append({"id": "cancelamentos", "label": "Cancelamentos e devoluções", "value": _s(-refund_pct), "kind": "out"})
+            flow.append({"id": "bonus", "label": "Bônus e descontos pagos pelo Mercado Livre", "value": _s(bonus_pct), "kind": "in"})
+            if abs(unexplained) >= Decimal("0.05"):
+                flow.append({"id": "ajustes", "label": "Descontos sem coluna no relatório", "value": _s(-unexplained), "kind": "out"})
+        else:
+            flow.append({"id": "outros", "label": "Cancelamentos, devoluções e ajustes", "value": _s(-other), "kind": "out"})
+        flow.append({"id": "repasse", "label": "Chega na sua conta", "value": _s(repasse), "kind": "total"})
         left = repasse
         if tacos is not None:
             flow.append({"id": "ads", "label": "Ads", "value": _s(-tacos), "kind": "out"})
@@ -240,12 +304,17 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
     # ---------------- 7. O que fazer agora (valor em jogo) ----------------
     actions: list[dict[str, Any]] = []
     wasted = _d(summary.get("spend_without_sales_total"))
-    if wasted and wasted > 0:
+    judged = _d(summary.get("spend_without_sales_judged_total"))
+    if judged and judged > 0:
+        rest = (wasted or ZERO) - judged
         actions.append({
-            "id": "gasto_sem_venda", "impact": _s(wasted), "impact_label": "por mês",
-            "title": f"Pausar ou revisar os anúncios que gastaram {money(wasted)} sem vender",
-            "detail": f"{summary.get('spend_without_sales_count') or len(summary.get('spend_without_sales') or [])} anúncios com gasto, "
-                      "nenhuma venda própria e nenhuma receita atribuída no mês.",
+            "id": "gasto_sem_venda", "impact": _s(judged), "impact_label": "no mês, sem venda",
+            "title": f"Tirar dos Ads {summary.get('spend_without_sales_judged_count')} anúncios que gastaram {money(judged)} "
+                     "com cliques suficientes e nenhuma venda",
+            "detail": f"Cada um teve {summary.get('spend_without_sales_min_clicks')}+ cliques (2 vendas esperadas com a conversão "
+                      "dos cliques da conta), nenhuma venda própria e nenhuma receita atribuída."
+                      + (f" Outros {money(rest)} foram para anúncios sem venda com poucos cliques: zero venda ali é o resultado "
+                         "normal, não pause por isso." if rest > 0 else ""),
             "view": "ads-listings",
         })
     over_max = []
@@ -260,12 +329,23 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
     if over_max:
         excess_total = sum((e for e, _ in over_max), ZERO)
         names = ", ".join((r.get("display_name") or r["campaign"]) for _, r in sorted(over_max, key=lambda x: x[0], reverse=True)[:3])
-        actions.append({
-            "id": "acos_acima", "impact": _s(excess_total), "impact_label": "acima do ACOS máximo",
-            "title": f"Subir o ROAS objetivo de {len(over_max)} campanha(s) com ACOS acima do máximo",
-            "detail": f"{names}. O valor é o gasto além do que o ACOS máximo ({cpc['acos_max_source'] or 'sem fonte'}) permitiria.",
-            "view": "ads-cpc",
-        })
+        if sug.get("basis") == "eficiencia" and cpc.get("acos_max_source") == "sugerido":
+            # Referência de eficiência = ACOS até onde vem 90% da receita atribuída do próprio mês. Sempre haverá
+            # campanha acima dela; passar dela não prova prejuízo. Por isso o texto não diz "máximo".
+            actions.append({
+                "id": "acos_acima", "impact": _s(excess_total), "impact_label": "acima da referência de eficiência",
+                "title": f"Revisar {len(over_max)} campanha(s) com ACOS acima da referência de eficiência",
+                "detail": f"{names}. O valor é o gasto além do que a referência ({pct(cpc['account'].get('acos_max'), 2)}) permitiria. "
+                          "Sem custo do produto não dá para dizer se dão prejuízo: cadastre o custo antes de cortar.",
+                "view": "ads-cpc",
+            })
+        else:
+            actions.append({
+                "id": "acos_acima", "impact": _s(excess_total), "impact_label": "acima do ACOS máximo",
+                "title": f"Subir o ROAS objetivo de {len(over_max)} campanha(s) com ACOS acima do máximo",
+                "detail": f"{names}. O valor é o gasto além do que o ACOS máximo ({cpc['acos_max_source'] or 'sem fonte'}) permitiria.",
+                "view": "ads-cpc",
+            })
     scale = [r for r in cpc["campaigns"] if r["recommendation"]["action"] in ("aumentar_orcamento", "baixar_roas_objetivo")]
     if scale:
         spend_scale = sum((_d(r.get("spend")) or ZERO for r in scale), ZERO)
@@ -292,7 +372,14 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
                 detail = f"Contra {_period_name(summary['previous_period'])}. Os que mais caíram estão no capítulo 2; todos em Vendas › Produtos e SKUs."
             actions.append({"id": item["id"], "impact": None, "impact_label": None, "title": item["title"],
                             "detail": detail, "view": item["view"]})
-    actions.sort(key=lambda a: Decimal(a["impact"]) if a["impact"] else ZERO, reverse=True)
+    # Ordem: primeiro o que está comprovado nos dados, depois o que depende de premissa. Dentro de cada grupo, o valor.
+    rank = {"gasto_sem_venda": 0, "custo": 2, "escalar": 4}
+    for action in actions:
+        if action["id"] == "acos_acima":
+            action["rank"] = 1 if action["impact_label"] == "acima do ACOS máximo" else 3
+        else:
+            action["rank"] = rank.get(action["id"], 5)
+    actions.sort(key=lambda a: (a["rank"], -(Decimal(a["impact"]) if a["impact"] else ZERO)))
 
     # ---------------- 1. Manchete ----------------
     attributed_share = _d(sug.get("attributed_share_pct"))
@@ -301,9 +388,9 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
     if reference.get("above_spend_share_pct") and Decimal(reference["above_spend_share_pct"]) >= 30:
         tension = (f"mas {pct(reference['above_spend_share_pct'], 0)} do investimento em Ads foi para anúncios que "
                    f"trouxeram {pct(reference['above_revenue_share_pct'], 0)} da receita atribuída")
-    elif wasted and gross and wasted > gross * Decimal("0.005"):
-        tension = f"mas {money(wasted)} em Ads foram para anúncios que não venderam nada"
-    elif over_max:
+    elif judged and gross and judged > gross * Decimal("0.005"):
+        tension = f"mas {money(judged)} em Ads foram para anúncios com cliques suficientes que não venderam nada"
+    elif over_max and sug.get("basis") != "eficiencia":
         tension = f"mas {len(over_max)} campanha(s) gastaram acima do ACOS máximo"
     direction = None
     if growth is not None:
@@ -371,6 +458,29 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
         why_text.append("O crescimento veio de vender mais vezes, não de vender mais caro." if why["driver"] == "volume" and Decimal(why["total_change"]) > 0
                         else "A queda veio de menos pedidos." if why["driver"] == "volume"
                         else "O ticket explica a maior parte da variação.")
+        parts = why.get("ticket_parts")
+        if parts and why["driver"] == "ticket":
+            upo, ppu = Decimal(parts["units_per_order_change_pct"] or "0"), Decimal(parts["price_per_unit_change_pct"] or "0")
+            why_text.append(
+                f"No ticket, o preço médio por unidade foi de {money(parts['price_per_unit_before'], compact=False)} para "
+                f"{money(parts['price_per_unit'], compact=False)} ({'+' if ppu >= 0 else ''}{pct(ppu)}) e as unidades por pedido de "
+                f"{num(parts['units_per_order_before'], 2)} para {num(parts['units_per_order'], 2)} ({'+' if upo >= 0 else ''}{pct(upo)}): "
+                + ("o ticket subiu por vender itens mais caros, não por mais itens no pedido." if abs(ppu) > abs(upo) and ppu > 0 else
+                   "o ticket caiu por vender itens mais baratos." if abs(ppu) > abs(upo) else
+                   "a mudança veio da quantidade de itens por pedido.")
+            )
+    if traffic["available"]:
+        tn, tp = traffic["current"], traffic["previous"]
+        vc, cc = Decimal(traffic["visits_change_pct"]), Decimal(traffic["conversion_change_pct"])
+        why_text.append(
+            f"Visitas únicas por dia: {num(tp['visits_per_day'])} → {num(tn['visits_per_day'])} ({'+' if vc >= 0 else ''}{pct(vc)}). "
+            f"Conversão: {pct(tp['conversion_pct'], 2)} → {pct(tn['conversion_pct'], 2)} ({'+' if cc >= 0 else ''}{pct(cc)}), "
+            "vendas ÷ visitas como o Mercado Livre calcula."
+        )
+        why_text.append("Nas vendas por dia, pesou mais " + ("o número de visitas" if traffic["driver"] == "visitas" else "a conversão")
+                        + " do que " + ("a conversão." if traffic["driver"] == "visitas" else "o número de visitas."))
+    elif traffic_now.get("status") == "unavailable":
+        why_text.append("Sem visitas importadas: não dá para separar tráfego de conversão. Importe o relatório Desempenho dos produtos.")
     gains, drops = summary["products"]["gains"], summary["products"]["drops"]
     if gains:
         why_text.append(f"Quem mais puxou: {gains[0]['title'] or gains[0]['listing_id']} (+{money(gains[0]['change_abs'])}).")
@@ -379,8 +489,19 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
 
     flow_text: list[str] = []
     if flow and fee is not None and freight is not None and repasse is not None:
-        flow_text.append(f"De cada R$ 100 vendidos, R$ {num(repasse, 2)} chegam à sua conta: a tarifa leva R$ {num(fee, 2)}, "
-                         f"o frete R$ {num(freight, 2)} e cancelamentos, devoluções e ajustes R$ {num(HUNDRED - fee - freight - repasse, 2)}.")
+        by_id = {step["id"]: step for step in flow}
+        if "cancelamentos" in by_id:
+            adj = by_id.get("ajustes")
+            flow_text.append(
+                f"De cada R$ 100 vendidos, R$ {num(repasse, 2)} chegam à sua conta: a tarifa leva R$ {num(fee, 2)}, o frete "
+                f"R$ {num(freight, 2)} e cancelamentos e devoluções R$ {num(abs(Decimal(by_id['cancelamentos']['value'])), 2)}; "
+                f"o Mercado Livre devolve R$ {num(by_id['bonus']['value'], 2)} em bônus e descontos que ele paga."
+                + (f" Outros R$ {num(abs(Decimal(adj['value'])), 2)} saem do total sem coluna própria no relatório (o padrão de 10% "
+                   "até R$ 10 por venda bate com cupom do vendedor — confira se havia cupom ativo)." if adj else "")
+            )
+        else:
+            flow_text.append(f"De cada R$ 100 vendidos, R$ {num(repasse, 2)} chegam à sua conta: a tarifa leva R$ {num(fee, 2)}, "
+                             f"o frete R$ {num(freight, 2)} e cancelamentos, devoluções e ajustes R$ {num(HUNDRED - fee - freight - repasse, 2)}.")
         if tacos is not None:
             flow_text.append(f"Ads consome mais R$ {num(tacos, 2)}.")
         tax_step = next((step for step in flow if step["id"] == "imposto" and step["value"] is not None), None)
@@ -402,7 +523,14 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
                         f"{pct(Decimal(100) - Decimal(m['revenue_pct']), 0)}.")
         if pareto["no_sale_listings"]:
             ads_text.append(f"{num(pareto['no_sale_listings'])} anúncios receberam {money(pareto['no_sale_spend'])} "
-                            f"({pct(pareto['no_sale_spend_pct'], 0)} do investimento) e não tiveram nenhuma venda atribuída.")
+                            f"({pct(pareto['no_sale_spend_pct'], 0)} do investimento) e não tiveram nenhuma venda atribuída"
+                            + (f"; só {num(pareto['no_sale_judged_listings'])} deles ({money(pareto['no_sale_judged_spend'])}) tiveram "
+                               f"{pareto['min_clicks']}+ cliques, o bastante para esperar 2 vendas com a conversão dos cliques da conta "
+                               f"({pct(pareto['ads_conversion_pct'], 2)}). Nos outros, zero venda ainda é acaso." if pareto.get("min_clicks") else "."))
+            if pareto.get("no_sale_judged_organic_listings"):
+                ads_text.append(f"Dos {num(pareto['no_sale_judged_listings'])} com cliques suficientes, {num(pareto['no_sale_judged_organic_listings'])} "
+                                "venderam sem Ads no mês: o anúncio vende, o Ads é que não converteu. Os demais não venderam nada "
+                                "e estão em O que fazer agora.")
     ads_text.append(f"ACOS máximo em uso: {pct(cpc['account'].get('acos_max'), 2)} ({cpc.get('acos_max_source') or 'sem fonte'}). "
                     + ("Ele vem da margem das vendas." if sug.get("basis") == "margem" else
                        "Sem custo do produto, é referência de eficiência e não limite de lucro." if sug.get("basis") == "eficiencia" else ""))
@@ -424,10 +552,22 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
          "action": g.get("action")}
         for g in summary.get("data_gaps") or []
     ]
+    for suffix, which, block in (("atual", "deste mês", traffic_now), ("anterior", f"de {prev_label}", traffic_prev)):
+        if block.get("note") and block.get("status") != "unavailable":
+            trust.append({"id": f"trafego_{suffix}", "title": f"Visitas {which}", "detail": block["note"], "blocks": "Visitas e conversão.",
+                          "view": "import", "action": "Importar desempenho"})
+    if traffic_now.get("status") == "unavailable":
+        trust.append({"id": "trafego", "title": "Visitas não importadas", "detail": traffic_now["note"],
+                      "blocks": "Separar tráfego de conversão.", "view": "import", "action": "Importar desempenho"})
+    sources = _sources(store, workspace_id, profile_id, summary, traffic_now)
 
     return {
         "status": "ok",
         "month": chosen,
+        "data_as_of": sources["data_as_of"],
+        "imported_at": sources["imported_at"],
+        "calculated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "sources": sources["items"],
         "label": label,
         "previous_label": prev_label,
         "comparison": comparison,
@@ -442,7 +582,7 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
         },
         "chapters": {
             "happened": {"text": happened_text, "weeks": weeks},
-            "why": {"text": why_text, "decomposition": why, "gains": gains[:5], "drops": drops[:5]},
+            "why": {"text": why_text, "decomposition": why, "traffic": traffic, "gains": gains[:5], "drops": drops[:5]},
             "flow": {"text": flow_text, "steps": flow},
             "ads": {"text": ads_text, "pareto": pareto, "suggestion_basis": sug.get("basis"),
                     "campaigns": [
@@ -462,3 +602,28 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
         },
         "currency": "BRL",
     }
+
+
+def _sources(store: LocalStore, workspace_id: str, profile_id: str, summary: dict[str, Any],
+             traffic_now: dict[str, Any]) -> dict[str, Any]:
+    """Até quando vai cada fonte e quando foi a última importação — o "dados até" do topo da história."""
+    batches = [b for b in store.list_import_batches(workspace_id)
+               if b.get("status") == "active" and b.get("profile_id") == profile_id]
+    def last(types: tuple[str, ...]) -> str | None:
+        found = [b["committed_at"] for b in batches if b.get("dataset_type") in types]
+        return max(found)[:19] if found else None
+    sales_range = summary.get("sales_range") or {}
+    ads_cov = (summary.get("ads") or {}).get("coverage") or {}
+    traffic_rows = store.list_traffic(workspace_id, profile_id, "day")
+    traffic_to = max((r["period_date"] for r in traffic_rows if not r.get("partial")), default=None)
+    items = [
+        {"id": "vendas", "label": "Vendas", "to": str(sales_range.get("to") or "")[:10] or None,
+         "imported_at": last(("order_items",))},
+        {"id": "ads", "label": "Ads por anúncio", "to": ads_cov.get("to"), "imported_at": last(("ml_ads_period", "ads_metrics_daily"))},
+        {"id": "campanhas", "label": "Campanhas", "to": None, "imported_at": last(("ml_campaign_placement",))},
+        {"id": "trafego", "label": "Visitas", "to": traffic_to, "imported_at": last(("ml_traffic",)),
+         "status": traffic_now.get("status")},
+    ]
+    dates = [i["to"] for i in items if i["to"]]
+    imported = [i["imported_at"] for i in items if i["imported_at"]]
+    return {"items": items, "data_as_of": max(dates) if dates else None, "imported_at": max(imported) if imported else None}

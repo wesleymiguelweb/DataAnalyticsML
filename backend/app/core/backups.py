@@ -1,8 +1,10 @@
 """Backups automáticos do SQLite no servidor.
 
-Ativado por `DASH_BACKUP_DIR`. Um snapshot consistente é gravado na
-inicialização e depois a cada `DASH_BACKUP_INTERVAL_HOURS` (padrão 24), mantendo
-os `DASH_BACKUP_KEEP` mais recentes (padrão 14).
+Ativado por `DASH_BACKUP_DIR`. Um snapshot consistente é gravado a cada
+`DASH_BACKUP_INTERVAL_HOURS` (padrão 24), mantendo os `DASH_BACKUP_KEEP` mais recentes
+(padrão 14). Na inicialização só grava se o último backup tiver mais que o intervalo:
+abrir e fechar o app várias vezes no dia não empurra os backups antigos para fora
+(14 cópias continuam cobrindo 14 dias, não 14 aberturas).
 
 Backup no mesmo disco protege contra importação errada e corrupção lógica, não
 contra perda do disco. Para isso, baixe o backup pela tela de Administração ou
@@ -13,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -40,8 +43,19 @@ def run_backup(store: LocalStore, directory: Path, keep: int) -> Path:
     return target
 
 
+def _first_wait(directory: Path, interval: float) -> float:
+    """Segundos até o próximo backup, contando a partir do mais recente que já existe."""
+    snapshots = _snapshots(directory)
+    if not snapshots:
+        return 0.0
+    age = time.time() - snapshots[-1].stat().st_mtime
+    return max(0.0, interval - age)
+
+
 def _loop(store: LocalStore, directory: Path) -> None:
     interval = backup_interval_hours() * 3600
+    if _stop.wait(_first_wait(directory, interval)):
+        return
     while True:
         try:
             target = run_backup(store, directory, backup_keep())
