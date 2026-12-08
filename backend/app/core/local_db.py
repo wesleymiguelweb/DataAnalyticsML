@@ -1260,6 +1260,32 @@ class LocalStore:
             rows = connection.execute(query, tuple(params)).fetchall()
         return [json.loads(row["payload"]) for row in rows]
 
+    def list_listing_performance_periods(self, workspace_id: str, profile_id: str) -> list[dict[str, Any]]:
+        """Períodos de desempenho por anúncio já publicados (um retrato por período), do mais recente ao mais antigo."""
+        inner, params = self._facts_sql(
+            workspace_id, dataset_type="ml_listing_performance", profile_id=profile_id,
+            date_from="0001-01-01", date_to="9999-12-31",  # explícito: o recorte global da tela não vale aqui
+        )
+        query = (f"SELECT json_extract(payload, '$.period_start') AS period_start, fact_date AS period_end, "
+                 f"COUNT(*) AS rows FROM ({inner}) GROUP BY 1, 2 ORDER BY fact_date DESC, period_start")
+        with self._connection() as connection:
+            rows = connection.execute(query, tuple(params)).fetchall()
+        return [{"period_start": row["period_start"], "period_end": row["period_end"], "rows": row["rows"]} for row in rows]
+
+    def list_listing_performance(
+        self, workspace_id: str, profile_id: str, period_start: str, period_end: str,
+    ) -> list[dict[str, Any]]:
+        """Linhas anúncio × variação de um período (versão mais recente de cada uma)."""
+        inner, params = self._facts_sql(
+            workspace_id, dataset_type="ml_listing_performance", profile_id=profile_id,
+            date_from=period_end, date_to=period_end,
+        )
+        query = f"SELECT payload FROM ({inner}) WHERE json_extract(payload, '$.period_start') = ? ORDER BY source_row"
+        params.append(period_start)
+        with self._connection() as connection:
+            rows = connection.execute(query, tuple(params)).fetchall()
+        return [json.loads(row["payload"]) for row in rows]
+
     def list_campaign_weeks(
         self, workspace_id: str, profile_id: str, date_from: str | None = None, date_to: str | None = None,
     ) -> list[dict[str, Any]]:

@@ -32,8 +32,14 @@ export type DataColumn<T extends RowData> = {
   cell: (row: T) => ReactNode
   /** Valor usado para ordenar (modo navegador). Sem ele a coluna não ordena. */
   sortValue?: (row: T) => string | number | null | undefined
+  /** Modo servidor: a coluna pede a ordenação ao servidor (precisa de `server.onSortChange`). */
+  sortable?: boolean
+  /** Sentido do primeiro clique no modo servidor. Padrão: decrescente (números); use 'asc' para texto. */
+  firstSort?: 'asc' | 'desc'
   align?: 'right'
 }
+
+export type SortDirection = 'asc' | 'desc'
 
 type ServerPaging = {
   page: number
@@ -43,12 +49,17 @@ type ServerPaging = {
   onPageSizeChange?: (pageSize: number) => void
   /** Página nova a caminho: os botões esperam e a tabela avisa que está atualizando. */
   busy?: boolean
+  /** Ordenação atual do servidor (a que vale para a página mostrada). */
+  sort?: { id: string; direction: SortDirection }
+  /** Clique no cabeçalho de uma coluna `sortable`: quem chama refaz a consulta e volta para a página 1. */
+  onSortChange?: (id: string, direction: SortDirection) => void
 }
 
 /**
  * Tabela única do app, sobre o TanStack Table. Dois modos:
  *  - navegador (padrão): recebe todas as linhas e ordena/pagina aqui. Só para listas pequenas.
- *  - servidor (`server`): recebe só a página atual; quem chama busca a próxima. A ordem é a do servidor.
+ *  - servidor (`server`): recebe só a página atual; quem chama busca a próxima. A ordem é a do servidor:
+ *    colunas `sortable` pedem a ordenação por `server.onSortChange` (a tabela não reordena a página sozinha).
  */
 export function DataTable<T extends RowData>({ rows, columns, getRowId, server, pageSize = 25, empty, caption, className }: {
   rows: T[]
@@ -110,8 +121,16 @@ export function DataTable<T extends RowData>({ rows, columns, getRowId, server, 
               <tr key={group.id}>
                 {group.headers.map((header) => {
                   const column = columns.find((item) => item.id === header.column.id)
-                  const sorted = header.column.getIsSorted()
-                  const canSort = header.column.getCanSort()
+                  const serverSortable = Boolean(server?.onSortChange && column?.sortable)
+                  const serverSorted = server?.sort?.id === header.column.id ? server.sort.direction : false
+                  const sorted = server ? serverSorted : header.column.getIsSorted()
+                  const canSort = server ? serverSortable : header.column.getCanSort()
+                  const onSortClick = server
+                    ? () => server.onSortChange?.(
+                      header.column.id,
+                      serverSorted ? (serverSorted === 'asc' ? 'desc' : 'asc') : (column?.firstSort ?? 'desc'),
+                    )
+                    : header.column.getToggleSortingHandler()
                   return (
                     <th
                       key={header.id}
@@ -119,7 +138,7 @@ export function DataTable<T extends RowData>({ rows, columns, getRowId, server, 
                       aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined}
                     >
                       {canSort ? (
-                        <button type="button" className="data-table__sort" onClick={header.column.getToggleSortingHandler()}>
+                        <button type="button" className="data-table__sort" onClick={onSortClick}>
                           <FlexRender header={header} />
                           {sorted === 'asc' ? <ArrowUp size={11} /> : sorted === 'desc' ? <ArrowDown size={11} /> : <ArrowUpDown size={11} />}
                         </button>
