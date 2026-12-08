@@ -86,6 +86,7 @@ export function OrderDreView({ onNavigate }: Props) {
     .slice(0, TABLE_ROWS)
   const orderRows = data.orders.slice(0, TABLE_ROWS)
   const ordersTotal = data.orders_total ?? data.orders.length
+  const skusTotal = data.skus_total ?? data.skus.length
 
   return (
     <div className="dre-view">
@@ -202,9 +203,9 @@ export function OrderDreView({ onNavigate }: Props) {
         </div>
 
         <h3>SKUs</h3>
-        {data.skus.length > skuRows.length && (
+        {skusTotal > skuRows.length && (
           <p className="dre-table-note">
-            Os {skuRows.length} SKUs de maior receita líquida, de {data.skus.length}. Os demais estão em Vendas › Produtos e SKUs.
+            Os {skuRows.length} SKUs de maior receita líquida, de {skusTotal}. Os demais estão em Vendas › Produtos e SKUs.
           </p>
         )}
         <div className="dre-table-wrap">

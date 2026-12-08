@@ -1039,3 +1039,9 @@
 .inbox__list li { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: start; font-size: 12px; padding: 8px 10px; border-radius: 8px; background: #f8fafc; }
 .inbox__list li small { grid-column: 2; color: #4b5565; line-height: 1.45; }
 .inbox__file { font-weight: 600; color: #20283a; overflow-wrap: anywhere; }
+
+/* Itens de menu e abas agora são links reais (abrem em nova aba, aparecem no histórico). */
+a.nav-item, a.area-tab { text-decoration: none; }
+
+.nav-progress { position: fixed; inset: 0 0 auto 0; height: 3px; z-index: 60; background: linear-gradient(90deg, #5657d6, #2f6fed, #5657d6); background-size: 200% 100%; animation: nav-progress 1s linear infinite; }
+@keyframes nav-progress { from { background-position: 200% 0 } to { background-position: 0 0 } }

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, FolderInput, RefreshCw } from 'lucide-react'
 import { Callout, StatusPill } from '../../design-system/primitives'
-import { api, notifyIfUnauthorized } from '../../lib/api'
+import { api, upload } from '../../lib/api'
 import { formatDateTime } from '../../lib/format'
 
 type InboxResult = {
@@ -22,11 +22,7 @@ const TONE = { publicado: 'positive', nao_usado: 'warning', erro: 'negative' } a
 const LABEL = { publicado: 'Publicado', nao_usado: 'Não usado', erro: 'Erro' } as const
 
 async function syncNow(): Promise<{ status: string; message?: string; results: InboxResult[]; waiting?: string[] }> {
-  const response = await fetch('/api/v1/ml-reports/inbox/sync', { method: 'POST', body: new FormData() })
-  notifyIfUnauthorized(response)
-  const body = await response.json().catch(() => null)
-  if (!response.ok) throw new Error(typeof body?.detail === 'string' ? body.detail : 'Não foi possível ler a pasta.')
-  return body
+  return upload('/api/v1/ml-reports/inbox/sync', new FormData())
 }
 
 /**

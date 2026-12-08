@@ -1,6 +1,6 @@
 # Frontend — stack de dados e visualização
 
-> **Estado:** padrões desejados. `openapi-typescript`, `decimal.js`, Vitest, Testing Library, MSW e TanStack Virtual não estão instalados; confirme em `package.json` antes de aplicar. Contratos reais: `frontend/contracts/analytics.ts` e `frontend/contracts/analytics.schema.ts`.
+> **Estado:** padrões desejados. `openapi-typescript`, `decimal.js`, MSW e TanStack Virtual não estão instalados; Vitest e Testing Library estão (`npm test`). O app em uso fica em `src/` (a arquitetura vigente está na ADR 0012); confirme em `package.json` antes de aplicar. Contratos reais: `frontend/contracts/analytics.ts` e `frontend/contracts/analytics.schema.ts`.
 
 Stack de referência: React + TypeScript estrito, contrato OpenAPI gerado (`openapi-typescript` ou ferramenta equivalente), Zod para validação runtime de payloads críticos, TanStack Query, TanStack Table, TanStack Virtual, Apache ECharts e `decimal.js` somente quando uma operação decimal no cliente for inevitável. Schemas de referência: `contracts/analytics.ts` e `contracts/analytics.schema.ts`.
 
@@ -26,7 +26,7 @@ Séries temporais, barras empilhadas quando partes forem mutuamente exclusivas, 
 
 ## Testes
 
-- Vitest + Testing Library para componentes e estados.
+- Vitest + Testing Library para componentes e estados (`npm test`; testes ao lado do código, `*.test.ts(x)`).
 - Playwright para fluxos completos e regressão visual com fixtures fixas.
 - Mock Service Worker somente para simular contratos HTTP nos testes, não para esconder incompatibilidades reais.
 - Em regressão visual, fixar timezone, locale, dados, fontes e dimensões do viewport.

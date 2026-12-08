@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Search, Upload } from 'lucide-react'
 import { Callout, SegmentedControl, Skeleton } from '../../design-system/primitives'
-import { api, notifyIfUnauthorized } from '../../lib/api'
+import { api, upload as sendFile } from '../../lib/api'
 import { formatMoney } from '../../lib/format'
 import { BrandGroupsPanel } from './BrandGroupsPanel'
+import { ErrorState } from '../../design-system/QueryBoundary'
 
 type ListingBrand = {
   listing_id: string
@@ -67,11 +68,11 @@ export function BrandMappingPanel({ month }: { month: string }) {
     setMessage(null)
     const form = new FormData()
     form.append('file', file)
-    const response = await fetch('/api/v1/management/brands/upload', { method: 'POST', body: form })
-    notifyIfUnauthorized(response)
-    const body = await response.json().catch(() => null)
-    if (!response.ok) {
-      setMessage({ tone: 'negative', text: typeof body?.detail === 'string' ? body.detail : 'Planilha não lida.' })
+    let body: { listings: number; skus: number; brands?: unknown[]; conflicts?: number }
+    try {
+      body = await sendFile('/api/v1/management/brands/upload', form)
+    } catch (error) {
+      setMessage({ tone: 'negative', text: error instanceof Error ? error.message : 'Planilha não lida.' })
       return
     }
     setMessage({ tone: 'positive', text: `Planilha lida: ${body.listings} anúncio(s) e ${body.skus} SKU/EAN com marca, ${body.brands?.length ?? 0} marca(s)`
@@ -113,6 +114,7 @@ export function BrandMappingPanel({ month }: { month: string }) {
       </div>
       {message && <Callout tone={message.tone} title={message.tone === 'positive' ? 'Pronto' : 'Não deu certo'}>{message.text}</Callout>}
       <BrandGroupsPanel month={month} />
+      {!data && query.isError && <ErrorState title="Não foi possível carregar as marcas" error={query.error} onRetry={() => void query.refetch()} />}
       {query.isLoading && <Skeleton lines={5} />}
       {data && (
         <>

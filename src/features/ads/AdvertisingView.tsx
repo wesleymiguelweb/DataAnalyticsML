@@ -8,6 +8,8 @@ import { FrostedEmpty, LollipopChart, StatusPill } from '../../design-system/pri
 import { compareDecimals, decimalSign, formatInteger, formatMoney, formatMultiple, formatPercent, type DecimalString } from '../../lib/format'
 import { readImpressionLoss } from './impressionLoss'
 import './AdvertisingView.css'
+// Estilos de outras telas que este arquivo reaproveita (declarados aqui: cada tela baixa só o CSS que usa).
+import '../planning/PlanningView.css'
 
 export type AdsAnalysisItem = {
   id: string

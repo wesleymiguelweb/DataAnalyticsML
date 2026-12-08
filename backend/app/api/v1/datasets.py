@@ -7,6 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 
+from backend.app.api.pagination import PageParams, page_envelope, page_params
 from backend.app.core.auth import Principal, authorize_workspace, get_principal, require_role
 from backend.app.core.local_db import LocalStore
 from backend.app.imports.commit_service import (
@@ -140,12 +141,14 @@ def list_batches(
     request: Request,
     workspace_id: str = "ws_principal",
     dataset_type: str | None = None,
+    params: PageParams = Depends(page_params),
     principal: Principal = Depends(get_principal),
 ) -> dict[str, Any]:
     authorize_workspace(request, workspace_id, principal)
-    return {
-        "items": [_parse_manifest(row) for row in _store(request).list_import_batches(workspace_id, dataset_type)]
-    }
+    rows, total = _store(request).page_import_batches(workspace_id, dataset_type, params.limit, params.offset)
+    return page_envelope(
+        [_parse_manifest(row) for row in rows], params, total=total, sort="committed_at:desc", tie_breaker="batch_id"
+    )
 
 
 @router.get("/facts")

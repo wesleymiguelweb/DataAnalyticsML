@@ -347,6 +347,7 @@ O mesmo caminho foi validado com um export real de Product Ads (nov/2026): 4.611
 
 ```powershell
 python -m pytest -q
+npm test
 npm run build
 ```
 

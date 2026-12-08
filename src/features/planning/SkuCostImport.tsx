@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, Download, FileSpreadsheet, UploadCloud } from 'lucide-react'
 import { Callout } from '../../design-system/primitives'
-import { api, notifyIfUnauthorized } from '../../lib/api'
+import { api, upload } from '../../lib/api'
 import { downloadCsv } from '../../lib/csv'
 import { formatMoney } from '../../lib/format'
+import { ErrorState } from '../../design-system/QueryBoundary'
 
 type Missing = { month: string; total: number; revenue: string; items: Array<{ sku: string; product_name: string | null; revenue: string; units: string }> }
 type UploadResult = {
@@ -23,11 +24,6 @@ type UploadResult = {
   corrections_sample: Array<{ sku: string; previous: string; cost: string }>
   written?: number
 }
-
-const detail = (body: unknown, fallback: string) =>
-  body && typeof body === 'object' && 'detail' in body && typeof (body as { detail: unknown }).detail === 'string'
-    ? String((body as { detail: string }).detail)
-    : fallback
 
 /**
  * Custo do produto em lote: baixar a lista dos SKUs vendidos sem custo, preencher a coluna de custo no Excel
@@ -55,11 +51,7 @@ export function SkuCostImport() {
       form.append('file', file)
       form.append('valid_from', effectiveFrom)
       form.append('mode', mode)
-      const response = await fetch('/api/v1/management/costs/sku-upload', { method: 'POST', body: form })
-      notifyIfUnauthorized(response)
-      const body = await response.json().catch(() => null)
-      if (!response.ok) throw new Error(detail(body, `Falha ao ler a planilha (${response.status}).`))
-      return body as UploadResult
+      return upload<UploadResult>('/api/v1/management/costs/sku-upload', form)
     },
     onSuccess: async (result) => {
       setError('')
@@ -102,7 +94,9 @@ export function SkuCostImport() {
                 ? `Todos os SKUs vendidos em ${missing.data.month} têm custo.`
                 : `${missing.data.total} SKU(s) vendidos em ${missing.data.month} sem custo, somando ${formatMoney(missing.data.revenue)}. A lista vem do maior faturamento para o menor.`}
             </p>
-          ) : <p>Carregando…</p>}
+          ) : missing.isError
+            ? <ErrorState title="Não foi possível listar os SKUs sem custo" error={missing.error} onRetry={() => void missing.refetch()} />
+            : <p>Carregando…</p>}
           <button type="button" className="secondary-button" onClick={downloadTemplate} disabled={!missing.data?.total}>
             <Download size={14} /> Baixar lista (CSV)
           </button>

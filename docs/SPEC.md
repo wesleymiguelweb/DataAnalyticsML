@@ -156,7 +156,7 @@ O sistema deve apresentar a escolha de modo na criação do ambiente de trabalho
 
 ## 5. Arquitetura proposta
 
-> **Estado:** as seções 5.1 e 5.2 descrevem o perfil **hospedado/alvo**. O perfil padrão segue a ADR 0002: SQLite versionado em `data/sqlite/app.db`, frontend Vite + React, ECharts e cache em SQLite — sem Docker, React Router ou Recharts na entrega local.
+> **Estado:** as seções 5.1 e 5.2 descrevem o perfil **hospedado/alvo**. O perfil padrão segue a ADR 0002: SQLite versionado em `data/sqlite/app.db`, frontend Vite + React, ECharts e cache em SQLite — sem Docker ou Recharts na entrega local (o roteamento por endereço foi adotado na ADR 0012).
 
 ### 5.1 Visão em camadas
 
@@ -189,7 +189,7 @@ SQLite local (padrão) / PostgreSQL + Workers + Redis (hospedado)
 | Camada | Tecnologia recomendada | Responsabilidade |
 |---|---|---|
 | Frontend | React + TypeScript + Vite | Interface, dashboards, filtros e tabelas |
-| Roteamento | Estado local do React (alvo: React Router) | Navegação por módulos |
+| Roteamento | React Router (endereço por tela, código dividido por rota; ADR 0012) | Navegação por módulos |
 | Dados no frontend | TanStack Query | Cache, estados de carregamento e atualização de consultas |
 | Tabelas | TanStack Table | Tabelas com paginação, ordenação e filtros no servidor |
 | Gráficos | Apache ECharts (implementado) | Séries temporais, barras, dispersão e funis |

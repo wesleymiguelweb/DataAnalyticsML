@@ -1,31 +1,6 @@
 .cmp-view { display:flex; flex-direction:column; gap:12px; }
-.cmp-grid { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(280px,.8fr); gap:12px; }
-.cmp-form, .cmp-gates { padding:14px; border:1px solid var(--ds-line, #e7ebf2); border-radius:10px; background:var(--ds-surface, #fff); }
-.cmp-form h2, .cmp-gates h2 { margin:0 0 12px; color:#30384a; font-size:12px; }
-.cmp-form label { display:flex; flex-direction:column; gap:4px; margin-bottom:10px; }
-.cmp-form label > span { color:var(--ds-text-faint, #98a2b3); font-size:9px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; }
-.cmp-form input, .cmp-form select {
-  height:34px; padding:0 9px; border:1px solid var(--ds-line, #e3e8f0); border-radius:7px;
-  background:#fff; color:#30384a; font-size:11px;
-}
-.cmp-form small { color:#98a2b3; font-size:9px; line-height:1.4; }
-.cmp-row { display:grid; grid-template-columns:1fr 2fr; gap:10px; }
-.cmp-form h3 { margin:16px 0 2px; color:#30384a; font-size:12px; }
-.cmp-note { margin:0 0 10px; color:#98a2b3; font-size:10px; }
-.cmp-form label.cmp-check { flex-direction:row; align-items:flex-start; gap:8px; }
-.cmp-form label.cmp-check input { width:16px; height:16px; margin-top:1px; accent-color:#65a30d; }
-.cmp-form label.cmp-check > span { display:flex; flex-direction:column; gap:2px; color:#30384a; font-size:11px; font-weight:600; letter-spacing:0; text-transform:none; }
 .cmp-error { color:#b4233b; font-size:10px; }
-.cmp-updated { margin:10px 0 0; color:#98a2b3; font-size:9px; }
-.cmp-gate { display:flex; align-items:flex-start; gap:9px; padding:9px 0; border-bottom:1px solid #eef1f6; }
-.cmp-gate:last-of-type { border-bottom:0; }
-.cmp-gate > div { min-width:0; }
-.cmp-gate strong { display:block; color:#3b4658; font-size:10px; }
-.cmp-gate p { margin:2px 0 0; color:#7a8699; font-size:10px; line-height:1.5; }
-.cmp-gate--note { align-items:center; color:#7a8699; }
-.cmp-gate--note p { margin:0; }
 .cmp-footnote { display:flex; align-items:center; gap:5px; margin:0; color:#98a2b3; font-size:9px; }
-@media(max-width:760px){ .cmp-grid { grid-template-columns:1fr; } .cmp-row { grid-template-columns:1fr; } }
 .cmp-dre { padding:14px; border:1px solid var(--ds-line, #e7ebf2); border-radius:10px; background:var(--ds-surface, #fff); }
 .cmp-dre__head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .cmp-dre__head h2 { margin:0; color:#30384a; font-size:12px; }

@@ -1,9 +1,12 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Database, Download, KeyRound, LogIn, LogOut, Upload, UserCheck, UserPlus, UserX } from 'lucide-react'
-import { api, notifyIfUnauthorized } from '../../lib/api'
-import { formatDateTime } from '../../lib/format'
-import { Callout, SectionHeading, Skeleton } from '../../design-system/primitives'
+import { api, download, saveBlob, upload } from '../../lib/api'
+import { formatDateTime, formatInteger } from '../../lib/format'
+import { Callout, SectionHeading } from '../../design-system/primitives'
+import { DataTable } from '../../design-system/DataTable'
+import { QueryBoundary } from '../../design-system/QueryBoundary'
+import { usePagedQuery } from '../../api/usePagedQuery'
 import { useSession } from '../auth/session'
 import { ProfitSettings } from '../settings/ProfitSettings'
 import './AdminView.css'
@@ -40,6 +43,8 @@ type AuditEntry = {
   reason: string | null
   created_at: string
 }
+
+type BatchRow = Record<string, unknown> & { batch_id: string; status: string; dataset_type: string; rows_valid: number }
 
 export function AdminView() {
   const [confirm, setConfirm] = useState('')
@@ -131,17 +136,9 @@ export function AdminView() {
     onError: (error: Error) => setMessage(error.message),
   })
 
-  const audit = useQuery({
-    queryKey: ['admin-audit'],
-    queryFn: async () => (await api<{ items: AuditEntry[] }>('/api/v1/admin/audit')).items,
-    enabled: auth.data?.authenticated || !auth.data?.enabled,
-  })
-
-  const batches = useQuery({
-    queryKey: ['admin-batches'],
-    queryFn: async () => (await api<{ items: Array<Record<string, unknown> & { batch_id: string; status: string; dataset_type: string; rows_valid: number }> }>('/api/v1/datasets/batches')).items,
-    enabled: auth.data?.authenticated || !auth.data?.enabled,
-  })
+  const unlocked = Boolean(auth.data?.authenticated || !auth.data?.enabled)
+  const audit = usePagedQuery<AuditEntry>({ key: ['admin-audit'], path: '/api/v1/admin/audit', enabled: unlocked })
+  const batches = usePagedQuery<BatchRow>({ key: ['admin-batches'], path: '/api/v1/datasets/batches', enabled: unlocked })
 
   const [rollbackReason, setRollbackReason] = useState('')
   const rollback = useMutation({
@@ -152,21 +149,14 @@ export function AdminView() {
     onError: () => setMessage('Não foi possível reverter o lote.'),
   })
 
-  const download = async () => {
-    const response = await fetch('/api/v1/admin/backup/export', { method: 'POST' })
-    notifyIfUnauthorized(response)
-    if (!response.ok) {
+  const downloadBackup = async () => {
+    try {
+      const { blob, filename } = await download('/api/v1/admin/backup/export')
+      saveBlob(blob, filename ?? 'dash-analytics-backup.zip')
+      setMessage('Backup gerado. Guarde o arquivo em local seguro.')
+    } catch {
       setMessage('Não foi possível gerar o backup.')
-      return
     }
-    const blob = await response.blob()
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = response.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1] ?? 'dash-analytics-backup.zip'
-    link.click()
-    URL.revokeObjectURL(url)
-    setMessage('Backup gerado. Guarde o arquivo em local seguro.')
   }
 
   const restore = async () => {
@@ -177,14 +167,12 @@ export function AdminView() {
     const form = new FormData()
     form.append('file', file)
     form.append('confirm', confirm)
-    const response = await fetch('/api/v1/admin/backup/restore', { method: 'POST', body: form })
-    notifyIfUnauthorized(response)
-    const body = await response.json().catch(() => null)
-    const detail = body?.detail
-    const failure = typeof detail === 'string' ? detail : String(detail?.message ?? 'Falha na restauração.')
-    setMessage(response.ok
-      ? `Backup restaurado. O estado anterior foi guardado no servidor (${String(body?.safety_copy ?? 'cópia de segurança')}). Recarregue a aplicação.`
-      : failure)
+    try {
+      const body = await upload<{ safety_copy?: string } | null>('/api/v1/admin/backup/restore', form)
+      setMessage(`Backup restaurado. O estado anterior foi guardado no servidor (${String(body?.safety_copy ?? 'cópia de segurança')}). Recarregue a aplicação.`)
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Falha na restauração.')
+    }
   }
 
   return (
@@ -284,27 +272,29 @@ export function AdminView() {
 
       <section className="admin-grid">
         <article className="panel admin-audit">
-          <div className="admin-head"><h2>Trilha de auditoria</h2><span>{audit.data?.length ?? 0} evento(s)</span></div>
-          {audit.isLoading && <Skeleton lines={4} />}
-          {audit.data && audit.data.length === 0 && <p className="admin-empty">Nenhuma mutação registrada ainda.</p>}
-          {audit.data && audit.data.length > 0 && (
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>Quando</th><th>Ação</th><th>Entidade</th><th>Principal</th><th>Motivo</th></tr></thead>
-                <tbody>
-                  {audit.data.map((entry) => (
-                    <tr key={entry.audit_id}>
-                      <td>{formatDateTime(entry.created_at)}</td>
-                      <td><strong>{entry.action}</strong></td>
-                      <td>{entry.entity_id ?? entry.entity_type}</td>
-                      <td>{entry.principal}</td>
-                      <td>{entry.reason ?? '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <div className="admin-head"><h2>Trilha de auditoria</h2><span>{audit.query.data ? `${formatInteger(audit.query.data.total)} evento(s)` : ''}</span></div>
+          <QueryBoundary
+            query={audit.query}
+            idle={<p className="admin-empty">Entre para ver a trilha.</p>}
+            isEmpty={(data) => data.total === 0}
+            empty={{ title: 'Nenhuma mutação registrada ainda', description: 'Cada alteração de análise, orçamento, perfil ou lote aparece aqui.' }}
+          >
+            {(data) => (
+              <DataTable
+                rows={data.items}
+                getRowId={(entry) => entry.audit_id}
+                caption="Trilha de auditoria"
+                server={{ page: audit.page, pageSize: audit.pageSize, total: data.total, onPageChange: audit.setPage, onPageSizeChange: audit.setPageSize, busy: audit.busy }}
+                columns={[
+                  { id: 'when', header: 'Quando', cell: (entry) => formatDateTime(entry.created_at) },
+                  { id: 'action', header: 'Ação', cell: (entry) => <strong>{entry.action}</strong> },
+                  { id: 'entity', header: 'Entidade', cell: (entry) => entry.entity_id ?? entry.entity_type },
+                  { id: 'principal', header: 'Principal', cell: (entry) => entry.principal },
+                  { id: 'reason', header: 'Motivo', cell: (entry) => entry.reason ?? '—' },
+                ]}
+              />
+            )}
+          </QueryBoundary>
         </article>
 
         <article className="panel admin-backup">
@@ -321,7 +311,7 @@ export function AdminView() {
               <p className="admin-backup__auto">Backup automático desligado no servidor. Baixe o backup com frequência ou defina <code>DASH_BACKUP_DIR</code>.</p>
             )
           )}
-          <button type="button" className="secondary-button" onClick={() => void download()}><Download size={14} /> Baixar backup</button>
+          <button type="button" className="secondary-button" onClick={() => void downloadBackup()}><Download size={14} /> Baixar backup</button>
           <label><span>Arquivo `.zip`</span><input type="file" accept=".zip" onChange={(event) => setFile(event.target.files?.[0] ?? null)} /></label>
           <label><span>Confirmação (digite RESTORE)</span><input value={confirm} onChange={(event) => setConfirm(event.target.value)} /></label>
           <button type="button" className="primary-button" onClick={() => void restore()}><Upload size={14} /> Restaurar</button>
@@ -329,14 +319,32 @@ export function AdminView() {
         </article>
 
         <article className="panel admin-batches">
-          <div className="admin-head"><h2>Lotes importados</h2><span>{batches.data?.length ?? 0} lote(s)</span></div>
+          <div className="admin-head"><h2>Lotes importados</h2><span>{batches.query.data ? `${formatInteger(batches.query.data.total)} lote(s)` : ''}</span></div>
           <label><span>Motivo do rollback</span><input value={rollbackReason} onChange={(event) => setRollbackReason(event.target.value)} placeholder="lote incorreto" /></label>
-          <div className="table-wrap"><table><thead><tr><th>Lote</th><th>Base</th><th>Linhas</th><th>Status</th><th></th></tr></thead><tbody>
-            {(batches.data ?? []).map((batch) => <tr key={batch.batch_id}>
-              <td>{batch.batch_id.slice(0, 12)}…</td><td>{batch.dataset_type}</td><td>{batch.rows_valid}</td><td>{batch.status}</td>
-              <td>{batch.status === 'active' && <button type="button" onClick={() => rollback.mutate(batch.batch_id)}>Reverter</button>}</td>
-            </tr>)}
-          </tbody></table></div>
+          <QueryBoundary
+            query={batches.query}
+            idle={<p className="admin-empty">Entre para ver os lotes.</p>}
+            isEmpty={(data) => data.total === 0}
+            empty={{ title: 'Nenhum lote importado', description: 'Os lotes publicados em Importar dados aparecem aqui, com a opção de reverter.' }}
+          >
+            {(data) => (
+              <DataTable
+                rows={data.items}
+                getRowId={(batch) => batch.batch_id}
+                caption="Lotes importados"
+                server={{ page: batches.page, pageSize: batches.pageSize, total: data.total, onPageChange: batches.setPage, onPageSizeChange: batches.setPageSize, busy: batches.busy || rollback.isPending }}
+                columns={[
+                  { id: 'batch', header: 'Lote', cell: (batch) => `${batch.batch_id.slice(0, 12)}…` },
+                  { id: 'dataset', header: 'Base', cell: (batch) => batch.dataset_type },
+                  { id: 'rows', header: 'Linhas', align: 'right', cell: (batch) => formatInteger(batch.rows_valid) },
+                  { id: 'status', header: 'Status', cell: (batch) => batch.status },
+                  { id: 'actions', header: '', cell: (batch) => batch.status === 'active'
+                    ? <button type="button" disabled={rollback.isPending} onClick={() => rollback.mutate(batch.batch_id)}>Reverter</button>
+                    : null },
+                ]}
+              />
+            )}
+          </QueryBoundary>
         </article>
       </section>
     </div>
