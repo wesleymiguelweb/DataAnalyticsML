@@ -9,8 +9,9 @@ from starlette.concurrency import run_in_threadpool
 
 from backend.app.core.auth import Principal, authorize_workspace, get_principal, require_role
 from backend.app.core.local_db import LocalStore
+from backend.app.core.runtime import inbox_dir
+from backend.app.imports import inbox
 from backend.app.imports import ml_reports_service as service
-from backend.app.imports.ml_sales_report import MlSalesReportError
 
 router = APIRouter(prefix="/api/v1/ml-reports", tags=["ml-reports"])
 
@@ -47,7 +48,7 @@ async def preview_report(
         return await run_in_threadpool(
             service.preview, content, file.filename or "arquivo.xlsx", _store(request), workspace_id, profile_id,
         )
-    except (MlSalesReportError, service.MlReportError) as error:
+    except service.READ_ERRORS as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 
 
@@ -70,5 +71,30 @@ async def commit_report(
             service.commit, _store(request), content, file.filename or "arquivo.xlsx",
             workspace_id=workspace_id, profile_id=profile_id, principal_id=principal.operator_id,
         )
-    except (MlSalesReportError, service.MlReportError) as error:
+    except service.READ_ERRORS as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@router.get("/inbox")
+def inbox_status(principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+    """Pasta de entrada: caminho, arquivos esperando e o que aconteceu com os últimos."""
+    return inbox.status(inbox_dir())
+
+
+@router.post("/inbox/sync")
+async def inbox_sync(
+    request: Request,
+    workspace_id: str = Form("ws_principal"),
+    profile_id: str = Form("loja_oficial"),
+    principal: Principal = Depends(require_role("admin", "manager")),
+) -> dict[str, Any]:
+    """Lê a pasta agora: publica o que reconhece e move cada arquivo para a subpasta do resultado."""
+    authorize_workspace(request, workspace_id, principal)
+    directory = inbox_dir()
+    if directory is None:
+        raise HTTPException(status_code=409, detail="Pasta de entrada desligada neste servidor (DASH_INBOX_DIR).")
+    # A publicação de cada lote já limpa o cache de consultas.
+    return await run_in_threadpool(
+        inbox.sync, _store(request), directory, workspace_id=workspace_id, profile_id=profile_id,
+        principal_id=principal.operator_id,
+    )

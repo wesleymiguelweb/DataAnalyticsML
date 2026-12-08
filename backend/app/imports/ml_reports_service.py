@@ -1,12 +1,16 @@
 """Importação direta dos relatórios do Mercado Livre, sem mapear colunas à mão.
 
-Dois relatórios são reconhecidos pelo cabeçalho, não pelo nome do arquivo:
+Quatro relatórios são reconhecidos pelo cabeçalho, não pelo nome do arquivo (os outros conhecidos recebem
+uma explicação de ``report_catalog``):
 
 - ``ml_sales``: Vendas BR (Seller Center → Vendas → Exportar). Vira fatos ``order_items`` com a
   versão mais recente de cada item valendo quando exportações se sobrepõem.
 - ``ml_ads``: relatório de Product Ads por anúncio (Mercado Ads → Exportar). Vira fatos de período
   em ``ads_metrics_daily``; um período que se sobrepõe a outro já publicado (sem ser idêntico) é
   recusado, porque somar os dois contaria o gasto duas vezes.
+- ``ml_campaigns``: campanhas por semana e espaço (Mercado Ads → Relatórios → Campanhas).
+- ``ml_traffic``: Métricas do desempenho dos seus produtos (visitas, intenção e vendas da conta por dia ou mês).
+  Cada dia/mês vale pela exportação mais recente.
 
 O fluxo é sempre prévia → confirmação. A prévia não grava nada e mostra o que foi reconhecido,
 o período tirado dos dados, os totais, o que vai para quarentena e o que muda na base.
@@ -21,7 +25,12 @@ from decimal import Decimal
 from typing import Any
 
 from backend.app.core.local_db import LocalStore
-from backend.app.imports import ml_campaign_report, ml_sales_report
+from backend.app.imports import (
+    ml_campaign_report,
+    ml_sales_report,
+    ml_traffic_report,
+    report_catalog,
+)
 from backend.app.imports.ml_ads_report import (
     MlAdsReport,
     MlAdsReportError,
@@ -29,7 +38,7 @@ from backend.app.imports.ml_ads_report import (
     parse_ml_ads_workbook,
 )
 
-KINDS = ("ml_sales", "ml_ads", "ml_campaigns")
+KINDS = ("ml_sales", "ml_ads", "ml_campaigns", "ml_traffic")
 ADS_PERIOD_NOTE = (
     "Gasto e receita atribuída vêm por anúncio e campanha, para o período inteiro do relatório. "
     "Telas com recorte menor que esse período não usam este relatório (o gasto não é repartido por dia)."
@@ -39,6 +48,13 @@ MAX_BYTES = ml_sales_report.MAX_BYTES
 
 class MlReportError(ValueError):
     """Arquivo não reconhecido ou publicação recusada."""
+
+
+# Erros de leitura de cada relatório: a rota devolve 422 com a mensagem, nunca 500.
+READ_ERRORS: tuple[type[Exception], ...] = (
+    MlReportError, ml_sales_report.MlSalesReportError, ml_campaign_report.MlCampaignReportError,
+    ml_traffic_report.MlTrafficReportError, MlAdsReportError,
+)
 
 
 def _ratio(numerator: Decimal, denominator: Decimal) -> str | None:
@@ -59,7 +75,54 @@ def detect(content: bytes, file_name: str) -> str | None:
         return "ml_ads"
     if ml_campaign_report.detect(content, file_name):
         return "ml_campaigns"
+    if ml_traffic_report.detect(content, file_name):
+        return "ml_traffic"
     return None
+
+
+def unrecognized(content: bytes, file_name: str) -> dict[str, Any]:
+    """Resposta para arquivo que não é publicado: diz o que ele é (quando conhecido) e quais relatórios são lidos."""
+    known = report_catalog.identify(content, file_name)
+    supported = [item["label"] for item in report_catalog.SUPPORTED]
+    if known:
+        return {"detected": None, "recognized_as": known["label"], "recognized_id": known["id"],
+                "recognized_status": known["status"], "message": known["message"], "supported": supported}
+    return {
+        "detected": None, "recognized_as": None, "recognized_status": None,
+        "message": ("Arquivo não reconhecido como relatório do Mercado Livre. Os relatórios lidos direto são: "
+                    + "; ".join(supported) + ". Para outra planilha, use a importação com mapeamento de colunas."),
+        "supported": supported,
+    }
+
+
+def _traffic_check(store: LocalStore, workspace_id: str, profile_id: str,
+                   report: ml_traffic_report.TrafficReport) -> dict[str, Any] | None:
+    """Confere vendas brutas e unidades por dia contra o relatório de Vendas já publicado (mesmos dias)."""
+    if report.grain != "day":
+        return None
+    days = {r["period_date"]: r for r in report.rows if r.get("gross") is not None}
+    if not days:
+        return None
+    lines = store.list_order_lines(workspace_id, profile_id=profile_id, date_from=min(days), date_to=max(days))
+    if not lines:
+        return {"days_compared": 0, "message": "Sem vendas publicadas nesses dias para conferir."}
+    sales_range = store.get_order_lines_date_range(workspace_id, profile_id) or {}
+    first, last = str(sales_range.get("from") or "")[:10], str(sales_range.get("to") or "")[:10]
+    gross: dict[str, Decimal] = {}
+    for line in lines:
+        day = str(line["order_date"])[:10]
+        gross[day] = gross.get(day, Decimal(0)) + Decimal(str(line.get("line_amount") or 0))
+    compared = [d for d in sorted(days) if first <= d < last]  # o último dia do relatório de Vendas pode estar incompleto
+    diffs = {d: Decimal(days[d]["gross"]) - gross.get(d, Decimal(0)) for d in compared}
+    matching = [d for d, diff in diffs.items() if abs(diff) <= Decimal("0.05")]
+    worst = max(diffs.items(), key=lambda item: abs(item[1])) if diffs else None
+    return {
+        "days_compared": len(compared),
+        "days_matching": len(matching),
+        "worst_day": None if worst is None else {"date": worst[0], "difference": str(worst[1])},
+        "message": (f"Vendas brutas conferem com o relatório de Vendas em {len(matching)} de {len(compared)} dias."
+                    if compared else "Os dias deste relatório ficam fora do período de Vendas publicado."),
+    }
 
 
 def _ads_summary(report: MlAdsReport) -> dict[str, Any]:
@@ -116,13 +179,17 @@ def _ads_overlap(store: LocalStore, workspace_id: str, profile_id: str, start: s
 def preview(content: bytes, file_name: str, store: LocalStore, workspace_id: str, profile_id: str) -> dict[str, Any]:
     kind = detect(content, file_name)
     if kind is None:
-        return {
-            "detected": None,
-            "message": (
-                "Este arquivo não é o relatório de Vendas nem o de Product Ads por anúncio do Mercado Livre. "
-                "Use a importação com mapeamento de colunas."
-            ),
-        }
+        return unrecognized(content, file_name)
+    if kind == "ml_traffic":
+        traffic = ml_traffic_report.parse(content, file_name)
+        result = ml_traffic_report.summary(traffic)
+        check = _traffic_check(store, workspace_id, profile_id, traffic)
+        result["check_against_sales"] = check
+        if check and check.get("days_compared") and check["days_matching"] == check["days_compared"]:
+            result["warnings"] = [w.replace("foram lidos como R$", "foram lidos como R$ (conferidos contra o relatório de Vendas)")
+                                  for w in result["warnings"]]
+        result["changes"] = {"rule": "Cada dia (ou mês) já publicado é substituído pela versão desta exportação."}
+        return result
     if kind == "ml_campaigns":
         campaigns = ml_campaign_report.parse(content, file_name)
         result = ml_campaign_report.summary(campaigns)
@@ -178,8 +245,10 @@ def commit(
 ) -> dict[str, Any]:
     kind = detect(content, file_name)
     if kind is None:
-        raise MlReportError("Arquivo não reconhecido como relatório de Vendas ou de Product Ads do Mercado Livre.")
+        raise MlReportError(unrecognized(content, file_name)["message"])
     committed_at = datetime.now(UTC).isoformat()
+    if kind == "ml_traffic":
+        return _commit_traffic(store, content, file_name, workspace_id, profile_id, principal_id, committed_at)
     if kind == "ml_sales":
         return _commit_sales(store, content, file_name, workspace_id, profile_id, principal_id, committed_at)
     if kind == "ml_campaigns":
@@ -333,5 +402,60 @@ def _commit_campaigns(
         facts=facts, quarantine=quarantine, audit=_audit(principal_id, batch_id, "ml_campaigns", len(facts)),
     )
     return {"batch_id": batch_id, "kind": "ml_campaigns", "status": "active", "idempotent": False,
+            "rows_valid": len(facts), "rows_quarantined": len(quarantine), "period": summary["period"],
+            "warnings": summary["warnings"]}
+
+
+def _commit_traffic(
+    store: LocalStore, content: bytes, file_name: str, workspace_id: str, profile_id: str,
+    principal_id: str, committed_at: str,
+) -> dict[str, Any]:
+    report = ml_traffic_report.parse(content, file_name)
+    batch_id, idempotent = _batch_id(store, workspace_id, profile_id, "ml_traffic", report.file_hash,
+                                     ml_traffic_report.SOURCE_VERSION)
+    summary = ml_traffic_report.summary(report)
+    if idempotent:
+        current = store.get_import_batch(batch_id, workspace_id) or {}
+        return {"batch_id": batch_id, "kind": "ml_traffic", "status": "active", "idempotent": True,
+                "rows_valid": current.get("rows_valid"), "period": summary["period"]}
+    data_source_id = f"src-ml-desempenho-{profile_id}"
+    # Dia (ou mês) incompleto do dia da exportação não substitui uma versão completa já publicada.
+    complete = {
+        row["period_date"]
+        for row in store.list_traffic(workspace_id, profile_id, report.grain,
+                                      report.period_start.isoformat(), report.period_end.isoformat())
+        if not row.get("partial")
+    }
+    kept_back = [row for row in report.rows if row["partial"] and row["period_date"] in complete]
+    rows = [row for row in report.rows if row not in kept_back]
+    if kept_back:
+        summary["warnings"].append(
+            "Mantida a versão completa já publicada de " + ", ".join(r["period_date"] for r in kept_back) + "."
+        )
+    manifest = {
+        "kind": "ml_traffic", "source_version": ml_traffic_report.SOURCE_VERSION, "file_name": file_name,
+        "file_hash": report.file_hash, "sheet_or_table": report.sheet, "grain": report.grain, "period": summary["period"],
+        "workspace_id": workspace_id, "profile_id": profile_id, "data_source_id": data_source_id,
+        "write_mode": "upsert_por_dia_ou_mes", "warnings": summary["warnings"], "committed_at": committed_at,
+        "columns_missing": report.columns_missing,
+    }
+    facts = [
+        {"fact_id": str(uuid.uuid4()), "grain": f"account_{row['grain']}", "entity_id": row["grain"],
+         "fact_date": row["period_date"], "source_row": row["source_row"],
+         "payload": {**row, "import_batch_id": batch_id, "data_source_id": data_source_id}}
+        for row in rows
+    ]
+    quarantine = [
+        {"quarantine_id": str(uuid.uuid4()), "source_row": q["source_row"], "reason_code": q["reason_code"],
+         "payload": {"message": q["message"]}}
+        for q in report.quarantine
+    ]
+    store.publish_import_batch(
+        batch_id=batch_id, workspace_id=workspace_id, profile_id=profile_id, data_source_id=data_source_id,
+        dataset_type="ml_traffic", file_hash=report.file_hash, rows_total=summary["rows_read"],
+        rows_valid=len(facts), rows_quarantined=len(quarantine), committed_at=committed_at, manifest=manifest,
+        facts=facts, quarantine=quarantine, audit=_audit(principal_id, batch_id, "ml_traffic", len(facts)),
+    )
+    return {"batch_id": batch_id, "kind": "ml_traffic", "status": "active", "idempotent": False,
             "rows_valid": len(facts), "rows_quarantined": len(quarantine), "period": summary["period"],
             "warnings": summary["warnings"]}

@@ -147,6 +147,8 @@ São **25 verificações**: valores nos fatos, status preservado (cancelado/devo
 
 ## Fluxo de importação disponível
 
+**Relatórios do Mercado Livre sem mapear colunas** (Custos e dados › Importar planilhas, vários arquivos de uma vez, ou a pasta de entrada `data/entrada`): Vendas, Anúncios patrocinados por anúncio, Campanhas por espaço e **Desempenho dos produtos** (visitas, intenção e vendas da conta, por dia ou por mês). O relatório de desempenho é conferido dia a dia contra o de Vendas (vendas brutas e unidades batem no centavo nas exportações reais testadas); o dia da exportação vem incompleto e não substitui uma versão completa; a coluna "Vendas brutas (ARS)" é rotulada errado pelo Mercado Livre e lida como R$. Desempenho de publicações, Evolução do negócio, Recomendações proativas e o relatório de vendas do Mercado Ads são reconhecidos e explicados (não usado / ainda não lido), em vez de "arquivo não reconhecido".
+
 Em **Vendas**, o vendedor começa pela base de itens de pedidos, confirma colunas/valores e revisa pedidos distintos, unidades, valor bruto das linhas, preço médio calculado e cobertura de SKU. Essa área também explica como pedidos, itens, anúncios/SKUs, produtos e custos se relacionam e oferece busca local citada nos catálogos.
 
 O preço médio exibido é `SUM(valor bruto das linhas) / SUM(quantidade)` no escopo do arquivo; não é apresentado como fórmula oficial do Seller Center. Status de pedido permanecem visíveis e não são excluídos automaticamente. Visitas, conversão, receita líquida e contribuição ficam indisponíveis quando a origem não contém os fatos/componentes necessários.

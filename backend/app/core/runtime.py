@@ -87,3 +87,28 @@ def backup_interval_hours() -> float:
         return max(1.0, float(os.getenv("DASH_BACKUP_INTERVAL_HOURS", "24")))
     except ValueError:
         return 24.0
+
+
+def inbox_dir() -> Path | None:
+    """Pasta de entrada das planilhas. Local: ``data/entrada`` por padrão. Produção: só se ``DASH_INBOX_DIR`` existir."""
+    raw = os.getenv("DASH_INBOX_DIR", "").strip()
+    if raw.lower() in ("0", "off", "desligado"):
+        return None
+    if raw:
+        return Path(raw)
+    return None if is_production() else Path("data") / "entrada"
+
+
+def inbox_interval_minutes() -> float:
+    """De quantos em quantos minutos a pasta é lida sozinha. Padrão 0 (desligado; o botão Sincronizar continua):
+    os scripts ``iniciar`` ligam com 5 minutos, para testes e servidores não lerem pastas por conta própria."""
+    try:
+        return max(0.0, float(os.getenv("DASH_INBOX_INTERVAL_MINUTES", "0")))
+    except ValueError:
+        return 0.0
+
+
+def inbox_scope() -> tuple[str, str]:
+    """Workspace e perfil em que a pasta publica (o padrão do app)."""
+    return (os.getenv("DASH_INBOX_WORKSPACE", "ws_principal").strip() or "ws_principal",
+            os.getenv("DASH_INBOX_PROFILE", "loja_oficial").strip() or "loja_oficial")

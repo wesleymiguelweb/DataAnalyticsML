@@ -238,15 +238,20 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
         <section className="mv-card">
           <h3>Gasto de Ads sem venda nenhuma</h3>
           <p className="mv-muted">
-            {formatMoney(data.spend_without_sales_total)} no período em anúncios sem venda própria e sem receita atribuída pelo Mercado Ads. Os 8 de maior gasto:
+            {formatMoney(data.spend_without_sales_total)} em {data.spend_without_sales_count} anúncios sem venda própria e sem receita atribuída.{' '}
+            {data.spend_without_sales_min_clicks
+              ? <>Só {data.spend_without_sales_judged_count} deles ({formatMoney(data.spend_without_sales_judged_total)}) tiveram {data.spend_without_sales_min_clicks}+ cliques — o bastante para esperar 2 vendas com a conversão da conta. Com menos cliques, zero venda é o resultado normal e não justifica pausar.</>
+              : 'Sem cliques e vendas por Ads suficientes para medir a conversão da conta.'}
           </p>
           <table className="mv-table">
-            <thead><tr><th>Anúncio</th><th className="num">Gasto</th></tr></thead>
+            <thead><tr><th>Anúncio</th><th className="num">Cliques</th><th className="num">Gasto</th><th>Amostra</th></tr></thead>
             <tbody>
               {data.spend_without_sales.map((row) => (
                 <tr key={row.listing_id}>
                   <td><span className="mv-title" title={row.title ?? undefined}>{row.title ?? row.listing_id}</span><small>{row.listing_id}</small></td>
+                  <td className="num">{row.clicks ?? '—'}</td>
                   <td className="num">{formatMoney(row.spend)}</td>
+                  <td>{row.enough_clicks ? 'suficiente' : 'poucos cliques'}</td>
                 </tr>
               ))}
             </tbody>

@@ -51,6 +51,8 @@ from backend.app.core.auth import (
     require_role,
 )
 from backend.app.core.backups import start_scheduled_backups
+from backend.app.core.runtime import inbox_dir, inbox_interval_minutes, inbox_scope
+from backend.app.imports.inbox import start_scheduled_sync
 from backend.app.core.local_db import LocalStore
 from backend.app.core.runtime import (
     cookie_secure,
@@ -421,6 +423,8 @@ def seed_initial_data() -> None:
 if seed_demo_enabled():
     seed_initial_data()
 start_scheduled_backups(local_store)
+start_scheduled_sync(local_store, inbox_dir(), inbox_interval_minutes(),
+                     workspace_id=inbox_scope()[0], profile_id=inbox_scope()[1])
 
 
 # --- Schemas Pydantic da API ---

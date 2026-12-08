@@ -40,7 +40,7 @@ function normalizeDecimal(value: string): string | null {
   return cleaned === '' ? null : cleaned
 }
 
-function CompanyForm({ profile }: { profile: CompanyProfile }) {
+function CompanyForm({ profile, showForm = true, onNavigate }: { profile: CompanyProfile; showForm?: boolean; onNavigate?: (view: string) => void }) {
   const queryClient = useQueryClient()
   const [regime, setRegime] = useState<TaxRegime>(profile.tax_regime)
   const [taxRate, setTaxRate] = useState(profile.effective_tax_rate_percent ?? '')
@@ -130,10 +130,10 @@ function CompanyForm({ profile }: { profile: CompanyProfile }) {
       <Callout tone="info" title="Definições da empresa, não do canal">
         Regime tributário, alíquota efetiva e custos fixos não vêm da API do Mercado Livre. Sem
         essas definições, indicadores que dependem delas permanecem <strong>indisponíveis</strong> —
-        nunca viram zero. Os valores entram no mesmo cálculo usado por gráficos, exportações e MCP.
+        nunca viram zero.{!showForm && onNavigate && <> Para mudar, use <button type="button" className="link-button" onClick={() => onNavigate('company')}>Configurações › Imposto e margem</button>.</>}
       </Callout>
 
-      <section className="cmp-grid">
+      {showForm && <section className="cmp-grid">
         <form className="cmp-form" onSubmit={mutation.mutate}>
           <h2>Perfil financeiro</h2>
           <label>
@@ -249,7 +249,7 @@ function CompanyForm({ profile }: { profile: CompanyProfile }) {
             </p>
           </div>
         </section>
-      </section>
+      </section>}
 
       <section className="cmp-dre">
         <div className="cmp-dre__head">
@@ -331,7 +331,7 @@ function CompanyForm({ profile }: { profile: CompanyProfile }) {
   )
 }
 
-export function CompanyProfileView() {
+export function CompanyProfileView({ showForm = true, onNavigate }: { showForm?: boolean; onNavigate?: (view: string) => void } = {}) {
   const query = useQuery({
     queryKey: ['company-profile'],
     queryFn: async () => companyProfileSchema.parse(await api<unknown>('/api/v1/company/profile')),
@@ -350,7 +350,7 @@ export function CompanyProfileView() {
           {query.error instanceof Error ? query.error.message : 'Falha desconhecida.'}
         </Callout>
       )}
-      {query.data && <CompanyForm key={query.data.updated_at ?? 'new'} profile={query.data} />}
+      {query.data && <CompanyForm key={query.data.updated_at ?? 'new'} profile={query.data} showForm={showForm} onNavigate={onNavigate} />}
       <p className="cmp-footnote"><Info size={12} /> Definições persistidas em SQLite local (<code>data/sqlite/app.db</code>, ADR 0002); correções geram nova versão, sem apagar histórico.</p>
     </div>
   )

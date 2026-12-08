@@ -4,7 +4,7 @@ import ReactECharts from 'echarts-for-react'
 import { ArrowRight, BookOpen } from 'lucide-react'
 import { Callout, Skeleton } from '../../design-system/primitives'
 import { api } from '../../lib/api'
-import { formatDecimal, formatMoney, formatPercent } from '../../lib/format'
+import { formatDate, formatDateTime, formatDecimal, formatMoney, formatPercent } from '../../lib/format'
 import { ProfitSettings } from '../settings/ProfitSettings'
 import './StoryView.css'
 
@@ -26,20 +26,32 @@ const C = {
 type Kpi = { value: string | null; change_pct?: string | null; change_pp?: string | null; max?: string | null; source?: string | null; basis?: string }
 type Week = { week_start: string; days: number; partial: boolean; faturamento_bruto: string | null; pedidos: string | null }
 type Mover = { listing_id: string; title: string | null; change_abs: string | null; current: string | null; previous: string | null }
-type FlowStep = { id: string; label: string; value: string | null; kind: 'total' | 'out' | 'unknown' }
+type FlowStep = { id: string; label: string; value: string | null; kind: 'total' | 'out' | 'in' | 'unknown' }
 type Action = { id: string; impact: string | null; impact_label: string | null; title: string; detail: string; view: string }
 type Gap = { id: string; title: string; detail: string; blocks?: string | null; view?: string | null; action?: string | null }
+type TrafficBlock = { status: string; source: string | null; visits_per_day?: string | null; conversion_pct?: string | null; note?: string | null }
+type Source = { id: string; label: string; to: string | null; imported_at: string | null; status?: string }
 type Story = {
   status: 'ok' | 'empty'
   message?: string
   month: string
+  data_as_of?: string | null
+  imported_at?: string | null
+  calculated_at?: string
+  sources?: Source[]
   label: string
   previous_label: string
   headline: { title: string; subtitle: string }
   kpis: Record<'gross' | 'orders' | 'ticket' | 'repasse_pct' | 'tacos' | 'acos', Kpi>
   chapters: {
     happened: { text: string[]; weeks: Week[] }
-    why: { text: string[]; decomposition: { available: boolean; unit?: string; start?: string; volume_effect?: string; ticket_effect?: string; end?: string }; gains: Mover[]; drops: Mover[] }
+    why: {
+      text: string[]
+      decomposition: { available: boolean; unit?: string; start?: string; volume_effect?: string; ticket_effect?: string; end?: string }
+      traffic?: { available: boolean; current: TrafficBlock; previous: TrafficBlock; visits_change_pct?: string; conversion_change_pct?: string }
+      gains: Mover[]
+      drops: Mover[]
+    }
     flow: { text: string[]; steps: FlowStep[] }
     ads: { text: string[]; pareto: { points: Array<{ spend_pct: string; revenue_pct: string }>; marker_90: { spend_pct: string; revenue_pct: string; listings: number } | null } | null; suggestion_basis: string | null }
     brands: { text: string[]; rows: Array<{ brand: string; revenue_share: string | null; spend_share: string | null }> }
@@ -50,7 +62,8 @@ type Story = {
 
 // Rótulos curtos no eixo da cascata (o texto completo fica na dica ao passar o mouse e no capítulo).
 const FLOW_LABELS: Record<string, string> = {
-  faturamento: 'Faturamento', tarifa: 'Tarifa', frete: 'Frete', outros: 'Cancel. e ajustes', repasse: 'Na conta',
+  faturamento: 'Bruto', tarifa: 'Tarifa', frete: 'Frete', outros: 'Cancel. e ajustes', cancelamentos: 'Cancel. e devol.',
+  bonus: 'Bônus ML', ajustes: 'Sem coluna', repasse: 'Na conta',
   ads: 'Ads', imposto: 'Imposto', cmv: 'Produto', sobra: 'Sobra',
 }
 const n = (value: string | number | null | undefined, places = 0) => formatDecimal(value == null ? null : String(value), places) ?? '—'
@@ -126,18 +139,21 @@ function waterfallOption(rows: Array<{ label: string; value: number; kind: 'tota
     }
   }
   const fmt = (v: number) => (unit === 'money' ? formatMoney(String(v.toFixed(2))) : `R$ ${n(v.toFixed(2), 2)}`)
+  // Rótulo sobre a barra: na base de R$ 100 o "R$" sai (o eixo já diz), para caberem 10+ degraus sem sobrepor.
+  const barText = (v: number) => (unit === 'money' ? fmt(v) : n(v.toFixed(2), 2))
+  const many = rows.length > 7
   return {
     grid: { left: 8, right: 16, top: 24, bottom: 8, containLabel: true },
     tooltip: { ...tooltipBase, formatter: (items: Array<{ dataIndex: number }>) => { const r = rows[items[items.length - 1].dataIndex]; return `${r.label}<br/>${r.kind === 'unknown' ? 'sem dado' : fmt(r.value)}` } },
-    xAxis: { type: 'category', data: rows.map((r) => r.label), axisTick: { show: false }, axisLine: { lineStyle: { color: C.axis } }, axisLabel: { ...axisText, interval: 0, width: 70, overflow: 'break' } },
+    xAxis: { type: 'category', data: rows.map((r) => r.label), axisTick: { show: false }, axisLine: { lineStyle: { color: C.axis } }, axisLabel: { ...axisText, interval: 0, width: many ? 56 : 70, overflow: 'break', lineHeight: 13 } },
     yAxis: { type: 'value', axisLabel: { ...axisText, formatter: (v: number) => v.toLocaleString('pt-BR') }, splitLine: { lineStyle: { color: C.grid } } },
     series: [
       { type: 'bar', stack: 'w', data: base, itemStyle: { color: 'transparent' }, emphasis: { disabled: true }, tooltip: { show: false } },
       {
         type: 'bar', stack: 'w', data: visible, barMaxWidth: 44,
         label: {
-          show: true, position: 'top', fontSize: 11, color: C.ink,
-          formatter: ({ dataIndex }: { dataIndex: number }) => { const r = rows[dataIndex]; return r.kind === 'unknown' ? '?' : `${r.kind === 'down' || (r.kind !== 'total' && r.value < 0) ? '−' : r.kind === 'total' ? '' : '+'}${fmt(Math.abs(r.value)).replace('-', '')}` },
+          show: true, position: 'top', fontSize: many ? 10 : 11, color: C.ink,
+          formatter: ({ dataIndex }: { dataIndex: number }) => { const r = rows[dataIndex]; return r.kind === 'unknown' ? '?' : `${r.kind === 'down' || (r.kind !== 'total' && r.value < 0) ? '−' : r.kind === 'total' ? '' : '+'}${barText(Math.abs(r.value)).replace('-', '')}` },
         },
       },
     ],
@@ -224,7 +240,7 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
       flow: flow.length ? waterfallOption(flow.map((s) => ({
         label: FLOW_LABELS[s.id] ?? s.label,
         value: Number(s.value ?? 0),
-        kind: s.kind === 'total' ? 'total' : s.kind === 'unknown' ? 'unknown' : 'down',
+        kind: s.kind === 'total' ? 'total' : s.kind === 'unknown' ? 'unknown' : s.kind === 'in' ? 'up' : 'down',
       })), 'pct') : null,
       pareto: story.chapters.ads.pareto ? paretoOption(story.chapters.ads.pareto.points, story.chapters.ads.pareto.marker_90) : null,
       brands: story.chapters.brands.rows.length ? brandsOption(story.chapters.brands.rows) : null,
@@ -255,6 +271,13 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
         </div>
         <h1>{story.headline.title}</h1>
         <p>{story.headline.subtitle}</p>
+        {story.sources && (
+          <p className="story-asof" aria-label="Até quando vão os dados">
+            Dados até: {story.sources.filter((source) => source.to).map((source) => `${source.label.toLowerCase()} ${formatDate(source.to)}`).join(' · ') || '—'}
+            {story.imported_at && <> · última importação {formatDateTime(story.imported_at)}</>}
+            {story.calculated_at && <> · calculado {formatDateTime(story.calculated_at)}</>}
+          </p>
+        )}
       </header>
 
       <section className="story-kpis" aria-label="Números do mês">
@@ -276,6 +299,12 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
           <ReactECharts option={charts.why} style={{ height: 220 }} notMerge aria-label="Variação do faturamento por pedidos e ticket" />
           <p className="story-chart-note">Faturamento {ch.why.decomposition.unit} separado em efeito pedidos e efeito ticket. As partes somam a variação.</p>
         </>}
+        {ch.why.traffic?.available && (
+          <div className="story-traffic" aria-label="Visitas e conversão">
+            <div><span>Visitas únicas por dia</span><strong>{n(ch.why.traffic.current.visits_per_day)}</strong><Delta value={ch.why.traffic.visits_change_pct} /><small>antes {n(ch.why.traffic.previous.visits_per_day)}</small></div>
+            <div><span>Conversão (vendas ÷ visitas)</span><strong>{formatPercent(ch.why.traffic.current.conversion_pct ?? null, { decimals: 2 })}</strong><Delta value={ch.why.traffic.conversion_change_pct} /><small>antes {formatPercent(ch.why.traffic.previous.conversion_pct ?? null, { decimals: 2 })}</small></div>
+          </div>
+        )}
         {charts?.movers && <>
           <ReactECharts option={charts.movers} style={{ height: 260 }} notMerge aria-label="Anúncios que mais subiram e caíram" />
           <p className="story-chart-note">Anúncios que mais subiram (azul) e caíram (vermelho), em R$ contra {story.previous_label}.</p>
@@ -284,7 +313,7 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
 
       <Chapter index={3} title="Para onde vai cada R$ 100 vendidos" lead={ch.flow.text}
         aside={needsSettings ? <button type="button" className="link-button" onClick={() => document.getElementById('story-settings')?.scrollIntoView({ behavior: 'smooth' })}>Informar imposto e margem</button> : undefined}>
-        {charts?.flow && <ReactECharts option={charts.flow} style={{ height: 280 }} notMerge aria-label="Para onde vai cada 100 reais vendidos" />}
+        {charts?.flow && <ReactECharts option={charts.flow} style={{ height: 300 }} notMerge aria-label="Para onde vai cada 100 reais vendidos" />}
         <p className="story-chart-note">Base de R$ 100 de faturamento bruto. "?" = dado que ainda não existe no app (não é zero).</p>
       </Chapter>
 

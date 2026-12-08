@@ -5,10 +5,15 @@ import { CheckCircle2, FileSpreadsheet, UploadCloud } from 'lucide-react'
 import { Callout, StatusPill } from '../../design-system/primitives'
 import { formatDate, formatInteger, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
 
+type Kind = 'ml_sales' | 'ml_ads' | 'ml_campaigns' | 'ml_traffic'
+
 type Preview = {
-  detected: 'ml_sales' | 'ml_ads' | 'ml_campaigns' | null
+  detected: Kind | null
   message?: string
   label?: string
+  recognized_as?: string | null
+  recognized_status?: 'nao_precisa' | 'ainda_nao' | null
+  supported?: string[]
   period?: { from: string; to: string } | null
   rows_read?: number
   rows_valid?: number
@@ -32,6 +37,12 @@ type Preview = {
   weeks?: number
   cpc?: string | null
   campaign_settings?: Array<{ campaign: string; status: string | null; daily_budget: string | null; roas_target: string | null }>
+  grain?: 'day' | 'month'
+  visits_unique?: string
+  sales_count?: string
+  gross?: string | null
+  conversion_pct?: string | null
+  check_against_sales?: { days_compared: number; days_matching?: number; message: string } | null
   changes?: {
     new_items?: number
     updated_items?: number
@@ -43,7 +54,22 @@ type Preview = {
   warnings?: string[]
 }
 
-type CommitResult = { batch_id: string; kind: string; idempotent: boolean; rows_valid: number; rows_quarantined?: number; period?: { from: string; to: string } }
+type CommitResult = { batch_id: string; kind: Kind; idempotent: boolean; rows_valid: number; rows_quarantined?: number; period?: { from: string; to: string }; warnings?: string[] }
+
+type Item = {
+  file: File
+  preview?: Preview
+  result?: CommitResult
+  error?: string
+  state: 'lendo' | 'pronto' | 'publicando' | 'publicado' | 'nao_usado' | 'bloqueado' | 'erro'
+}
+
+const UNIT: Record<Kind, string> = {
+  ml_sales: 'itens de venda',
+  ml_campaigns: 'linhas de campanha por semana',
+  ml_ads: 'anúncios',
+  ml_traffic: 'dias ou meses de visitas',
+}
 
 async function postForm<T>(path: string, form: FormData): Promise<T> {
   const response = await fetch(path, { method: 'POST', body: form })
@@ -56,179 +82,243 @@ async function postForm<T>(path: string, form: FormData): Promise<T> {
   return body as T
 }
 
+const STATE_LABEL: Record<Item['state'], { text: string; tone: 'info' | 'positive' | 'warning' | 'negative' | 'neutral' }> = {
+  lendo: { text: 'Lendo…', tone: 'neutral' },
+  pronto: { text: 'Pronto para publicar', tone: 'info' },
+  publicando: { text: 'Publicando…', tone: 'neutral' },
+  publicado: { text: 'Publicado', tone: 'positive' },
+  nao_usado: { text: 'Não usado pelo app', tone: 'warning' },
+  bloqueado: { text: 'Bloqueado', tone: 'negative' },
+  erro: { text: 'Erro', tone: 'negative' },
+}
+
 /**
- * Atalho para os dois relatórios que o Mercado Livre exporta (Vendas e Product Ads por anúncio):
- * o arquivo é reconhecido pelo cabeçalho, sem mapear colunas. A prévia não grava nada; a publicação
- * só acontece no botão, depois de ver período, totais e o que muda na base.
+ * Relatórios do Mercado Livre sem mapear colunas: Vendas, Anúncios patrocinados por anúncio, Campanhas e
+ * Desempenho dos produtos (visitas). Aceita vários arquivos de uma vez. A prévia não grava nada; a publicação só
+ * acontece no botão. Arquivo conhecido que o app não usa diz o que é e por quê, em vez de "não reconhecido".
  */
 export function MlReportImport({ onOpenQueries }: { onOpenQueries?: () => void }) {
   const queryClient = useQueryClient()
-  const [file, setFile] = useState<File | null>(null)
-  const [preview, setPreview] = useState<Preview | null>(null)
-  const [result, setResult] = useState<CommitResult | null>(null)
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState<'preview' | 'commit' | null>(null)
+  const [items, setItems] = useState<Item[]>([])
+  const [busy, setBusy] = useState(false)
 
-  const choose = async (next: File | null) => {
-    setFile(next)
-    setPreview(null)
-    setResult(null)
-    setError('')
-    if (!next) return
-    setBusy('preview')
-    try {
-      const form = new FormData()
-      form.append('file', next)
-      setPreview(await postForm<Preview>('/api/v1/ml-reports/preview', form))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Falha na leitura.')
-    } finally {
-      setBusy(null)
+  const update = (index: number, patch: Partial<Item>) =>
+    setItems((current) => current.map((item, i) => (i === index ? { ...item, ...patch } : item)))
+
+  const choose = async (files: FileList | null) => {
+    const list = files ? Array.from(files) : []
+    setItems(list.map((file) => ({ file, state: 'lendo' })))
+    if (!list.length) return
+    setBusy(true)
+    for (const [index, file] of list.entries()) {
+      try {
+        const form = new FormData()
+        form.append('file', file)
+        const preview = await postForm<Preview>('/api/v1/ml-reports/preview', form)
+        update(index, { preview, state: preview.detected === null ? 'nao_usado' : preview.blocking ? 'bloqueado' : 'pronto' })
+      } catch (err) {
+        update(index, { error: err instanceof Error ? err.message : 'Falha na leitura.', state: 'erro' })
+      }
     }
+    setBusy(false)
   }
 
-  const publish = async () => {
-    if (!file) return
-    setBusy('commit')
-    setError('')
-    try {
-      const form = new FormData()
-      form.append('file', file)
-      form.append('confirm', 'true')
-      const committed = await postForm<CommitResult>('/api/v1/ml-reports/commit', form)
-      setResult(committed)
-      await queryClient.invalidateQueries()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Falha na publicação.')
-    } finally {
-      setBusy(null)
+  const publish = async (indexes: number[]) => {
+    setBusy(true)
+    for (const index of indexes) {
+      const item = items[index]
+      update(index, { state: 'publicando' })
+      try {
+        const form = new FormData()
+        form.append('file', item.file)
+        form.append('confirm', 'true')
+        const result = await postForm<CommitResult>('/api/v1/ml-reports/commit', form)
+        update(index, { result, state: 'publicado' })
+      } catch (err) {
+        update(index, { error: err instanceof Error ? err.message : 'Falha na publicação.', state: 'erro' })
+      }
     }
+    await queryClient.invalidateQueries()
+    setBusy(false)
   }
 
-  const sales = preview?.detected === 'ml_sales'
-  const ads = preview?.detected === 'ml_ads'
-  const campaigns = preview?.detected === 'ml_campaigns'
+  const ready = items.map((item, index) => (item.state === 'pronto' ? index : -1)).filter((index) => index >= 0)
+  const single = items.length === 1 ? items[0] : null
 
   return (
     <section className="ml-import cg-panel" aria-labelledby="ml-import-title">
       <div className="ml-import__head">
         <FileSpreadsheet size={20} aria-hidden="true" />
         <div>
-          <h3 id="ml-import-title">Relatório do Mercado Livre, sem mapear colunas</h3>
+          <h3 id="ml-import-title">Relatórios do Mercado Livre, sem mapear colunas</h3>
           <p>
-            Envie o relatório de <b>Vendas</b> (Vendas → Exportar), o de <b>Product Ads por anúncio</b> (Mercado Ads → Exportar) ou o de
-            {' '}<b>Campanhas por espaço de publicidade</b> (Mercado Ads → Relatórios), que traz orçamento diário e ROAS objetivo.
-            O sistema reconhece o arquivo, tira o período das próprias datas e mostra o que vai publicar.
-            Dados do comprador não são lidos.
+            Lidos direto: <b>Vendas</b> (Vendas → Exportar), <b>Anúncios patrocinados por anúncio</b> e <b>Campanhas</b> (Mercado Ads →
+            Relatórios) e <b>Desempenho dos produtos</b> (Métricas → Exportar, por dia ou por mês), que traz visitas e conversão.
+            Pode escolher vários de uma vez. O app reconhece cada arquivo pelo cabeçalho e mostra o que vai publicar. Dados do comprador não são lidos.
           </p>
         </div>
       </div>
 
       <label className="ml-import__drop">
         <UploadCloud size={18} aria-hidden="true" />
-        <span>{file ? file.name : 'Escolher arquivo .xlsx'}</span>
-        <input
-          type="file"
-          accept=".xlsx,.xlsm"
-          onChange={(event) => void choose(event.target.files?.[0] ?? null)}
-        />
+        <span>{items.length > 1 ? `${items.length} arquivos` : single ? single.file.name : 'Escolher um ou mais arquivos .xlsx'}</span>
+        <input type="file" accept=".xlsx,.xlsm" multiple onChange={(event) => void choose(event.target.files)} />
       </label>
 
-      {busy === 'preview' && <p className="ml-import__status">Lendo o arquivo…</p>}
-      {error && <Callout tone="negative" title="Não deu certo">{error}</Callout>}
+      {single && <SingleFile item={single} busy={busy} onPublish={() => void publish([0])} onCancel={() => void choose(null)} onOpenQueries={onOpenQueries} />}
 
-      {preview && preview.detected === null && (
-        <Callout tone="warning" title="Arquivo não reconhecido">{preview.message}</Callout>
-      )}
-
-      {preview && preview.detected && !result && (
-        <div className="ml-import__preview">
-          <div className="ml-import__title">
-            <StatusPill tone="info">{preview.label}</StatusPill>
-            <span>
-              Período nos dados: <b>{formatDate(preview.period?.from)} a {formatDate(preview.period?.to)}</b>
-            </span>
-          </div>
-          <dl className="ml-import__grid">
-            <div><dt>Linhas lidas</dt><dd>{formatInteger(preview.rows_read)}</dd></div>
-            <div><dt>{sales ? 'Itens de venda válidos' : campaigns ? 'Linhas campanha × semana × espaço' : 'Anúncios com atividade'}</dt><dd>{formatInteger(preview.rows_valid)}</dd></div>
-            <div><dt>Em quarentena</dt><dd>{formatInteger(preview.rows_quarantined)}</dd></div>
-            {sales && (
-              <>
-                <div><dt>Pedidos</dt><dd>{formatInteger(preview.orders)}</dd></div>
-                <div><dt>Faturamento bruto</dt><dd>{formatMoney(preview.gross_revenue)}</dd></div>
-                <div><dt>Cancelados/devolvidos</dt><dd>{formatInteger(preview.cancelled_or_returned_lines)} itens</dd></div>
-              </>
-            )}
-            {campaigns && (
-              <>
-                <div><dt>Campanhas · semanas</dt><dd>{formatInteger(preview.campaigns)} · {formatInteger(preview.weeks)}</dd></div>
-                <div><dt>Gasto</dt><dd>{formatMoney(preview.spend)}</dd></div>
-                <div><dt>Receita atribuída</dt><dd>{formatMoney(preview.attributed_revenue)}</dd></div>
-                <div><dt>CPC médio</dt><dd>{formatMoney(preview.cpc ?? null)}</dd></div>
-              </>
-            )}
-            {ads && (
-              <>
-                <div><dt>Gasto</dt><dd>{formatMoney(preview.spend)}</dd></div>
-                <div><dt>Receita atribuída</dt><dd>{formatMoney(preview.attributed_revenue)}</dd></div>
-                <div><dt>ACOS · ROAS</dt><dd>{formatPercent(preview.acos_percent ?? null)} · {formatMultiple(preview.roas ?? null)}</dd></div>
-                <div><dt>Campanhas · anúncios</dt><dd>{formatInteger(preview.campaigns)} · {formatInteger(preview.ads)}</dd></div>
-              </>
-            )}
-          </dl>
-
-          {sales && preview.changes && (
-            <p className="ml-import__changes">
-              <b>{formatInteger(preview.changes.new_items)}</b> itens novos e <b>{formatInteger(preview.changes.updated_items)}</b> já
-              publicados que serão atualizados. {preview.changes.rule}
-            </p>
-          )}
-          {sales && preview.packs ? (
-            <p className="ml-import__note">
-              {formatInteger(preview.packs)} pacotes com vários produtos: o valor do pacote foi repartido entre os {formatInteger(preview.pack_items)} produtos
-              pelo preço × unidades. Esses itens ficam marcados como rateio.
-            </p>
-          ) : null}
-          {sales && preview.reconciliation && preview.reconciliation.lines_with_gap > 0 && (
-            <p className="ml-import__note">
-              Em {formatInteger(preview.reconciliation.lines_with_gap)} vendas o Total do Mercado Livre não fecha com as colunas do relatório
-              (diferença somada: {formatMoney(preview.reconciliation.gap_total)}). A diferença fica registrada por venda e não é atribuída a tarifa nem frete.
-            </p>
-          )}
-          {ads && preview.changes?.already_published_same_period && (
-            <p className="ml-import__note">Este período de Ads já está publicado; publicar de novo o mesmo arquivo não duplica nada.</p>
-          )}
-          {campaigns && preview.campaign_settings && (
-            <p className="ml-import__note">
-              Configuração lida (vale a do dia da exportação): {preview.campaign_settings.slice(0, 6).map((c) =>
-                `${c.campaign} — orçamento ${formatMoney(c.daily_budget)}/dia, ROAS objetivo ${c.roas_target ?? '—'}`).join('; ')}
-              {preview.campaign_settings.length > 6 ? ` e mais ${preview.campaign_settings.length - 6}.` : '.'}
-            </p>
-          )}
-          {preview.quarantine_reasons && preview.quarantine_reasons.length > 0 && (
-            <ul className="ml-import__reasons">
-              {preview.quarantine_reasons.map((reason) => <li key={reason.message}>{reason.rows} linha(s): {reason.message}</li>)}
-            </ul>
-          )}
-          {preview.blocking && <Callout tone="negative" title="Publicação bloqueada">{preview.blocking}</Callout>}
-
+      {items.length > 1 && (
+        <div className="ml-import__batch">
+          <table className="ml-import__table">
+            <thead><tr><th>Arquivo</th><th>O que é</th><th>Período</th><th>Situação</th></tr></thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.file.name}>
+                  <td className="ml-import__file">{item.file.name}</td>
+                  <td>{item.preview?.label ?? item.preview?.recognized_as ?? (item.preview ? 'Não reconhecido' : '—')}</td>
+                  <td>{item.preview?.period ? `${formatDate(item.preview.period.from)} a ${formatDate(item.preview.period.to)}` : '—'}</td>
+                  <td>
+                    <StatusPill tone={STATE_LABEL[item.state].tone}>{STATE_LABEL[item.state].text}</StatusPill>
+                    {(item.error || item.preview?.blocking || (item.state === 'nao_usado' && item.preview?.message)) && (
+                      <small className="ml-import__why">{item.error ?? item.preview?.blocking ?? item.preview?.message}</small>
+                    )}
+                    {item.result && <small className="ml-import__why">{item.result.idempotent ? 'Já estava publicado.' : `${formatInteger(item.result.rows_valid)} ${UNIT[item.result.kind]}.`}</small>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
           <div className="ml-import__actions">
-            <button type="button" className="primary-button" onClick={() => void publish()} disabled={busy !== null || Boolean(preview.blocking)}>
-              {busy === 'commit' ? 'Publicando…' : 'Publicar na base'}
+            <button type="button" className="primary-button" disabled={busy || ready.length === 0} onClick={() => void publish(ready)}>
+              {busy ? 'Trabalhando…' : `Publicar ${ready.length} reconhecido${ready.length === 1 ? '' : 's'}`}
             </button>
-            <button type="button" className="secondary-button" onClick={() => void choose(null)} disabled={busy !== null}>Cancelar</button>
+            <button type="button" className="secondary-button" disabled={busy} onClick={() => void choose(null)}>Limpar</button>
           </div>
         </div>
       )}
-
-      {result && (
-        <Callout tone="positive" title={result.idempotent ? 'Este arquivo já estava publicado' : 'Publicado'} icon={<CheckCircle2 size={16} />}>
-          {formatInteger(result.rows_valid)} {result.kind === 'ml_sales' ? 'itens de venda' : result.kind === 'ml_campaigns' ? 'linhas de campanha por semana' : 'anúncios'} de {formatDate(result.period?.from)} a{' '}
-          {formatDate(result.period?.to)} · lote {result.batch_id}. Todas as telas já usam estes dados.{' '}
-          {onOpenQueries && <button type="button" className="link-button" onClick={onOpenQueries}>Abrir Consultas</button>}
-        </Callout>
-      )}
     </section>
+  )
+}
+
+function SingleFile({ item, busy, onPublish, onCancel, onOpenQueries }: {
+  item: Item; busy: boolean; onPublish: () => void; onCancel: () => void; onOpenQueries?: () => void
+}) {
+  const preview = item.preview
+  const result = item.result
+  if (item.state === 'lendo') return <p className="ml-import__status">Lendo o arquivo…</p>
+  if (item.error && !result) return <Callout tone="negative" title="Não deu certo">{item.error}</Callout>
+  if (!preview) return null
+  if (preview.detected === null) {
+    return (
+      <Callout tone="warning" title={preview.recognized_as ? `${preview.recognized_as}: ${preview.recognized_status === 'nao_precisa' ? 'não precisa importar' : 'ainda não é lido pelo app'}` : 'Arquivo não reconhecido'}>
+        {preview.message}
+      </Callout>
+    )
+  }
+  if (result) {
+    return (
+      <Callout tone="positive" title={result.idempotent ? 'Este arquivo já estava publicado' : 'Publicado'} icon={<CheckCircle2 size={16} />}>
+        {formatInteger(result.rows_valid)} {UNIT[result.kind]} de {formatDate(result.period?.from)} a{' '}
+        {formatDate(result.period?.to)} · lote {result.batch_id}. Todas as telas já usam estes dados.{' '}
+        {onOpenQueries && <button type="button" className="link-button" onClick={onOpenQueries}>Abrir Consultas</button>}
+      </Callout>
+    )
+  }
+  const sales = preview.detected === 'ml_sales'
+  const ads = preview.detected === 'ml_ads'
+  const campaigns = preview.detected === 'ml_campaigns'
+  const traffic = preview.detected === 'ml_traffic'
+  return (
+    <div className="ml-import__preview">
+      <div className="ml-import__title">
+        <StatusPill tone="info">{preview.label}</StatusPill>
+        <span>Período nos dados: <b>{formatDate(preview.period?.from)} a {formatDate(preview.period?.to)}</b></span>
+      </div>
+      <dl className="ml-import__grid">
+        <div><dt>Linhas lidas</dt><dd>{formatInteger(preview.rows_read)}</dd></div>
+        <div><dt>{sales ? 'Itens de venda válidos' : campaigns ? 'Linhas campanha × semana × espaço' : traffic ? (preview.grain === 'day' ? 'Dias' : 'Meses') : 'Anúncios com atividade'}</dt><dd>{formatInteger(preview.rows_valid)}</dd></div>
+        <div><dt>Em quarentena</dt><dd>{formatInteger(preview.rows_quarantined)}</dd></div>
+        {sales && (
+          <>
+            <div><dt>Pedidos</dt><dd>{formatInteger(preview.orders)}</dd></div>
+            <div><dt>Faturamento bruto</dt><dd>{formatMoney(preview.gross_revenue)}</dd></div>
+            <div><dt>Cancelados/devolvidos</dt><dd>{formatInteger(preview.cancelled_or_returned_lines)} itens</dd></div>
+          </>
+        )}
+        {campaigns && (
+          <>
+            <div><dt>Campanhas · semanas</dt><dd>{formatInteger(preview.campaigns)} · {formatInteger(preview.weeks)}</dd></div>
+            <div><dt>Gasto</dt><dd>{formatMoney(preview.spend)}</dd></div>
+            <div><dt>Receita atribuída</dt><dd>{formatMoney(preview.attributed_revenue)}</dd></div>
+            <div><dt>CPC médio</dt><dd>{formatMoney(preview.cpc ?? null)}</dd></div>
+          </>
+        )}
+        {ads && (
+          <>
+            <div><dt>Gasto</dt><dd>{formatMoney(preview.spend)}</dd></div>
+            <div><dt>Receita atribuída</dt><dd>{formatMoney(preview.attributed_revenue)}</dd></div>
+            <div><dt>ACOS · ROAS</dt><dd>{formatPercent(preview.acos_percent ?? null)} · {formatMultiple(preview.roas ?? null)}</dd></div>
+            <div><dt>Campanhas · anúncios</dt><dd>{formatInteger(preview.campaigns)} · {formatInteger(preview.ads)}</dd></div>
+          </>
+        )}
+        {traffic && (
+          <>
+            <div><dt>Visitas únicas</dt><dd>{formatInteger(preview.visits_unique == null ? null : Number(preview.visits_unique))}</dd></div>
+            <div><dt>Vendas (contagem do ML)</dt><dd>{formatInteger(preview.sales_count == null ? null : Number(preview.sales_count))}</dd></div>
+            <div><dt>Conversão</dt><dd>{formatPercent(preview.conversion_pct ?? null, { decimals: 2 })}</dd></div>
+            <div><dt>Vendas brutas</dt><dd>{preview.gross == null ? 'não vem no relatório mensal' : formatMoney(preview.gross)}</dd></div>
+          </>
+        )}
+      </dl>
+
+      {sales && preview.changes && (
+        <p className="ml-import__changes">
+          <b>{formatInteger(preview.changes.new_items)}</b> itens novos e <b>{formatInteger(preview.changes.updated_items)}</b> já
+          publicados que serão atualizados. {preview.changes.rule}
+        </p>
+      )}
+      {traffic && preview.check_against_sales && <p className="ml-import__note">{preview.check_against_sales.message}</p>}
+      {traffic && preview.changes && <p className="ml-import__note">{preview.changes.rule}</p>}
+      {sales && preview.packs ? (
+        <p className="ml-import__note">
+          {formatInteger(preview.packs)} pacotes com vários produtos: o valor do pacote foi repartido entre os {formatInteger(preview.pack_items)} produtos
+          pelo preço × unidades. Esses itens ficam marcados como rateio.
+        </p>
+      ) : null}
+      {sales && preview.reconciliation && preview.reconciliation.lines_with_gap > 0 && (
+        <p className="ml-import__note">
+          Em {formatInteger(preview.reconciliation.lines_with_gap)} vendas o Total do Mercado Livre não fecha com as colunas do relatório
+          (diferença somada: {formatMoney(preview.reconciliation.gap_total)}). A diferença fica registrada por venda e não é atribuída a tarifa nem frete.
+        </p>
+      )}
+      {ads && preview.changes?.already_published_same_period && (
+        <p className="ml-import__note">Este período de Ads já está publicado; publicar de novo o mesmo arquivo não duplica nada.</p>
+      )}
+      {campaigns && preview.campaign_settings && (
+        <p className="ml-import__note">
+          Configuração lida (vale a do dia da exportação): {preview.campaign_settings.slice(0, 6).map((c) =>
+            `${c.campaign} — orçamento ${formatMoney(c.daily_budget)}/dia, ROAS objetivo ${c.roas_target ?? '—'}`).join('; ')}
+          {preview.campaign_settings.length > 6 ? ` e mais ${preview.campaign_settings.length - 6}.` : '.'}
+        </p>
+      )}
+      {preview.warnings && preview.warnings.length > 0 && (
+        <ul className="ml-import__reasons" aria-label="Avisos da leitura">
+          {preview.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+        </ul>
+      )}
+      {preview.quarantine_reasons && preview.quarantine_reasons.length > 0 && (
+        <ul className="ml-import__reasons">
+          {preview.quarantine_reasons.map((reason) => <li key={reason.message}>{reason.rows} linha(s): {reason.message}</li>)}
+        </ul>
+      )}
+      {preview.blocking && <Callout tone="negative" title="Publicação bloqueada">{preview.blocking}</Callout>}
+
+      <div className="ml-import__actions">
+        <button type="button" className="primary-button" onClick={onPublish} disabled={busy || Boolean(preview.blocking)}>
+          {item.state === 'publicando' ? 'Publicando…' : 'Publicar na base'}
+        </button>
+        <button type="button" className="secondary-button" onClick={onCancel} disabled={busy}>Cancelar</button>
+      </div>
+    </div>
   )
 }

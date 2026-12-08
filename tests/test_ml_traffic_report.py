@@ -1,0 +1,209 @@
+"""Relatório Desempenho dos produtos (visitas): leitura, dia da exportação incompleto, versão mais recente,
+catálogo dos relatórios conhecidos e pasta de entrada. Planilhas sintéticas no formato exportado pelo ML."""
+
+from __future__ import annotations
+
+import io
+import os
+import time
+from datetime import date, timedelta
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from openpyxl import Workbook
+
+from backend.app.analytics.traffic import period_traffic
+from backend.app.core.local_db import LocalStore
+from backend.app.imports import inbox, ml_traffic_report, report_catalog
+from backend.app.imports import ml_reports_service as service
+
+MONTHS = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
+          "novembro", "dezembro")
+DAILY_HEADER = ["Data", "Visitas únicas", "Total de visitas", "Curtir", "Visitas únicas com intenção de compra",
+                "Unidades com intenção de compra", "Conversão de visitas em intenção de compra", "Quantidade de intenções de compra",
+                "Valor bruto de intenção de compra (BRL)", "Quantidade de vendas", "Compradores únicos", "Unidades vendidas",
+                "Vendas brutas (ARS)", "Conversão de visitas em vendas"]
+MONTHLY_HEADER = DAILY_HEADER[:10]
+MONTHLY_HEADER[0] = "Mês"
+
+
+def _text(d: date) -> str:
+    return f"{d.day} de {MONTHS[d.month - 1]} de {d.year}"
+
+
+def daily_xlsx(start: date, end: date, visits: int = 1000, sales: int = 25, last_day_sales: int | None = None) -> bytes:
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Produto"
+    ws.append(["Métricas do desempenho dos seus produtos"])
+    ws.append([])
+    ws.append([f"Este relatório contém as métricas gerais do desempenho dos seus produtos de {_text(start)} até {_text(end)}."])
+    ws.append(['Nota: este relatório inclui apenas o "total de visitas" até ontem.'])
+    ws.append([" ", "Visitas", None, None, "Intenção de compra", None, None, None, None, "Vendas brutas"])
+    ws.append(DAILY_HEADER)
+    day, total_v, total_s = start, 0, 0
+    while day <= end:
+        s = last_day_sales if (day == end and last_day_sales is not None) else sales
+        ws.append([day.strftime("%d/%m/%y"), visits, visits + 400, 9, 30, 40, "3,00%", 35, 5000, s, s - 2, s + 5,
+                   float(Decimal(s) * Decimal("100.50")), f"{s / visits * 100:.2f}".replace(".", ",") + "%"])
+        total_v += visits
+        total_s += s
+        day += timedelta(days=1)
+    ws.append(["Valores totais do período", total_v, total_v + 400, None, None, None, None, None, None, total_s])
+    wb.create_sheet("Definições").append(["Definições de métricas"])
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def monthly_xlsx(year: int, months: list[tuple[int, int, int]], end: date) -> bytes:
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Produto"
+    ws.append(["Métricas do desempenho dos seus produtos"])
+    ws.append([])
+    ws.append([(f"Este relatório contém as métricas gerais do desempenho dos seus produtos mês a mês, de "
+                f"{_text(date(year, months[0][0], 1))} até {_text(end)}.")])
+    ws.append(['Nota: este relatório inclui apenas o "total de visitas" até ontem.'])
+    ws.append([" ", "Visitas"])
+    ws.append(MONTHLY_HEADER)
+    for month, visits, sales in months:
+        ws.append([MONTHS[month - 1].capitalize(), visits, visits + 100, 5, 10, 12, "1,00%", 11, 900, sales])
+    ws.append(["Valores totais do período", "55", "55"])
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> LocalStore:
+    s = LocalStore(tmp_path / "trafego.db")
+    s.initialize()
+    return s
+
+
+def commit(store: LocalStore, content: bytes, name: str = "Relatorio_desempenho_do_produt.xlsx") -> dict:
+    return service.commit(store, content, name, workspace_id="ws_principal", profile_id="loja_oficial", principal_id="teste")
+
+
+def test_daily_report_is_detected_parsed_and_flags_export_day() -> None:
+    content = daily_xlsx(date(2026, 11, 1), date(2026, 11, 30))
+    assert ml_traffic_report.detect(content, "x.xlsx")
+    assert service.detect(content, "x.xlsx") == "ml_traffic"
+    report = ml_traffic_report.parse(content, "x.xlsx")
+    assert report.grain == "day" and len(report.rows) == 30  # a linha de totais não vira dia
+    assert (report.period_start, report.period_end) == (date(2026, 11, 1), date(2026, 11, 30))
+    assert [r["partial"] for r in report.rows].count(True) == 1 and report.rows[-1]["partial"]
+    assert Decimal(report.rows[0]["gross"]) == Decimal("2512.50") and report.rows[0]["visits_unique"] == "1000"
+    assert any("ARS" in w for w in report.warnings)
+    summary = ml_traffic_report.summary(report)
+    # Conversão só com dias completos: 29 dias × 25 vendas ÷ 29 × 1000 visitas.
+    assert summary["conversion_pct"] == "2.50"
+
+
+def test_monthly_report_takes_year_from_period_and_crosses_year() -> None:
+    content = monthly_xlsx(2025, [(11, 30000, 600), (12, 31000, 700), (1, 32000, 800)], date(2026, 1, 31))
+    report = ml_traffic_report.parse(content, "m.xlsx")
+    assert report.grain == "month"
+    assert [r["period_date"] for r in report.rows] == ["2025-11-01", "2025-12-01", "2026-01-01"]
+    assert report.rows[-1]["partial"] and not report.rows[0]["partial"]
+    assert {"units", "gross"} <= set(report.columns_missing)
+    assert report.rows[0]["gross"] is None  # ausente fica indisponível, nunca zero
+
+
+def test_export_day_does_not_overwrite_complete_version(store: LocalStore) -> None:
+    complete = daily_xlsx(date(2026, 11, 1), date(2026, 12, 5), sales=25)
+    older_cut = daily_xlsx(date(2026, 11, 15), date(2026, 11, 30), sales=25, last_day_sales=3)
+    commit(store, complete)
+    result = commit(store, older_cut, "outro.xlsx")
+    assert any("Mantida a versão completa" in w for w in result["warnings"])
+    rows = store.list_traffic("ws_principal", "loja_oficial", "day", "2026-11-30", "2026-11-30")
+    assert rows[0]["sales_count"] == "25" and not rows[0]["partial"]
+
+
+def test_newer_complete_export_replaces_export_day(store: LocalStore) -> None:
+    commit(store, daily_xlsx(date(2026, 11, 15), date(2026, 11, 30), last_day_sales=3))
+    newer = daily_xlsx(date(2026, 11, 20), date(2026, 12, 5))  # mesmos bytes: o xlsx leva a hora em que foi salvo
+    commit(store, newer, "novo.xlsx")
+    rows = store.list_traffic("ws_principal", "loja_oficial", "day", "2026-11-30", "2026-11-30")
+    assert rows[0]["sales_count"] == "25" and not rows[0]["partial"]
+    # republicar o mesmo arquivo não duplica
+    again = commit(store, newer, "novo.xlsx")
+    assert again["idempotent"]
+    assert len(store.list_traffic("ws_principal", "loja_oficial", "day", "2026-11-15", "2026-12-05")) == 21
+
+
+def test_period_traffic_prefers_complete_days_then_months(store: LocalStore) -> None:
+    commit(store, monthly_xlsx(2026, [(10, 31000, 620), (11, 30000, 540)], date(2026, 11, 30)))
+    commit(store, daily_xlsx(date(2026, 11, 10), date(2026, 12, 2), visits=1000, sales=20), "dia.xlsx")
+    october = period_traffic(store, "ws_principal", "loja_oficial", date(2026, 10, 1), date(2026, 10, 31))
+    assert october["source"] == "mes" and october["status"] == "ok" and october["conversion_pct"] == "2.00"
+    november = period_traffic(store, "ws_principal", "loja_oficial", date(2026, 11, 1), date(2026, 11, 30))
+    # Dias de novembro incompletos (começam em 10/11): usa o mês, marcado como exportado no último dia.
+    assert november["source"] == "mes" and november["status"] == "partial" and november["note"]
+    week = period_traffic(store, "ws_principal", "loja_oficial", date(2026, 11, 16), date(2026, 11, 22))
+    assert week["source"] == "dia" and week["status"] == "ok" and week["visits_per_day"] == "1000.0"
+    nothing = period_traffic(store, "ws_principal", "loja_oficial", date(2026, 1, 1), date(2026, 1, 31))
+    assert nothing["status"] == "unavailable"
+
+
+def _known(headers: list[str], sheet: str = "Relatório") -> bytes:
+    wb = Workbook()
+    ws = wb.active
+    ws.title = sheet
+    ws.append(["Título"])
+    ws.append(headers)
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def test_known_unsupported_reports_get_specific_message(store: LocalStore) -> None:
+    evolution = _known(["Mês", "Visitas", "Compradores únicos", "Novos compradores", "Taxa de recompra", "Vendas brutas"], "Negócio")
+    listing = _known(["ID do anúncio", "Anúncio", "Qualidade do anúncio", "Visitas únicas", "Quantidade de vendas"])
+    answer = service.unrecognized(evolution, "e.xlsx")
+    assert answer["recognized_status"] == report_catalog.NOT_NEEDED and "Evolução do negócio" in answer["recognized_as"]
+    assert service.unrecognized(listing, "p.xlsx")["recognized_status"] == report_catalog.NOT_YET
+    unknown = service.unrecognized(_known(["a", "b", "c", "d"]), "u.xlsx")
+    assert unknown["recognized_as"] is None and "Desempenho dos produtos" in unknown["message"]
+    with pytest.raises(service.MlReportError, match="Não precisa importar"):
+        commit(store, evolution, "e.xlsx")
+
+
+def test_preview_checks_gross_against_sales_when_published(store: LocalStore) -> None:
+    preview = service.preview(daily_xlsx(date(2026, 11, 1), date(2026, 11, 5)), "d.xlsx", store, "ws_principal", "loja_oficial")
+    assert preview["detected"] == "ml_traffic" and preview["rows_valid"] == 5
+    assert preview["check_against_sales"]["days_compared"] == 0  # sem vendas publicadas, nada a conferir
+
+
+def test_inbox_publishes_moves_and_explains(store: LocalStore, tmp_path: Path) -> None:
+    folder = tmp_path / "entrada"
+    folder.mkdir()
+    visits = daily_xlsx(date(2026, 11, 1), date(2026, 11, 10))
+    (folder / "visitas.xlsx").write_bytes(visits)
+    (folder / "evolucao.xlsx").write_bytes(_known(["Mês", "Novos compradores", "Taxa de recompra", "Visitas"], "Negócio"))
+    (folder / "quebrado.xlsx").write_bytes(b"isto nao e um xlsx")
+    (folder / "~$aberto.xlsx").write_bytes(b"lock do excel")
+    old = time.time() - 60
+    for name in ("visitas.xlsx", "evolucao.xlsx", "quebrado.xlsx"):
+        os.utime(folder / name, (old, old))
+    (folder / "copiando.xlsx").write_bytes(b"ainda chegando")  # recém-alterado: fica para a próxima
+
+    result = inbox.sync(store, folder, workspace_id="ws_principal", profile_id="loja_oficial", principal_id="t")
+    by_file = {r["file"]: r for r in result["results"]}
+    assert by_file["visitas.xlsx"]["status"] == "publicado"
+    assert by_file["evolucao.xlsx"]["status"] == "nao_usado"
+    assert by_file["quebrado.xlsx"]["status"] == "nao_usado"
+    assert result["waiting"] == ["copiando.xlsx"] and "~$aberto.xlsx" not in by_file
+    assert len(list((folder / inbox.DONE).rglob("visitas.xlsx"))) == 1
+    assert (folder / inbox.UNUSED / "evolucao.xlsx.motivo.txt").read_text(encoding="utf-8").strip()
+    assert store.list_traffic("ws_principal", "loja_oficial", "day")
+    assert len(inbox.history(folder)) == 3
+
+    # o mesmo arquivo de novo: publicado como já existente, sem duplicar
+    (folder / "visitas.xlsx").write_bytes(visits)
+    os.utime(folder / "visitas.xlsx", (old, old))
+    again = inbox.sync(store, folder, workspace_id="ws_principal", profile_id="loja_oficial", principal_id="t")
+    assert again["results"][0]["idempotent"]
+    assert len(list((folder / inbox.DONE).rglob("visitas*.xlsx"))) == 2  # nome repetido ganha sufixo, nada sobrescrito

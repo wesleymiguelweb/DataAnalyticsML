@@ -50,3 +50,9 @@
   .story-actions li { grid-template-columns: 28px minmax(0, 1fr); }
   .story-actions__side { grid-column: 2; justify-content: space-between; }
 }
+.story-asof { margin: 10px 0 0; font-size: 12px; color: #64748b; }
+.story-traffic { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin: 4px 0 14px; }
+.story-traffic div { display: grid; gap: 2px; background: #f8fafc; border: 1px solid #eef1f5; border-radius: 10px; padding: 10px 12px; }
+.story-traffic span { font-size: 11px; color: #64748b; }
+.story-traffic strong { font-size: 18px; color: #20283a; font-variant-numeric: tabular-nums; }
+.story-traffic small { font-size: 11px; color: #64748b; }
