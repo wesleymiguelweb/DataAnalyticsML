@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Callout } from '../../design-system/primitives'
 import { api } from '../../lib/api'
 import { formatMoney } from '../../lib/format'
+import { ErrorState } from '../../design-system/QueryBoundary'
 
 type GroupRow = { source: string; revenue_month: string | null; grouped_as: string | null; suggested: string | null; evidence: string | null }
 type Groups = { month: string; rows: GroupRow[]; brands: string[] }
@@ -36,6 +37,7 @@ export function BrandGroupsPanel({ month }: { month: string }) {
     onError: (err: Error) => setMessage({ tone: 'negative', text: err.message }),
   })
   const data = query.data
+  if (!data && query.isError) return <ErrorState title="Não foi possível carregar os agrupamentos de marca" error={query.error} onRetry={() => void query.refetch()} />
   if (!data || data.rows.length === 0) return null
   const pending = Object.entries(choice)
   const acceptAll = () => save.mutate(

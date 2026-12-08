@@ -7,6 +7,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 
+from backend.app.api.pagination import PageParams, page_envelope, page_params
 from backend.app.core.auth import Principal, require_role
 from backend.app.core.backups import scheduled_backup_status
 from backend.app.core.local_db import LocalStore
@@ -26,10 +27,11 @@ def _store(request: Request) -> LocalStore:
 @router.get("/audit")
 def list_audit(
     request: Request,
-    limit: int = 100,
+    params: PageParams = Depends(page_params),
     _: Principal = Depends(require_role("admin", "manager")),
 ) -> dict:
-    return {"items": _store(request).list_audit(limit)}
+    rows, total = _store(request).page_audit(params.limit, params.offset)
+    return page_envelope(rows, params, total=total, sort="created_at:desc", tie_breaker="audit_id")
 
 
 @router.post("/backup/export")

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { notifyIfUnauthorized } from '../../lib/api'
+import { upload as postForm } from '../../lib/api'
 import { useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, FileSpreadsheet, UploadCloud } from 'lucide-react'
 import { Callout, StatusPill } from '../../design-system/primitives'
@@ -69,17 +69,6 @@ const UNIT: Record<Kind, string> = {
   ml_campaigns: 'linhas de campanha por semana',
   ml_ads: 'anúncios',
   ml_traffic: 'dias ou meses de visitas',
-}
-
-async function postForm<T>(path: string, form: FormData): Promise<T> {
-  const response = await fetch(path, { method: 'POST', body: form })
-  notifyIfUnauthorized(response)
-  const body = await response.json().catch(() => null)
-  if (!response.ok) {
-    const detail = body?.detail
-    throw new Error(typeof detail === 'string' ? detail : 'Não foi possível ler o arquivo.')
-  }
-  return body as T
 }
 
 const STATE_LABEL: Record<Item['state'], { text: string; tone: 'info' | 'positive' | 'warning' | 'negative' | 'neutral' }> = {

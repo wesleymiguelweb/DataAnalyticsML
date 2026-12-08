@@ -429,3 +429,28 @@ def build_order_dre(
         "calculated_at": datetime.now(timezone.utc).isoformat(),
         "data_as_of": None,
     }
+
+
+def trim_for_screen(result: dict[str, Any], *, orders_limit: int, skus_limit: int) -> dict[str, Any]:
+    """Corta as listas de detalhe do DRE para a tela, mantendo os totais.
+
+    Os totais (`metrics`) já foram calculados com todos os pedidos do período; aqui só se reduz o que viaja
+    para o navegador: os pedidos mais recentes e os SKUs de maior receita líquida. `orders_total` e
+    `skus_total` dizem quantos existiam, para a tela avisar que mostra o topo. A lista completa, com filtro
+    e CSV, é a tela Consultas, paginada no servidor.
+    """
+    orders = sorted(
+        result.get("orders") or [],
+        key=lambda item: (item.get("order_date") or "", item.get("key") or ""),
+        reverse=True,
+    )
+    skus = sorted(
+        result.get("skus") or [],
+        key=lambda item: (_as_decimal(item.get("net_revenue")) or Decimal("0"), item.get("key") or ""),
+        reverse=True,
+    )
+    result["orders_total"] = len(orders)
+    result["orders"] = orders[:orders_limit]
+    result["skus_total"] = len(skus)
+    result["skus"] = skus[:skus_limit]
+    return result

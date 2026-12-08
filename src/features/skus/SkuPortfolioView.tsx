@@ -51,6 +51,9 @@ import {
   type SkuTotals,
 } from './schema'
 import './SkuPortfolio.css'
+// Estilos de outras telas que este arquivo reaproveita (declarados aqui: cada tela baixa só o CSS que usa).
+import '../ads/AdvertisingView.css'
+import '../planning/PlanningView.css'
 
 const PAGE_SIZE = 25
 

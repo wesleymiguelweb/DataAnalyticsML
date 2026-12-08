@@ -723,6 +723,16 @@ class LocalStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def page_audit(self, limit: int, offset: int) -> tuple[list[dict[str, Any]], int]:
+        """Uma página da trilha (mais recentes primeiro, desempate por audit_id) e o total de eventos."""
+        with self._connection() as connection:
+            total = connection.execute("SELECT COUNT(*) FROM audit_log").fetchone()[0]
+            rows = connection.execute(
+                "SELECT * FROM audit_log ORDER BY created_at DESC, audit_id DESC LIMIT ? OFFSET ?",
+                (limit, offset),
+            ).fetchall()
+        return [dict(row) for row in rows], int(total)
+
     # ------------------------------------------------------------------
     # Operadores locais e segredo de sessão
     # ------------------------------------------------------------------
@@ -1058,6 +1068,26 @@ class LocalStore:
         with self._connection() as connection:
             rows = connection.execute(query, params).fetchall()
         return [dict(row) for row in rows]
+
+    def page_import_batches(
+        self, workspace_id: str, dataset_type: str | None, limit: int, offset: int
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Uma página de lotes (mais recentes primeiro, desempate por batch_id) e o total do escopo.
+
+        `list_import_batches` corta em 200: depois de 200 importações os lotes antigos sumiam da tela e
+        não dava mais para revertê-los. Esta versão não tem teto.
+        """
+        where, params = "workspace_id = ?", (workspace_id,)
+        if dataset_type:
+            where += " AND dataset_type = ?"
+            params += (dataset_type,)
+        with self._connection() as connection:
+            total = connection.execute(f"SELECT COUNT(*) FROM import_batches WHERE {where}", params).fetchone()[0]
+            rows = connection.execute(
+                f"SELECT * FROM import_batches WHERE {where} ORDER BY committed_at DESC, batch_id DESC LIMIT ? OFFSET ?",
+                (*params, limit, offset),
+            ).fetchall()
+        return [dict(row) for row in rows], int(total)
 
     def rollback_import_batch(self, batch_id: str, workspace_id: str, reason: str) -> bool:
         with self._connection() as connection:

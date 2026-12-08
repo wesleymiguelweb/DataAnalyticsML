@@ -258,3 +258,27 @@ def test_order_dre_endpoint_is_scoped_to_workspace(monkeypatch, tmp_path) -> Non
     )
     assert response.status_code == 200, response.text
     assert response.json()["status"] == "unavailable"
+
+
+def test_trim_for_screen_keeps_top_rows_and_reports_totals() -> None:
+    from backend.app.analytics.order_dre import trim_for_screen
+
+    result = {
+        "metrics": {"net_revenue": "999.00"},
+        "orders": [{"key": f"o{i}", "order_date": f"2026-11-{(i % 28) + 1:02d}"} for i in range(40)],
+        "skus": [{"key": f"s{i}", "net_revenue": str(i * 10)} for i in range(25)] + [{"key": "sem-receita", "net_revenue": None}],
+    }
+    out = trim_for_screen(result, orders_limit=10, skus_limit=5)
+    assert (out["orders_total"], len(out["orders"])) == (40, 10)
+    assert (out["skus_total"], len(out["skus"])) == (26, 5)
+    assert [row["key"] for row in out["skus"]] == ["s24", "s23", "s22", "s21", "s20"]  # maior receita primeiro
+    dates = [row["order_date"] for row in out["orders"]]
+    assert dates == sorted(dates, reverse=True)                                        # pedidos mais recentes primeiro
+    assert out["metrics"] == {"net_revenue": "999.00"}                                 # totais intactos
+
+
+def test_trim_for_screen_handles_empty_result() -> None:
+    from backend.app.analytics.order_dre import trim_for_screen
+
+    out = trim_for_screen({}, orders_limit=10, skus_limit=5)
+    assert (out["orders"], out["skus"], out["orders_total"], out["skus_total"]) == ([], [], 0, 0)

@@ -69,3 +69,57 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   }
   return body as T
 }
+
+const maskHeaders = (): Record<string, string> => (maskSensitiveCosts ? { 'X-Mask-Sensitive': 'true' } : {})
+
+async function failure(response: Response, path: string): Promise<ApiError> {
+  const body = await response.json().catch(() => null)
+  if (!path.startsWith('/api/v1/auth/')) notifyIfUnauthorized(response)
+  return new ApiError(detailMessage(body, response.status), response.status, path)
+}
+
+/**
+ * Envio de arquivos (multipart). Não fixa Content-Type: o navegador monta o boundary. Os erros
+ * saem como ApiError com a mensagem do servidor, igual ao `api()`.
+ */
+export async function upload<T>(path: string, form: FormData, options?: { method?: 'POST' | 'PUT'; withPeriod?: boolean }): Promise<T> {
+  const response = await fetch(options?.withPeriod ? withPeriod(path) : path, {
+    method: options?.method ?? 'POST',
+    body: form,
+    headers: maskHeaders(),
+  })
+  if (!response.ok) throw await failure(response, path)
+  return (await response.json().catch(() => null)) as T
+}
+
+/** Baixa um arquivo gerado pelo servidor e devolve o blob com o nome sugerido pelo cabeçalho. */
+export async function download(path: string, options?: RequestInit): Promise<{ blob: Blob; filename: string | null }> {
+  const response = await fetch(withPeriod(path), {
+    method: 'POST',
+    ...options,
+    headers: { ...maskHeaders(), ...options?.headers },
+  })
+  if (!response.ok) throw await failure(response, path)
+  const disposition = response.headers.get('Content-Disposition') ?? ''
+  const filename = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition)?.[1] ?? null
+  return { blob: await response.blob(), filename: filename ? decodeURIComponent(filename) : null }
+}
+
+/**
+ * Salva um blob no computador (nome obrigatório: o cabeçalho do servidor pode não existir). O link entra
+ * no documento porque alguns navegadores ignoram o clique em link solto, e o endereço só é liberado depois.
+ */
+export function saveBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+/** Erros 4xx são resposta do servidor (validação, permissão): repetir não muda nada. */
+export const isClientError = (error: unknown): boolean =>
+  error instanceof ApiError && error.status >= 400 && error.status < 500

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Callout, Skeleton } from '../../design-system/primitives'
 import { api } from '../../lib/api'
 import { formatMoney } from '../../lib/format'
+import { ErrorState } from '../../design-system/QueryBoundary'
 
 type Segment = { amount: string | null; valid_from: string; valid_to: string | null; active: number; author: string; created_at: string }
 type CostRow = {
@@ -86,6 +87,7 @@ export function GeneralCostsTable() {
         <label className="gc-month">Mês <input type="month" value={month} onChange={(e) => setMonth(e.target.value || thisMonth())} /></label>
       </div>
       {message && <Callout tone={message.tone} title={message.tone === 'positive' ? 'Pronto' : 'Não deu certo'}>{message.text}</Callout>}
+      {!data && query.isError && <ErrorState title="Não foi possível carregar os custos gerais" error={query.error} onRetry={() => void query.refetch()} />}
       {query.isLoading && <Skeleton lines={4} />}
       {data && (
         <>

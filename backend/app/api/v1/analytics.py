@@ -47,10 +47,11 @@ from backend.app.analytics.admin_overview import (
 from backend.app.analytics.financial_overview import build_financial_overview
 from backend.app.analytics.indicator_review import build_indicator_review
 from backend.app.analytics.conversion_funnel import build_campaign_tree, build_conversion_funnel
-from backend.app.analytics.order_dre import build_order_dre
+from backend.app.analytics.order_dre import build_order_dre, trim_for_screen
 from backend.app.core.auth import Principal, authorize_workspace, get_principal
 
 ORDER_DRE_TABLE_LIMIT = 300
+ORDER_DRE_SKU_LIMIT = 100
 
 router = APIRouter(prefix="/api/v1/analytics", tags=["analytics"])
 
@@ -251,11 +252,7 @@ def get_order_dre(
     result["available_period"] = store.get_silver_fact_date_range(
         workspace_id, "order_items", profile_id
     ) or {"from": None, "to": None}
-    # A lista de pedidos é detalhe de tela: os totais acima usam todos os pedidos do período; a tabela
-    # mostra os mais recentes. Lista completa e filtros ficam na tela Consultas (paginada no servidor).
-    orders = sorted(result.get("orders") or [], key=lambda item: (item.get("order_date") or "", item.get("key") or ""), reverse=True)
-    result["orders_total"] = len(orders)
-    result["orders"] = orders[:ORDER_DRE_TABLE_LIMIT]
+    trim_for_screen(result, orders_limit=ORDER_DRE_TABLE_LIMIT, skus_limit=ORDER_DRE_SKU_LIMIT)
     if result.get("mixed_currency"):
         raise HTTPException(
             status_code=409,

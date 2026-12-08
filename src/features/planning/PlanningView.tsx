@@ -17,6 +17,7 @@ import { Callout, SegmentedControl, Skeleton } from '../../design-system/primiti
 import { GeneralCostsTable } from './GeneralCostsTable'
 import { SkuCostImport } from './SkuCostImport'
 import './PlanningView.css'
+import { ErrorState } from '../../design-system/QueryBoundary'
 
 type RecordRow = Record<string, unknown> & { created_at: string; status?: string }
 type Catalogs = {
@@ -129,6 +130,8 @@ export function PlanningView() {
     queryKey: ['planning-quarantine'],
     queryFn: async () => (await api<{ items: RecordRow[] }>('/api/v1/planning/quarantine')).items,
   })
+
+  const failedQuery = [catalogs, targets, guardrails, entries, quarantineRows].find((query) => query.isError && query.data === undefined)
 
   const useSaveMutation = (path: string, reset: () => void) =>
     useMutation({
@@ -325,6 +328,7 @@ export function PlanningView() {
 
       {message && <Callout tone="info" title="Atualização">{message}</Callout>}
       {catalogs.isLoading && <Skeleton lines={3} />}
+      {failedQuery && <ErrorState title="Parte do planejamento não carregou" error={failedQuery.error} onRetry={() => void failedQuery.refetch()} />}
 
       {activeTab === 'costs' && (
         <>
