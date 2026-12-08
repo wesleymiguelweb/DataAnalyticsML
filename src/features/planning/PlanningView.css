@@ -428,3 +428,19 @@
 .gc-edit input { height: 30px; border: 1px solid #d9dfea; border-radius: 6px; padding: 0 8px; }
 .gc-edit small { color: #64748b; }
 .gc-rule { margin: 0; font-size: 11px; color: #64748b; line-height: 1.5; }
+
+/* Custo do produto por planilha */
+.sku-cost-steps { margin: 0; padding-left: 20px; display: grid; gap: 12px; }
+.sku-cost-steps li { display: grid; gap: 6px; }
+.sku-cost-steps strong { font-size: 13px; color: #20283a; }
+.sku-cost-steps p { margin: 0; font-size: 12px; color: #64748b; line-height: 1.5; }
+.sku-cost-steps small { font-size: 11px; color: #8d97a8; line-height: 1.4; }
+.sku-cost-steps .secondary-button { justify-self: start; display: inline-flex; align-items: center; gap: 6px; }
+.sku-cost-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.sku-cost-form label { display: grid; gap: 4px; }
+.sku-cost-form label span { font-size: 10px; font-weight: 700; color: #98a2b3; text-transform: uppercase; }
+.sku-cost-form input[type="date"] { height: 34px; border: 1px solid #e3e8f0; border-radius: 7px; padding: 0 8px; }
+.sku-cost-preview { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: #f8fafc; border: 1px solid #e6eaf1; display: grid; gap: 8px; font-size: 12px; color: #334155; }
+.sku-cost-preview p { margin: 0; }
+.sku-cost-preview ul { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
+.sku-cost-preview .primary-button { justify-self: start; }

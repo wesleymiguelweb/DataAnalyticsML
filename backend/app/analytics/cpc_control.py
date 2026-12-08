@@ -35,6 +35,8 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
+from backend.app.analytics.ads_suggestion import suggest_ads_targets
+from backend.app.company.profile import CompanyProfile
 from backend.app.core.local_db import LocalStore
 
 ZERO = Decimal(0)
@@ -99,6 +101,7 @@ class Acc:
             "impressions": _s(self.impressions, "1"), "orders": _s(self.orders, "1"),
             "cpc": _s(cpc), "revenue_per_click": _s(rpc), "ctr": _s(_div(self.clicks * HUNDRED, self.impressions)),
             "cvr": _s(_div(self.orders * HUNDRED, self.clicks)), "acos": _s(acos), "roas": _s(_div(self.revenue, self.spend)),
+            "sales_per_impression": _s(_div(self.orders * HUNDRED, self.impressions), "0.001"),
             "cpc_max": _s(cpc_max),
         }
 
@@ -216,18 +219,51 @@ def cpc_control(store: LocalStore, *, workspace_id: str, profile_id: str, month:
         if covered is not None:
             week_days[row["week_from"]] = min(week_days.get(row["week_from"], 7), int(covered))
 
-    targets = {(t["scope"], t["scope_key"]): _d(t["acos_max_pct"]) for t in store.list_ads_targets(workspace_id, profile_id)}
-    declared_acos = acos_max_override if acos_max_override is not None else targets.get(("conta", ACCOUNT))
+    targets = {
+        (t["scope"], t["scope_key"]): value
+        for t in store.list_ads_targets(workspace_id, profile_id)
+        if (value := _d(t["acos_max_pct"])) is not None
+    }
     saved_inc = store.list_ads_settings(workspace_id, profile_id, "incrementalidade").get(ACCOUNT)
     incrementality = incrementality_override if incrementality_override is not None else (
         _d(saved_inc["value"]) if saved_inc else HUNDRED)
     inc_factor = (incrementality or HUNDRED) / HUNDRED
 
+    # Sugestão pelo processamento: vale quando nenhum ACOS máximo foi informado (nem simulado).
+    profile = store.load_company_profile() or CompanyProfile()
+    suggestion = suggest_ads_targets(
+        month=month,
+        sales_lines=store.list_order_lines(workspace_id, profile_id=profile_id,
+                                           date_from=start.isoformat(), date_to=end.isoformat()),
+        ads_facts=facts,
+        manual_entries=store.list_records("manual_entries", "workspace_id = ?", (workspace_id,)),
+        general_costs=store.list_general_costs(workspace_id, profile_id),
+        profile=profile,
+        workspace_id=workspace_id,
+        profile_id=profile_id,
+    )
+    suggested_acos = _d(suggestion["acos_max"])
+    if suggested_acos is not None and suggested_acos <= 0:
+        suggested_acos = None
+    # A sugestão pela margem é sobre venda nova (aplica a venda vinda de Ads); a de eficiência já é sobre a atribuída.
+    suggestion_factor = inc_factor if suggestion["incremental_basis"] else Decimal(1)
+    declared_acos = acos_max_override if acos_max_override is not None else targets.get(("conta", ACCOUNT))
+    account_source = ("simulado" if acos_max_override is not None else "informado" if declared_acos is not None
+                      else "sugerido" if suggested_acos is not None else None)
+
     def effective(acos: Decimal | None) -> Decimal | None:
         return None if acos is None else acos * inc_factor
 
-    account_acos = effective(declared_acos)
+    account_acos = effective(declared_acos) if declared_acos is not None else (
+        suggested_acos * suggestion_factor if suggested_acos is not None else None)
     types_saved = {k: v["value"] for k, v in store.list_ads_settings(workspace_id, profile_id, "tipo_campanha").items()}
+    labels = store.campaign_labels(workspace_id, profile_id)
+    aliases = store.campaign_aliases(workspace_id, profile_id)
+    previous: dict[str, list[str]] = defaultdict(list)
+    for old_name in aliases:
+        previous[store.canonical_campaign(aliases, old_name)].append(old_name)
+    campaign_brands = {m["key"]: m["brand"] for m in store.list_brand_mapping(workspace_id, profile_id)
+                       if m["key_type"] == "campaign"}
 
     campaigns: dict[str, Acc] = defaultdict(Acc)
     listings: dict[str, dict[str, Any]] = {}
@@ -254,7 +290,21 @@ def cpc_control(store: LocalStore, *, workspace_id: str, profile_id: str, month:
     for name, acc in campaigns.items():
         cfg = config.get(name) or {}
         declared_campaign = targets.get(("campanha", name))
-        acos_max = effective(declared_campaign) if declared_campaign is not None else account_acos
+        own = suggestion["campaigns"].get(name) or {}
+        own_suggested = _d(own.get("acos_max"))
+        if own_suggested is not None and own_suggested <= 0:
+            own_suggested = None
+        if declared_campaign is not None:
+            acos_max, acos_source = effective(declared_campaign), "campanha"
+        elif declared_acos is not None:
+            acos_max, acos_source = account_acos, "conta"
+        elif own_suggested is not None:
+            acos_max, acos_source = own_suggested * suggestion_factor, "sugerido_campanha"
+        else:
+            acos_max, acos_source = account_acos, ("sugerido" if account_acos is not None else None)
+        margin_pct = own.get("margin_pct")
+        incremental_revenue = acc.revenue * inc_factor
+        surplus = (incremental_revenue * margin_pct / HUNDRED - acc.spend) if margin_pct is not None else None
         daily_budget = _d(cfg.get("daily_budget"))
         roas_target = _d(cfg.get("roas_target"))
         per_day = _div(acc.spend, Decimal(covered_days)) if covered_days else None
@@ -295,6 +345,9 @@ def cpc_control(store: LocalStore, *, workspace_id: str, profile_id: str, month:
         chosen_type = types_saved.get(name)
         rows.append({
             "campaign": name,
+            "display_name": labels.get(name),
+            "brand": campaign_brands.get(name),
+            "previous_names": sorted(previous.get(name, [])),
             "status": cfg.get("status"),
             "campaign_type": chosen_type or suggested_type,
             "campaign_type_source": "informado" if chosen_type else ("sugerido" if suggested_type else None),
@@ -303,7 +356,11 @@ def cpc_control(store: LocalStore, *, workspace_id: str, profile_id: str, month:
             "roas_target": _s(roas_target, "0.1"),
             "acos_max": _s(acos_max),
             "acos_max_declared": _s(declared_campaign if declared_campaign is not None else declared_acos),
-            "acos_max_source": "campanha" if ("campanha", name) in targets else ("conta" if account_acos is not None else None),
+            "acos_max_source": acos_source,
+            "acos_max_suggested": own.get("acos_max") or suggestion["acos_max"],
+            "break_even_acos": own.get("break_even_acos"),
+            "cost_coverage_pct": own.get("cost_coverage_pct"),
+            "surplus_after_ads_est": _s(surplus),
             "budget_use_pct": _s(budget_use * HUNDRED if budget_use is not None else None, "1"),
             "spend_per_day": _s(per_day),
             "objective_yield_pct": _s(None if objective_yield is None else objective_yield * HUNDRED, "1"),
@@ -323,7 +380,7 @@ def cpc_control(store: LocalStore, *, workspace_id: str, profile_id: str, month:
         warnings.append("Sem o relatório de campanhas por espaço, orçamento diário e ROAS objetivo ficam vazios. "
                         "Exporte em Mercado Ads › Relatórios › Campanhas e publique em Importar planilhas.")
     if account_acos is None:
-        warnings.append("Defina o ACOS máximo da conta: sem ele não há CPC máximo nem recomendação.")
+        warnings.append("Sem ACOS máximo informado e sem dados para sugerir um: não há CPC máximo nem recomendação.")
     if weeks:
         warnings.append("Orçamento diário e ROAS objetivo são a configuração do dia da exportação do relatório de campanhas "
                         "(o relatório não traz histórico). Se mudaram durante o mês, uso do orçamento e aproveitamento ficam aproximados.")
@@ -365,7 +422,10 @@ def cpc_control(store: LocalStore, *, workspace_id: str, profile_id: str, month:
         "incrementality_source": ("simulação" if incrementality_override is not None else "informado" if saved_inc else "padrão"),
         "simulated_incrementality": _s(incrementality_override),
         "by_type": type_rows,
+        "suggestion": {k: v for k, v in suggestion.items() if k != "campaigns"},
+        "acos_max_source": account_source,
         "account": {**total.metrics(account_acos), "acos_max": _s(account_acos), "acos_max_declared": _s(declared_acos),
+                    "acos_max_suggested": suggestion["acos_max"],
                     "objective_yield_pct": _s(account_yield * HUNDRED if account_yield is not None else None, "1"),
                     "wasted_spend": _s(wasted), "no_sale_spend_all": _s(no_sale_all)},
         "campaigns": rows,
@@ -379,6 +439,13 @@ def cpc_control(store: LocalStore, *, workspace_id: str, profile_id: str, month:
             "campaign_type": ("Tipo sugerido pelo ROAS objetivo: 2× o ROAS mínimo ou mais = rentabilidade; entre o mínimo e 2× = "
                               "crescimento; abaixo do mínimo = visibilidade. O relatório não traz o tipo do Mercado Ads: informe o real."),
             "suggested_roas": "ROAS objetivo sugerido = (1 ÷ ACOS máximo) ÷ aproveitamento do objetivo (ROAS real ÷ objetivo).",
+            "suggested_acos": ("Sem ACOS informado, vale o sugerido pelo processamento. Pela margem: margem de contribuição das "
+                               "vendas por Ads (faturamento − tarifa − frete − imposto − embalagem − custo do produto) menos a margem "
+                               "a preservar (margem mínima declarada ou custos gerais do mês ÷ faturamento). Sem custo do produto em "
+                               "metade da receita atribuída: referência de eficiência, o ACOS até o qual estão os anúncios que somam "
+                               "80% da receita atribuída."),
+            "surplus": ("Sobra após Ads (estimada) = receita atribuída × venda vinda de Ads × margem de contribuição dos anúncios "
+                        "da campanha − investimento. Só com custo do produto em metade ou mais da receita atribuída da campanha."),
             "sample": "Recomendação só com 100+ cliques e 5+ vendas na campanha.",
             "scale": "Escalar quando o ACOS real fica até 60% do máximo: com orçamento 90%+ usado, aumentar 20%; senão, baixar o ROAS objetivo.",
             "listing": "Cliques sem venda: nenhuma venda nem receita atribuída e a conversão da campanha daria 2+ vendas.",

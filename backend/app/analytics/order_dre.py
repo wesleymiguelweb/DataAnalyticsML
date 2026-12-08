@@ -222,11 +222,21 @@ def _manual_cost_timeline(
     profile_id: str,
 ) -> dict[str, list[tuple[date, Decimal]]]:
     timeline: dict[str, list[tuple[date, Decimal]]] = {}
-    for entry in entries:
+    # Correção aprovada substitui a entrada apontada em ``supersedes``: a substituída sai do cálculo
+    # (continua no histórico). Na mesma vigência, vale a aprovada mais recente.
+    superseded = {
+        str(_payload(entry).get("supersedes"))
+        for entry in entries
+        if str(entry.get("status") or "") == "approved" and _payload(entry).get("supersedes")
+    }
+    ordered = sorted(entries, key=lambda entry: str(_payload(entry).get("created_at") or entry.get("created_at") or ""))
+    for entry in ordered:
         if str(entry.get("status") or "") != "approved":
             continue
         payload = _payload(entry)
         if str(payload.get("field_code") or "") != "sku_unit_cost":
+            continue
+        if str(payload.get("entry_id") or entry.get("entry_id") or "") in superseded:
             continue
         if str(entry.get("workspace_id") or "") != workspace_id:
             continue
@@ -239,7 +249,7 @@ def _manual_cost_timeline(
             continue
         timeline.setdefault(sku, []).append((valid_from, value))
     for costs in timeline.values():
-        costs.sort(key=lambda item: item[0])
+        costs.sort(key=lambda item: item[0])  # ordenação estável: na mesma vigência fica a mais recente por último
     return timeline
 
 

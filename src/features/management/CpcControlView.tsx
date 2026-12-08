@@ -19,6 +19,7 @@ type Metrics = {
   acos: string | null
   roas: string | null
   cpc_max: string | null
+  sales_per_impression?: string | null
 }
 type Flagged = Metrics & { listing_id: string; title: string | null; flag: string; text: string }
 type Recommendation = { action: string; text: string; suggested_roas_target?: string; final_roas_target?: string; suggested_daily_budget?: string }
@@ -31,7 +32,14 @@ export type Campaign = Metrics & {
   daily_budget: string | null
   roas_target: string | null
   acos_max: string | null
-  acos_max_source: 'campanha' | 'conta' | null
+  acos_max_source: 'campanha' | 'conta' | 'sugerido' | 'sugerido_campanha' | null
+  acos_max_suggested?: string | null
+  break_even_acos?: string | null
+  cost_coverage_pct?: string | null
+  surplus_after_ads_est?: string | null
+  display_name?: string | null
+  brand?: string | null
+  previous_names?: string[]
   budget_use_pct: string | null
   spend_per_day: string | null
   objective_yield_pct: string | null
@@ -42,6 +50,29 @@ export type Campaign = Metrics & {
   weekly: Array<{ week_from: string; cpc: string | null; spend: string | null; clicks: string | null; roas: string | null; days_covered?: number; partial?: boolean }>
 }
 type TypeRow = Metrics & { type: string; label: string; campaigns: number; active: number; spend_share_pct: string | null; revenue_share_pct: string | null }
+export type Suggestion = {
+  basis: 'margem' | 'eficiencia' | null
+  status: string
+  acos_max: string | null
+  tacos_max: string | null
+  acos_break_even: string | null
+  tacos_break_even: string | null
+  acos_real: string | null
+  tacos_real: string | null
+  attributed_share_pct?: string | null
+  gross_revenue?: string | null
+  reserve_pct: string | null
+  reserve_source: 'margem_minima' | 'custos_fixos' | 'nenhuma'
+  cost_coverage_ads_pct: string | null
+  cost_coverage_sales_pct: string | null
+  contribution_margin_pct: string | null
+  missing: string[]
+  explanation: string
+  reference: { acos: string | null; above_count: number; above_spend: string | null; above_spend_share_pct: string | null; above_revenue_share_pct: string | null } | null
+  unlock_skus: Array<{ sku: string; revenue: string | null }>
+  unlock_skus_count: number
+  unlock_revenue: string | null
+}
 export type CpcData = {
   month: string
   simulated_acos_max?: string | null
@@ -50,7 +81,9 @@ export type CpcData = {
   simulated_incrementality?: string | null
   by_type?: TypeRow[]
   ads_coverage_days: number
-  account: Metrics & { acos_max: string | null; acos_max_declared?: string | null; objective_yield_pct: string | null; wasted_spend: string | null; no_sale_spend_all: string | null }
+  suggestion?: Suggestion
+  acos_max_source?: 'simulado' | 'informado' | 'sugerido' | null
+  account: Metrics & { acos_max: string | null; acos_max_declared?: string | null; acos_max_suggested?: string | null; objective_yield_pct: string | null; wasted_spend: string | null; no_sale_spend_all: string | null }
   campaigns: Campaign[]
   levers: string
   rules: Record<string, string>
@@ -79,6 +112,12 @@ function monthLabel(month: string): string {
 }
 
 const num = (value: string | null | undefined, places = 0) => formatDecimal(value ?? null, places) ?? '—'
+const SOURCE_LABEL: Record<string, string> = {
+  campanha: 'informado na campanha',
+  conta: 'informado na conta',
+  sugerido: 'sugerido pelo processamento',
+  sugerido_campanha: 'sugerido pela margem da campanha',
+}
 const toInput = (value: string | null) => (value == null ? '' : value.replace('.', ','))
 const week = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
 
@@ -193,7 +232,10 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
   }
 
   const a = data.account
-  const accountValue = targets[ACCOUNT_KEY] ?? toInput(a.acos_max_declared ?? a.acos_max)
+  const sug = data.suggestion
+  const accountValue = targets[ACCOUNT_KEY] ?? toInput(a.acos_max_declared ?? null)
+  const usingSuggested = data.acos_max_source === 'sugerido'
+  const clearAccount = () => save.mutate([{ scope: 'conta', scope_key: ACCOUNT_KEY, acos_max_pct: null }])
   const incValue = incText ?? toInput(data.incrementality_pct ?? '100')
   const incBelow = Number(data.incrementality_pct ?? '100') < 100
   const changed = Object.keys(targets).length + (incText !== null ? 1 : 0)
@@ -208,7 +250,8 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
         <div className="cpc-head-controls">
           <label className="ab-account">
             ACOS máximo da conta (%)
-            <input inputMode="decimal" placeholder="ex.: 10" value={accountValue} aria-label="ACOS máximo da conta em %"
+            <input inputMode="decimal" placeholder={sug?.acos_max ? `sugerido ${toInput(sug.acos_max)}` : 'ex.: 10'} value={accountValue}
+              aria-label="ACOS máximo da conta em %"
               onChange={(event) => { setSaved(''); setTargets((current) => ({ ...current, [ACCOUNT_KEY]: event.target.value })) }} />
           </label>
           <label className="ab-account" title="Parte da receita atribuída que é venda nova (não aconteceria sem o anúncio). Padrão 100%.">
@@ -251,15 +294,57 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
       )}
       {saved && <Callout tone="positive" title="Salvo">{saved}</Callout>}
 
+      {sug && (
+        <section className={`cpc-sug cpc-sug--${sug.basis ?? 'none'}`} aria-label="Sugestão de ACOS e TACOS">
+          <header>
+            <div>
+              <h3>ACOS e TACOS sugeridos pelos dados</h3>
+              <StatusPill tone={sug.basis === 'margem' ? 'positive' : sug.basis === 'eficiencia' ? 'warning' : 'neutral'}>
+                {sug.basis === 'margem' ? (sug.status === 'complete_actual' ? 'Pela margem' : 'Pela margem (estimada)') : sug.basis === 'eficiencia' ? 'Referência de eficiência (sem custo do produto)' : 'Sem dados'}
+              </StatusPill>
+            </div>
+            {a.acos_max_declared && !data.simulated_acos_max ? (
+              <button type="button" className="secondary-button" onClick={clearAccount} disabled={save.isPending}
+                title="Apaga o ACOS digitado: o app passa a usar o sugerido, que acompanha os dados de cada mês">
+                Usar o sugerido ({toInput(sug.acos_max)}%)
+              </button>
+            ) : usingSuggested ? <small className="cpc-sug__active">Em uso nas recomendações abaixo. Digite um valor acima só se quiser fixar outro.</small> : null}
+          </header>
+          <dl>
+            <div><dt>ACOS real</dt><dd>{formatPercent(sug.acos_real, { decimals: 2 })}</dd><small>investimento ÷ receita atribuída</small></div>
+            <div><dt>ACOS máximo sugerido</dt><dd>{sug.acos_max ? formatPercent(sug.acos_max, { decimals: 2 }) : '—'}</dd>
+              <small>{sug.acos_break_even ? `equilíbrio ${formatPercent(sug.acos_break_even, { decimals: 2 })} − margem a preservar ${formatPercent(sug.reserve_pct, { decimals: 1 })}` : sug.reference ? '90% da receita atribuída fica abaixo' : '—'}</small></div>
+            <div><dt>TACOS real</dt><dd>{formatPercent(sug.tacos_real, { decimals: 2 })}</dd><small>investimento ÷ faturamento bruto</small></div>
+            <div><dt>TACOS máximo sugerido</dt><dd>{sug.tacos_max ? formatPercent(sug.tacos_max, { decimals: 2 }) : '—'}</dd>
+              <small>{sug.basis === 'margem' ? 'margem de toda a venda − margem a preservar' : 'ACOS de referência × participação de Ads'}</small></div>
+            <div><dt>Custo do produto</dt><dd>{formatPercent(sug.cost_coverage_ads_pct, { decimals: 0 })}</dd><small>da receita atribuída tem custo cadastrado</small></div>
+          </dl>
+          <p>{sug.explanation}</p>
+          {sug.missing.length > 0 && <p className="cpc-sug__missing">Falta para calcular pela margem: {sug.missing.join(', ')}.</p>}
+          {sug.basis !== 'margem' && sug.unlock_skus_count > 0 && (
+            <div className="cpc-sug__unlock">
+              <span>
+                <b>{sug.unlock_skus_count} SKUs</b> somam {formatMoney(sug.unlock_revenue)} vendidos sem custo cadastrado (80% do que falta).
+                Os maiores: {sug.unlock_skus.slice(0, 6).map((item) => item.sku).join(', ')}{sug.unlock_skus_count > 6 ? '…' : ''}
+              </span>
+              {onNavigate && <button type="button" className="link-button" onClick={() => onNavigate('planning')}>Cadastrar custo do produto</button>}
+            </div>
+          )}
+        </section>
+      )}
+
       <section className="cpc-kpis" aria-label="Resumo da conta">
         <div><span>CPC médio</span><strong>{formatMoney(a.cpc)}</strong><small>{num(a.clicks)} cliques · {formatMoney(a.spend)}</small></div>
         <div><span>Receita por clique</span><strong>{formatMoney(a.revenue_per_click)}</strong><small>conversão {formatPercent(a.cvr, { decimals: 2 })}</small></div>
         <div>
           <span>CPC máximo</span>
           <strong className={cpcTone(a.cpc, a.cpc_max)}>{formatMoney(a.cpc_max)}</strong>
-          <small>{a.acos_max ? `receita por clique × ${num(a.acos_max, 1)}%` : 'defina o ACOS máximo'}</small>
+          <small>{a.acos_max ? `receita por clique × ${num(a.acos_max, 1)}%` : 'sem ACOS máximo'}</small>
         </div>
-        <div><span>ACOS real</span><strong>{formatPercent(a.acos, { decimals: 2 })}</strong><small>máximo {a.acos_max ? formatPercent(a.acos_max) : '—'}</small></div>
+        <div>
+          <span>ACOS real</span><strong>{formatPercent(a.acos, { decimals: 2 })}</strong>
+          <small>máximo {a.acos_max ? formatPercent(a.acos_max, { decimals: 2 }) : '—'}{data.acos_max_source ? ` (${data.acos_max_source})` : ''}</small>
+        </div>
         <div><span>Aproveitamento do objetivo</span><strong>{formatPercent(a.objective_yield_pct, { decimals: 0 })}</strong><small>ROAS real ÷ ROAS objetivo</small></div>
         <div>
           <span>Cliques sem venda</span>
@@ -299,8 +384,11 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
                         </button>
                       </td>
                       <td>
-                        <strong>{row.campaign}</strong>
-                        <small>{row.status ?? 'status não informado'}{row.flagged_count ? ` · ${row.flagged_count} anúncio(s) para revisar` : ''}</small>
+                        <strong>{row.display_name ?? row.campaign}</strong>
+                        <small>
+                          {row.display_name ? `${row.campaign} · ` : ''}{row.status ?? 'status não informado'}
+                          {row.flagged_count ? ` · ${row.flagged_count} anúncio(s) para revisar` : ''}
+                        </small>
                       </td>
                       <td className="num">
                         {formatMoney(row.daily_budget)}
@@ -316,7 +404,12 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
                         <small>máx. {formatMoney(row.cpc_max)}</small>
                       </td>
                       <td className="num">{num(row.clicks)}<small>{formatPercent(row.cvr, { decimals: 2 })} · {num(row.orders)} vendas</small></td>
-                      <td className="num">{formatPercent(row.acos, { decimals: 2 })}<small>máx. {row.acos_max ? formatPercent(row.acos_max) : '—'}</small></td>
+                      <td className="num">
+                        {formatPercent(row.acos, { decimals: 2 })}
+                        <small title={row.acos_max_source ? SOURCE_LABEL[row.acos_max_source] : undefined}>
+                          máx. {row.acos_max ? formatPercent(row.acos_max, { decimals: 2 }) : '—'}{row.acos_max_source?.startsWith('sugerido') ? ' · sug.' : ''}
+                        </small>
+                      </td>
                       <td className="cpc-action">
                         <StatusPill tone={action.tone}>{action.label}</StatusPill>
                         <small>{row.recommendation.text}</small>
@@ -348,10 +441,15 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
                               )}
                               <label className="ab-account cpc-override">
                                 ACOS máximo desta campanha (%)
-                                <input inputMode="decimal" placeholder={a.acos_max ? `conta: ${toInput(a.acos_max)}` : 'ex.: 12'} value={override}
+                                <input inputMode="decimal"
+                                  placeholder={row.acos_max ? `${row.acos_max_source?.startsWith('sugerido') ? 'sugerido' : 'conta'}: ${toInput(row.acos_max)}` : 'ex.: 12'}
+                                  value={override}
                                   aria-label={`ACOS máximo de ${row.campaign}`}
                                   onChange={(event) => { setSaved(''); setTargets((current) => ({ ...current, [row.campaign]: event.target.value })) }} />
-                                <small>Vazio = usa o da conta. Use para campanha de lançamento ou de giro, que aceita ACOS diferente.</small>
+                                <small>
+                                  Vazio = usa o da conta ou, sem ele, o sugerido{row.break_even_acos ? ` (margem dos anúncios desta campanha: equilíbrio ${toInput(row.break_even_acos)}%)` : ''}.
+                                  Use para campanha de lançamento ou de giro, que aceita ACOS diferente.
+                                </small>
                               </label>
                             </div>
                             <div>
@@ -382,7 +480,7 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
           </table>
         </div>
         <p className="mv-muted">
-          {data.rules.cpc_max} {data.rules.suggested_roas} {data.rules.sample} {data.rules.scale} {data.rules.steps} {data.rules.incrementality}
+          {data.rules.suggested_acos} {data.rules.cpc_max} {data.rules.suggested_roas} {data.rules.sample} {data.rules.scale} {data.rules.steps} {data.rules.incrementality}
           {' '}Receita atribuída inclui vendas indiretas (outro produto comprado depois do clique).
           {onNavigate && <> Quanto cada campanha pode gastar no mês fica em <button type="button" className="link-button" onClick={() => onNavigate('ads-budget')}>Verba por campanha</button>.</>}
         </p>

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -10,11 +11,17 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.app.analytics import brand_budget, cpc_control, general_costs, management
+from backend.app.analytics import brand_budget, cpc_control, general_costs, management, sku_costs
+from backend.app.analytics.order_dre import _manual_cost_timeline
 from backend.app.company.profile import CompanyProfile
 from backend.app.core.auth import Principal, authorize_workspace, get_principal, require_role
 from backend.app.core.local_db import LocalStore
 from backend.app.core.request_scope import current_period
+from backend.app.planning.service import (
+    PlanningValidationError,
+    approve_manual_entry,
+    create_manual_entry,
+)
 
 router = APIRouter(prefix="/api/v1/management", tags=["management"])
 MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
@@ -545,6 +552,211 @@ def save_campaign_types(
         items=[{"scope_key": i.campaign.strip(), "value": i.campaign_type} for i in body.items], author=principal.operator_id,
     )
     return {"saved": saved}
+
+
+# --------------------------------------------------------------------------------------------
+# Custo do produto por planilha (SKU/EAN + custo) e SKUs vendidos sem custo
+# --------------------------------------------------------------------------------------------
+
+@router.get("/costs/missing-skus")
+def get_missing_cost_skus(
+    request: Request,
+    month: str | None = None,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """SKUs vendidos no mês sem custo vigente, do maior faturamento para o menor (modelo para preencher e importar)."""
+    authorize_workspace(request, workspace_id, principal)
+    store = _store(request)
+    if month is not None and not MONTH.match(month):
+        raise HTTPException(status_code=422, detail="Mês inválido: use AAAA-MM.")
+    chosen = month or management.default_budget_month(store, workspace_id, profile_id)
+    start, end = brand_budget._month_bounds(chosen)
+    lines = store.list_order_lines(workspace_id, profile_id=profile_id, date_from=start.isoformat(), date_to=end.isoformat())
+    manual = store.list_records("manual_entries", "workspace_id = ?", (workspace_id,))
+    timeline = _manual_cost_timeline(manual, workspace_id=workspace_id, profile_id=profile_id)
+    rows = sku_costs.missing_cost_skus(lines, timeline)
+    return {"month": chosen, "items": rows[:5000], "total": len(rows),
+            "revenue": str(sum((Decimal(r["revenue"]) for r in rows), Decimal(0)))}
+
+
+@router.post("/costs/sku-upload")
+async def upload_sku_costs(
+    request: Request,
+    file: UploadFile = File(...),
+    valid_from: str = Form(...),
+    mode: str = Form("preview"),
+    workspace_id: str = Form("ws_principal"),
+    profile_id: str = Form("loja_oficial"),
+    principal: Principal = Depends(require_role("admin", "manager")),
+) -> dict[str, Any]:
+    """Custo unitário por SKU/EAN a partir de planilha. ``mode=preview`` só confere; ``mode=commit`` grava.
+
+    Cada custo vira entrada aprovada de ``sku_unit_cost`` com vigência, autor e justificativa (o arquivo). Reimportar
+    o mesmo arquivo não muda nada; valor diferente na mesma vigência vira correção que substitui o anterior.
+    """
+    authorize_workspace(request, workspace_id, principal)
+    if mode not in ("preview", "commit"):
+        raise HTTPException(status_code=422, detail="mode: preview ou commit.")
+    try:
+        start = date.fromisoformat(valid_from)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail="Vigência inválida: use AAAA-MM-DD.") from error
+    limit = 20 * 1024 * 1024
+    content = await file.read(limit + 1)
+    if len(content) > limit:
+        raise HTTPException(status_code=413, detail="A planilha passa de 20 MB.")
+    name = file.filename or "custos.xlsx"
+    try:
+        parsed = await run_in_threadpool(sku_costs.parse_cost_file, content, name)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    store = _store(request)
+    manual = store.list_records("manual_entries", "workspace_id = ?", (workspace_id,))
+    existing = sku_costs.approved_costs(manual, workspace_id, profile_id)
+    sold = {str(line["sku"]) for line in store.list_order_lines(workspace_id, profile_id=profile_id, date_from=None, date_to=None)
+            if line.get("sku")}
+    plan = sku_costs.plan_import(parsed["items"], existing, start, sold)
+    summary = {
+        "mode": mode, "file": name, "columns": parsed["columns"], "valid_from": start.isoformat(),
+        "rows_read": parsed["rows_read"], "invalid": parsed["invalid"], "conflicts": parsed["conflicts"],
+        "new": len(plan["new"]), "same": len(plan["same"]), "corrections": len(plan["corrections"]),
+        "matched_sold": plan["matched_sold"], "not_sold": plan["not_sold"],
+        "corrections_sample": [{"sku": c["sku"], "previous": c["previous"], "cost": str(c["cost"])} for c in plan["corrections"][:10]],
+    }
+    if mode == "preview":
+        return summary
+
+    def commit() -> int:
+        written = 0
+        reason = f"Planilha de custos '{name}' importada por {principal.operator_id}"
+        for item, kind, supersedes in (
+            *((i, "supplement", None) for i in plan["new"]),
+            *((i, "correction", i["supersedes"]) for i in plan["corrections"]),
+        ):
+            entry = create_manual_entry(
+                store, workspace_id=workspace_id, profile_id=profile_id, entity_type="sku", entity_id=item["sku"],
+                field_code="sku_unit_cost", value=str(item["cost"]), currency_code="BRL", valid_from=start,
+                justification=reason, entry_kind=kind, created_by=principal.operator_id, supersedes=supersedes,
+            )
+            approve_manual_entry(store, entry["entry_id"], principal.operator_id)
+            written += 1
+        return written
+
+    try:
+        summary["written"] = await run_in_threadpool(commit)
+    except PlanningValidationError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return summary
+
+
+# --------------------------------------------------------------------------------------------
+# Configuração de cada campanha: nome no app, marca, tipo, ACOS próprio e nomes anteriores
+# --------------------------------------------------------------------------------------------
+
+@router.get("/campaigns/names")
+def get_campaign_names(
+    request: Request,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Nomes de campanha já importados (como vieram no arquivo), para juntar uma campanha renomeada no Mercado Ads."""
+    authorize_workspace(request, workspace_id, principal)
+    store = _store(request)
+    labels = store.campaign_labels(workspace_id, profile_id)
+    items = store.list_campaign_names(workspace_id, profile_id)
+    for item in items:
+        item["label"] = labels.get(item["current"])
+    return {"items": items}
+
+
+class CampaignSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    campaign: str = Field(min_length=1, max_length=200)
+    display_name: str | None = Field(default=None, max_length=120)
+    brand: str | None = Field(default=None, max_length=80)
+    campaign_type: str | None = None
+    acos_max_pct: str | None = Field(default=None, max_length=8)
+    previous_names: list[str] | None = Field(default=None, max_length=50)
+    workspace_id: str = "ws_principal"
+    profile_id: str = "loja_oficial"
+
+
+@router.put("/campaigns/settings")
+def save_campaign_settings(
+    request: Request,
+    body: CampaignSettings,
+    principal: Principal = Depends(require_role("admin", "manager")),
+) -> dict[str, Any]:
+    """Grava só os campos enviados. Vazio limpa o campo (volta ao sugerido/derivado). Tudo versionado com autor.
+
+    ``previous_names``: nomes que a campanha já teve no Mercado Ads. O histórico com esses nomes passa a ser lido
+    como esta campanha em todas as telas; o arquivo importado não muda.
+    """
+    authorize_workspace(request, body.workspace_id, principal)
+    store = _store(request)
+    ws, pid, author = body.workspace_id, body.profile_id, principal.operator_id
+    campaign = body.campaign.strip()
+    sent = body.model_fields_set
+    aliases = store.campaign_aliases(ws, pid)
+    if campaign in aliases:
+        raise HTTPException(
+            status_code=422,
+            detail=f"'{campaign}' é um nome antigo de '{aliases[campaign]}'. Configure pelo nome atual.",
+        )
+    changed: list[str] = []
+    if "display_name" in sent:
+        label = (body.display_name or "").strip() or None
+        store.save_ads_settings(workspace_id=ws, profile_id=pid, name=store.CAMPAIGN_LABEL,
+                                items=[{"scope_key": campaign, "value": label}], author=author)
+        changed.append("nome")
+    if "campaign_type" in sent:
+        if body.campaign_type not in (None, "") and body.campaign_type not in cpc_control.CAMPAIGN_TYPES:
+            raise HTTPException(status_code=422, detail="Tipo de campanha: rentabilidade, crescimento ou visibilidade.")
+        store.save_ads_settings(workspace_id=ws, profile_id=pid, name="tipo_campanha",
+                                items=[{"scope_key": campaign, "value": body.campaign_type or None}], author=author)
+        changed.append("tipo")
+    if "brand" in sent:
+        brand = (body.brand or "").strip() or None
+        store.save_brand_mapping(workspace_id=ws, profile_id=pid, author=author,
+                                 items=[{"key_type": "campaign", "key": campaign, "brand": brand}])
+        changed.append("marca")
+    if "acos_max_pct" in sent:
+        value = _money_text(body.acos_max_pct, f"ACOS máximo de {campaign}", max_value=Decimal(100))
+        if value is not None and value <= 0:
+            raise HTTPException(status_code=422, detail="ACOS máximo deve ser maior que zero.")
+        store.save_ads_targets(workspace_id=ws, profile_id=pid, author=author,
+                               items=[{"scope": "campanha", "scope_key": campaign, "acos_max_pct": value}])
+        changed.append("acos")
+    if "previous_names" in sent:
+        wanted = {name.strip() for name in (body.previous_names or []) if name and name.strip()}
+        wanted.discard(campaign)
+        current_targets = {old for old, new in aliases.items() if new == campaign}
+        proposal = {**{k: v for k, v in aliases.items() if k not in current_targets}, **{old: campaign for old in wanted}}
+        for old in wanted:
+            if store.canonical_campaign(proposal, old) != campaign:
+                raise HTTPException(status_code=422, detail=f"'{old}' formaria um ciclo de nomes.")
+        # Renomear não deixa os dois nomes no mesmo relatório: se aparecem juntos, são campanhas diferentes.
+        family = [campaign, *[old for old, new in aliases.items() if new == campaign and old not in wanted]]
+        batches = store.campaign_batches(ws, pid, [*family, *wanted])
+        current_batches = set().union(*(batches.get(name, set()) for name in family))
+        together = sorted(old for old in wanted if batches.get(old, set()) & current_batches)
+        if together:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{', '.join(together)} e {campaign} aparecem juntas no mesmo relatório: são campanhas diferentes "
+                       "que rodaram ao mesmo tempo, não um nome antigo. Para somar campanhas, use a marca da campanha.",
+            )
+        items = [{"scope_key": old, "value": campaign} for old in sorted(wanted - current_targets)]
+        items += [{"scope_key": old, "value": None} for old in sorted(current_targets - wanted)]
+        if items:
+            store.save_ads_settings(workspace_id=ws, profile_id=pid, name=store.CAMPAIGN_PREVIOUS,
+                                    items=items, author=author)
+        changed.append("nomes_anteriores")
+    return {"campaign": campaign, "changed": changed}
 
 
 # --------------------------------------------------------------------------------------------
