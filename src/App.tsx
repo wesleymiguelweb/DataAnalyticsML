@@ -53,6 +53,7 @@ import { MlReportImport } from './features/import/MlReportImport'
 import { ManagementView } from './features/management/ManagementView'
 import { AdsBudgetView } from './features/management/AdsBudgetView'
 import { CpcControlView } from './features/management/CpcControlView'
+import { CampaignsView } from './features/management/CampaignsView'
 import { BrandBudgetView } from './features/management/BrandBudgetView'
 import { DataGapsBanner } from './features/management/DataGapsBanner'
 import { conversionFunnelSchema, financialOverviewSchema, adminOverviewSchema } from '../frontend/contracts/analytics.schema'
@@ -1050,7 +1051,7 @@ function App() {
             ))}
           </nav>
         )}
-        {(activeArea.id === 'result' || activeArea.id === 'ads') && activeView !== 'ads-budget' && activeView !== 'ads-brand' && activeView !== 'ads-cpc' && (
+        {(activeArea.id === 'result' || activeArea.id === 'ads') && activeView !== 'ads-budget' && activeView !== 'ads-brand' && activeView !== 'ads-cpc' && activeView !== 'ads-campaigns' && (
           <DataGapsBanner area={activeArea.id} onNavigate={setActiveView} />
         )}
 
@@ -1138,7 +1139,7 @@ function App() {
         {activeView === 'sales-period' && <QueryView key="sales-period" fixed initialPreset="mes" onNavigate={setActiveView} />}
         {activeView === 'sales-cancel' && <QueryView key="sales-cancel" fixed initialPreset="status" onNavigate={setActiveView} />}
         {activeView === 'ads-listings' && <QueryView key="ads-listings" fixed initialPreset="gasto_sem_venda" onNavigate={setActiveView} />}
-        {activeView === 'ads-campaigns' && <QueryView key="ads-campaigns" fixed initialPreset="campanhas" onNavigate={setActiveView} />}
+        {activeView === 'ads-campaigns' && <CampaignsView onNavigate={setActiveView} />}
         {activeView === 'ads-budget' && <AdsBudgetView onNavigate={setActiveView} />}
         {activeView === 'ads-brand' && <BrandBudgetView onNavigate={setActiveView} />}
         {activeView === 'ads-cpc' && <CpcControlView onNavigate={setActiveView} />}

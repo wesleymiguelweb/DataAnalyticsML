@@ -405,3 +405,26 @@
     flex: 1 1 45%;
   }
 }
+
+/* Custos gerais com vigência */
+.gc { display: grid; gap: 12px; }
+.gc-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.gc-month { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #64748b; font-weight: 600; }
+.gc-month input { height: 32px; border: 1px solid #d9dfea; border-radius: 8px; padding: 0 8px; }
+.gc-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.gc-summary > div { border: 1px solid #e6eaf1; border-radius: 10px; padding: 10px 12px; display: grid; gap: 2px; background: #fff; }
+.gc-summary span { font-size: 11px; color: #64748b; font-weight: 600; }
+.gc-summary strong { font-size: 18px; color: #20283a; font-variant-numeric: tabular-nums; }
+.gc-summary small { font-size: 11px; color: #8d97a8; }
+.gc-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.gc-table th, .gc-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #eef1f6; }
+.gc-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.gc-table td small { display: block; color: #8d97a8; font-size: 11px; }
+.gc-table tr.is-off td { color: #9ca3af; }
+.gc-empty { text-align: center; padding: 28px !important; color: #9ca3af; }
+.gc-actions { white-space: nowrap; display: flex; gap: 10px; justify-content: flex-end; }
+.gc-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; border: 1px dashed #cbd5e1; border-radius: 10px; background: #f8fafc; font-size: 12px; }
+.gc-edit label { display: inline-flex; align-items: center; gap: 6px; }
+.gc-edit input { height: 30px; border: 1px solid #d9dfea; border-radius: 6px; padding: 0 8px; }
+.gc-edit small { color: #64748b; }
+.gc-rule { margin: 0; font-size: 11px; color: #64748b; line-height: 1.5; }

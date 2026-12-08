@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.app.analytics import brand_budget, cpc_control, management
+from backend.app.analytics import brand_budget, cpc_control, general_costs, management
 from backend.app.company.profile import CompanyProfile
 from backend.app.core.auth import Principal, authorize_workspace, get_principal, require_role
 from backend.app.core.local_db import LocalStore
@@ -157,6 +157,8 @@ class BrandRuleRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     month: str
+    # Vigência: vale de ``month`` até ``valid_to`` (AAAA-MM); vazio = sem fim.
+    valid_to: str | None = None
     items: list[BrandRule] = Field(min_length=1, max_length=200)
     workspace_id: str = "ws_principal"
     profile_id: str = "loja_oficial"
@@ -166,6 +168,8 @@ def _brand_rule_items(body: BrandRuleRequest) -> list[dict[str, Any]]:
     """Valida as regras (mesma validação para salvar e para simular)."""
     if not MONTH.match(body.month):
         raise HTTPException(status_code=422, detail="Mês inválido: use AAAA-MM.")
+    if body.valid_to is not None and (not MONTH.match(body.valid_to) or body.valid_to < body.month):
+        raise HTTPException(status_code=422, detail="Vigência inválida: o mês final é AAAA-MM e não vem antes do inicial.")
     items = []
     for rule in body.items:
         name = rule.brand.strip()
@@ -231,7 +235,7 @@ def save_brand_budget(
     store = _store(request)
     saved = store.save_brand_budget_rules(
         workspace_id=body.workspace_id, profile_id=body.profile_id, month=body.month, items=items,
-        author=principal.operator_id,
+        author=principal.operator_id, valid_to=body.valid_to,
     )
     result = brand_budget.brand_budget(store, workspace_id=body.workspace_id, profile_id=body.profile_id, month=body.month)
     return {"saved": saved, **result}
@@ -390,6 +394,7 @@ def get_cpc_control(
     request: Request,
     month: str | None = None,
     acos_max: str | None = None,
+    incrementalidade: str | None = None,
     workspace_id: str = "ws_principal",
     profile_id: str = "loja_oficial",
     principal: Principal = Depends(get_principal),
@@ -403,8 +408,11 @@ def get_cpc_control(
     simulated = _money_text(acos_max, "ACOS máximo simulado", max_value=Decimal(100)) if acos_max else None
     if simulated is not None and simulated <= 0:
         raise HTTPException(status_code=422, detail="ACOS máximo deve ser maior que zero.")
+    inc = _money_text(incrementalidade, "Venda vinda de Ads simulada", max_value=Decimal(100)) if incrementalidade else None
+    if inc is not None and inc <= 0:
+        raise HTTPException(status_code=422, detail="Venda vinda de Ads deve ser maior que zero.")
     return cpc_control.cpc_control(store, workspace_id=workspace_id, profile_id=profile_id, month=chosen,
-                                   acos_max_override=simulated)
+                                   acos_max_override=simulated, incrementality_override=inc)
 
 
 class AdsTarget(BaseModel):
@@ -441,3 +449,185 @@ def save_ads_targets(
         workspace_id=body.workspace_id, profile_id=body.profile_id, items=items, author=principal.operator_id,
     )
     return {"saved": saved}
+
+
+
+# --------------------------------------------------------------------------------------------
+# Premissas de Ads: venda vinda de Ads (incrementalidade) e tipo de campanha
+# --------------------------------------------------------------------------------------------
+
+@router.get("/ads-assumptions")
+def get_ads_assumptions(
+    request: Request,
+    month: str | None = None,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Venda vinda de Ads informada e a parcela das vendas marcada como publicidade no mês (medida)."""
+    authorize_workspace(request, workspace_id, principal)
+    store = _store(request)
+    if month is not None and not MONTH.match(month):
+        raise HTTPException(status_code=422, detail="Mês inválido: use AAAA-MM.")
+    chosen = month or management.default_budget_month(store, workspace_id, profile_id)
+    saved = store.list_ads_settings(workspace_id, profile_id, "incrementalidade").get(cpc_control.ACCOUNT)
+    start, end = brand_budget._month_bounds(chosen)
+    lines = store.list_order_lines(workspace_id, profile_id=profile_id, date_from=start.isoformat(), date_to=end.isoformat())
+    total = sum((Decimal(str(x["line_amount"])) for x in lines if x.get("line_amount") not in (None, "")), Decimal(0))
+    ads = sum((Decimal(str(x["line_amount"])) for x in lines if x.get("ad_sale") and x.get("line_amount") not in (None, "")),
+              Decimal(0))
+    share = (ads / total * 100).quantize(Decimal("0.1")) if total else None
+    return {
+        "month": chosen,
+        "incrementality_pct": str(Decimal(saved["value"]).quantize(Decimal("0.01"))) if saved else "100.00",
+        "incrementality_source": "informado" if saved else "padrão",
+        "updated_at": saved["created_at"] if saved else None,
+        "measured_ad_sales_share_pct": str(share) if share is not None else None,
+        "measured_note": "Vendas marcadas como publicidade na planilha de vendas ÷ faturamento bruto do mês. "
+                         "Mostra quanto passou por anúncio, não quanto é venda nova.",
+    }
+
+
+class AdsAssumptionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    incrementality_pct: str | None = Field(default=None, max_length=8)
+    workspace_id: str = "ws_principal"
+    profile_id: str = "loja_oficial"
+
+
+@router.put("/ads-assumptions")
+def save_ads_assumptions(
+    request: Request,
+    body: AdsAssumptionRequest,
+    principal: Principal = Depends(require_role("admin", "manager")),
+) -> dict[str, Any]:
+    """Grava a venda vinda de Ads da conta (% da receita atribuída que é venda nova). Vazio volta ao padrão 100%."""
+    authorize_workspace(request, body.workspace_id, principal)
+    value = _money_text(body.incrementality_pct, "Venda vinda de Ads", max_value=Decimal(100))
+    if value is not None and value <= 0:
+        raise HTTPException(status_code=422, detail="Venda vinda de Ads deve ser maior que zero.")
+    saved = _store(request).save_ads_settings(
+        workspace_id=body.workspace_id, profile_id=body.profile_id, name="incrementalidade",
+        items=[{"scope_key": cpc_control.ACCOUNT, "value": value}], author=principal.operator_id,
+    )
+    return {"saved": saved}
+
+
+class CampaignType(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    campaign: str = Field(min_length=1, max_length=200)
+    campaign_type: str | None = None
+
+
+class CampaignTypeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[CampaignType] = Field(min_length=1, max_length=200)
+    workspace_id: str = "ws_principal"
+    profile_id: str = "loja_oficial"
+
+
+@router.put("/campaign-types")
+def save_campaign_types(
+    request: Request,
+    body: CampaignTypeRequest,
+    principal: Principal = Depends(require_role("admin", "manager")),
+) -> dict[str, Any]:
+    """Tipo de cada campanha como está no Mercado Ads. Vazio volta para o tipo sugerido pelo ROAS objetivo."""
+    authorize_workspace(request, body.workspace_id, principal)
+    for item in body.items:
+        if item.campaign_type is not None and item.campaign_type not in cpc_control.CAMPAIGN_TYPES:
+            raise HTTPException(status_code=422, detail="Tipo de campanha: rentabilidade, crescimento ou visibilidade.")
+    saved = _store(request).save_ads_settings(
+        workspace_id=body.workspace_id, profile_id=body.profile_id, name="tipo_campanha",
+        items=[{"scope_key": i.campaign.strip(), "value": i.campaign_type} for i in body.items], author=principal.operator_id,
+    )
+    return {"saved": saved}
+
+
+# --------------------------------------------------------------------------------------------
+# Custos gerais com vigência (Custos e despesas › Custos gerais)
+# --------------------------------------------------------------------------------------------
+
+@router.get("/costs")
+def get_general_costs(
+    request: Request,
+    month: str | None = None,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Custos gerais: o que vale no mês, o total por categoria e o histórico de cada custo."""
+    authorize_workspace(request, workspace_id, principal)
+    store = _store(request)
+    if month is not None and not MONTH.match(month):
+        raise HTTPException(status_code=422, detail="Mês inválido: use AAAA-MM.")
+    chosen = month or management.default_budget_month(store, workspace_id, profile_id)
+    return general_costs.overview(store.list_general_costs(workspace_id, profile_id), chosen)
+
+
+class GeneralCost(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    cost_id: str | None = Field(default=None, max_length=40)
+    name: str | None = Field(default=None, max_length=120)
+    kind: str | None = None
+    category: str | None = Field(default=None, max_length=60)
+    amount: str | None = Field(default=None, max_length=20)
+    valid_from: str
+    valid_to: str | None = None
+    active: bool = True
+    workspace_id: str = "ws_principal"
+    profile_id: str = "loja_oficial"
+
+
+@router.post("/costs")
+def save_general_cost(
+    request: Request,
+    body: GeneralCost,
+    principal: Principal = Depends(require_role("admin", "manager")),
+) -> dict[str, Any]:
+    """Novo custo (sem cost_id), novo valor a partir de um mês ou desativação (active = false).
+
+    Mudança vale a partir de ``valid_from``; os meses anteriores ficam como estavam.
+    """
+    authorize_workspace(request, body.workspace_id, principal)
+    store = _store(request)
+    if not MONTH.match(body.valid_from):
+        raise HTTPException(status_code=422, detail="\"A partir de\" inválido: use AAAA-MM.")
+    if body.valid_to is not None and (not MONTH.match(body.valid_to) or body.valid_to < body.valid_from):
+        raise HTTPException(status_code=422, detail="\"Até\" inválido: use AAAA-MM, igual ou depois de \"a partir de\".")
+    previous = None
+    if body.cost_id:
+        parts = [s for s in store.list_general_costs(body.workspace_id, body.profile_id) if s["cost_id"] == body.cost_id]
+        if not parts:
+            raise HTTPException(status_code=404, detail="Custo não encontrado.")
+        previous = parts[-1]
+    name = (body.name or (previous or {}).get("name") or "").strip()
+    kind = body.kind or (previous or {}).get("kind")
+    category = (body.category or (previous or {}).get("category") or "").strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="Falta preencher: nome do custo.")
+    if kind not in general_costs.KINDS:
+        raise HTTPException(status_code=422, detail="Tipo de custo: fixo, variável ou pontual.")
+    if not category:
+        raise HTTPException(status_code=422, detail="Falta preencher: categoria.")
+    amount = _money_text(body.amount, "Valor") if body.active else None
+    if body.active and amount is None:
+        amount = _d_text((previous or {}).get("amount"))
+    if body.active and amount is None:
+        raise HTTPException(status_code=422, detail="Falta preencher: valor.")
+    cost_id = store.save_general_cost(
+        workspace_id=body.workspace_id, profile_id=body.profile_id, author=principal.operator_id,
+        item={"cost_id": body.cost_id, "name": name, "kind": kind, "category": category, "amount": amount,
+              "valid_from": body.valid_from, "valid_to": body.valid_from if kind == "pontual" else body.valid_to,
+              "active": body.active},
+    )
+    return {"cost_id": cost_id, **general_costs.overview(store.list_general_costs(body.workspace_id, body.profile_id),
+                                                         body.valid_from)}
+
+
+def _d_text(value: Any) -> Decimal | None:
+    return None if value in (None, "") else Decimal(str(value))

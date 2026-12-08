@@ -176,7 +176,7 @@ export function PeriodDreView({ onNavigate }: Props) {
           hint="Contribuição antes de Ads sobre a receita líquida"
           tone="positive"
         />
-        <MetricCard label="Custo fixo acumulado" value={money(kpis.custo_fixo_acumulado)} hint="Custo fixo mensal rateado pelo período" />
+        <MetricCard label="Custos gerais acumulados" value={money(kpis.custo_fixo_acumulado)} hint="Soma dos custos gerais que valem em cada mês (Custos e despesas); sem eles, o custo fixo mensal do perfil" />
         <MetricCard
           label="Lucro líquido"
           value={`${money(kpis.lucro_liquido)} · ${pct(kpis.lucro_liquido_percent)}`}
