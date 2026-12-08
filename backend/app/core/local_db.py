@@ -741,6 +741,31 @@ class LocalStore:
             ).fetchone()
         return dict(row) if row else None
 
+    def set_operator_active(self, operator_id: str, active: bool) -> bool:
+        with self._connection() as connection:
+            cursor = connection.execute(
+                "UPDATE local_operators SET active = ? WHERE operator_id = ?",
+                (1 if active else 0, operator_id),
+            )
+        return cursor.rowcount > 0
+
+    def set_operator_password(self, operator_id: str, password_hash: str) -> bool:
+        with self._connection() as connection:
+            cursor = connection.execute(
+                "UPDATE local_operators SET password_hash = ? WHERE operator_id = ?",
+                (password_hash, operator_id),
+            )
+        return cursor.rowcount > 0
+
+    def ping(self) -> bool:
+        """Sonda de saúde: o arquivo abre e responde a uma consulta trivial."""
+        try:
+            with self._connection() as connection:
+                connection.execute("SELECT 1").fetchone()
+            return True
+        except sqlite3.Error:
+            return False
+
     def add_operator(self, operator_id: str, name: str, role: str, password_hash: str) -> None:
         with self._connection() as connection:
             connection.execute(
@@ -1777,28 +1802,160 @@ class LocalStore:
     # Backup e restauração locais
     # ------------------------------------------------------------------
 
-    def backup_bytes(self) -> bytes:
-        self.initialize()
-        buffer = BytesIO()
-        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            archive.write(self.db_path, arcname="app.db")
-            archive.writestr("manifest.json", json.dumps({
-                "schema_version": SCHEMA_VERSION,
-                "created_at": datetime.now(timezone.utc).isoformat(),
-                "database": "app.db",
-            }, sort_keys=True))
-        return buffer.getvalue()
+    MAX_RESTORE_DB_BYTES = 2 * 1024 * 1024 * 1024
 
-    def restore_from_bytes(self, data: bytes) -> None:
-        with zipfile.ZipFile(BytesIO(data)) as archive:
+    def backup_to(self, target: Path) -> Path:
+        """Cópia consistente do banco com a API de backup online do SQLite.
+
+        Copiar o arquivo com cópia de bytes durante uma escrita gera um banco
+        corrompido; a API de backup lê páginas sob o lock do próprio SQLite.
+        """
+        self.initialize()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temp = target.with_name(target.name + ".tmp")
+        temp.unlink(missing_ok=True)
+        source = self._connect()
+        destination = sqlite3.connect(temp)
+        try:
+            source.backup(destination)
+        finally:
+            destination.close()
+            source.close()
+        temp.replace(target)
+        return target
+
+    def backup_bytes(self) -> bytes:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as directory:
+            snapshot = self.backup_to(Path(directory) / "app.db")
+            buffer = BytesIO()
+            with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                archive.write(snapshot, arcname="app.db")
+                archive.writestr("manifest.json", json.dumps({
+                    "schema_version": SCHEMA_VERSION,
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "database": "app.db",
+                }, sort_keys=True))
+            return buffer.getvalue()
+
+    def _carry_operators_into(self, candidate: Path) -> int:
+        """Leva os operadores atuais para um backup que não tem nenhum.
+
+        Caso típico: levar o banco do uso local (sem login) para o servidor web.
+        Sem isso a restauração apagaria o administrador e trancaria todo mundo
+        fora até um novo reinício com `DASH_ADMIN_PASSWORD`. O segredo de sessão
+        também é mantido, para quem restaurou continuar conectado.
+        """
+        current = self.list_operators()
+        if not current:
+            return 0
+        target = sqlite3.connect(candidate)
+        target.row_factory = sqlite3.Row
+        try:
+            if target.execute("SELECT COUNT(*) FROM local_operators").fetchone()[0]:
+                return 0
+            with self._connection() as live:
+                operators = live.execute("SELECT * FROM local_operators").fetchall()
+                assignments = live.execute("SELECT * FROM operator_workspaces").fetchall()
+                secret = live.execute("SELECT secret FROM auth_secret WHERE id = 1").fetchone()
+            tables = {
+                row[0] for row in target.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+            }
+            for ddl in (
+                (
+                    "CREATE TABLE IF NOT EXISTS operator_workspaces (operator_id TEXT NOT NULL, "
+                    "workspace_id TEXT NOT NULL, created_at TEXT NOT NULL, "
+                    "PRIMARY KEY (operator_id, workspace_id))"
+                ),
+                "CREATE TABLE IF NOT EXISTS auth_secret (id INTEGER PRIMARY KEY CHECK (id = 1), secret TEXT NOT NULL)",
+            ):
+                target.execute(ddl)
+            columns = [
+                row[1] for row in target.execute("PRAGMA table_info(local_operators)").fetchall()
+            ]
+            for operator in operators:
+                # sqlite3.Row itera valores, não chaves: keys() é necessário aqui.
+                values = {key: operator[key] for key in operator.keys() if key in columns}  # noqa: SIM118
+                target.execute(
+                    f"INSERT INTO local_operators({', '.join(values)}) "
+                    f"VALUES ({', '.join('?' for _ in values)})",
+                    tuple(values.values()),
+                )
+            workspaces = [
+                row[0] for row in target.execute("SELECT workspace_id FROM workspaces").fetchall()
+            ] if "workspaces" in tables else []
+            now = datetime.now(timezone.utc).isoformat()
+            for row in assignments:
+                target.execute(
+                    "INSERT OR IGNORE INTO operator_workspaces(operator_id, workspace_id, created_at) VALUES (?, ?, ?)",
+                    (row["operator_id"], row["workspace_id"], row["created_at"]),
+                )
+            for operator in operators:
+                if operator["role"] == "admin":
+                    for workspace_id in workspaces:
+                        target.execute(
+                            "INSERT OR IGNORE INTO operator_workspaces(operator_id, workspace_id, created_at) "
+                            "VALUES (?, ?, ?)",
+                            (operator["operator_id"], workspace_id, now),
+                        )
+            if secret is not None:
+                target.execute(
+                    "INSERT INTO auth_secret(id, secret) VALUES (1, ?) "
+                    "ON CONFLICT(id) DO UPDATE SET secret = excluded.secret",
+                    (secret["secret"],),
+                )
+            target.commit()
+            return len(operators)
+        finally:
+            target.close()
+
+    def restore_from_bytes(self, data: bytes) -> Path:
+        """Restaura um backup .zip validado e guarda uma cópia do banco atual antes.
+
+        Retorna o caminho da cópia de segurança feita antes de restaurar.
+        """
+        import tempfile
+
+        try:
+            archive = zipfile.ZipFile(BytesIO(data))
+        except zipfile.BadZipFile as error:
+            raise ValueError("O arquivo não é um backup .zip válido.") from error
+        with archive:
             if "app.db" not in archive.namelist():
                 raise ValueError("O backup não contém app.db.")
+            if archive.getinfo("app.db").file_size > self.MAX_RESTORE_DB_BYTES:
+                raise ValueError("O banco dentro do backup excede 2 GB.")
             content = archive.read("app.db")
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        temp_path = self.db_path.with_suffix(".restore")
-        temp_path.write_bytes(content)
-        temp_path.replace(self.db_path)
+        with tempfile.TemporaryDirectory() as directory:
+            candidate = Path(directory) / "candidate.db"
+            candidate.write_bytes(content)
+            check = sqlite3.connect(candidate)
+            try:
+                integrity = check.execute("PRAGMA integrity_check").fetchone()
+                tables = {row[0] for row in check.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                )}
+            except sqlite3.DatabaseError as error:
+                raise ValueError("O app.db do backup não é um banco SQLite legível.") from error
+            finally:
+                check.close()
+            if not integrity or integrity[0] != "ok":
+                raise ValueError("O app.db do backup falhou na verificação de integridade.")
+            if not {"local_schema_meta", "local_operators"}.issubset(tables):
+                raise ValueError("O app.db do backup não é um banco do Dash Analytics.")
+            self._carry_operators_into(candidate)
+            stamp = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S")
+            safety = self.backup_to(self.db_path.with_name(f"{self.db_path.stem}.antes-restore-{stamp}.db"))
+            source = sqlite3.connect(candidate)
+            destination = self._connect()
+            try:
+                source.backup(destination)
+            finally:
+                destination.close()
+                source.close()
         self.initialize()
+        return safety
 
     # ------------------------------------------------------------------
     # Tabelas genéricas de Ads e Orgânicos (planilha)

@@ -1,0 +1,9 @@
+# HTTPS automático para o domínio em DOMINIO (o DNS precisa apontar para este servidor).
+{$DOMINIO} {
+	encode zstd gzip
+	# Planilhas do Mercado Livre podem passar de 10 MB; o app limita cada arquivo a 20 MB.
+	request_body {
+		max_size 60MB
+	}
+	reverse_proxy app:8000
+}

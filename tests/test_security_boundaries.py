@@ -15,11 +15,14 @@ client = TestClient(app)
 
 
 def test_root_no_longer_serves_legacy_html():
-    response = client.get("/")
+    """A raiz serve só o build do app React (quando existe) ou um aviso JSON — nunca o protótipo antigo."""
+    response = client.get("/", headers={"accept": "text/html"})
     assert response.status_code == 200
-    assert response.headers["content-type"].startswith("application/json")
-    assert "<html" not in response.text.lower()
-    assert "5173" in response.json()["message"]
+    if response.headers["content-type"].startswith("application/json"):
+        assert "5173" in response.json()["message"]
+    else:
+        assert '<div id="root">' in response.text
+        assert "parseFloat" not in response.text
 
 
 def test_sku_and_company_reject_workspace_outside_scope(monkeypatch, tmp_path):

@@ -10,8 +10,10 @@ Inspirado na engenharia da AdMan (ad-man.io):
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import date
+from urllib.parse import urlsplit
 from decimal import Decimal
 from typing import Any
 
@@ -44,10 +46,20 @@ from backend.app.core.auth import (
     auth_active,
     auth_requested,
     authorize_workspace,
+    bootstrap_admin,
     get_principal,
     require_role,
 )
+from backend.app.core.backups import start_scheduled_backups
 from backend.app.core.local_db import LocalStore
+from backend.app.core.runtime import (
+    cookie_secure,
+    cors_origins,
+    docs_enabled,
+    frontend_dist,
+    is_production,
+    seed_demo_enabled,
+)
 from backend.app.core.request_scope import (
     PeriodError,
     begin_flags,
@@ -83,23 +95,33 @@ from backend.app.imports.service import (
 )
 from backend.app.imports.sku_cost_analysis import analyze_sku_cost_coverage
 
+if is_production() and not logging.getLogger().handlers:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+_DOCS = docs_enabled()
 app = FastAPI(
     title="Mercado Livre Analytics — Ad-Man Inspired Operations",
     description="Plataforma de gestão analítica, margem real, vendas orgânicas vs Ads e controle orçamentário.",
-    version="0.3.0",
+    version="0.4.0",
+    docs_url="/docs" if _DOCS else None,
+    redoc_url="/redoc" if _DOCS else None,
+    openapi_url="/openapi.json" if _DOCS else None,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["X-Periodo-Aplicado", "X-Leitura-Cortada"],
-)
+_CORS_ORIGINS = cors_origins()
+if _CORS_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_CORS_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["X-Periodo-Aplicado", "X-Leitura-Cortada"],
+    )
 
 local_store = LocalStore()
 local_store.initialize()
+bootstrap_admin(local_store)
 app.state.local_store = local_store
 app.state.company_profile = local_store.load_company_profile() or CompanyProfile()
 
@@ -169,10 +191,66 @@ async def enforce_local_auth(request: Request, call_next):
     return await call_next(request)
 
 
+_UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+_CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; "
+    "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+)
+
+
+def _same_origin(request: Request, origin: str) -> bool:
+    if origin in _CORS_ORIGINS:
+        return True
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
+    return bool(host) and urlsplit(origin).netloc.lower() == host.split(",")[0].strip().lower()
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    """Cabeçalhos de segurança e cache; em produção, escrita só da própria origem."""
+    path = request.url.path
+    origin = request.headers.get("origin")
+    if (
+        is_production()
+        and request.method in _UNSAFE_METHODS
+        and origin
+        and not _same_origin(request, origin)
+    ):
+        return JSONResponse(status_code=403, content={"detail": "Origem não autorizada."})
+    response = await call_next(request)
+    headers = response.headers
+    headers.setdefault("X-Content-Type-Options", "nosniff")
+    headers.setdefault("X-Frame-Options", "DENY")
+    headers.setdefault("Referrer-Policy", "same-origin")
+    headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
+    if not path.startswith(("/docs", "/redoc")):
+        headers.setdefault("Content-Security-Policy", _CONTENT_SECURITY_POLICY)
+    if cookie_secure():
+        headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    if path.startswith("/api/") or path == "/health":
+        # Dados financeiros do vendedor: nada de cache em proxy nem no disco do navegador.
+        headers.setdefault("Cache-Control", "no-store")
+    elif path.startswith("/assets/"):
+        headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
+    else:
+        headers.setdefault("Cache-Control", "no-cache")
+    return response
+
+
 @app.get("/health")
-def health() -> dict[str, str]:
-    """Sonda local: sem dados de negócio, sem credenciais."""
-    return {"status": "ok", "version": app.version}
+def health() -> JSONResponse:
+    """Sonda do servidor: confere se o banco responde. Sem dados de negócio, sem credenciais."""
+    store = getattr(app.state, "local_store", None)
+    database_ok = bool(store is not None and store.ping())
+    return JSONResponse(
+        status_code=200 if database_ok else 503,
+        content={
+            "status": "ok" if database_ok else "degraded",
+            "database": "ok" if database_ok else "unavailable",
+            "version": app.version,
+        },
+    )
 
 
 def seed_initial_data() -> None:
@@ -340,7 +418,9 @@ def seed_initial_data() -> None:
         repo.create(s)
 
 
-seed_initial_data()
+if seed_demo_enabled():
+    seed_initial_data()
+start_scheduled_backups(local_store)
 
 
 # --- Schemas Pydantic da API ---
@@ -929,12 +1009,16 @@ async def analyze_sku_cost_preview(
     except ImportFileError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 
-# A interface do produto é o app React em frontend/. Esta rota existia como
-# protótipo HTML embutido com cálculo monetário em parseFloat; foi removida para
-# manter uma única fonte de verdade visual e financeira (ADR 0006).
-@app.get("/", include_in_schema=False)
-def root() -> dict[str, str]:
-    return {
-        "message": "Interface React: npm run dev (http://localhost:5173). Documentação REST: /docs.",
-        "status": "ok",
-    }
+# A interface do produto é o app React (src/). Em produção o build (`npm run build`
+# → dist/) é servido aqui mesmo, na mesma origem da API: sem CORS e com o cookie de
+# sessão restrito ao domínio. As rotas da API têm prioridade sobre os arquivos.
+_FRONTEND_DIST = frontend_dist()
+if _FRONTEND_DIST is not None:
+    app.frontend("/", directory=_FRONTEND_DIST, fallback="index.html")
+else:
+    @app.get("/", include_in_schema=False)
+    def root() -> dict[str, str]:
+        return {
+            "message": "Interface React: npm run dev (http://localhost:5173) ou npm run build para servir daqui.",
+            "status": "ok",
+        }

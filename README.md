@@ -17,6 +17,21 @@ Se o Vite mostrar `Port 5173 is in use`, outro processo está segurando a porta 
 
 O perfil financeiro da empresa e as execuções de análise são persistidos localmente em `data/sqlite/app.db` (decisão registrada em [ADR 0002](./docs/adr/0002-local-first-sqlite-duckdb.md)). O diretório `data/` não é versionado. O perfil hosteado com PostgreSQL + Alembic permanece como trilha futura.
 
+## Publicar na web (uso diário)
+
+O mesmo app roda num container com login obrigatório, HTTPS, banco em disco persistente e backup automático: `APP_ENV=production` liga o modo web seguro. O passo a passo (Render ou servidor próprio com Docker Compose + Caddy), o primeiro acesso, a migração dos dados do computador e a rotina de backup estão em [docs/DEPLOY.md](./docs/DEPLOY.md). Decisão registrada na [ADR 0011](./docs/adr/0011-publicacao-web-de-instancia-unica.md).
+
+Para testar o modo produção na própria máquina, sem Docker:
+
+```powershell
+npm run build
+$env:APP_ENV="production"; $env:SESSION_COOKIE_SECURE="false"; $env:DASH_ADMIN_PASSWORD="uma-senha-forte"
+$env:LOCAL_DB_PATH="data/sqlite/teste-web.db"   # banco separado: não mexe no do uso diário local
+python -m uvicorn backend.app.main:app --port 8000
+```
+
+Abra `http://localhost:8000` (o backend serve o `dist/`).
+
 ## Documentação de desenvolvimento
 
 A sequência canônica de arquivos para implementação está em `docs/`, na ordem exata:

@@ -198,4 +198,6 @@ def test_health_does_not_expose_business_data() -> None:
     client = TestClient(app)
     response = client.get("/health")
     assert response.status_code == 200
-    assert set(response.json()) == {"status", "version"}
+    # Só o estado do processo e do banco: nenhum número de negócio, caminho ou credencial.
+    assert set(response.json()) == {"status", "database", "version"}
+    assert response.json()["database"] == "ok"

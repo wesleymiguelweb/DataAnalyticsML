@@ -1,16 +1,31 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Database, Download, LogIn, LogOut, Upload, UserPlus } from 'lucide-react'
-import { api } from '../../lib/api'
+import { Database, Download, KeyRound, LogIn, LogOut, Upload, UserCheck, UserPlus, UserX } from 'lucide-react'
+import { api, notifyIfUnauthorized } from '../../lib/api'
 import { formatDateTime } from '../../lib/format'
 import { Callout, SectionHeading, Skeleton } from '../../design-system/primitives'
+import { useSession } from '../auth/session'
 import './AdminView.css'
 
 type AuthStatus = {
   enabled: boolean
   authenticated: boolean
   operators: number
+  production?: boolean
   principal: { operator_id: string; name: string; role: string }
+}
+
+type Operator = { operator_id: string; name: string; role: string; active: number; created_at: string }
+
+type BackupStatus = {
+  enabled: boolean
+  reason?: string
+  keep?: number
+  interval_hours?: number
+  count?: number
+  latest?: string | null
+  last_success?: string | null
+  last_error?: string | null
 }
 
 type AuditEntry = {
@@ -33,6 +48,9 @@ export function AdminView() {
   const [password, setPassword] = useState('')
   const [newOperator, setNewOperator] = useState({ operator_id: '', name: '', role: 'viewer', password: '' })
   const queryClient = useQueryClient()
+  const session = useSession()
+  const [passwords, setPasswords] = useState({ current: '', next: '' })
+  const [resetFor, setResetFor] = useState<{ operator_id: string; password: string } | null>(null)
 
   const auth = useQuery({
     queryKey: ['auth-status'],
@@ -67,9 +85,50 @@ export function AdminView() {
   })
 
   const logout = async () => {
+    if (session.enabled) {
+      await session.logout()
+      return
+    }
     await api('/api/v1/auth/logout', { method: 'POST' })
     queryClient.invalidateQueries()
   }
+
+  const isAdmin = auth.data?.authenticated && auth.data.principal.role === 'admin'
+  const operators = useQuery({
+    queryKey: ['auth-operators'],
+    queryFn: async () => (await api<{ items: Operator[] }>('/api/v1/auth/operators')).items,
+    enabled: Boolean(isAdmin),
+  })
+  const backupStatus = useQuery({
+    queryKey: ['admin-backup-status'],
+    queryFn: async () => api<BackupStatus>('/api/v1/admin/backup/status'),
+    enabled: Boolean(isAdmin) || (auth.data !== undefined && !auth.data.enabled),
+  })
+
+  const passwordMutation = useMutation({
+    mutationFn: async () => api<{ changed: boolean }>('/api/v1/auth/password', {
+      method: 'POST', body: JSON.stringify({ current_password: passwords.current, new_password: passwords.next }),
+    }),
+    onSuccess: () => { setPasswords({ current: '', next: '' }); setMessage('Senha trocada. As outras sessões abertas foram encerradas.') },
+    onError: (error: Error) => setMessage(error.message),
+  })
+
+  const activeMutation = useMutation({
+    mutationFn: async ({ operatorId: id, active }: { operatorId: string; active: boolean }) =>
+      api<unknown>(`/api/v1/auth/operators/${encodeURIComponent(id)}/active`, {
+        method: 'POST', body: JSON.stringify({ active }),
+      }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['auth-operators'] }) },
+    onError: (error: Error) => setMessage(error.message),
+  })
+
+  const resetMutation = useMutation({
+    mutationFn: async () => api<unknown>(`/api/v1/auth/operators/${encodeURIComponent(resetFor?.operator_id ?? '')}/password`, {
+      method: 'POST', body: JSON.stringify({ new_password: resetFor?.password ?? '' }),
+    }),
+    onSuccess: () => { setMessage(`Senha de ${resetFor?.operator_id} redefinida. Entregue a nova senha por um canal seguro.`); setResetFor(null) },
+    onError: (error: Error) => setMessage(error.message),
+  })
 
   const audit = useQuery({
     queryKey: ['admin-audit'],
@@ -94,6 +153,7 @@ export function AdminView() {
 
   const download = async () => {
     const response = await fetch('/api/v1/admin/backup/export', { method: 'POST' })
+    notifyIfUnauthorized(response)
     if (!response.ok) {
       setMessage('Não foi possível gerar o backup.')
       return
@@ -102,7 +162,7 @@ export function AdminView() {
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = 'dash-analytics-backup.zip'
+    link.download = response.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1] ?? 'dash-analytics-backup.zip'
     link.click()
     URL.revokeObjectURL(url)
     setMessage('Backup gerado. Guarde o arquivo em local seguro.')
@@ -117,8 +177,13 @@ export function AdminView() {
     form.append('file', file)
     form.append('confirm', confirm)
     const response = await fetch('/api/v1/admin/backup/restore', { method: 'POST', body: form })
+    notifyIfUnauthorized(response)
     const body = await response.json().catch(() => null)
-    setMessage(response.ok ? 'Backup restaurado. Recarregue a aplicação.' : String(body?.detail ?? 'Falha na restauração.'))
+    const detail = body?.detail
+    const failure = typeof detail === 'string' ? detail : String(detail?.message ?? 'Falha na restauração.')
+    setMessage(response.ok
+      ? `Backup restaurado. O estado anterior foi guardado no servidor (${String(body?.safety_copy ?? 'cópia de segurança')}). Recarregue a aplicação.`
+      : failure)
   }
 
   return (
@@ -135,7 +200,7 @@ export function AdminView() {
           <span>{auth.data?.enabled ? (auth.data.authenticated ? `Sessão: ${auth.data.principal.role}` : 'Sessão necessária') : 'Autenticação desativada'}</span>
         </div>
         {auth.data && !auth.data.enabled && (
-          <p>Defina <code>LOCAL_AUTH_ENABLED=true</code> no ambiente para exigir login. O modo aberto continua disponível para uso diário local.</p>
+          <p>Login desativado: uso só nesta máquina. Para publicar na web, rode com <code>APP_ENV=production</code> (login sempre exigido) — ver <code>docs/DEPLOY.md</code>.</p>
         )}
         {auth.data?.enabled && !auth.data.authenticated && (
           <div className="admin-auth__form">
@@ -158,13 +223,56 @@ export function AdminView() {
           <div className="admin-auth__session">
             <span><strong>{auth.data.principal.name}</strong> · {auth.data.principal.operator_id} · {auth.data.principal.role}</span>
             <button type="button" className="secondary-button" onClick={() => void logout()}><LogOut size={14} /> Sair</button>
+            <div className="admin-auth__new">
+              <label><span>Senha atual</span><input type="password" autoComplete="current-password" value={passwords.current} onChange={(event) => setPasswords({ ...passwords, current: event.target.value })} /></label>
+              <label><span>Nova senha (mín. 8)</span><input type="password" autoComplete="new-password" value={passwords.next} onChange={(event) => setPasswords({ ...passwords, next: event.target.value })} /></label>
+              <button type="button" className="secondary-button" onClick={() => passwordMutation.mutate()} disabled={passwordMutation.isPending || passwords.next.length < 8 || !passwords.current}><KeyRound size={14} /> Trocar minha senha</button>
+            </div>
             {auth.data.principal.role === 'admin' && (
               <div className="admin-auth__new">
                 <label><span>ID</span><input value={newOperator.operator_id} onChange={(event) => setNewOperator({ ...newOperator, operator_id: event.target.value })} /></label>
                 <label><span>Nome</span><input value={newOperator.name} onChange={(event) => setNewOperator({ ...newOperator, name: event.target.value })} /></label>
                 <label><span>Papel</span><select value={newOperator.role} onChange={(event) => setNewOperator({ ...newOperator, role: event.target.value })}><option value="admin">admin</option><option value="manager">manager</option><option value="analyst">analyst</option><option value="viewer">viewer</option></select></label>
-                <label><span>Senha (mín. 8)</span><input type="password" value={newOperator.password} onChange={(event) => setNewOperator({ ...newOperator, password: event.target.value })} /></label>
+                <label><span>Senha (mín. 8)</span><input type="password" autoComplete="new-password" value={newOperator.password} onChange={(event) => setNewOperator({ ...newOperator, password: event.target.value })} /></label>
                 <button type="button" className="secondary-button" onClick={() => operatorMutation.mutate()} disabled={operatorMutation.isPending}><UserPlus size={14} /> Novo operador</button>
+              </div>
+            )}
+            {isAdmin && operators.data && (
+              <div className="admin-operators table-wrap">
+                <table>
+                  <thead><tr><th>Operador</th><th>Nome</th><th>Papel</th><th>Situação</th><th></th></tr></thead>
+                  <tbody>
+                    {operators.data.map((operator) => {
+                      const self = operator.operator_id === auth.data?.principal.operator_id
+                      const resetting = resetFor?.operator_id === operator.operator_id
+                      return (
+                        <tr key={operator.operator_id}>
+                          <td>{operator.operator_id}</td>
+                          <td>{operator.name}</td>
+                          <td>{operator.role}</td>
+                          <td>{operator.active ? 'Ativo' : 'Desativado'}</td>
+                          <td className="admin-operators__actions">
+                            {!self && (
+                              <button type="button" onClick={() => activeMutation.mutate({ operatorId: operator.operator_id, active: !operator.active })}>
+                                {operator.active ? <><UserX size={12} /> Desativar</> : <><UserCheck size={12} /> Reativar</>}
+                              </button>
+                            )}
+                            {!self && !resetting && (
+                              <button type="button" onClick={() => setResetFor({ operator_id: operator.operator_id, password: '' })}><KeyRound size={12} /> Redefinir senha</button>
+                            )}
+                            {resetting && (
+                              <span className="admin-operators__reset">
+                                <input type="password" autoComplete="new-password" placeholder="nova senha (mín. 8)" value={resetFor.password} onChange={(event) => setResetFor({ ...resetFor, password: event.target.value })} />
+                                <button type="button" disabled={resetFor.password.length < 8 || resetMutation.isPending} onClick={() => resetMutation.mutate()}>Salvar</button>
+                                <button type="button" onClick={() => setResetFor(null)}>Cancelar</button>
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>
@@ -198,7 +306,18 @@ export function AdminView() {
 
         <article className="panel admin-backup">
           <div className="admin-head"><h2>Backup e restauração</h2><Database size={16} /></div>
-          <p>O arquivo contém `app.db` com perfil, análises, execuções, orçamento e auditoria. A restauração substitui o estado local atual.</p>
+          <p>O arquivo contém o banco com perfil, importações, regras, orçamento e auditoria. A restauração valida o arquivo, guarda uma cópia do estado atual no servidor e então substitui os dados.</p>
+          {backupStatus.data && (
+            backupStatus.data.enabled ? (
+              <p className="admin-backup__auto">
+                Backup automático no servidor: a cada {backupStatus.data.interval_hours} h, mantém {backupStatus.data.keep}.
+                {' '}{backupStatus.data.latest ? `Último: ${backupStatus.data.latest}.` : 'Nenhum gravado ainda.'}
+                {backupStatus.data.last_error ? ` Falha recente: ${backupStatus.data.last_error}` : ''}
+              </p>
+            ) : (
+              <p className="admin-backup__auto">Backup automático desligado no servidor. Baixe o backup com frequência ou defina <code>DASH_BACKUP_DIR</code>.</p>
+            )
+          )}
           <button type="button" className="secondary-button" onClick={() => void download()}><Download size={14} /> Baixar backup</button>
           <label><span>Arquivo `.zip`</span><input type="file" accept=".zip" onChange={(event) => setFile(event.target.files?.[0] ?? null)} /></label>
           <label><span>Confirmação (digite RESTORE)</span><input value={confirm} onChange={(event) => setConfirm(event.target.value)} /></label>

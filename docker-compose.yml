@@ -1,0 +1,39 @@
+# Servidor próprio (VPS): app + Caddy com HTTPS automático (Let's Encrypt).
+# Uso: copie .env.example para .env, preencha DOMINIO e DASH_ADMIN_PASSWORD e rode
+#   docker compose up -d --build
+# Guia: docs/DEPLOY.md
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      APP_ENV: production
+      LOCAL_DB_PATH: /var/data/app.db
+      DASH_BACKUP_DIR: /var/data/backups
+      # Só o Caddy fala com o app; o IP real do cliente vem dele.
+      FORWARDED_ALLOW_IPS: "*"
+    volumes:
+      - dash-data:/var/data
+    expose:
+      - "8000"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMINIO: ${DOMINIO:?defina DOMINIO no .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  dash-data:
+  caddy-data:
+  caddy-config:
