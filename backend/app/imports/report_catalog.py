@@ -25,14 +25,6 @@ def _key(value: Any) -> str:
 
 KNOWN: tuple[dict[str, Any], ...] = (
     {
-        "id": "ml_listing_performance",
-        "label": "Desempenho de publicações (visitas e vendas por anúncio)",
-        "status": NOT_YET,
-        "header": {"id do anuncio", "qualidade do anuncio", "visitas unicas"},
-        "message": "Relatório reconhecido, mas ainda não é publicado: visitas e conversão por anúncio entram numa "
-                   "próxima versão. Hoje a conversão da conta vem do relatório Desempenho dos produtos.",
-    },
-    {
         "id": "ml_business_evolution",
         "label": "Evolução do negócio (mês a mês)",
         "status": NOT_NEEDED,
@@ -95,4 +87,6 @@ SUPPORTED = (
     {"label": "Anúncios patrocinados por anúncio (Mercado Ads › Relatórios)", "kind": "ml_ads"},
     {"label": "Campanhas por espaço (Mercado Ads › Relatórios › Campanhas)", "kind": "ml_campaigns"},
     {"label": "Desempenho dos produtos, por dia ou por mês (Métricas › Exportar)", "kind": "ml_traffic"},
+    {"label": "Desempenho dos anúncios, visitas e vendas por anúncio (Métricas › Desempenho das publicações)",
+     "kind": "ml_listing_performance"},
 )

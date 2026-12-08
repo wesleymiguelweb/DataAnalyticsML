@@ -1,0 +1,82 @@
+# Contrato do dataset `ml_listing_performance` (Desempenho dos anúncios / Mercado Livre)
+
+Relatório **Métricas de desempenho dos seus anúncios** (Métricas › Desempenho das publicações). Conferido
+contra a exportação real de 31/10 a 30/11/2026 (5.115 linhas de dados, 18 colunas, uma aba `Relatório` e uma
+`Definições`). Leitor: `backend/app/imports/ml_listing_performance_report.py`.
+
+**Grão:** anúncio × variação × período (`listing_variation_period`). O período vem escrito na 3ª linha do arquivo
+("de 31 de outubro de 2026 até 30 de novembro de 2026") e vale para todas as linhas: é um **retrato do período**, não
+uma série por dia.
+
+**Chave natural:** `desempenho_anuncio|<início>|<fim>|<ID do anúncio>|<variação>`. A versão mais recente (lote
+publicado por último) vale por chave; reverter o lote traz a versão anterior de volta. Períodos diferentes têm chaves
+diferentes: ficam lado a lado e **nunca são somados** (a tela mostra um período por vez).
+
+**Reconhecimento:** pelo título da primeira linha e pelo cabeçalho (`ID do anúncio`, `Anúncio`, `Visitas únicas`,
+`Quantidade de vendas`, `Vendas brutas`). O nome do arquivo não importa.
+
+## Campos
+
+| Coluna no arquivo | Campo | Tipo | Observação |
+|---|---|---|---|
+| ID do anúncio | `listing_id` | texto | Obrigatório. Só dígitos neste relatório (sem o prefixo `MLB`); `listing_key` guarda só os dígitos para amarrar com outros relatórios |
+| Anúncio | `title` | texto | Só para exibir; **nunca** chave de junção |
+| Status atual | `status`, `active` | texto, bool | `Ativa`/`Inativa`; vazio → `active = null` |
+| Variação | `variation` | texto | Vazio é válido (anúncio sem variação) |
+| SKU | `sku` | texto | Pode faltar e pode se repetir; chave secundária |
+| Qualidade do anúncio | `quality` | texto | `Básica`, `Sem calcular`… guardado como veio |
+| Experiência de compra | `experience` | texto | `Boa`, `Média`, `Ruim`, `Sem calcular` |
+| Visitas únicas | `visits_unique` | inteiro ≥ 0 | Por anúncio |
+| Quantidade de vendas | `sales_count` | inteiro ≥ 0 | Contagem do ML; maior que pedidos do relatório de Vendas |
+| Compradores únicos | `buyers` | inteiro ≥ 0 | Só a contagem agregada |
+| Unidades vendidas | `units` | inteiro ≥ 0 | — |
+| Vendas brutas (BRL) | `gross` | decimal ≥ 0 | **Reais inteiros**: o ML arredonda |
+| % de participação | `share_pct` | decimal (pontos %) | Arredondado pelo ML |
+| Conversão de visitas em vendas | `conversion_sales_pct` | decimal (pontos %) | Arredondado e pode passar de 100 |
+| Conversão de visitas em compradores | `conversion_buyers_pct` | decimal (pontos %) | Idem |
+| Total de opiniões / ruins / boas | `reviews_total`, `reviews_bad`, `reviews_good` | inteiro ≥ 0 | — |
+
+Percentuais ficam em pontos percentuais (`7,2%` → `7.2`). Dinheiro e contagens são `Decimal` e vão ao payload como
+texto. Colunas de nome, documento, endereço ou rastreio de comprador **não existem** neste relatório e nunca são lidas.
+
+## Regras de leitura (todas com teste em `tests/test_listing_performance.py`)
+
+1. **Tudo vem como texto**, inclusive números: `"1.646"`, `"R$ 1.646"`, `"9,9%"`. O ponto é separador de milhar.
+2. **Vazio é indisponível (`null`), nunca zero.** `"0"` escrito no arquivo é zero de verdade. Um anúncio sem visitas
+   *registradas* não é igual a um anúncio com zero visitas.
+3. **Linha final em branco** (a exportação termina com uma) é ignorada, sem ir para a quarentena.
+4. **Quarentena:** linha sem ID (`sem_id_anuncio`) ou com valor que não é número ou é negativo (`metrica_ilegivel`).
+5. **Linha repetida (mesmo ID e mesma variação):** o relatório repete as visitas do anúncio e divide as vendas entre
+   as linhas (caso real: `152` visitas nas duas, `0` venda numa e `9` na outra). Somar contaria as visitas em dobro,
+   então vale o **maior valor de cada métrica** e o aviso diz quantos casos houve. Mesmo ID com variações diferentes são
+   linhas legítimas e ficam separadas.
+6. **Período obrigatório:** sem a frase "de … até …" no topo o arquivo é recusado (foi editado).
+
+## Cuidados na análise (`backend/app/analytics/listing_performance.py`)
+
+- **Conversão** = Σ vendas ÷ Σ visitas, só nas linhas com os dois valores conhecidos. Nunca a média das conversões
+  por anúncio. A conversão por linha é recalculada; a do arquivo é guardada só como origem.
+- **Amostra mínima:** abaixo de 30 visitas (`min_visits`, configurável) a conversão de um anúncio é ruído (1 venda em
+  10 visitas = 10%). A tela marca "amostra pequena", e "converte acima da média" exige ≥ 2 vendas e visitas suficientes.
+- **Soma de visitas** passa das visitas únicas da conta (o mesmo comprador em dois anúncios conta duas vezes): serve
+  para comparar anúncios entre si, não para dizer quantas pessoas visitaram a loja.
+- **Vendas brutas arredondadas:** servem para ordenar e fazer Pareto; o faturamento exato sai do relatório de Vendas.
+- **Sem custo, tarifa, frete nem Ads:** nada aqui fala de margem ou lucro. É diagnóstico de funil (visita → venda).
+- Segmentos (exclusivos): `vendem`, `trafego_sem_venda`, `pouco_trafego`, `sem_visita`, `sem_dados`. Filtros
+  sobrepostos: `converte_acima_media`, `experiencia_ruim`. As leituras de cada segmento são hipóteses a conferir.
+- Visitas somadas entre **variações do mesmo anúncio** podem repetir o total do anúncio; no arquivo real isso aparece
+  num único caso (0 visitas), sem efeito. Se aparecer em mais casos, revisar.
+
+## Reconciliação
+
+Unidades vendidas do arquivo real somam 2.486 no período 31/10–30/11, contra 2.434 do relatório mensal da conta em
+novembro: a diferença de 52 é compatível com o 31/10 estar só no relatório por anúncio. Não há reconciliação
+automática quando o período cruza dois meses.
+
+## API
+
+`GET /api/v1/listings/performance` — envelope de paginação do servidor (`items`, `page`, `page_size`, `total`,
+`filtered_total`, `has_more`, `sort`, `tie_breaker = source_row`) mais `kpis`, `segments`, `concentration`,
+`quality`, `periods`, `data_as_of`, `calculated_at`. Parâmetros validados por lista fechada: `period`, `segment`,
+`status`, `q` (≤ 80), `sort` (`gross`, `visits`, `sales`, `units`, `conversion`, `title`, `listing_id`), `direction`,
+`min_visits`, `page`, `page_size` (≤ 200). Ausente é sempre o último, nos dois sentidos de ordenação.

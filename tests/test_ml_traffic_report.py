@@ -161,10 +161,10 @@ def _known(headers: list[str], sheet: str = "Relatório") -> bytes:
 
 def test_known_unsupported_reports_get_specific_message(store: LocalStore) -> None:
     evolution = _known(["Mês", "Visitas", "Compradores únicos", "Novos compradores", "Taxa de recompra", "Vendas brutas"], "Negócio")
-    listing = _known(["ID do anúncio", "Anúncio", "Qualidade do anúncio", "Visitas únicas", "Quantidade de vendas"])
+    not_yet = _known(["Título do anúncio patrocinado", "Título do anúncio vendido", "Vendas diretas", "Vendas indiretas"])
     answer = service.unrecognized(evolution, "e.xlsx")
     assert answer["recognized_status"] == report_catalog.NOT_NEEDED and "Evolução do negócio" in answer["recognized_as"]
-    assert service.unrecognized(listing, "p.xlsx")["recognized_status"] == report_catalog.NOT_YET
+    assert service.unrecognized(not_yet, "p.xlsx")["recognized_status"] == report_catalog.NOT_YET
     unknown = service.unrecognized(_known(["a", "b", "c", "d"]), "u.xlsx")
     assert unknown["recognized_as"] is None and "Desempenho dos produtos" in unknown["message"]
     with pytest.raises(service.MlReportError, match="Não precisa importar"):

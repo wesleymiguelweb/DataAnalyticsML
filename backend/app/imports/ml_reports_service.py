@@ -1,6 +1,6 @@
 """Importação direta dos relatórios do Mercado Livre, sem mapear colunas à mão.
 
-Quatro relatórios são reconhecidos pelo cabeçalho, não pelo nome do arquivo (os outros conhecidos recebem
+Cinco relatórios são reconhecidos pelo cabeçalho, não pelo nome do arquivo (os outros conhecidos recebem
 uma explicação de ``report_catalog``):
 
 - ``ml_sales``: Vendas BR (Seller Center → Vendas → Exportar). Vira fatos ``order_items`` com a
@@ -11,6 +11,8 @@ uma explicação de ``report_catalog``):
 - ``ml_campaigns``: campanhas por semana e espaço (Mercado Ads → Relatórios → Campanhas).
 - ``ml_traffic``: Métricas do desempenho dos seus produtos (visitas, intenção e vendas da conta por dia ou mês).
   Cada dia/mês vale pela exportação mais recente.
+- ``ml_listing_performance``: Métricas de desempenho dos seus anúncios (visitas e vendas por anúncio e variação, num
+  período). Cada anúncio e variação vale pela exportação mais recente do mesmo período.
 
 O fluxo é sempre prévia → confirmação. A prévia não grava nada e mostra o que foi reconhecido,
 o período tirado dos dados, os totais, o que vai para quarentena e o que muda na base.
@@ -27,6 +29,7 @@ from typing import Any
 from backend.app.core.local_db import LocalStore
 from backend.app.imports import (
     ml_campaign_report,
+    ml_listing_performance_report,
     ml_sales_report,
     ml_traffic_report,
     report_catalog,
@@ -38,7 +41,7 @@ from backend.app.imports.ml_ads_report import (
     parse_ml_ads_workbook,
 )
 
-KINDS = ("ml_sales", "ml_ads", "ml_campaigns", "ml_traffic")
+KINDS = ("ml_sales", "ml_ads", "ml_campaigns", "ml_traffic", "ml_listing_performance")
 ADS_PERIOD_NOTE = (
     "Gasto e receita atribuída vêm por anúncio e campanha, para o período inteiro do relatório. "
     "Telas com recorte menor que esse período não usam este relatório (o gasto não é repartido por dia)."
@@ -53,7 +56,7 @@ class MlReportError(ValueError):
 # Erros de leitura de cada relatório: a rota devolve 422 com a mensagem, nunca 500.
 READ_ERRORS: tuple[type[Exception], ...] = (
     MlReportError, ml_sales_report.MlSalesReportError, ml_campaign_report.MlCampaignReportError,
-    ml_traffic_report.MlTrafficReportError, MlAdsReportError,
+    ml_traffic_report.MlTrafficReportError, ml_listing_performance_report.MlListingPerformanceError, MlAdsReportError,
 )
 
 
@@ -77,6 +80,8 @@ def detect(content: bytes, file_name: str) -> str | None:
         return "ml_campaigns"
     if ml_traffic_report.detect(content, file_name):
         return "ml_traffic"
+    if ml_listing_performance_report.detect(content, file_name):
+        return "ml_listing_performance"
     return None
 
 
@@ -190,6 +195,14 @@ def preview(content: bytes, file_name: str, store: LocalStore, workspace_id: str
                                   for w in result["warnings"]]
         result["changes"] = {"rule": "Cada dia (ou mês) já publicado é substituído pela versão desta exportação."}
         return result
+    if kind == "ml_listing_performance":
+        listings = ml_listing_performance_report.parse(content, file_name)
+        result = ml_listing_performance_report.summary(listings, today=datetime.now(UTC).date())
+        result["changes"] = {
+            "rule": "Cada anúncio e variação do mesmo período já publicado é substituído pela versão desta exportação. "
+                    "Períodos diferentes ficam lado a lado e nunca são somados.",
+        }
+        return result
     if kind == "ml_campaigns":
         campaigns = ml_campaign_report.parse(content, file_name)
         result = ml_campaign_report.summary(campaigns)
@@ -249,6 +262,8 @@ def commit(
     committed_at = datetime.now(UTC).isoformat()
     if kind == "ml_traffic":
         return _commit_traffic(store, content, file_name, workspace_id, profile_id, principal_id, committed_at)
+    if kind == "ml_listing_performance":
+        return _commit_listing_performance(store, content, file_name, workspace_id, profile_id, principal_id, committed_at)
     if kind == "ml_sales":
         return _commit_sales(store, content, file_name, workspace_id, profile_id, principal_id, committed_at)
     if kind == "ml_campaigns":
@@ -457,5 +472,49 @@ def _commit_traffic(
         facts=facts, quarantine=quarantine, audit=_audit(principal_id, batch_id, "ml_traffic", len(facts)),
     )
     return {"batch_id": batch_id, "kind": "ml_traffic", "status": "active", "idempotent": False,
+            "rows_valid": len(facts), "rows_quarantined": len(quarantine), "period": summary["period"],
+            "warnings": summary["warnings"]}
+
+
+def _commit_listing_performance(
+    store: LocalStore, content: bytes, file_name: str, workspace_id: str, profile_id: str,
+    principal_id: str, committed_at: str,
+) -> dict[str, Any]:
+    report = ml_listing_performance_report.parse(content, file_name)
+    batch_id, idempotent = _batch_id(store, workspace_id, profile_id, "ml_listing_performance", report.file_hash,
+                                     ml_listing_performance_report.SOURCE_VERSION)
+    summary = ml_listing_performance_report.summary(report, today=datetime.now(UTC).date())
+    if idempotent:
+        current = store.get_import_batch(batch_id, workspace_id) or {}
+        return {"batch_id": batch_id, "kind": "ml_listing_performance", "status": "active", "idempotent": True,
+                "rows_valid": current.get("rows_valid"), "period": summary["period"]}
+    data_source_id = f"src-ml-anuncios-{profile_id}"
+    manifest = {
+        "kind": "ml_listing_performance", "source_version": ml_listing_performance_report.SOURCE_VERSION,
+        "file_name": file_name, "file_hash": report.file_hash, "sheet_or_table": report.sheet,
+        "period": summary["period"], "workspace_id": workspace_id, "profile_id": profile_id,
+        "data_source_id": data_source_id, "write_mode": "upsert_por_anuncio_variacao_periodo",
+        "warnings": summary["warnings"], "committed_at": committed_at, "columns_missing": report.columns_missing,
+        "duplicates": summary["duplicates"],
+    }
+    facts = [
+        {"fact_id": str(uuid.uuid4()), "grain": "listing_variation_period", "entity_id": row["listing_id"],
+         "fact_date": row["period_end"], "source_row": row["source_row"],
+         "payload": {**row, "import_batch_id": batch_id, "data_source_id": data_source_id}}
+        for row in report.rows
+    ]
+    quarantine = [
+        {"quarantine_id": str(uuid.uuid4()), "source_row": q["source_row"], "reason_code": q["reason_code"],
+         "payload": {"message": q["message"]}}
+        for q in report.quarantine
+    ]
+    store.publish_import_batch(
+        batch_id=batch_id, workspace_id=workspace_id, profile_id=profile_id, data_source_id=data_source_id,
+        dataset_type="ml_listing_performance", file_hash=report.file_hash, rows_total=summary["rows_read"],
+        rows_valid=len(facts), rows_quarantined=len(quarantine), committed_at=committed_at, manifest=manifest,
+        facts=facts, quarantine=quarantine,
+        audit=_audit(principal_id, batch_id, "ml_listing_performance", len(facts)),
+    )
+    return {"batch_id": batch_id, "kind": "ml_listing_performance", "status": "active", "idempotent": False,
             "rows_valid": len(facts), "rows_quarantined": len(quarantine), "period": summary["period"],
             "warnings": summary["warnings"]}

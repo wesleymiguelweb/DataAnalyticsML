@@ -15,10 +15,10 @@ export type Page<T> = {
 }
 
 /**
- * Lista paginada no servidor: guarda página e tamanho, busca só a página atual e mantém a anterior na
+ * Lista paginada no servidor (`Extra`: campos a mais que a rota devolve junto, como totais): guarda página e tamanho, busca só a página atual e mantém a anterior na
  * tela enquanto a próxima chega (sem piscar o esqueleto a cada clique).
  */
-export function usePagedQuery<T>({ key, path, enabled = true, initialPageSize = 25 }: {
+export function usePagedQuery<T, Extra extends object = object>({ key, path, enabled = true, initialPageSize = 25 }: {
   key: readonly unknown[]
   path: string
   enabled?: boolean
@@ -28,7 +28,7 @@ export function usePagedQuery<T>({ key, path, enabled = true, initialPageSize = 
   const [pageSize, setPageSizeState] = useState(initialPageSize)
   const query = useQuery({
     queryKey: [...key, { page, pageSize }],
-    queryFn: () => api<Page<T>>(`${path}${path.includes('?') ? '&' : '?'}page=${page}&page_size=${pageSize}`),
+    queryFn: () => api<Page<T> & Extra>(`${path}${path.includes('?') ? '&' : '?'}page=${page}&page_size=${pageSize}`),
     placeholderData: keepPreviousData,
     enabled,
   })

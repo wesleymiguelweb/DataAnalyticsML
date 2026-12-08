@@ -34,6 +34,7 @@ from backend.app.api.v1.company import router as company_router
 from backend.app.api.v1.datasets import router as datasets_router
 from backend.app.api.v1.events import router as events_router
 from backend.app.api.v1.intelligence import router as intelligence_router
+from backend.app.api.v1.listings import router as listings_router
 from backend.app.api.v1.ml_reports import router as ml_reports_router
 from backend.app.api.v1.query import router as query_router
 from backend.app.api.v1.management import router as management_router
@@ -145,6 +146,7 @@ app.include_router(events_router)
 app.include_router(intelligence_router)
 app.include_router(ads_spreadsheet_router)
 app.include_router(ml_reports_router)
+app.include_router(listings_router)
 app.include_router(query_router)
 app.include_router(management_router)
 

@@ -91,4 +91,29 @@ describe('DataTable paginada no servidor', () => {
     await userEvent.selectOptions(screen.getByLabelText('Por página'), '50')
     expect(onPageSizeChange).toHaveBeenCalledWith(50)
   })
+
+  it('ordenação no servidor: só colunas "sortable" viram botão e o clique pede ao servidor, sem reordenar a página', async () => {
+    const onSortChange = vi.fn()
+    const sortable: DataColumn<Row>[] = [
+      { id: 'name', header: 'Produto', cell: (row) => row.name, sortable: true, firstSort: 'asc' },
+      { id: 'units', header: 'Unidades', align: 'right', cell: (row) => row.units, sortable: true },
+      { id: 'id', header: 'Código', cell: (row) => row.id },
+    ]
+    const page = rows.slice(0, 2)
+    const { rerender } = render(<DataTable rows={page} columns={sortable} getRowId={(row) => row.id}
+      server={server({ page: 1, onSortChange, sort: { id: 'units', direction: 'desc' } })} />)
+    expect(screen.queryByRole('button', { name: /Código/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: /Unidades/ })).toHaveAttribute('aria-sort', 'descending')
+    expect(bodyNames()).toEqual(['Cadeira', 'Mesa'])  // a ordem mostrada é a que o servidor mandou
+    await userEvent.click(screen.getByRole('button', { name: /Unidades/ }))
+    expect(onSortChange).toHaveBeenLastCalledWith('units', 'asc')  // já estava decrescente: inverte
+    await userEvent.click(screen.getByRole('button', { name: /Produto/ }))
+    expect(onSortChange).toHaveBeenLastCalledWith('name', 'asc')  // texto começa de A a Z
+    rerender(<DataTable rows={page} columns={sortable} getRowId={(row) => row.id}
+      server={server({ page: 1, onSortChange, sort: { id: 'name', direction: 'asc' } })} />)
+    expect(screen.getByRole('columnheader', { name: /Produto/ })).toHaveAttribute('aria-sort', 'ascending')
+    expect(screen.getByRole('columnheader', { name: /Unidades/ })).not.toHaveAttribute('aria-sort')
+    await userEvent.click(screen.getByRole('button', { name: /Unidades/ }))
+    expect(onSortChange).toHaveBeenLastCalledWith('units', 'desc')  // número começa do maior
+  })
 })

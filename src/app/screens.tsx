@@ -28,6 +28,7 @@ export const screens: Record<string, ScreenLoader> = {
   month: () => import('../features/management/ManagementView').then((m) => nav(m.ManagementView)),
   overview: () => import('../features/overview/OverviewScreen').then((m) => nav(m.OverviewScreen)),
   'sales-products': () => import('../features/query/QueryView').then((m) => nav(m.QueryView, { fixed: true, initialPreset: 'sku' })),
+  'sales-listings': () => import('../features/listings/ListingPerformanceView').then((m) => nav(m.ListingPerformanceView)),
   'sales-period': () => import('../features/query/QueryView').then((m) => nav(m.QueryView, { fixed: true, initialPreset: 'mes' })),
   'sales-cancel': () => import('../features/query/QueryView').then((m) => nav(m.QueryView, { fixed: true, initialPreset: 'status' })),
   query: () => import('../features/query/QueryView').then((m) => nav(m.QueryView)),
