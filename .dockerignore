@@ -1,11 +1,29 @@
-**/node_modules
+# Lista de permissão: só entra na imagem o que o Dockerfile copia.
+# Planilhas do vendedor (samples/), bancos (data/, *.db) e segredos (.env) nunca entram.
+*
+!package.json
+!package-lock.json
+!index.html
+!vite.config.ts
+!tsconfig.json
+!tsconfig.app.json
+!tsconfig.node.json
+!public/
+!src/
+!frontend/contracts/
+!backend/
+!metrics/
+!scripts/__init__.py
+!scripts/backup_db.py
+!requirements.txt
+!deploy/entrypoint.sh
 **/__pycache__
-**/.pytest_cache
-**/.venv
-frontend/dist-web
-frontend/dist-assets
+**/*.pyc
+**/*.db
+**/*.sqlite*
+**/.env
+**/.env.*
 backend/static
 backend/state
 backend/sample_data
 backend/tests
-tools

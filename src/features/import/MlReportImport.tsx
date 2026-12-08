@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { notifyIfUnauthorized } from '../../lib/api'
 import { useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, FileSpreadsheet, UploadCloud } from 'lucide-react'
 import { Callout, StatusPill } from '../../design-system/primitives'
@@ -46,6 +47,7 @@ type CommitResult = { batch_id: string; kind: string; idempotent: boolean; rows_
 
 async function postForm<T>(path: string, form: FormData): Promise<T> {
   const response = await fetch(path, { method: 'POST', body: form })
+  notifyIfUnauthorized(response)
   const body = await response.json().catch(() => null)
   if (!response.ok) {
     const detail = body?.detail

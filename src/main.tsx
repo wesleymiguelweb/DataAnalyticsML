@@ -6,6 +6,7 @@ import './design-system/tokens.css'
 import './design-system/primitives.css'
 import './index.css'
 import App from './App.tsx'
+import { AuthGate } from './features/auth/AuthGate'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -22,7 +23,9 @@ const queryClient = new QueryClient({
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <App />
+      <AuthGate>
+        <App />
+      </AuthGate>
     </QueryClientProvider>
   </StrictMode>,
 )

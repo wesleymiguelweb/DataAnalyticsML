@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 
 from backend.app.core.auth import Principal, require_role
-
+from backend.app.core.backups import scheduled_backup_status
 from backend.app.core.local_db import LocalStore
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
@@ -36,11 +38,21 @@ def export_backup(
     _: Principal = Depends(require_role("admin")),
 ) -> Response:
     content = _store(request).backup_bytes()
+    stamp = datetime.now().astimezone().strftime("%Y%m%d-%H%M")
     return Response(
         content=content,
         media_type="application/zip",
-        headers={"Content-Disposition": 'attachment; filename="dash-analytics-backup.zip"'},
+        headers={"Content-Disposition": f'attachment; filename="dash-analytics-backup-{stamp}.zip"'},
     )
+
+
+@router.get("/backup/status")
+def backup_status(
+    request: Request,
+    _: Principal = Depends(require_role("admin")),
+) -> dict:
+    """Backups automáticos no servidor: pasta, retenção e o mais recente (sem expor caminhos completos)."""
+    return scheduled_backup_status()
 
 
 @router.post("/backup/restore")
@@ -56,7 +68,7 @@ async def restore_backup(
     if not content or len(content) > MAX_BACKUP_BYTES:
         raise HTTPException(status_code=422, detail="Backup vazio ou acima de 50 MB.")
     try:
-        _store(request).restore_from_bytes(content)
+        safety = _store(request).restore_from_bytes(content)
     except ValueError as error:
         raise HTTPException(status_code=422, detail={"message": str(error)}) from error
-    return {"restored": True, "bytes": len(content)}
+    return {"restored": True, "bytes": len(content), "safety_copy": safety.name}

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Search, Upload } from 'lucide-react'
 import { Callout, SegmentedControl, Skeleton } from '../../design-system/primitives'
-import { api } from '../../lib/api'
+import { api, notifyIfUnauthorized } from '../../lib/api'
 import { formatMoney } from '../../lib/format'
 import { BrandGroupsPanel } from './BrandGroupsPanel'
 
@@ -68,6 +68,7 @@ export function BrandMappingPanel({ month }: { month: string }) {
     const form = new FormData()
     form.append('file', file)
     const response = await fetch('/api/v1/management/brands/upload', { method: 'POST', body: form })
+    notifyIfUnauthorized(response)
     const body = await response.json().catch(() => null)
     if (!response.ok) {
       setMessage({ tone: 'negative', text: typeof body?.detail === 'string' ? body.detail : 'Planilha não lida.' })

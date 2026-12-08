@@ -1,0 +1,42 @@
+.auth-screen {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: var(--ds-space-6);
+  background: var(--ds-canvas);
+}
+.auth-card {
+  width: min(380px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+  padding: var(--ds-space-7) var(--ds-space-6);
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-radius-lg);
+  background: var(--ds-surface);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.06);
+  color: var(--ds-text);
+}
+.auth-card > svg { color: var(--ds-text-muted); }
+.auth-card h1 { margin: 0; color: var(--ds-text-strong); font-size: var(--ds-text-xl); font-weight: var(--ds-weight-bold); }
+.auth-card p { margin: 0; color: var(--ds-text-muted); font-size: var(--ds-text-sm); line-height: 1.5; }
+.auth-card code { font-family: var(--ds-font-mono); font-size: var(--ds-text-xs); background: var(--ds-surface-subtle); padding: 1px 4px; border-radius: var(--ds-radius-xs); }
+.auth-card label { display: flex; flex-direction: column; gap: var(--ds-space-1); }
+.auth-card label span { color: var(--ds-text-muted); font-size: var(--ds-text-2xs); font-weight: var(--ds-weight-bold); text-transform: uppercase; letter-spacing: 0.04em; }
+.auth-card input {
+  height: 40px;
+  padding: 0 var(--ds-space-3);
+  border: 1px solid var(--ds-line-strong);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-surface);
+  color: var(--ds-text-strong);
+  font-size: var(--ds-text-md);
+}
+.auth-card input:focus-visible { outline: 2px solid #5b5ce2; outline-offset: 1px; }
+.auth-card small { color: var(--ds-text-faint); font-size: var(--ds-text-2xs); line-height: 1.5; }
+.auth-card--loading { align-items: center; color: var(--ds-text-muted); font-size: var(--ds-text-sm); }
+.auth-error { color: #b4233b !important; font-weight: var(--ds-weight-medium); }
+.topbar-session { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 4px 0 10px; border: 1px solid var(--ds-line); border-radius: var(--ds-radius-pill); background: var(--ds-surface); color: var(--ds-text); font-size: var(--ds-text-xs); }
+.topbar-session strong { font-weight: var(--ds-weight-semibold); max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar-session button { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border: 0; border-radius: var(--ds-radius-pill); background: var(--ds-surface-subtle); color: var(--ds-text); font-size: var(--ds-text-2xs); font-weight: var(--ds-weight-semibold); cursor: pointer; }
+.topbar-session button:hover { background: var(--ds-line); }

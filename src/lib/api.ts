@@ -36,6 +36,15 @@ const detailMessage = (body: unknown, status: number): string => {
 
 let maskSensitiveCosts = false
 
+/** Evento disparado quando o servidor responde 401: o portão de login volta a pedir a senha. */
+export const AUTH_REQUIRED_EVENT = 'dash:auth-required'
+
+export function notifyIfUnauthorized(response: Response): void {
+  if (response.status === 401 && typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(AUTH_REQUIRED_EVENT))
+  }
+}
+
 export function setMaskSensitiveCosts(value: boolean): void {
   maskSensitiveCosts = value
 }
@@ -55,6 +64,7 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   })
   const body = await response.json().catch(() => null)
   if (!response.ok) {
+    if (!path.startsWith('/api/v1/auth/')) notifyIfUnauthorized(response)
     throw new ApiError(detailMessage(body, response.status), response.status, path)
   }
   return body as T

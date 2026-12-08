@@ -1,0 +1,121 @@
+# Publicar o Dash Analytics na web
+
+Este guia coloca o app no ar para uso diário, com login, HTTPS, dados persistentes e backup. A decisão de arquitetura está na [ADR 0011](./adr/0011-publicacao-web-de-instancia-unica.md): um container, um banco SQLite em disco persistente, um vendedor.
+
+## O que muda com `APP_ENV=production`
+
+| Item | Uso local | Produção |
+|---|---|---|
+| Login | opcional (`LOCAL_AUTH_ENABLED`) | **sempre exigido**, inclusive antes de existir operador |
+| Primeiro administrador | tela de Configurações | só por `DASH_ADMIN_PASSWORD` (ou `DASH_SETUP_TOKEN`) no servidor |
+| Cookie de sessão | comum | `Secure` + `HttpOnly` + `SameSite=Lax`, expira em 12 h (`SESSION_TTL_HOURS`) |
+| Senha errada | sem limite | 5 erros por operador (ou 20 por IP) em 15 min bloqueiam novas tentativas por até 15 min |
+| Desativar operador / trocar senha | — | derruba as sessões abertas na hora |
+| Escrita vinda de outro site | — | recusada (verificação de `Origin`) |
+| Cabeçalhos | — | CSP, HSTS, `X-Frame-Options: DENY`, `no-store` nas respostas da API |
+| `/docs` da API | aberto | fechado (`DASH_EXPOSE_DOCS=true` reabre) |
+| Dados de demonstração | criados | nunca |
+| Backup automático | — | `DASH_BACKUP_DIR` (a imagem já define `/var/data/backups`) |
+
+## Opção A — Render (mais simples)
+
+Custo: plano `0.5c-512mb` (antigo *Starter*) + disco de 1 GB. O plano gratuito **não serve**: não tem disco, e cada deploy apagaria importações, regras e usuários. Medido com as planilhas reais: o processo fica em ~200 MB parado e chegou a ~275 MB no pico lendo a planilha de 8,8 MB — cabe em 512 MB. Se aparecer reinício por falta de memória nos logs, suba para `1c-2g`.
+
+1. No Render: **New › Blueprint** e aponte para o repositório. Ele lê o `render.yaml` (container, disco em `/var/data`, health check em `/health`).
+2. Quando pedir `DASH_ADMIN_PASSWORD`, informe uma senha forte (mín. 8 caracteres; use 16+).
+3. Aguarde o deploy e abra o endereço `https://<nome>.onrender.com`. Entre com usuário `admin` e a senha do passo 2.
+4. Siga o [primeiro acesso](#primeiro-acesso).
+
+Domínio próprio: em *Settings › Custom Domains* do serviço; o Render emite o certificado.
+
+## Opção B — Servidor próprio (VPS) com Docker Compose
+
+Requisitos: um servidor Linux com Docker, portas 80 e 443 abertas e um domínio (ex.: `dash.suaempresa.com.br`) com registro DNS apontando para o IP do servidor. O Caddy obtém e renova o certificado HTTPS sozinho.
+
+```bash
+git clone <repositório> dash && cd dash
+cp .env.example .env
+# edite .env: DOMINIO e DASH_ADMIN_PASSWORD
+docker compose up -d --build
+docker compose logs -f app   # deve mostrar "Administrador inicial 'admin' criado"
+```
+
+Abra `https://<seu domínio>` e siga o [primeiro acesso](#primeiro-acesso).
+
+Atualizar para uma versão nova:
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+Os dados ficam no volume `dash-data` e sobrevivem a atualizações. **Nunca** rode `docker compose down -v`: o `-v` apaga o volume com o banco.
+
+## Primeiro acesso
+
+1. Entre como `admin` com a senha de `DASH_ADMIN_PASSWORD`.
+2. Em **Custos e dados › Configurações**, use **Trocar minha senha**.
+3. **Remova `DASH_ADMIN_PASSWORD`** do servidor (painel do Render ou `.env`) e reinicie. Com operador cadastrado ela já é ignorada, mas não deve ficar guardada.
+4. Crie um operador para cada pessoa (papel `viewer` para quem só consulta, `analyst`/`manager` para quem importa e ajusta regras). Não compartilhe o login `admin`.
+
+### Levar os dados que já estão no computador
+
+1. No app local: **Custos e dados › Configurações › Baixar backup** (gera um `.zip`).
+2. No servidor, já logado como admin: mesma tela, escolha o `.zip`, digite `RESTORE` e clique em **Restaurar**.
+
+A restauração confere a integridade do arquivo e se ele é mesmo um banco do Dash Analytics, guarda uma cópia do estado anterior no servidor (`app.antes-restore-<data>.db`) e então substitui os dados. Como o banco do uso local não tem operadores, os operadores do servidor são mantidos e você continua conectado.
+
+## Backup
+
+- **Automático no servidor:** na inicialização e a cada 24 h, um snapshot consistente vai para `/var/data/backups`, mantendo os 14 mais recentes (`DASH_BACKUP_INTERVAL_HOURS`, `DASH_BACKUP_KEEP`). A tela de Configurações mostra o último.
+- **Fora do servidor (obrigatório):** o backup automático fica no mesmo disco; se o disco ou a conta forem perdidos, ele vai junto. Baixe o `.zip` pela tela de Configurações **pelo menos uma vez por semana** e depois de cada importação grande, e guarde fora do servidor.
+- **VPS:** dá para automatizar com cron no servidor, por exemplo um snapshot diário copiado para fora:
+
+```bash
+docker compose exec -T app python -m scripts.backup_db /var/data/backups --keep 30
+docker compose cp app:/var/data/backups ./backups-$(date +%F)   # depois envie para outro lugar
+```
+
+## Rotina diária
+
+1. Entrar (a sessão dura 12 h).
+2. **Custos e dados › Importar planilhas:** subir os relatórios do Mercado Livre exportados no dia. Reimportar o mesmo arquivo não duplica.
+3. **Visão do mês** e **Ads › CPC e ROAS objetivo / Verba por marca:** conferir ritmo, ACOS e as recomendações.
+4. Ajustes de verba, regras e custos ficam registrados com autor e data (trilha de auditoria em Configurações).
+
+## Variáveis de ambiente
+
+| Variável | Padrão na imagem | Para que serve |
+|---|---|---|
+| `APP_ENV` | `production` | liga o modo web seguro |
+| `DASH_ADMIN_PASSWORD` | — | cria o `admin` se o banco não tiver operador; remover depois |
+| `DASH_ADMIN_USER` / `DASH_ADMIN_NAME` | `admin` / `Administrador` | identificação do primeiro admin |
+| `DASH_SETUP_TOKEN` | — | alternativa: permite criar o primeiro admin pela API `/api/v1/auth/setup` informando este token |
+| `LOCAL_DB_PATH` | `/var/data/app.db` | arquivo do banco (no disco persistente) |
+| `DASH_BACKUP_DIR` | `/var/data/backups` | pasta dos backups automáticos (vazio desliga) |
+| `DASH_BACKUP_KEEP` | `14` | quantos backups automáticos manter |
+| `DASH_BACKUP_INTERVAL_HOURS` | `24` | intervalo entre backups automáticos |
+| `SESSION_TTL_HOURS` | `12` | duração da sessão |
+| `SESSION_COOKIE_SECURE` | ligado em produção | só desligue para testar sem HTTPS |
+| `CORS_ORIGINS` | vazio | origens extras autorizadas (o app já é servido na mesma origem) |
+| `DASH_EXPOSE_DOCS` | desligado em produção | reabre `/docs` |
+| `TZ` | `America/Sao_Paulo` | define "hoje" e o mês corrente |
+| `PORT` | `8000` | porta interna (o Render define sozinho) |
+
+## Limites conhecidos
+
+- **Um processo, um vendedor.** Não aumente o número de workers nem de instâncias: o SQLite e o limite de tentativas de login são do processo. Multi-vendedor exige o perfil PostgreSQL (ADR 0002).
+- **Sem recuperação de senha por e-mail.** O admin redefine a senha de um operador em Configurações; se o próprio admin esquecer, outro admin redefine. Sem nenhum admin, restaure um backup ou recrie o primeiro admin com `DASH_SETUP_TOKEN` num banco novo.
+- **Sem segundo fator (2FA).** Use senhas longas e únicas.
+- **Bloqueio por tentativas:** quem souber o nome de um operador pode travar o login dele por até 15 min errando a senha de propósito. É o custo de barrar força bruta sem serviço externo.
+- **Arquivos enviados** são processados e descartados; ficam só os dados normalizados no banco (sem dados de compradores).
+
+## Checklist antes de divulgar o endereço
+
+- [ ] Abre em HTTPS e o navegador mostra o cadeado.
+- [ ] Sem login, qualquer tela pede senha (`/api/v1/...` responde 401).
+- [ ] Senha do admin trocada e `DASH_ADMIN_PASSWORD` removida.
+- [ ] Um operador por pessoa, com o menor papel necessário.
+- [ ] Configurações mostra o backup automático com data recente.
+- [ ] Um `.zip` de backup baixado e guardado fora do servidor.
+- [ ] `/health` responde `{"status":"ok","database":"ok"}`.

@@ -4,7 +4,7 @@ import ReactECharts from 'echarts-for-react'
 import { ArrowDown, ArrowUp, Download, Search } from 'lucide-react'
 import { z } from 'zod'
 import { Callout, EmptyState, SectionHeading, SegmentedControl, Skeleton, SourceNote, StatusPill } from '../../design-system/primitives'
-import { api } from '../../lib/api'
+import { api, notifyIfUnauthorized } from '../../lib/api'
 import { formatDate, formatDecimal, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
 import { setPeriod, withPeriod } from '../../lib/period'
 import { periodText, useDataRange, usePeriod } from '../period/usePeriod'
@@ -124,6 +124,7 @@ async function downloadCsv(spec: Spec) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...spec, page: 1, page_size: 500 }),
   })
+  notifyIfUnauthorized(response)
   if (!response.ok) throw new Error('Não foi possível exportar.')
   const disposition = response.headers.get('Content-Disposition') ?? ''
   const name = /filename="([^"]+)"/.exec(disposition)?.[1] ?? 'consulta.csv'

@@ -1,18 +1,30 @@
-# Blueprint do Render. Crie em "New > Blueprint" apontando para o repositório.
-# Versão de teste no plano gratuito: sem disco persistente. Cadastro, custos, plano de ação e relatórios enviados ficam
-# só até o próximo deploy ou reinício (o serviço gratuito também dorme sem uso e reinicia ao ser aberto).
-# Para guardar os dados: plan: 0.5c-512mb (Starter) e o bloco disk abaixo, sem o comentário.
+# Blueprint do Render: New > Blueprint apontando para o repositório.
+# Guia: docs/DEPLOY.md
+#
+# Precisa de plano pago (Starter): o plano gratuito não tem disco persistente,
+# então cada deploy ou reinício apagaria importações, regras e usuários.
 services:
   - type: web
-    name: ml-crescimento
+    name: dash-analytics
     runtime: docker
     dockerfilePath: ./Dockerfile
-    plan: free
+    plan: 0.5c-512mb
+    region: virginia
+    healthCheckPath: /health
+    autoDeploy: false
+    disk:
+      name: dash-dados
+      mountPath: /var/data
+      sizeGB: 1
     envVars:
-      - key: ML_STATE_DIR
-        value: /var/data/state
-    # disk:
-    #   name: ml-dados
-    #   mountPath: /var/data
-    #   sizeGB: 1
-    # Sem autenticação ainda: não exponha a URL pública com dados reais antes de proteger o acesso.
+      - key: APP_ENV
+        value: production
+      - key: LOCAL_DB_PATH
+        value: /var/data/app.db
+      - key: DASH_BACKUP_DIR
+        value: /var/data/backups
+      - key: TZ
+        value: America/Sao_Paulo
+      # Preencha no painel do Render no primeiro deploy e apague depois do primeiro login.
+      - key: DASH_ADMIN_PASSWORD
+        sync: false

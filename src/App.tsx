@@ -14,6 +14,7 @@ import {
   Eye,
   EyeOff,
   HelpCircle,
+  LogOut,
   Info,
   LayoutDashboard,
   Megaphone,
@@ -58,9 +59,11 @@ import { BrandBudgetView } from './features/management/BrandBudgetView'
 import { DataGapsBanner } from './features/management/DataGapsBanner'
 import { conversionFunnelSchema, financialOverviewSchema, adminOverviewSchema } from '../frontend/contracts/analytics.schema'
 import type { AdminDecision, AdminDecisionStatus, AdminOverviewPayload, ConversionFunnelPayload, FinancialOverviewPayload } from '../frontend/contracts/analytics'
-import { isMaskSensitiveCosts, setMaskSensitiveCosts } from './lib/api'
+import { isMaskSensitiveCosts, setMaskSensitiveCosts, notifyIfUnauthorized } from './lib/api'
 import { withPeriod } from './lib/period'
 import { subscribeEvents } from './lib/events'
+import { useSession } from './features/auth/session'
+import './features/auth/AuthGate.css'
 import {
   compareDecimals,
   decimalSign,
@@ -469,6 +472,7 @@ const api = async <T,>(path: string, options?: RequestInit): Promise<T> => {
       ...options?.headers,
     },
   })
+  notifyIfUnauthorized(response)
   if (!response.ok) throw new Error(`Erro ${response.status} ao consultar ${path}`)
   return response.json() as Promise<T>
 }
@@ -684,6 +688,7 @@ function App() {
   const [showModal, setShowModal] = useState(false)
   const [privacyMode, setPrivacyMode] = useState(false)
   const queryClient = useQueryClient()
+  const session = useSession()
 
   useEffect(() => subscribeEvents((type) => {
     queryClient.invalidateQueries()
@@ -1033,6 +1038,14 @@ function App() {
             >
               <HelpCircle size={15} /> Ajuda
             </button>
+            {session.principal && (
+              <span className="topbar-session" title={`${session.principal.operator_id} · ${session.principal.role}`}>
+                <strong>{session.principal.name}</strong>
+                <button type="button" onClick={() => void session.logout()} aria-label="Sair da sessão">
+                  <LogOut size={12} /> Sair
+                </button>
+              </span>
+            )}
           </div>
         </header>
 
@@ -2024,6 +2037,7 @@ function ImportView({ onNavigate }: { onNavigate?: (view: string) => void } = {}
       if (nextSheet) form.append('sheet_name', nextSheet)
       if (nextTable) form.append('table_name', nextTable)
       const response = await fetch('/api/v1/imports/preview', { method: 'POST', body: form })
+      notifyIfUnauthorized(response)
       const nextProfile = await readUploadResponse<ImportProfile>(response)
       const nextMapping: Record<string, string> = {}
       nextProfile.columns.forEach((column) => {
@@ -2063,6 +2077,7 @@ function ImportView({ onNavigate }: { onNavigate?: (view: string) => void } = {}
         ? '/api/v1/imports/validate-product-ads'
         : '/api/v1/imports/validate-order-items'
       const response = await fetch(endpoint, { method: 'POST', body: form })
+      notifyIfUnauthorized(response)
       setResult(await readUploadResponse<ImportResult>(response))
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Não foi possível validar o arquivo.')
@@ -2083,6 +2098,7 @@ function ImportView({ onNavigate }: { onNavigate?: (view: string) => void } = {}
     if (sheetName) form.append('sheet_name', sheetName)
     if (tableName) form.append('table_name', tableName)
     const response = await fetch('/api/v1/datasets/commit', { method: 'POST', body: form })
+    notifyIfUnauthorized(response)
     const body = await response.json().catch(() => null)
     const detail = body?.detail
     const message = typeof detail === 'string' ? detail : detail?.message
@@ -2105,6 +2121,7 @@ function ImportView({ onNavigate }: { onNavigate?: (view: string) => void } = {}
       if (sheetName) form.append('sheet_name', sheetName)
       if (tableName) form.append('table_name', tableName)
       const response = await fetch('/api/v1/imports/export-report', { method: 'POST', body: form })
+      notifyIfUnauthorized(response)
       if (!response.ok) {
         await readUploadResponse<never>(response)
         throw new Error('Não foi possível gerar o pacote desta análise.')
@@ -2374,6 +2391,7 @@ function SpreadsheetSourcePicker({
       if (sheetName) form.append('sheet_name', sheetName)
       if (tableName) form.append('table_name', tableName)
       const response = await fetch('/api/v1/imports/preview', { method: 'POST', body: form })
+      notifyIfUnauthorized(response)
       const profile = await readUploadResponse<ImportProfile>(response)
       const stableFieldPriority = ['sku', 'seller_sku', 'order_id', 'order_item_id', 'ad_id', 'campaign_id']
       const key = stableFieldPriority
@@ -2541,6 +2559,7 @@ function CombineFilesPanel() {
       if (right.sheetName) form.append('right_sheet_name', right.sheetName)
       if (right.tableName) form.append('right_table_name', right.tableName)
       const response = await fetch('/api/v1/imports/combine-preview', { method: 'POST', body: form })
+      notifyIfUnauthorized(response)
       return readUploadResponse<CombinePreview>(response)
     },
   })
@@ -2728,6 +2747,7 @@ function SkuCostAnalysisPanel() {
       if (costs.sheetName) form.append('costs_sheet_name', costs.sheetName)
       if (costs.tableName) form.append('costs_table_name', costs.tableName)
       const response = await fetch('/api/v1/imports/sku-cost-preview', { method: 'POST', body: form })
+      notifyIfUnauthorized(response)
       return readUploadResponse<SkuCostPreview>(response)
     },
   })
