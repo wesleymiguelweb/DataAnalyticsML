@@ -1,8 +1,53 @@
-# Publicar o Dash Analytics na web
+# Usar o Dash Analytics no dia a dia
 
-Este guia coloca o app no ar para uso diário, com login, HTTPS, dados persistentes e backup. Três caminhos, todos com a mesma imagem Docker: Render (mais simples), servidor próprio com Docker Compose, ou Fly.io com servidor em São Paulo. A decisão de arquitetura está na [ADR 0011](./adr/0011-publicacao-web-de-instancia-unica.md): um container, um banco SQLite em disco persistente, um vendedor.
+## Uso pessoal sem custo (recomendado)
 
-## O que muda com `APP_ENV=production`
+O app roda no seu computador e abre no navegador. Não há mensalidade, os dados ficam na sua máquina (`data/sqlite/app.db`) e nada depende de um servidor de terceiros.
+
+**Windows:** dê dois cliques em `iniciar.bat`. **macOS/Linux:** `./iniciar.sh`.
+
+Na primeira vez o script cria o ambiente Python, instala as dependências e compila a interface (alguns minutos). Nas próximas, abre em segundos e só recompila quando o código muda. Precisa de [Python 3.11+](https://www.python.org/downloads/) (no Windows, marque "Add python.exe to PATH") e de [Node.js LTS](https://nodejs.org/).
+
+| Situação | Como abrir | Login |
+|---|---|---|
+| Só neste computador | `iniciar.bat` → `http://localhost:8000` | não precisa |
+| Celular ou notebook na mesma rede Wi-Fi | `iniciar.bat -Rede` → o script mostra o endereço (ex.: `http://192.168.0.10:8000`) | obrigatório; na primeira vez o script pede a senha do usuário `admin` |
+| Fora de casa | ver "Acesso de fora de casa" abaixo | obrigatório |
+
+No modo `-Rede` o Windows pode perguntar se libera o Python no firewall: libere só para redes privadas. Na rede de casa o endereço é `http` (sem cadeado); por isso não use o modo `-Rede` em Wi-Fi público.
+
+**Backup:** com o app aberto, uma cópia por dia vai para `data/backups` (mantém 14). Para ter cópia fora do computador sem pagar nada, aponte para uma pasta do OneDrive ou do Google Drive antes de iniciar:
+
+```powershell
+$env:DASH_BACKUP_DIR = "$HOME\OneDrive\DashBackups"; .\iniciar.ps1
+```
+
+Ou baixe o `.zip` em Custos e dados › Configurações › Baixar backup.
+
+**Limite:** o app só está disponível enquanto o computador está ligado e o script aberto.
+
+### Acesso de fora de casa (opcional)
+
+| Opção | Custo | Cuidado |
+|---|---|---|
+| [Tailscale](https://tailscale.com/pricing) no computador e no celular; o app fica numa rede privada só sua (`tailscale serve` dá HTTPS) | plano Personal gratuito | os termos do plano gratuito falam em uso não comercial; o app serve à gestão de uma loja, então leia os termos e decida |
+| Cloudflare Tunnel + Cloudflare Access (login antes de chegar ao app) | Zero Trust gratuito até 50 usuários | precisa de um domínio seu com DNS na Cloudflare (o domínio é pago à parte) |
+
+Em qualquer um dos dois, inicie com `iniciar.bat -Rede` para manter o login do app.
+
+### Por que não um servidor gratuito na nuvem
+
+- **Render gratuito:** sem disco persistente; cada deploy ou reinício apaga importações, regras e usuários.
+- **Vercel:** disco efêmero e limite de 4,5 MB por envio (detalhes abaixo).
+- **Oracle Cloud "Always Free":** em 2026 a Oracle reduziu os limites da máquina gratuita e desativou instâncias acima do novo limite; para os dados da loja, é um risco que não compensa.
+
+Se um dia precisar do app ligado 24 horas, as opções pagas estão a seguir.
+
+---
+
+## Publicar num servidor (pago)
+
+### O que muda com `APP_ENV=production`
 
 | Item | Uso local | Produção |
 |---|---|---|
@@ -17,7 +62,7 @@ Este guia coloca o app no ar para uso diário, com login, HTTPS, dados persisten
 | Dados de demonstração | criados | nunca |
 | Backup automático | — | `DASH_BACKUP_DIR` (a imagem já define `/var/data/backups`) |
 
-## Opção A — Render (mais simples)
+### Opção A — Render (mais simples)
 
 Custo: plano `0.5c-512mb` (antigo *Starter*) + disco de 1 GB. O plano gratuito **não serve**: não tem disco, e cada deploy apagaria importações, regras e usuários. Medido com as planilhas reais: o processo fica em ~200 MB parado e chegou a ~275 MB no pico lendo a planilha de 8,8 MB — cabe em 512 MB. Se aparecer reinício por falta de memória nos logs, suba para `1c-2g`.
 
@@ -28,7 +73,7 @@ Custo: plano `0.5c-512mb` (antigo *Starter*) + disco de 1 GB. O plano gratuito *
 
 Domínio próprio: em *Settings › Custom Domains* do serviço; o Render emite o certificado.
 
-## Opção B — Servidor próprio (VPS) com Docker Compose
+### Opção B — Servidor próprio (VPS) com Docker Compose
 
 Requisitos: um servidor Linux com Docker, portas 80 e 443 abertas e um domínio (ex.: `dash.suaempresa.com.br`) com registro DNS apontando para o IP do servidor. O Caddy obtém e renova o certificado HTTPS sozinho.
 
@@ -51,7 +96,7 @@ docker compose up -d --build
 
 Os dados ficam no volume `dash-data` e sobrevivem a atualizações. **Nunca** rode `docker compose down -v`: o `-v` apaga o volume com o banco.
 
-## Opção C — Fly.io (servidor em São Paulo)
+### Opção C — Fly.io (servidor em São Paulo)
 
 Vantagem: região `gru` (São Paulo), mais perto de quem usa o app. O `fly.toml` já está no repositório: um servidor sempre ligado, volume persistente em `/var/data` e verificação em `/health`. Medido com as planilhas reais, 1 GB de memória deixa folga.
 
@@ -72,7 +117,7 @@ Abra `https://<nome-do-app>.fly.dev`, siga o [primeiro acesso](#primeiro-acesso)
 
 Nunca rode `fly scale count 2`: duas máquinas teriam dois bancos diferentes.
 
-## E a Vercel?
+### E a Vercel?
 
 Para este backend, como está, não serve. Conferido na documentação da Vercel em 08/12/2026:
 

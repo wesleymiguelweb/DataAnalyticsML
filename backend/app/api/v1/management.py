@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.app.analytics import brand_budget, cpc_control, general_costs, management, sku_costs
+from backend.app.analytics import brand_budget, cpc_control, general_costs, management, sku_costs, story
 from backend.app.analytics.order_dre import _manual_cost_timeline
 from backend.app.company.profile import CompanyProfile
 from backend.app.core.auth import Principal, authorize_workspace, get_principal, require_role
@@ -48,6 +48,23 @@ def management_summary(
         _store(request), period=current_period(), workspace_id=workspace_id, profile_id=profile_id,
         company_profile=company,
     )
+
+
+@router.get("/story")
+def get_month_story(
+    request: Request,
+    month: str | None = None,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """História do mês: manchete, capítulos com gráfico e texto gerados dos dados, ações e quanto confiar."""
+    authorize_workspace(request, workspace_id, principal)
+    if month is not None and not MONTH.match(month):
+        raise HTTPException(status_code=422, detail="Mês inválido: use AAAA-MM.")
+    company = getattr(request.app.state, "company_profile", None) or CompanyProfile()
+    return story.month_story(_store(request), workspace_id=workspace_id, profile_id=profile_id, month=month,
+                             company_profile=company)
 
 
 @router.get("/ads-budget")

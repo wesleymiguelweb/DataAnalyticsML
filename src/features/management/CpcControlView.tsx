@@ -5,6 +5,7 @@ import { Callout, Skeleton, StatusPill, type Tone } from '../../design-system/pr
 import { api } from '../../lib/api'
 import { formatDecimal, formatMoney, formatPercent } from '../../lib/format'
 import { parseMoneyInput } from './budgetStatus'
+import { ProfitSettings } from '../settings/ProfitSettings'
 
 type Metrics = {
   spend: string | null
@@ -142,6 +143,7 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
   const [simulated, setSimulated] = useState<string | null>(null)
   const [incText, setIncText] = useState<string | null>(null)
   const [simulatedInc, setSimulatedInc] = useState<string | null>(null)
+  const [showSettings, setShowSettings] = useState(false)
 
   const query = useQuery({
     queryKey: ['cpc-control', month, simulated, simulatedInc],
@@ -320,7 +322,16 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
             <div><dt>Custo do produto</dt><dd>{formatPercent(sug.cost_coverage_ads_pct, { decimals: 0 })}</dd><small>da receita atribuída tem custo cadastrado</small></div>
           </dl>
           <p>{sug.explanation}</p>
-          {sug.missing.length > 0 && <p className="cpc-sug__missing">Falta para calcular pela margem: {sug.missing.join(', ')}.</p>}
+          {(sug.missing.length > 0 || sug.reserve_source === 'nenhuma') && (
+            <p className="cpc-sug__missing">
+              {sug.missing.length > 0 ? `Falta para calcular pela margem: ${sug.missing.join(', ')}. ` : ''}
+              {sug.reserve_source === 'nenhuma' ? 'Sem margem mínima, o máximo é o ponto de lucro zero. ' : ''}
+              <button type="button" className="link-button" onClick={() => setShowSettings((v) => !v)} aria-expanded={showSettings}>
+                {showSettings ? 'Fechar' : 'Informar imposto e margem'}
+              </button>
+            </p>
+          )}
+          {showSettings && <ProfitSettings title={false} onSaved={() => setShowSettings(false)} />}
           {sug.basis !== 'margem' && sug.unlock_skus_count > 0 && (
             <div className="cpc-sug__unlock">
               <span>

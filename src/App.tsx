@@ -63,6 +63,7 @@ import { isMaskSensitiveCosts, setMaskSensitiveCosts, notifyIfUnauthorized } fro
 import { withPeriod } from './lib/period'
 import { subscribeEvents } from './lib/events'
 import { useSession } from './features/auth/session'
+import { StoryView } from './features/story/StoryView'
 import './features/auth/AuthGate.css'
 import {
   compareDecimals,
@@ -624,6 +625,7 @@ type NavArea = {
  */
 const navAreas: NavArea[] = [
   { id: 'month', label: 'Visão do mês', icon: LayoutDashboard, tabs: [
+    { view: 'story', label: 'História do mês' },
     { view: 'month', label: 'Resumo' },
     { view: 'overview', label: 'Painel completo' },
   ] },
@@ -673,7 +675,7 @@ function App() {
   // Assinar o período faz o App (e as telas filhas) renderizar de novo quando ele muda; cada useQuery
   // então recalcula a chave com o período novo (main.tsx) e busca os dados do recorte certo.
   usePeriod()
-  const [activeView, setActiveViewState] = useState('month')
+  const [activeView, setActiveViewState] = useState('story')
   const [lastTab, setLastTab] = useState<Record<string, string>>({})
   const setActiveView = (view: string) => {
     setActiveViewState(view)
@@ -1147,6 +1149,7 @@ function App() {
         {activeView === 'promotions' && <Promotions />}
         {activeView === 'import' && <ImportView onNavigate={setActiveView} />}
         {activeView === 'query' && <QueryView onNavigate={setActiveView} />}
+        {activeView === 'story' && <StoryView onNavigate={setActiveView} />}
         {activeView === 'month' && <ManagementView onNavigate={setActiveView} />}
         {activeView === 'sales-products' && <QueryView key="sales-products" fixed initialPreset="sku" onNavigate={setActiveView} />}
         {activeView === 'sales-period' && <QueryView key="sales-period" fixed initialPreset="mes" onNavigate={setActiveView} />}

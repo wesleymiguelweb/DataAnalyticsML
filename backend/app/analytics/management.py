@@ -654,6 +654,7 @@ def summary(store: LocalStore, *, period: Period | None, workspace_id: str, prof
         "products": {"gains": gains, "drops": drops},
         "spend_without_sales": spend_without_sales[:8],
         "spend_without_sales_total": _s(wasted),
+        "spend_without_sales_count": len(spend_without_sales),
         "budget": {"month": budget["month"], "totals": budget["totals"], "coverage": budget["ads_coverage"]},
         "actions": actions,
         "data_gaps": gaps,
