@@ -1,6 +1,6 @@
 # Publicar o Dash Analytics na web
 
-Este guia coloca o app no ar para uso diário, com login, HTTPS, dados persistentes e backup. A decisão de arquitetura está na [ADR 0011](./adr/0011-publicacao-web-de-instancia-unica.md): um container, um banco SQLite em disco persistente, um vendedor.
+Este guia coloca o app no ar para uso diário, com login, HTTPS, dados persistentes e backup. Três caminhos, todos com a mesma imagem Docker: Render (mais simples), servidor próprio com Docker Compose, ou Fly.io com servidor em São Paulo. A decisão de arquitetura está na [ADR 0011](./adr/0011-publicacao-web-de-instancia-unica.md): um container, um banco SQLite em disco persistente, um vendedor.
 
 ## O que muda com `APP_ENV=production`
 
@@ -50,6 +50,40 @@ docker compose up -d --build
 ```
 
 Os dados ficam no volume `dash-data` e sobrevivem a atualizações. **Nunca** rode `docker compose down -v`: o `-v` apaga o volume com o banco.
+
+## Opção C — Fly.io (servidor em São Paulo)
+
+Vantagem: região `gru` (São Paulo), mais perto de quem usa o app. O `fly.toml` já está no repositório: um servidor sempre ligado, volume persistente em `/var/data` e verificação em `/health`. Medido com as planilhas reais, 1 GB de memória deixa folga.
+
+```bash
+# uma vez: instalar o flyctl e entrar na conta
+fly auth login
+# 1. editar "app" no fly.toml para um nome único e criar o app sem publicar
+fly launch --no-deploy --copy-config
+# 2. criar o volume na mesma região (1 GB basta; dá para aumentar depois)
+fly volumes create dash_dados --region gru --size 1
+# 3. senha do administrador inicial (fica como segredo, não no arquivo)
+fly secrets set DASH_ADMIN_PASSWORD='uma-senha-forte-e-longa'
+# 4. publicar com uma máquina só (o banco é SQLite e o volume é de uma máquina)
+fly deploy --ha=false
+```
+
+Abra `https://<nome-do-app>.fly.dev`, siga o [primeiro acesso](#primeiro-acesso) e depois `fly secrets unset DASH_ADMIN_PASSWORD`. A Fly também tira um snapshot diário do volume; ele não substitui baixar o `.zip` pela tela de Configurações.
+
+Nunca rode `fly scale count 2`: duas máquinas teriam dois bancos diferentes.
+
+## E a Vercel?
+
+Para este backend, como está, não serve. Conferido na documentação da Vercel em 08/12/2026:
+
+| Limite da Vercel | O que quebra aqui |
+|---|---|
+| Disco somente leitura; `/tmp` não persiste nem é compartilhado entre instâncias | O banco SQLite (importações, regras, usuários) sumiria entre requisições e deploys |
+| Corpo da requisição de até 4,5 MB (20 MiB só em beta, plano Pro com 4 GB de memória por função) | As planilhas reais têm 6 a 9 MB: o upload falharia |
+| Resposta de até 4,5 MB | O backup `.zip` já tem 3 MB e cresce |
+| Funções sem processo contínuo | Backup automático e o limite de tentativas de login (que vive na memória do processo) não funcionam |
+
+Usar a Vercel exigiria trocar o SQLite por PostgreSQL (o perfil hospedado da ADR 0002), mandar as planilhas direto para um armazenamento de arquivos e guardar sessões e limite de login no banco. É uma reescrita da camada de dados, não uma configuração. Dá para pôr **só a interface** na Vercel e a API em outro lugar, mas isso traz CORS e cookie entre domínios sem ganho para um app de um vendedor.
 
 ## Primeiro acesso
 

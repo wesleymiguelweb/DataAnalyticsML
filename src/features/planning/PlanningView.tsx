@@ -15,6 +15,7 @@ import { api } from '../../lib/api'
 import { formatDateTime, formatMoney } from '../../lib/format'
 import { Callout, SegmentedControl, Skeleton } from '../../design-system/primitives'
 import { GeneralCostsTable } from './GeneralCostsTable'
+import { SkuCostImport } from './SkuCostImport'
 import './PlanningView.css'
 
 type RecordRow = Record<string, unknown> & { created_at: string; status?: string }
@@ -327,6 +328,7 @@ export function PlanningView() {
 
       {activeTab === 'costs' && (
         <>
+          <SkuCostImport />
           <GeneralCostsTable />
           <section className="plan-summary-grid">
             <article className="plan-summary-card">

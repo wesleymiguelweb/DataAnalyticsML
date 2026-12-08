@@ -1231,7 +1231,99 @@ class LocalStore:
         query += " ORDER BY fact_date"
         with self._connection() as connection:
             rows = connection.execute(query, tuple(params)).fetchall()
-        return [json.loads(row["payload"]) for row in rows]
+        return self._with_campaign_names([json.loads(row["payload"]) for row in rows])
+
+    # ------------------------------------------------------------------
+    # Nomes de campanha: nome anterior no Mercado Ads → nome atual; nome exibido no app
+    # ------------------------------------------------------------------
+
+    CAMPAIGN_PREVIOUS = "campanha_anterior"
+    CAMPAIGN_LABEL = "nome_campanha"
+
+    def campaign_aliases(self, workspace_id: str, profile_id: str) -> dict[str, str]:
+        """Nome antigo da campanha no Mercado Ads → nome atual (a campanha foi renomeada lá)."""
+        return {
+            key: str(entry["value"])
+            for key, entry in self.list_ads_settings(workspace_id, profile_id, self.CAMPAIGN_PREVIOUS).items()
+            if entry.get("value")
+        }
+
+    @staticmethod
+    def canonical_campaign(aliases: dict[str, str], name: str) -> str:
+        """Segue a cadeia de renomeações (A → B → C); um ciclo devolve o próprio nome."""
+        seen = {name}
+        current = name
+        while current in aliases:
+            current = aliases[current]
+            if current in seen:
+                return name
+            seen.add(current)
+        return current
+
+    def _with_campaign_names(self, facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Leitura com o nome atual da campanha; o nome do arquivo fica em ``campaign_name_original``."""
+        cache: dict[tuple[str, str], dict[str, str]] = {}
+        for fact in facts:
+            name = fact.get("campaign_name")
+            if not name:
+                continue
+            scope = (str(fact.get("workspace_id") or ""), str(fact.get("profile_id") or ""))
+            if scope not in cache:
+                cache[scope] = self.campaign_aliases(*scope) if all(scope) else {}
+            aliases = cache[scope]
+            if not aliases:
+                continue
+            current = self.canonical_campaign(aliases, str(name))
+            if current != name:
+                fact["campaign_name_original"] = name
+                fact["campaign_name"] = current
+                if fact.get("campaign_id") == name:
+                    fact["campaign_id"] = current
+        return facts
+
+    def campaign_batches(self, workspace_id: str, profile_id: str, names: list[str]) -> dict[str, set[str]]:
+        """Lotes (arquivos) em que cada nome de campanha aparece, como veio no arquivo."""
+        if not names:
+            return {}
+        marks = ", ".join("?" for _ in names)
+        query = f"""SELECT DISTINCT json_extract(payload, '$.campaign_name') AS name,
+                           json_extract(payload, '$.import_batch_id') AS batch
+                    FROM ads_metrics_daily
+                    WHERE workspace_id = ? AND profile_id = ?
+                      AND json_extract(payload, '$.campaign_name') IN ({marks})"""
+        out: dict[str, set[str]] = {name: set() for name in names}
+        with self._connection() as connection:
+            for row in connection.execute(query, (workspace_id, profile_id, *names)).fetchall():
+                if row["batch"]:
+                    out[row["name"]].add(str(row["batch"]))
+        return out
+
+    def campaign_labels(self, workspace_id: str, profile_id: str) -> dict[str, str]:
+        """Nome exibido no app para cada campanha (pelo nome atual no Mercado Ads)."""
+        return {
+            key: str(entry["value"])
+            for key, entry in self.list_ads_settings(workspace_id, profile_id, self.CAMPAIGN_LABEL).items()
+            if entry.get("value")
+        }
+
+    def list_campaign_names(self, workspace_id: str, profile_id: str) -> list[dict[str, Any]]:
+        """Todos os nomes de campanha já importados (como vieram no arquivo) e a última data em que apareceram."""
+        query = """SELECT json_extract(payload, '$.campaign_name') AS name,
+                          MAX(fact_date) AS last_seen
+                   FROM ads_metrics_daily
+                   WHERE workspace_id = ? AND profile_id = ? AND metric_grain = 'ad'
+                     AND json_extract(payload, '$.campaign_name') IS NOT NULL
+                     AND NOT EXISTS (SELECT 1 FROM import_batches b
+                                     WHERE b.batch_id = json_extract(ads_metrics_daily.payload, '$.import_batch_id')
+                                       AND b.status <> 'active')
+                   GROUP BY name ORDER BY last_seen DESC"""
+        with self._connection() as connection:
+            rows = connection.execute(query, (workspace_id, profile_id)).fetchall()
+        aliases = self.campaign_aliases(workspace_id, profile_id)
+        return [
+            {"name": row["name"], "current": self.canonical_campaign(aliases, row["name"]), "last_seen": row["last_seen"]}
+            for row in rows
+        ]
 
     def get_order_lines_date_range(self, workspace_id: str, profile_id: str | None) -> dict[str, str] | None:
         """Primeira e última data de venda publicadas (sem o recorte de período), para a tela saber o que existe."""
@@ -1740,7 +1832,7 @@ class LocalStore:
         query += " ORDER BY fact_date, metric_id"
         with self._connection() as connection:
             rows = connection.execute(query, tuple(params)).fetchall()
-        return [json.loads(row["payload"]) for row in rows]
+        return self._with_campaign_names([json.loads(row["payload"]) for row in rows])
 
     # ------------------------------------------------------------------
     # Cache analítico e fingerprint de dados
