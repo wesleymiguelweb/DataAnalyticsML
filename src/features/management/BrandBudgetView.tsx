@@ -10,7 +10,7 @@ import { BrandMappingPanel } from './BrandMappingPanel'
 type Suggestion = { listing_id: string; title: string | null; spend: string | null; revenue: string | null; attributed_revenue: string | null; own_roas: string | null }
 type BrandRow = {
   brand: string
-  rule: { cap_amount: string | null; floor_pct: string | null; floor_base: string | null; target_revenue: string | null; floor_amount: string | null; updated_at: string | null; author: string | null }
+  rule: { cap_amount: string | null; floor_pct: string | null; floor_base: string | null; target_revenue: string | null; floor_amount: string | null; valid_from?: string | null; valid_to?: string | null; updated_at: string | null; author: string | null }
   revenue_month: string | null
   revenue_previous_month: string | null
   revenue_ads_days: string | null
@@ -40,7 +40,7 @@ type Pace = {
   budget_allows_over_cap: boolean
   text: string | null
 }
-type Version = { cap_amount: string | null; floor_pct: string | null; floor_base: string | null; target_revenue: string | null; floor_amount: string | null; author: string | null; created_at: string | null }
+type Version = { cap_amount: string | null; floor_pct: string | null; floor_base: string | null; target_revenue: string | null; floor_amount: string | null; valid_from: string | null; valid_to: string | null; author: string | null; created_at: string | null }
 type BrandBudget = {
   month: string
   simulated?: boolean
@@ -89,6 +89,18 @@ function fromRow(row: BrandRow): Draft {
     target_revenue: toInput(row.rule.target_revenue),
     floor_fixed: toInput(row.rule.floor_amount),
   }
+}
+
+function shortMonth(month: string | null | undefined): string {
+  if (!month) return '—'
+  const names = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
+  return `${names[Number(month.slice(5, 7)) - 1]}/${month.slice(0, 4)}`
+}
+
+function validity(from: string | null | undefined, to: string | null | undefined, current: string): string {
+  if (!from) return ''
+  const start = from === current ? 'desde este mês' : `desde ${shortMonth(from)}`
+  return `${start} · ${to ? `até ${shortMonth(to)}` : 'sem fim'}`
 }
 
 function dailyRange(pace: Pace): string {
@@ -144,6 +156,8 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
   const [error, setError] = useState('')
   const [saved, setSaved] = useState('')
   const [simulation, setSimulation] = useState<BrandBudget | null>(null)
+  const [noEnd, setNoEnd] = useState(true)
+  const [validTo, setValidTo] = useState('')
 
   const query = useQuery({
     queryKey: ['brand-budget', month],
@@ -174,12 +188,12 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
 
   const save = useMutation({
     mutationFn: (items: unknown[]) => api<BrandBudget & { saved: number }>('/api/v1/management/brand-budget', {
-      method: 'PUT', body: JSON.stringify({ month: activeMonth, items }),
+      method: 'PUT', body: JSON.stringify({ month: activeMonth, valid_to: noEnd || !validTo ? null : validTo, items }),
     }),
     onSuccess: async (result) => {
       setDrafts({})
       setSimulation(null)
-      setSaved(`Regras de ${monthLabel(activeMonth)} salvas (${result.saved} marca(s)). As versões anteriores ficam no histórico.`)
+      setSaved(`Regras salvas para ${result.saved} marca(s), valendo de ${monthLabel(activeMonth)} ${noEnd || !validTo ? 'em diante, sem fim' : `até ${monthLabel(validTo)}`}. As versões anteriores ficam no histórico.`)
       await queryClient.invalidateQueries({ queryKey: ['brand-budget'] })
       await queryClient.invalidateQueries({ queryKey: ['management-summary'] })
     },
@@ -250,7 +264,8 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
           <h2>Verba por marca — {monthLabel(activeMonth)}</h2>
           <p>
             Para cada marca, use o <b>teto</b> (valor aprovado em R$, limite), o <b>piso</b> (% do faturamento da marca e/ou mínimo em R$ que tem de ser investido) ou os dois.
-            Os valores mudam quando você quiser: cada alteração vira uma versão nova, e <b>Simular</b> mostra o efeito antes de salvar.
+            Cada regra vale a partir de um mês, até outro ou <b>sem fim</b>: nos meses seguintes continua valendo até você mudar.
+            Cada alteração vira uma versão nova, e <b>Simular</b> mostra o efeito antes de salvar.
             Gasto dos relatórios de Ads {data.ads_coverage.to ? <>até {formatDate(data.ads_coverage.to)} ({data.ads_coverage.days} de {data.days_in_month} dias)</> : 'ainda não publicado neste mês'}.
           </p>
         </div>
@@ -290,6 +305,12 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
             <button type="submit" className="secondary-button" disabled={!newBrand.trim()}>Adicionar</button>
           </form>
           <div className="ab-toolbar__actions">
+            <fieldset className="bb-vigencia" aria-label="Vigência das regras">
+              <span>Vale de <b>{shortMonth(activeMonth)}</b> até</span>
+              <input type="month" value={validTo} min={activeMonth} disabled={noEnd} aria-label="Último mês da regra"
+                onChange={(event) => setValidTo(event.target.value)} />
+              <label><input type="checkbox" checked={noEnd} onChange={(event) => setNoEnd(event.target.checked)} /> Sem fim</label>
+            </fieldset>
             <button type="button" className="secondary-button" onClick={runSimulation} disabled={!changed || simulate.isPending}
               title="Calcula com os valores digitados sem gravar nada">
               {simulate.isPending ? 'Simulando…' : 'Simular'}
@@ -332,7 +353,11 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
                           </button>
                         )}
                       </td>
-                      <td><strong>{row.brand}</strong><small>{row.listings_advertised} anúncios com Ads</small></td>
+                      <td>
+                        <strong>{row.brand}</strong>
+                        <small>{row.listings_advertised} anúncios com Ads</small>
+                        {row.rule.valid_from && <small className="bb-validity">regra {validity(row.rule.valid_from, row.rule.valid_to, activeMonth)}</small>}
+                      </td>
                       <td className="num">{formatMoney(row.revenue_month, 'BRL', '—')}<small>mês anterior {formatMoney(row.revenue_previous_month, 'BRL', '—')}</small></td>
                       <td className="num">
                         {isUnmapped ? '—' : (
@@ -407,7 +432,7 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
                                     {history.data?.versions.map((v, index) => (
                                       <li key={`${v.created_at}-${index}`} className={index === 0 ? 'is-current' : ''}>
                                         <span>{ruleText(v)}</span>
-                                        <small>{index === 0 ? 'em vigor · ' : ''}{v.created_at ? formatDate(v.created_at.slice(0, 10)) : ''} · {v.author ?? '—'}</small>
+                                        <small>{index === 0 ? 'em vigor · ' : ''}{validity(v.valid_from, v.valid_to, activeMonth)} · salva em {v.created_at ? formatDate(v.created_at.slice(0, 10)) : ''} por {v.author ?? '—'}</small>
                                       </li>
                                     ))}
                                   </ul>

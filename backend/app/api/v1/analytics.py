@@ -285,6 +285,7 @@ def get_period_dre(
         profile,
         workspace_id=workspace_id,
         profile_id=profile_id,
+        general_costs=store.list_general_costs(workspace_id, profile_id),
         granularity=granularity,
     ))
 
@@ -427,6 +428,7 @@ def get_cockpit(
         company_profile,
         workspace_id=workspace_id,
         profile_id=profile_id,
+        general_costs=store.list_general_costs(workspace_id, profile_id),
         granularity="month",
     )
     return _with_mask(request, build_cockpit(
@@ -479,6 +481,7 @@ def get_financial_overview(
         company_profile,
         workspace_id=workspace_id,
         profile_id=profile_id,
+        general_costs=store.list_general_costs(workspace_id, profile_id),
         granularity="month",
     )
     cockpit = build_cockpit(
@@ -726,6 +729,7 @@ def get_indicator_review(
         company_profile,
         workspace_id=workspace_id,
         profile_id=profile_id,
+        general_costs=store.list_general_costs(workspace_id, profile_id),
         granularity="month",
     )
     cockpit = build_cockpit(

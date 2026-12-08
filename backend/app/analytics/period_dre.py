@@ -16,6 +16,7 @@ from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
+from backend.app.analytics.general_costs import month_total as general_month_total
 from backend.app.analytics.order_dre import build_order_dre
 from backend.app.company.profile import CompanyProfile
 
@@ -99,6 +100,19 @@ def _period_label(key: str, granularity: str) -> str:
     return f"{month:02d}/{str(year)[2:]}"
 
 
+def _month_keys(start: str, end: str) -> list[str]:
+    """Meses (AAAA-MM) entre duas datas ISO, inclusive."""
+    year, month = int(start[:4]), int(start[5:7])
+    last = (int(end[:4]), int(end[5:7]))
+    keys = []
+    while (year, month) <= last:
+        keys.append(f"{year:04d}-{month:02d}")
+        month += 1
+        if month > 12:
+            year, month = year + 1, 1
+    return keys
+
+
 def _months_in_period(granularity: str) -> int:
     return {"month": 1, "quarter": 3, "year": 12}[granularity]
 
@@ -142,7 +156,14 @@ def build_period_dre(
     workspace_id: str,
     profile_id: str,
     granularity: str = "month",
+    general_costs: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    """DRE por mês, trimestre ou ano.
+
+    Custo fixo do período: com custos gerais cadastrados (Custos e despesas › Custos gerais), soma dos
+    custos que valem em cada mês do período, pela vigência de cada um; sem eles, o custo fixo mensal do
+    perfil da empresa × meses. Os dois nunca se somam.
+    """
     if granularity not in ("month", "quarter", "year"):
         granularity = "month"
 
@@ -160,8 +181,15 @@ def build_period_dre(
     fixed_period = fixed_monthly * months if fixed_monthly is not None else None
 
     periods: list[dict[str, Any]] = []
+    use_general = bool(general_costs)
     for key in sorted(buckets):
         start, end = _period_bounds(key, granularity)
+        if use_general:
+            months_in = _month_keys(start, end)
+            bucket_fixed: Decimal | None = sum(
+                (general_month_total(general_costs or [], m) or ZERO for m in months_in), ZERO)
+        else:
+            bucket_fixed = fixed_period
         dre = build_order_dre(
             buckets[key],
             manual_entries,
@@ -184,8 +212,8 @@ def build_period_dre(
             else None
         )
         profit = (
-            company_before - ads - fixed_period
-            if None not in (company_before, ads, fixed_period)
+            company_before - ads - bucket_fixed
+            if None not in (company_before, ads, bucket_fixed)
             else None
         )
         profit_margin = (
@@ -207,7 +235,7 @@ def build_period_dre(
                 "imposto_empresa": _money(company_tax),
                 "contribuicao_antes_ads": _money(company_before),
                 "gasto_ads": _money(ads),
-                "custo_fixo": _money(fixed_period),
+                "custo_fixo": _money(bucket_fixed),
                 "lucro_liquido": _money(profit),
                 "lucro_liquido_percent": _percent(profit_margin),
                 "coverage_status": dre.get("coverage_status", "partial_actual"),
@@ -222,7 +250,7 @@ def build_period_dre(
     running_fixed = ZERO
     has_revenue = False
     has_profit = True
-    has_fixed = fixed_period is not None
+    has_fixed = use_general or fixed_period is not None
     for row in periods:
         revenue = _dec(row["faturamento"])
         profit = _dec(row["lucro_liquido"])
@@ -278,7 +306,7 @@ def build_period_dre(
     unavailable: list[str] = []
     if tax_rate is None or profile.tax_regime == "not_declared":
         unavailable.append("company_tax")
-    if fixed_monthly is None:
+    if fixed_monthly is None and not use_general:
         unavailable.append("fixed_cost")
     if not any(_dec(row["gasto_ads"]) is not None for row in periods):
         unavailable.append("ads_spend")
@@ -287,7 +315,8 @@ def build_period_dre(
 
     warnings = [
         "O imposto da empresa substitui o imposto do canal; nenhum imposto é contado duas vezes.",
-        f"Custo fixo mensal rateado por {months} mês(es) no período; premissa explícita.",
+        ("Custo fixo = soma dos custos gerais que valem em cada mês do período (vigência de cada custo)."
+         if use_general else f"Custo fixo mensal do perfil × {months} mês(es) no período; premissa explícita."),
         "Faturamento é receita líquida reconhecida das vendas publicadas, não caixa ou liquidação.",
         "Gasto de Ads é investimento separado da margem de contribuição; não altera o preço do produto.",
     ]
@@ -302,6 +331,7 @@ def build_period_dre(
         "tax_regime": profile.tax_regime,
         "effective_tax_rate_percent": _percent(tax_rate),
         "fixed_cost_monthly": _money(fixed_monthly),
+        "fixed_cost_source": "custos_gerais" if use_general else ("perfil" if fixed_monthly is not None else None),
         "period": {
             "from": periods[0]["period_start"] if periods else None,
             "to": periods[-1]["period_end"] if periods else None,

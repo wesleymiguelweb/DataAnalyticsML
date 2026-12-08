@@ -69,6 +69,14 @@ export function CalculatorView() {
   const [fixedFeeText, setFixedFeeText] = useState('')
   const [result, setResult] = useState<ProductCalculatorResult | null>(null)
 
+  // Parcela das vendas marcada como publicidade no último mês com vendas: referência medida para o campo
+  // "Vendas vindas de ads" (passou por anúncio; não prova venda nova).
+  const assumptionsQuery = useQuery({
+    queryKey: ['ads-assumptions'],
+    queryFn: () => api<{ month: string; measured_ad_sales_share_pct: string | null }>('/api/v1/management/ads-assumptions'),
+    retry: false,
+  })
+  const measuredShare = assumptionsQuery.data?.measured_ad_sales_share_pct ?? null
   const profileQuery = useQuery({
     queryKey: ['company-profile-calc'],
     queryFn: async () => companyProfileSchema.parse(await api<unknown>('/api/v1/company/profile')),
@@ -460,6 +468,14 @@ export function CalculatorView() {
                     </div>
                   )}
                   <p className="calc-helper">Padrão: 100%. Estimativa sua, não do Meli.</p>
+                  {measuredShare && (
+                    <p className="calc-helper">
+                      Na sua conta, {measuredShare.replace('.', ',')}% do faturamento de {assumptionsQuery.data?.month.slice(5, 7)}/{assumptionsQuery.data?.month.slice(0, 4)} veio de venda marcada como publicidade.{' '}
+                      <button type="button" className="link-button" onClick={() => { setAdsSharePreset('other'); setAdsShareText(measuredShare.replace('.', ',')) }}>
+                        Usar {measuredShare.replace('.', ',')}%
+                      </button>
+                    </p>
+                  )}
                 </div>
               </>
             )}

@@ -206,3 +206,45 @@ def test_partial_weeks_come_from_the_help_sheet(client: TestClient) -> None:
                                sold("Rofer [A]", "MLB1", clicks=200, spend="60.00", revenue="600.00", orders=10)), "ads.xlsx")
     trend = by_campaign(client.get("/api/v1/management/cpc?month=2026-11").json())["Rofer [A]"]["weekly"]
     assert [(w["week_from"], w["partial"], w["days_covered"]) for w in trend] == [("2026-11-16", False, 7), ("2026-11-23", True, 4)]
+
+
+def test_incrementality_lowers_the_attributed_acos_limit(client: TestClient) -> None:
+    seed(client)
+    client.put("/api/v1/management/ads-targets", json={"items": [{"scope": "conta", "scope_key": "__conta__", "acos_max_pct": "10"}]})
+    full = by_campaign(client.get("/api/v1/management/cpc?month=2026-11").json())
+    # Folga [A]: ACOS 5% sobre a atribuída. Com 100% de venda nova cabe no máximo de 10%.
+    assert full["Folga [A]"]["recommendation"]["action"] == "baixar_roas_objetivo"
+
+    assert client.put("/api/v1/management/ads-assumptions", json={"incrementality_pct": "40"}).status_code == 200
+    body = client.get("/api/v1/management/cpc?month=2026-11").json()
+    assert body["incrementality_pct"] == "40.00" and body["incrementality_source"] == "informado"
+    # 10% sobre a venda nova = 4% sobre a atribuída: Folga [A] (5%) passa do máximo e o CPC máximo cai.
+    assert body["account"]["acos_max_declared"] == "10.00" and body["account"]["acos_max"] == "4.00"
+    folga = by_campaign(body)["Folga [A]"]
+    assert folga["acos_max"] == "4.00" and folga["recommendation"]["action"] == "subir_roas_objetivo"
+    assert client.get("/api/v1/management/ads-assumptions").json()["incrementality_pct"] == "40.00"
+    # Simulação não grava; vazio volta ao padrão de 100%.
+    assert client.get("/api/v1/management/cpc?month=2026-11&incrementalidade=80").json()["account"]["acos_max"] == "8.00"
+    assert client.get("/api/v1/management/cpc?month=2026-11").json()["account"]["acos_max"] == "4.00"
+    client.put("/api/v1/management/ads-assumptions", json={"incrementality_pct": None})
+    assert client.get("/api/v1/management/cpc?month=2026-11").json()["incrementality_source"] == "padrão"
+    assert client.put("/api/v1/management/ads-assumptions", json={"incrementality_pct": "0"}).status_code == 422
+
+
+def test_campaign_types_informed_or_suggested(client: TestClient) -> None:
+    seed(client)
+    client.put("/api/v1/management/ads-targets", json={"items": [{"scope": "conta", "scope_key": "__conta__", "acos_max_pct": "10"}]})
+    rows = by_campaign(client.get("/api/v1/management/cpc?month=2026-11").json())
+    # ROAS mínimo = 100 ÷ 10 = 10. Escala [A] objetivo 30 (≥ 20) → rentabilidade; Pouca [A] 10 → crescimento;
+    # Parada [A] 8 → visibilidade.
+    assert (rows["Escala [A]"]["campaign_type"], rows["Escala [A]"]["campaign_type_source"]) == ("rentabilidade", "sugerido")
+    assert rows["Pouca [A]"]["campaign_type"] == "crescimento" and rows["Parada [A]"]["campaign_type"] == "visibilidade"
+
+    client.put("/api/v1/management/campaign-types", json={"items": [{"campaign": "Escala [A]", "campaign_type": "visibilidade"}]})
+    body = client.get("/api/v1/management/cpc?month=2026-11").json()
+    escala = by_campaign(body)["Escala [A]"]
+    assert (escala["campaign_type"], escala["campaign_type_source"], escala["suggested_type"]) == ("visibilidade", "informado", "rentabilidade")
+    visibility = next(t for t in body["by_type"] if t["type"] == "visibilidade")
+    # Cara (objetivo 4, abaixo do mínimo) + Escala (informada) + Parada (8) = 100 + 300 + 90 = 490 de 550 investidos.
+    assert visibility["campaigns"] == 3 and visibility["spend"] == "490.00" and visibility["spend_share_pct"] == "89"
+    assert client.put("/api/v1/management/campaign-types", json={"items": [{"campaign": "X", "campaign_type": "outro"}]}).status_code == 422

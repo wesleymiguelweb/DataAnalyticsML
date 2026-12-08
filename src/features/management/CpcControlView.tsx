@@ -22,8 +22,11 @@ type Metrics = {
 }
 type Flagged = Metrics & { listing_id: string; title: string | null; flag: string; text: string }
 type Recommendation = { action: string; text: string; suggested_roas_target?: string; final_roas_target?: string; suggested_daily_budget?: string }
-type Campaign = Metrics & {
+export type Campaign = Metrics & {
   campaign: string
+  campaign_type?: string | null
+  campaign_type_source?: 'informado' | 'sugerido' | null
+  suggested_type?: string | null
   status: string | null
   daily_budget: string | null
   roas_target: string | null
@@ -38,11 +41,16 @@ type Campaign = Metrics & {
   wasted_spend: string | null
   weekly: Array<{ week_from: string; cpc: string | null; spend: string | null; clicks: string | null; roas: string | null; days_covered?: number; partial?: boolean }>
 }
-type CpcData = {
+type TypeRow = Metrics & { type: string; label: string; campaigns: number; active: number; spend_share_pct: string | null; revenue_share_pct: string | null }
+export type CpcData = {
   month: string
   simulated_acos_max?: string | null
+  incrementality_pct?: string | null
+  incrementality_source?: string
+  simulated_incrementality?: string | null
+  by_type?: TypeRow[]
   ads_coverage_days: number
-  account: Metrics & { acos_max: string | null; objective_yield_pct: string | null; wasted_spend: string | null; no_sale_spend_all: string | null }
+  account: Metrics & { acos_max: string | null; acos_max_declared?: string | null; objective_yield_pct: string | null; wasted_spend: string | null; no_sale_spend_all: string | null }
   campaigns: Campaign[]
   levers: string
   rules: Record<string, string>
@@ -93,13 +101,16 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
   const [error, setError] = useState('')
   const [saved, setSaved] = useState('')
   const [simulated, setSimulated] = useState<string | null>(null)
+  const [incText, setIncText] = useState<string | null>(null)
+  const [simulatedInc, setSimulatedInc] = useState<string | null>(null)
 
   const query = useQuery({
-    queryKey: ['cpc-control', month, simulated],
+    queryKey: ['cpc-control', month, simulated, simulatedInc],
     queryFn: () => {
       const params = new URLSearchParams()
       if (month) params.set('month', month)
       if (simulated) params.set('acos_max', simulated)
+      if (simulatedInc) params.set('incrementalidade', simulatedInc)
       const qs = params.toString()
       return api<CpcData>(`/api/v1/management/cpc${qs ? `?${qs}` : ''}`)
     },
@@ -135,12 +146,45 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
 
   const simulate = () => {
     setError('')
-    const parsed = parseMoneyInput(targets[ACCOUNT_KEY] ?? '')
-    if (parsed === 'invalid' || parsed === null) {
-      setError('Digite o ACOS máximo da conta para simular (ex.: 10 ou 8,5).')
+    const acosText = targets[ACCOUNT_KEY]
+    const inc = incText !== null ? parseMoneyInput(incText) : null
+    if (inc === 'invalid') {
+      setError('Venda vinda de Ads inválida: use um número de 1 a 100 (em %).')
       return
     }
-    setSimulated(parsed)
+    if (acosText !== undefined) {
+      const parsed = parseMoneyInput(acosText)
+      if (parsed === 'invalid' || parsed === null) {
+        setError('Digite o ACOS máximo da conta para simular (ex.: 10 ou 8,5).')
+        return
+      }
+      setSimulated(parsed)
+    }
+    if (inc) setSimulatedInc(inc)
+  }
+  const saveInc = useMutation({
+    mutationFn: (value: string | null) => api<{ saved: number }>('/api/v1/management/ads-assumptions', {
+      method: 'PUT', body: JSON.stringify({ incrementality_pct: value }),
+    }),
+    onSuccess: async () => {
+      setIncText(null)
+      setSimulatedInc(null)
+      setSaved('Venda vinda de Ads salva. A versão anterior fica no histórico.')
+      await queryClient.invalidateQueries({ queryKey: ['cpc-control'] })
+      await queryClient.invalidateQueries({ queryKey: ['ads-assumptions'] })
+    },
+    onError: (err: Error) => setError(err.message),
+  })
+  const submitAll = () => {
+    if (incText !== null) {
+      const inc = parseMoneyInput(incText)
+      if (inc === 'invalid') {
+        setError('Venda vinda de Ads inválida: use um número de 1 a 100 (em %).')
+        return
+      }
+      saveInc.mutate(inc)
+    }
+    if (Object.keys(targets).length) submit()
   }
 
   if (query.isLoading) return <div className="content"><Skeleton lines={8} /></div>
@@ -149,8 +193,10 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
   }
 
   const a = data.account
-  const accountValue = targets[ACCOUNT_KEY] ?? toInput(a.acos_max)
-  const changed = Object.keys(targets).length
+  const accountValue = targets[ACCOUNT_KEY] ?? toInput(a.acos_max_declared ?? a.acos_max)
+  const incValue = incText ?? toInput(data.incrementality_pct ?? '100')
+  const incBelow = Number(data.incrementality_pct ?? '100') < 100
+  const changed = Object.keys(targets).length + (incText !== null ? 1 : 0)
 
   return (
     <div className="content ab cpc">
@@ -165,11 +211,16 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
             <input inputMode="decimal" placeholder="ex.: 10" value={accountValue} aria-label="ACOS máximo da conta em %"
               onChange={(event) => { setSaved(''); setTargets((current) => ({ ...current, [ACCOUNT_KEY]: event.target.value })) }} />
           </label>
-          <button type="button" className="secondary-button" onClick={simulate} disabled={targets[ACCOUNT_KEY] === undefined}
-            title="Recalcula com o ACOS digitado sem gravar">
+          <label className="ab-account" title="Parte da receita atribuída que é venda nova (não aconteceria sem o anúncio). Padrão 100%.">
+            Venda vinda de Ads (%)
+            <input inputMode="decimal" value={incValue} aria-label="Venda vinda de Ads em %"
+              onChange={(event) => { setSaved(''); setIncText(event.target.value) }} />
+          </label>
+          <button type="button" className="secondary-button" onClick={simulate} disabled={!changed}
+            title="Recalcula com os valores digitados sem gravar">
             Simular
           </button>
-          <button type="button" className="primary-button" onClick={submit} disabled={!changed || save.isPending}>
+          <button type="button" className="primary-button" onClick={submitAll} disabled={!changed || save.isPending || saveInc.isPending}>
             <Save size={14} /> {save.isPending ? 'Salvando…' : `Salvar${changed ? ` (${changed})` : ''}`}
           </button>
           <label className="ab-month">
@@ -181,11 +232,22 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
 
       {data.warnings.map((warning) => <Callout key={warning} tone="info" title="Leia antes">{warning}</Callout>)}
       {error && <Callout tone="negative" title="Não salvo">{error}</Callout>}
-      {data.simulated_acos_max && (
+      {(data.simulated_acos_max || data.simulated_incrementality) && (
         <div className="bb-simulation" role="status">
-          <span><b>Simulação:</b> números e recomendações com ACOS máximo de {data.simulated_acos_max.replace('.', ',')}%. Nada foi salvo.</span>
-          <button type="button" className="link-button" onClick={() => setSimulated(null)}>Voltar ao ACOS salvo</button>
+          <span>
+            <b>Simulação:</b> recomendações com
+            {data.simulated_acos_max ? ` ACOS máximo de ${data.simulated_acos_max.replace('.', ',')}%` : ''}
+            {data.simulated_acos_max && data.simulated_incrementality ? ' e' : ''}
+            {data.simulated_incrementality ? ` ${data.simulated_incrementality.replace('.', ',')}% de venda vinda de Ads` : ''}. Nada foi salvo.
+          </span>
+          <button type="button" className="link-button" onClick={() => { setSimulated(null); setSimulatedInc(null) }}>Voltar aos valores salvos</button>
         </div>
+      )}
+      {incBelow && a.acos_max && a.acos_max_declared && (
+        <Callout tone="info" title="Venda vinda de Ads abaixo de 100%">
+          ACOS máximo de {a.acos_max_declared.replace('.', ',')}% sobre a venda nova = {a.acos_max.replace('.', ',')}% sobre a receita atribuída
+          ({toInput(data.incrementality_pct ?? '100')}% da atribuída é venda nova). CPC máximo e recomendações usam {a.acos_max.replace('.', ',')}%.
+        </Callout>
       )}
       {saved && <Callout tone="positive" title="Salvo">{saved}</Callout>}
 
@@ -320,7 +382,7 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
           </table>
         </div>
         <p className="mv-muted">
-          {data.rules.cpc_max} {data.rules.suggested_roas} {data.rules.sample} {data.rules.scale} {data.rules.steps}
+          {data.rules.cpc_max} {data.rules.suggested_roas} {data.rules.sample} {data.rules.scale} {data.rules.steps} {data.rules.incrementality}
           {' '}Receita atribuída inclui vendas indiretas (outro produto comprado depois do clique).
           {onNavigate && <> Quanto cada campanha pode gastar no mês fica em <button type="button" className="link-button" onClick={() => onNavigate('ads-budget')}>Verba por campanha</button>.</>}
         </p>

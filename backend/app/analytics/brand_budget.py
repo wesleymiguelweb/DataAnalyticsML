@@ -333,7 +333,7 @@ def brand_budget(store: LocalStore, *, workspace_id: str, profile_id: str, month
 
     rules = {brand_key(r["brand"]): r for r in store.list_brand_budget_rules(workspace_id, profile_id, month)}
     for override in rules_override or []:
-        rules[brand_key(override["brand"])] = {**override, "author": "simulação", "created_at": None}
+        rules[brand_key(override["brand"])] = {**override, "valid_from": month, "author": "simulação", "created_at": None}
     for saved_rule in rules.values():
         brands.setdefault(resolver.name(saved_rule["brand"]), BrandAcc())
 
@@ -399,6 +399,7 @@ def brand_budget(store: LocalStore, *, workspace_id: str, profile_id: str, month
             "rule": {
                 "cap_amount": _s(cap), "floor_pct": _s(floor_pct), "floor_base": base_kind if floor_pct is not None else None,
                 "target_revenue": _s(target), "floor_amount": _s(floor_fixed),
+                "valid_from": (rule or {}).get("valid_from"), "valid_to": (rule or {}).get("valid_to"),
                 "updated_at": (rule or {}).get("created_at"), "author": (rule or {}).get("author"),
             },
             "floor_pct_amount": _s(floor_pct_amount),
@@ -461,7 +462,9 @@ def brand_budget(store: LocalStore, *, workspace_id: str, profile_id: str, month
                    "unmapped_revenue": unmapped["revenue_month"] if unmapped else "0.00",
                    "unmapped_spend": unmapped["spend"] if unmapped else None, "conflicts": conflicts},
         "rules_help": {
-            "teto": "valor aprovado em R$ para o mês; passou do teto = gasto maior que o teto; vai passar = projeção maior.",
+            "teto": "valor aprovado em R$ por mês; passou do teto = gasto maior que o teto; vai passar = projeção maior.",
+            "vigencia": ("cada regra vale a partir de um mês, até outro ou sem fim; nos meses seguintes ela continua valendo "
+                         "até você salvar outra. Mudar a regra de um mês não apaga as anteriores."),
             "ritmo": ("por dia daqui ao fim do mês = (teto ou piso − gasto até o último dia publicado) ÷ dias restantes; "
                       "orçamento diário = soma das campanhas ativas com o nome da marca no relatório de campanhas."),
             "piso": "% do faturamento bruto da marca e/ou valor mínimo em R$ (vale o maior); abaixo do piso = projeção do gasto menor que o piso.",
@@ -622,10 +625,11 @@ def parse_mapping_file(content: bytes, file_name: str) -> dict[str, Any]:
 
 
 def rule_history(store: LocalStore, *, workspace_id: str, profile_id: str, month: str, brand: str) -> list[dict[str, Any]]:
-    """Versões da regra da marca no mês (a primeira é a que vale)."""
+    """Versões da regra da marca que cobrem o mês (a primeira é a que vale), com a vigência de cada uma."""
     key = brand_key(brand)
     return [
-        {**{k: v.get(k) for k in ("cap_amount", "floor_pct", "floor_base", "target_revenue", "floor_amount", "author", "created_at")}}
+        {k: v.get(k) for k in ("cap_amount", "floor_pct", "floor_base", "target_revenue", "floor_amount", "valid_from",
+                               "valid_to", "author", "created_at")}
         for v in store.list_brand_budget_rule_versions(workspace_id, profile_id, month)
         if brand_key(v["brand"]) == key
     ]

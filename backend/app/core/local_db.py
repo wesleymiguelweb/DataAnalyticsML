@@ -469,6 +469,40 @@ class LocalStore:
                        created_at TEXT NOT NULL
                    )"""
             )
+            # Custos gerais da empresa (aluguel, assinaturas, pessoal...). Cada linha é um trecho de vigência
+            # de um custo: vale de valid_from até valid_to (NULL = sem fim). Para um mês, vale o trecho mais
+            # recente que o cobre; trecho com active = 0 desativa o custo dali em diante. Nada é apagado.
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS general_cost (
+                       entry_id TEXT PRIMARY KEY,
+                       workspace_id TEXT NOT NULL,
+                       profile_id TEXT NOT NULL,
+                       cost_id TEXT NOT NULL,
+                       name TEXT NOT NULL,
+                       kind TEXT NOT NULL CHECK (kind IN ('fixo', 'variavel', 'pontual')),
+                       category TEXT NOT NULL,
+                       amount TEXT,
+                       valid_from TEXT NOT NULL,
+                       valid_to TEXT,
+                       active INTEGER NOT NULL DEFAULT 1,
+                       author TEXT NOT NULL,
+                       created_at TEXT NOT NULL
+                   )"""
+            )
+            # Premissas e marcações de Ads informadas pelo vendedor: tipo de cada campanha (rentabilidade,
+            # crescimento, visibilidade) e a parcela da receita atribuída que é venda nova. Append-only.
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS ads_setting (
+                       entry_id TEXT PRIMARY KEY,
+                       workspace_id TEXT NOT NULL,
+                       profile_id TEXT NOT NULL,
+                       name TEXT NOT NULL,
+                       scope_key TEXT NOT NULL,
+                       value TEXT,
+                       author TEXT NOT NULL,
+                       created_at TEXT NOT NULL
+                   )"""
+            )
             # ACOS máximo aceito (conta ou campanha) para o controle de CPC. Append-only, última versão vale.
             connection.execute(
                 """CREATE TABLE IF NOT EXISTS ads_efficiency_target (
@@ -501,6 +535,11 @@ class LocalStore:
             columns = {row[1] for row in connection.execute("PRAGMA table_info(brand_budget_rule)").fetchall()}
             if "floor_amount" not in columns:
                 connection.execute("ALTER TABLE brand_budget_rule ADD COLUMN floor_amount TEXT")
+            # Vigência: ``month`` é o mês de início; ``valid_to`` o último mês (NULL = sem fim). Regras
+            # gravadas antes da vigência valiam só no próprio mês e continuam assim.
+            if "valid_to" not in columns:
+                connection.execute("ALTER TABLE brand_budget_rule ADD COLUMN valid_to TEXT")
+                connection.execute("UPDATE brand_budget_rule SET valid_to = month WHERE valid_to IS NULL")
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_brand_budget_rule_scope "
                 "ON brand_budget_rule(workspace_id, profile_id, month, brand, created_at)"
@@ -1328,7 +1367,9 @@ class LocalStore:
 
     def save_brand_budget_rules(
         self, *, workspace_id: str, profile_id: str, month: str, items: list[dict[str, Any]], author: str,
+        valid_to: str | None = None,
     ) -> int:
+        """Versão nova das regras, valendo de ``month`` até ``valid_to`` (None = sem fim)."""
         created_at = datetime.now(UTC).isoformat()
 
         def text(value: Any) -> str | None:
@@ -1337,31 +1378,33 @@ class LocalStore:
         rows = [
             (secrets.token_hex(12), workspace_id, profile_id, month, str(item["brand"]).strip(),
              text(item.get("cap_amount")), text(item.get("floor_pct")), item.get("floor_base"),
-             text(item.get("target_revenue")), text(item.get("floor_amount")), author, created_at)
+             text(item.get("target_revenue")), text(item.get("floor_amount")), valid_to, author, created_at)
             for item in items
         ]
         with self._connection() as connection:
             connection.executemany(
                 """INSERT INTO brand_budget_rule(entry_id, workspace_id, profile_id, month, brand, cap_amount, floor_pct,
-                       floor_base, target_revenue, floor_amount, author, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       floor_base, target_revenue, floor_amount, valid_to, author, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 rows,
             )
             self._insert_audit(connection, {
                 "audit_id": secrets.token_hex(12), "principal": author, "action": "brand_budget.save",
                 "entity_type": "brand_budget_rule", "entity_id": f"{profile_id}:{month}",
-                "after": {"month": month, "brands": len(rows)}, "reason": "verba_por_marca",
+                "after": {"valid_from": month, "valid_to": valid_to, "brands": len(rows)}, "reason": "verba_por_marca",
             })
         return len(rows)
 
     def list_brand_budget_rules(self, workspace_id: str, profile_id: str, month: str) -> list[dict[str, Any]]:
         with self._connection() as connection:
             rows = connection.execute(
-                """SELECT brand, cap_amount, floor_pct, floor_base, target_revenue, floor_amount, author, created_at FROM (
+                """SELECT brand, cap_amount, floor_pct, floor_base, target_revenue, floor_amount, month AS valid_from, valid_to,
+                          author, created_at FROM (
                        SELECT *, ROW_NUMBER() OVER (PARTITION BY lower(brand) ORDER BY created_at DESC, entry_id DESC) AS v
-                       FROM brand_budget_rule WHERE workspace_id = ? AND profile_id = ? AND month = ?
+                       FROM brand_budget_rule WHERE workspace_id = ? AND profile_id = ? AND month <= ?
+                            AND (valid_to IS NULL OR valid_to >= ?)
                    ) WHERE v = 1""",
-                (workspace_id, profile_id, month),
+                (workspace_id, profile_id, month, month),
             ).fetchall()
         return [dict(row) for row in rows]
 
@@ -1369,10 +1412,12 @@ class LocalStore:
         """Todas as versões das regras do mês, da mais nova para a mais antiga (quem filtra a marca é quem chama)."""
         with self._connection() as connection:
             rows = connection.execute(
-                """SELECT brand, cap_amount, floor_pct, floor_base, target_revenue, floor_amount, author, created_at
-                   FROM brand_budget_rule WHERE workspace_id = ? AND profile_id = ? AND month = ?
+                """SELECT brand, cap_amount, floor_pct, floor_base, target_revenue, floor_amount, month AS valid_from, valid_to,
+                          author, created_at
+                   FROM brand_budget_rule WHERE workspace_id = ? AND profile_id = ? AND month <= ?
+                        AND (valid_to IS NULL OR valid_to >= ?)
                    ORDER BY created_at DESC, entry_id DESC""",
-                (workspace_id, profile_id, month),
+                (workspace_id, profile_id, month, month),
             ).fetchall()
         return [dict(row) for row in rows]
 
@@ -1409,6 +1454,69 @@ class LocalStore:
                 (workspace_id, profile_id),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def save_general_cost(self, *, workspace_id: str, profile_id: str, item: dict[str, Any], author: str) -> str:
+        """Grava um trecho de vigência de um custo (novo custo, novo valor a partir de um mês ou desativação)."""
+        created_at = datetime.now(UTC).isoformat()
+        cost_id = item.get("cost_id") or secrets.token_hex(8)
+        with self._connection() as connection:
+            connection.execute(
+                """INSERT INTO general_cost(entry_id, workspace_id, profile_id, cost_id, name, kind, category, amount,
+                       valid_from, valid_to, active, author, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (secrets.token_hex(12), workspace_id, profile_id, cost_id, item["name"], item["kind"], item["category"],
+                 None if item.get("amount") is None else str(item["amount"]), item["valid_from"], item.get("valid_to"),
+                 1 if item.get("active", True) else 0, author, created_at),
+            )
+            self._insert_audit(connection, {
+                "audit_id": secrets.token_hex(12), "principal": author, "action": "general_cost.save",
+                "entity_type": "general_cost", "entity_id": cost_id,
+                "after": {k: item.get(k) for k in ("name", "kind", "category", "valid_from", "valid_to", "active")},
+                "reason": "custos_gerais",
+            })
+        return cost_id
+
+    def list_general_costs(self, workspace_id: str, profile_id: str) -> list[dict[str, Any]]:
+        """Todos os trechos de todos os custos, do mais antigo para o mais novo."""
+        with self._connection() as connection:
+            rows = connection.execute(
+                """SELECT cost_id, name, kind, category, amount, valid_from, valid_to, active, author, created_at
+                   FROM general_cost WHERE workspace_id = ? AND profile_id = ? ORDER BY created_at, entry_id""",
+                (workspace_id, profile_id),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def save_ads_settings(
+        self, *, workspace_id: str, profile_id: str, name: str, items: list[dict[str, Any]], author: str,
+    ) -> int:
+        created_at = datetime.now(UTC).isoformat()
+        rows = [
+            (secrets.token_hex(12), workspace_id, profile_id, name, str(item["scope_key"]),
+             None if item.get("value") in (None, "") else str(item["value"]), author, created_at)
+            for item in items
+        ]
+        with self._connection() as connection:
+            connection.executemany(
+                """INSERT INTO ads_setting(entry_id, workspace_id, profile_id, name, scope_key, value, author, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                rows,
+            )
+            self._insert_audit(connection, {
+                "audit_id": secrets.token_hex(12), "principal": author, "action": f"ads_setting.{name}",
+                "entity_type": "ads_setting", "entity_id": profile_id, "after": {"entries": len(rows)}, "reason": name,
+            })
+        return len(rows)
+
+    def list_ads_settings(self, workspace_id: str, profile_id: str, name: str) -> dict[str, dict[str, Any]]:
+        """Última versão de cada chave da premissa ``name`` (só as que têm valor)."""
+        with self._connection() as connection:
+            rows = connection.execute(
+                """SELECT scope_key, value, author, created_at FROM (
+                       SELECT *, ROW_NUMBER() OVER (PARTITION BY scope_key ORDER BY created_at DESC, entry_id DESC) AS v
+                       FROM ads_setting WHERE workspace_id = ? AND profile_id = ? AND name = ?
+                   ) WHERE v = 1 AND value IS NOT NULL""",
+                (workspace_id, profile_id, name),
+            ).fetchall()
+        return {row["scope_key"]: dict(row) for row in rows}
 
     def save_ads_targets(
         self, *, workspace_id: str, profile_id: str, items: list[dict[str, Any]], author: str,

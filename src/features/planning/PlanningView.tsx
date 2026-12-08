@@ -14,6 +14,7 @@ import {
 import { api } from '../../lib/api'
 import { formatDateTime, formatMoney } from '../../lib/format'
 import { Callout, SegmentedControl, Skeleton } from '../../design-system/primitives'
+import { GeneralCostsTable } from './GeneralCostsTable'
 import './PlanningView.css'
 
 type RecordRow = Record<string, unknown> & { created_at: string; status?: string }
@@ -28,7 +29,9 @@ type Catalogs = {
   }>
 }
 
-type CostKind = 'fixo' | 'variavel' | 'pontual'
+// fixo, variável e pontual = custos gerais com vigência por mês (entram no DRE do mês);
+// sku = custo do produto por SKU (entrada manual com aprovação, entra no custo do produto).
+type CostKind = 'fixo' | 'variavel' | 'pontual' | 'sku'
 
 const CATEGORIES = [
   { id: 'Assinaturas', color: '#f59e0b' },
@@ -80,6 +83,8 @@ export function PlanningView() {
   const [costValueText, setCostValueText] = useState('')
   const [validFrom, setValidFrom] = useState(() => new Date().toISOString().slice(0, 10))
   const [validUntil, setValidUntil] = useState('')
+  const [fromMonth, setFromMonth] = useState(() => new Date().toISOString().slice(0, 7))
+  const [untilMonth, setUntilMonth] = useState('')
   const [noEndDate, setNoEndDate] = useState(true)
 
   // Legacy/secondary forms
@@ -147,6 +152,19 @@ export function PlanningView() {
     setShowCostModal(false)
     setOpenStep(1)
   })
+  const generalCostMutation = useMutation({
+    mutationFn: async (body: unknown) => api<unknown>('/api/v1/management/costs', { method: 'POST', body: JSON.stringify(body) }),
+    onSuccess: () => {
+      setCostName('')
+      setCostValueText('')
+      setShowCostModal(false)
+      setOpenStep(1)
+      setMessage('Custo salvo. Ele entra no DRE de cada mês da vigência.')
+      queryClient.invalidateQueries({ queryKey: ['general-costs'] })
+      queryClient.invalidateQueries({ queryKey: ['period-dre'] })
+    },
+    onError: (error) => setMessage(error instanceof Error ? error.message : 'Falha ao salvar.'),
+  })
   const quarantineMutation = useSaveMutation('/api/v1/planning/quarantine', () =>
     setQuarantine({ batch_id: '', source_row: 1, reason_code: 'missing_cmv', payload: '{}' }),
   )
@@ -194,7 +212,7 @@ export function PlanningView() {
 
   const parsedModalValue = parseCostValue(costValueText)
   const modalValueValid = parsedModalValue !== '' && Number(parsedModalValue) >= 0 && !Number.isNaN(Number(parsedModalValue))
-  const modalNameValid = costName.trim().length > 0 || (costKind === 'variavel' && costEntityId.trim().length > 0)
+  const modalNameValid = costName.trim().length > 0 || (costKind === 'sku' && costEntityId.trim().length > 0)
   const missingFields = [
     ...(!modalNameValid ? ['Nome'] : []),
     ...(!modalValueValid ? ['Valor'] : []),
@@ -210,12 +228,14 @@ export function PlanningView() {
     setCostEntityId('loja_oficial')
     setCostValueText('')
     setNoEndDate(true)
+    setFromMonth(new Date().toISOString().slice(0, 7))
+    setUntilMonth('')
     setShowCostModal(true)
   }
 
   const handleKindChange = (nextKind: CostKind) => {
     setCostKind(nextKind)
-    if (nextKind === 'variavel') {
+    if (nextKind === 'sku') {
       setCostFieldCode('sku_unit_cost')
       setCostEntityType('sku')
       setCostEntityId('')
@@ -228,9 +248,20 @@ export function PlanningView() {
 
   const handleSaveCostModal = () => {
     if (missingFields.length > 0) return
-    const kindLabel = costKind === 'fixo' ? 'Fixo' : costKind === 'variavel' ? 'Variável' : 'Pontual'
+    if (costKind !== 'sku') {
+      generalCostMutation.mutate({
+        name: costName.trim(),
+        kind: costKind,
+        category: costCategory,
+        amount: parsedModalValue,
+        valid_from: fromMonth,
+        valid_to: costKind === 'pontual' || noEndDate || !untilMonth ? null : untilMonth,
+      })
+      return
+    }
+    const kindLabel = 'Produto (SKU)'
     const resolvedEntityId =
-      costKind === 'variavel'
+      costKind === 'sku'
         ? costEntityId.trim() || costName.trim()
         : costEntityType === 'category'
           ? costCategory
@@ -273,7 +304,7 @@ export function PlanningView() {
           className={activeTab === 'costs' ? 'is-active' : ''}
           onClick={() => setActiveTab('costs')}
         >
-          Custos gerais ({rows.length})
+          Custos gerais
         </button>
         <button
           type="button"
@@ -296,6 +327,7 @@ export function PlanningView() {
 
       {activeTab === 'costs' && (
         <>
+          <GeneralCostsTable />
           <section className="plan-summary-grid">
             <article className="plan-summary-card">
               <div className="plan-summary-card__head">
@@ -307,7 +339,7 @@ export function PlanningView() {
             </article>
             <article className="plan-summary-card">
               <div className="plan-summary-card__head">
-                <span>Fixo mensal aprovado</span>
+                <span>Fixo aprovado (entradas antigas)</span>
                 <Info size={14} />
               </div>
               <strong>{formatMoney(costStats.monthlyFixed, 'BRL')}</strong>
@@ -325,7 +357,7 @@ export function PlanningView() {
 
           <section className="plan-card">
             <div className="plan-card__head">
-              <h2>Custos gerais <span>histórico append-only e aprovação humana</span></h2>
+              <h2>Custo do produto e entradas manuais <span>com aprovação humana; custos lançados antes da vigência por mês aparecem aqui</span></h2>
             </div>
             <div className="table-wrap">
               <table>
@@ -547,6 +579,7 @@ export function PlanningView() {
                             { value: 'fixo', label: 'Fixo' },
                             { value: 'variavel', label: 'Variável' },
                             { value: 'pontual', label: 'Pontual' },
+                            { value: 'sku', label: 'Produto (SKU)' },
                           ]}
                         />
                       </div>
@@ -560,7 +593,7 @@ export function PlanningView() {
                       </label>
                     </div>
 
-                    {costKind === 'variavel' && (
+                    {costKind === 'sku' && (
                       <div className="cg-modal-row">
                         <label className="cg-modal-field">
                           <span>Campo semântico <em>*</em></span>
@@ -631,6 +664,27 @@ export function PlanningView() {
                       />
                     </label>
 
+                    {costKind !== 'sku' ? (
+                    <div className="cg-modal-row">
+                      <label className="cg-modal-field">
+                        <span>A partir de <em>*</em></span>
+                        <input type="month" value={fromMonth} onChange={(e) => setFromMonth(e.target.value)} />
+                      </label>
+                      {costKind !== 'pontual' && (
+                        <div className="cg-modal-field">
+                          <div className="cg-end-label">
+                            <span>Até</span>
+                            <label className="cg-sem-fim">
+                              <input type="checkbox" checked={noEndDate} onChange={(e) => setNoEndDate(e.target.checked)} />
+                              <span>Sem fim</span>
+                            </label>
+                          </div>
+                          <input type="month" disabled={noEndDate} min={fromMonth} value={noEndDate ? '' : untilMonth}
+                            onChange={(e) => setUntilMonth(e.target.value)} />
+                        </div>
+                      )}
+                    </div>
+                    ) : (
                     <div className="cg-modal-row">
                       <label className="cg-modal-field">
                         <span>A partir de <em>*</em></span>
@@ -661,6 +715,7 @@ export function PlanningView() {
                         />
                       </div>
                     </div>
+                    )}
 
                     <div className="cg-modal-info">
                       <Info size={14} />
@@ -668,8 +723,10 @@ export function PlanningView() {
                         {costKind === 'fixo'
                           ? 'Esse custo é deduzido todo mês, até você desativar na tabela.'
                           : costKind === 'variavel'
-                            ? 'Esse custo entra nos cálculos de SKU/anúncio após aprovação humana.'
-                            : 'Esse lançamento é pontual e registra proveniência com data de vigência.'}
+                            ? 'O valor vale todo mês até você informar outro, a partir do mês em que mudar.'
+                            : costKind === 'pontual'
+                              ? 'Esse custo entra só no mês de início.'
+                              : 'Custo do produto por SKU: entra no custo do produto depois da aprovação.'}
                       </span>
                     </div>
                   </div>
@@ -695,10 +752,10 @@ export function PlanningView() {
                   <button
                     type="button"
                     className="primary-button"
-                    disabled={missingFields.length > 0 || manualMutation.isPending}
+                    disabled={missingFields.length > 0 || manualMutation.isPending || generalCostMutation.isPending}
                     onClick={handleSaveCostModal}
                   >
-                    {manualMutation.isPending ? 'Salvando…' : 'Salvar custo'}
+                    {manualMutation.isPending || generalCostMutation.isPending ? 'Salvando…' : 'Salvar custo'}
                   </button>
                 )}
               </div>

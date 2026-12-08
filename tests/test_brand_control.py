@@ -132,3 +132,30 @@ def test_cpc_acos_simulation_is_not_saved(client: TestClient) -> None:
     saved = client.get("/api/v1/management/cpc?month=2026-11").json()
     assert saved["simulated_acos_max"] is None and saved["account"]["acos_max"] is None
     assert client.get("/api/v1/management/cpc?month=2026-11&acos_max=0").status_code == 422
+
+
+def test_rules_carry_forward_until_changed_or_ended(client: TestClient) -> None:
+    seed_brands(client)
+    # Rofer: R$ 3.000 a partir de outubro, sem fim → vale em outubro, novembro, dezembro...
+    client.put("/api/v1/management/brand-budget", json={"month": "2026-10", "items": [{"brand": "Rofer", "cap_amount": "3000"}]})
+    # Silver Plastic: piso de 3% só em outubro e novembro.
+    client.put("/api/v1/management/brand-budget", json={"month": "2026-10", "valid_to": "2026-11", "items": [
+        {"brand": "Silver Plastic", "floor_pct": "3"}]})
+    nov = by_brand(client.get("/api/v1/management/brand-budget?month=2026-11").json())
+    assert nov["Rofer"]["rule"]["cap_amount"] == "3000.00" and nov["Rofer"]["rule"]["valid_from"] == "2026-10"
+    assert nov["Rofer"]["rule"]["valid_to"] is None
+    assert nov["Silver Plastic"]["rule"]["floor_pct"] == "3.00"
+    dec = by_brand(client.get("/api/v1/management/brand-budget?month=2026-12").json())
+    assert dec["Rofer"]["rule"]["cap_amount"] == "3000.00"
+    assert "Silver Plastic" not in dec or dec["Silver Plastic"]["rule"]["floor_pct"] is None
+
+    # Aprovação muda em dezembro: R$ 3.500 daí em diante. Outubro e novembro continuam com R$ 3.000.
+    client.put("/api/v1/management/brand-budget", json={"month": "2026-12", "items": [{"brand": "Rofer", "cap_amount": "3500"}]})
+    assert by_brand(client.get("/api/v1/management/brand-budget?month=2026-11").json())["Rofer"]["rule"]["cap_amount"] == "3000.00"
+    assert by_brand(client.get("/api/v1/management/brand-budget?month=2027-01").json())["Rofer"]["rule"]["cap_amount"] == "3500.00"
+    history = client.get("/api/v1/management/brand-budget/history?month=2027-01&brand=Rofer").json()["versions"]
+    assert [(v["cap_amount"], v["valid_from"], v["valid_to"]) for v in history] == [("3500", "2026-12", None), ("3000", "2026-10", None)]
+
+    bad = client.put("/api/v1/management/brand-budget", json={"month": "2026-12", "valid_to": "2026-11", "items": [
+        {"brand": "Rofer", "cap_amount": "1"}]})
+    assert bad.status_code == 422
