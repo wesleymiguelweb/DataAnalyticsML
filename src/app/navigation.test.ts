@@ -83,6 +83,12 @@ describe('navegação: uma fonte só para menu, rotas e telas', () => {
     expect(tabs.find((tab) => tab.view === 'budget')?.label).toMatch(/avançado/i)
   })
 
+  it('"Onde investir" abre pelo diagnóstico das campanhas, não por uma tabela de verba para digitar', () => {
+    const ads = navAreas.find((area) => area.id === 'ads')!
+    expect(ads.tabs[0]).toMatchObject({ view: 'ads-diagnosis', label: 'Diagnóstico', path: '/ads/diagnostico' })
+    expect(ads.tabs.map((tab) => tab.view)).toContain('ads-budget')
+  })
+
   it('cada área tem no máximo 8 abas (33 abas em 6 áreas era o problema)', () => {
     for (const area of navAreas) expect(area.tabs.length, area.label).toBeLessThanOrEqual(8)
   })

@@ -34,6 +34,7 @@ export const navAreas: NavArea[] = [
     { view: 'sales-cancel', label: 'Cancelamentos', path: '/vendas/cancelamentos' },
   ] },
   { id: 'ads', label: 'Onde investir', icon: Megaphone, tabs: [
+    { view: 'ads-diagnosis', label: 'Diagnóstico', path: '/ads/diagnostico' },
     { view: 'ads-budget', label: 'Verba por campanha', path: '/ads/verba' },
     { view: 'ads-brand', label: 'Verba por marca', path: '/ads/marcas' },
     { view: 'ads-cpc', label: 'CPC e ROAS objetivo', path: '/ads/cpc' },
