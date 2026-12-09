@@ -170,9 +170,10 @@ def test_empty_store_says_why(store: LocalStore) -> None:
 
 
 def test_commit_is_idempotent_and_newest_export_replaces_same_period(store: LocalStore) -> None:
-    first = commit(store, xlsx(SAMPLE))
+    content = xlsx(SAMPLE)  # os mesmos bytes: o zip carimba a hora, então duas chamadas a xlsx() podem ter hashes diferentes
+    first = commit(store, content)
     assert first["kind"] == "ml_listing_performance" and first["rows_valid"] == 7 and first["idempotent"] is False
-    assert commit(store, xlsx(SAMPLE))["idempotent"] is True
+    assert commit(store, content)["idempotent"] is True
 
     changed = [row("1001", "Tapete Sala Ação", "500", "25", "R$ 2.500", sku="TAP-1")]
     commit(store, xlsx(changed))  # mesma janela, arquivo novo: vale a versão mais recente de cada anúncio

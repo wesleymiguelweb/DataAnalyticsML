@@ -81,12 +81,66 @@ automática quando o período cruza dois meses.
 `status`, `q` (≤ 80), `sort` (`gross`, `visits`, `sales`, `units`, `conversion`, `title`, `listing_id`, `result`), `direction`,
 `min_visits`, `page`, `page_size` (≤ 200). Ausente é sempre o último, nos dois sentidos de ordenação.
 
-Cada item traz também `inputs` (custo, tarifa e taxa fixa), `estimated_result` e `result_missing`; o envelope traz
-`costs_masked`. Implementação: `backend/app/analytics/listing_costs.py`, testes em `tests/test_listing_costs.py`.
+Cada item traz também `inputs` (custo, tarifa e taxa fixa), `estimated_result`, `result_missing` e `economics` (a cascata
+abaixo, ou `null` sem vendas no relatório de Vendas); o envelope traz `costs_masked` e `economics` (a cascata do período).
+Implementação: `backend/app/analytics/listing_economics.py` (cascata) e `listing_costs.py` (custo, tarifa, taxa, máscara);
+testes em `tests/test_listing_economics.py` e `tests/test_listing_costs.py`.
+
+## Resultado por anúncio: da venda bruta à contribuição, com e sem Ads
+
+O custo do produto é **opcional**. Sem ele a cascata vai até `after_ads_before_cost`; com ele acrescenta as duas
+contribuições. Fontes: relatório de Vendas (linhas do período do relatório de desempenho, todos os status), relatório de
+anúncios patrocinados por anúncio (gasto e receita atribuída) e Configurações (imposto e embalagem). Ausente é `null`, nunca
+zero; `missing` lista o que falta (`platform_costs`, `unit_cost`, `ads_spend`, `tax_rate`, `packaging`).
+
+Ordem do cálculo (valores positivos; o que sai é subtraído):
+
+| Campo | Definição |
+|---|---|
+| `gross` | Σ valor das linhas, todos os status. `gross_ads` = linhas com "Venda por publicidade" do Vendas; `gross_organic` = o resto |
+| `cancelled` | parte do `gross` de linhas canceladas/devolvidas (base do imposto: o imposto incide só sobre `gross − cancelled`) |
+| `refunds`, `fee`, `shipping`, `bonus` | cancelamentos/devoluções, "Tarifa de venda e impostos" + parcelamento + acréscimo no preço, frete líquido pago pelo vendedor, bônus do Mercado Livre |
+| `other_deductions` | `repasse − (gross − refunds − fee − shipping + bonus)`: o que o Total do relatório desconta sem coluna própria |
+| `repasse` | Σ "Total (BRL)" do Vendas: o que cai na conta |
+| `tax`, `packaging` | alíquota efetiva declarada × venda reconhecida; custo de embalagem declarado × unidades reconhecidas. Sem declaração: `null`, `tax_included`/`packaging_included` = `false` e a conta fica antes do imposto |
+| `before_cost_before_ads` | `repasse − tax − packaging` |
+| `spend`, `ads_revenue` | gasto e receita atribuída do relatório de Ads por anúncio. `acos = spend ÷ ads_revenue`; `tacos = spend ÷ gross` (pontos percentuais) |
+| `after_ads_before_cost` | `before_cost_before_ads − spend` |
+| `product_cost` | custo unitário do SKU × unidades reconhecidas; só com custo informado |
+| `contribution_before_ads` / `contribution_after_ads` | `before_cost_before_ads − product_cost` / `… − spend`; só com custo |
+
+`pct_of_gross` traz cada etapa em pontos percentuais da venda bruta do anúncio (`7.2` = 7,2%).
+
+**Gasto de Ads só é conhecido (`ads_known`) quando o relatório cobre ao menos 95% dos dias do período.** Entram só relatórios
+que cabem inteiros no período; os que o ultrapassam aparecem em `ads.excluded`. Com a cobertura suficiente, anúncio ausente do
+relatório tem gasto `0.00`; com cobertura menor, o gasto é `null` para **todos** (ausência num relatório parcial não prova
+gasto zero) e `ads_known = false`. Linhas vindas de pacote com vários produtos têm o dinheiro repartido por preço × unidades:
+contam em `allocated_lines` e são estimativa.
+
+**Resumo do período** (`economics` no envelope): mesma cascata somada sobre os anúncios com venda no Vendas
+(`listings`), mais `ads_share_pct`, `unmatched_gross` (vendas de anúncios que não estão no relatório de desempenho, fora da
+soma) e `ads` (`known`, `coverage_pct`, `covered_days`, `period_days`, `excluded`). Etapa com algum anúncio sem o dado vira `null`
+no total (não se soma só o que existe). `with_cost` repete a parte que depende do custo **só sobre os anúncios com custo**
+(`listings`, `share_of_gross_pct`, `gross`, `before_cost_before_ads`, `product_cost`, `contribution_*`, `pct_of_gross` sobre
+o bruto desses anúncios): misturar anúncios com e sem custo daria uma contribuição que parece maior do que é.
+`sales_vs_report` compara o bruto do Vendas com o do relatório de desempenho (`report_gross`, `sales_gross`, `ratio_pct`,
+`matches`, `direction`). Fora de ±2% a tela avisa: `below` (Vendas soma menos: cobre só parte do período) ou `above` (soma mais:
+períodos ou contas diferentes). Nos dois casos a cascata não é confiável até o Vendas ser reexportado.
+
+**Ordem** (`sort=result`): `after_ads_before_cost` quando `ads_known`, senão `before_cost_before_ads`; nunca depende do custo
+do produto. Sem vendas no Vendas cai para `estimated_result`; ausente é sempre o último.
+
+**Modo privado:** `unit_cost`, `product_cost`, `contribution_before_ads`, `contribution_after_ads`, as razões deles em
+`pct_of_gross` e `with_cost.*` viram `••••••` (`economics.masked = true`); o que vem antes do custo do produto continua
+visível. `sort=result` volta para `gross` (ordenar pela contribuição revelaria o custo).
+
+**Limites conhecidos:** `repasse` usa o Total do relatório (inclui o que o Mercado Livre desconta sem coluna própria, visível em
+`other_deductions`); o relatório de desempenho arredonda as vendas em reais inteiros, o Vendas não; o imposto é a alíquota
+efetiva declarada, não apuração fiscal; receita atribuída de Ads é atribuição, não incremento causal.
 
 ## Custo, tarifa e taxa (campos que a planilha completa, e que se digitam onde ela não traz)
 
-Este relatório não traz custo, tarifa nem taxa. Três campos por anúncio aceitam digitação **somente onde nenhuma planilha
+Este relatório não traz custo, tarifa nem taxa (a tarifa real de cada anúncio vem do Vendas, na cascata acima). Três campos por anúncio aceitam digitação **somente onde nenhuma planilha
 já traz o dado**; onde a planilha traz, o campo fica travado, com a origem.
 
 | Campo (`field`) | Onde fica gravado | Entidade | Observação |
@@ -112,7 +166,8 @@ anterior; mesmo valor não grava; **não existe apagar**. Vigência futura ou en
 `vendas brutas − custo × unidades − tarifa% × vendas brutas − taxa × unidades`. Só existe com custo, tarifa e taxa (ou taxa
 "incluída") conhecidos e com vendas no período; senão é `null` e `result_missing` diz o que falta. Zero digitado conta como
 informado; ausente nunca vira zero. É uma estimativa: as vendas brutas vêm arredondadas pelo ML e não há frete, imposto nem
-Ads. Serve para comparar anúncios, não para fechar resultado.
+Ads. Serve para comparar anúncios, não para fechar resultado. **Só é usada quando o anúncio não tem vendas no relatório de
+Vendas**; com Vendas, a tela mostra `economics` (frete, tarifa real, cancelamentos e Ads incluídos).
 
 **Modo privado** (cabeçalho `X-Mask-Sensitive`, ou papel `analyst`/`viewer`): o servidor troca o custo do produto e a sobra
 por `••••••`, trava o campo de custo e ignora `sort=result` (ordenar revelaria a margem relativa). Tarifa e taxa continuam
