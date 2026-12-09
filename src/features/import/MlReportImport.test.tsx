@@ -116,3 +116,25 @@ describe('MlReportImport — relatório de campanha', () => {
     expect(screen.queryByRole('button', { name: 'Publicar na base' })).not.toBeInTheDocument()
   })
 })
+
+describe('MlReportImport — evolução do negócio', () => {
+  it('mostra meses, faixas e tipos lidos, com compradores e recompra do último mês completo', async () => {
+    stubServer({
+      detected: 'ml_business_evolution',
+      label: 'Evolução do negócio — compradores, recompra e vendas por mês',
+      period: { from: '2026-01-01', to: '2026-11-30' },
+      rows_read: 17, rows_valid: 17, rows_quarantined: 0,
+      months: 11, price_bands: 4, buyer_types: 2,
+      unique_buyers_last_month: '1637', repurchase_pct_last_month: '0.67',
+      changes: { rule: 'Cada mês já publicado é substituído pela versão desta exportação.' },
+      warnings: ['Dezembro vem zerado no arquivo e foi ignorado: não é gravado como zero.'],
+    })
+    await pick('Relatorio_evolucao_negocio.xlsx')
+    expect(await screen.findByText('Evolução do negócio — compradores, recompra e vendas por mês')).toBeInTheDocument()
+    expect(screen.getByText(/11 · 4 · 2/)).toBeInTheDocument()
+    expect(screen.getByText('1.637')).toBeInTheDocument()
+    expect(screen.getByText('0,67%')).toBeInTheDocument()
+    expect(screen.getByText(/Dezembro vem zerado/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Publicar na base' })).toBeEnabled()
+  })
+})

@@ -160,15 +160,16 @@ def _known(headers: list[str], sheet: str = "Relatório") -> bytes:
 
 
 def test_known_unsupported_reports_get_specific_message(store: LocalStore) -> None:
-    evolution = _known(["Mês", "Visitas", "Compradores únicos", "Novos compradores", "Taxa de recompra", "Vendas brutas"], "Negócio")
+    promotions = _known(["Anúncio", "Preço atual", "Preço sugerido"], "Promoções com base")
     not_yet = _known(["Título do anúncio patrocinado", "Título do anúncio vendido", "Vendas diretas", "Vendas indiretas"])
-    answer = service.unrecognized(evolution, "e.xlsx")
-    assert answer["recognized_status"] == report_catalog.NOT_NEEDED and "Evolução do negócio" in answer["recognized_as"]
+    answer = service.unrecognized(promotions, "e.xlsx")
+    assert answer["recognized_status"] == report_catalog.NOT_YET and "Recomendações proativas" in answer["recognized_as"]
     assert service.unrecognized(not_yet, "p.xlsx")["recognized_status"] == report_catalog.NOT_YET
     unknown = service.unrecognized(_known(["a", "b", "c", "d"]), "u.xlsx")
     assert unknown["recognized_as"] is None and "Desempenho dos produtos" in unknown["message"]
-    with pytest.raises(service.MlReportError, match="Não precisa importar"):
-        commit(store, evolution, "e.xlsx")
+    assert "Evolução do negócio" in unknown["message"]  # agora é um dos relatórios lidos direto
+    with pytest.raises(service.MlReportError, match="ainda não lê"):
+        commit(store, promotions, "e.xlsx")
 
 
 def test_preview_checks_gross_against_sales_when_published(store: LocalStore) -> None:
@@ -182,7 +183,7 @@ def test_inbox_publishes_moves_and_explains(store: LocalStore, tmp_path: Path) -
     folder.mkdir()
     visits = daily_xlsx(date(2026, 11, 1), date(2026, 11, 10))
     (folder / "visitas.xlsx").write_bytes(visits)
-    (folder / "evolucao.xlsx").write_bytes(_known(["Mês", "Novos compradores", "Taxa de recompra", "Visitas"], "Negócio"))
+    (folder / "evolucao.xlsx").write_bytes(_known(["Anúncio", "Preço atual", "Preço sugerido"], "Promoções com base"))
     (folder / "quebrado.xlsx").write_bytes(b"isto nao e um xlsx")
     (folder / "~$aberto.xlsx").write_bytes(b"lock do excel")
     old = time.time() - 60

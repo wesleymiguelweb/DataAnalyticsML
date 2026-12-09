@@ -24,6 +24,7 @@ Sem a planilha 2, o Funil por anúncio mostra só visitas, conversão e uma esti
 | Campanhas por espaço | Mercado Ads › Relatórios › Campanhas | Semanas fechadas | Ads por campanha e por semana (CPC, orçamento, ROAS objetivo) |
 | Relatório de campanha | Mercado Ads › Campanhas › Relatório de campanha | Semanas fechadas | **Por que a campanha não aparece**: impressões ganhas e perdidas por orçamento ou por classificação (contrato em `docs/contracts/ml_campaign_summary.md`) |
 | Desempenho dos produtos | Métricas › Exportar, por dia ou por mês | Dia a dia, do início do mês até ontem | Visitas e conversão da conta; conferência diária contra o relatório de Vendas |
+| Evolução do negócio | Métricas › Evolução do negócio | Janeiro até o último mês fechado | Compradores novos × recorrentes, taxa de recompra, visitas, vendas e conversão por mês; composição por faixa de preço e por tipo de comprador (só números agregados, nenhum dado de comprador) |
 | Custo do produto (sua planilha) | Você mesmo monta: coluna de SKU (ou EAN/código) e coluna de custo unitário | Data de início da vigência | Contribuição antes e após Ads; DRE com custo |
 
 ## Onde enviar
@@ -60,7 +61,6 @@ Abra **Vendas › Funil por anúncio** e leia o bloco **Resultado do período**:
 
 - **Recomendações proativas** (promoções sugeridas pelo Mercado Livre).
 - **Relatório de vendas do Mercado Ads** (anúncio patrocinado × anúncio vendido). A divisão “com Ads / sem Ads” do app vem da coluna **Venda por publicidade** do relatório de Vendas, não deste.
-- **Evolução do negócio:** não precisa; vendas e visitas saem das planilhas acima, com mais detalhe.
 
 Esses arquivos vão para `nao-usados` com a explicação, sem erro.
 

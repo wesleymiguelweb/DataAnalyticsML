@@ -1260,6 +1260,18 @@ class LocalStore:
             rows = connection.execute(query, tuple(params)).fetchall()
         return [json.loads(row["payload"]) for row in rows]
 
+    def list_business(self, workspace_id: str, profile_id: str, grain: str) -> list[dict[str, Any]]:
+        """Evolução do negócio (relatório do Mercado Livre): mês, faixa de preço ou tipo de comprador, versão mais recente."""
+        inner, params = self._facts_sql(
+            workspace_id, dataset_type="ml_business", profile_id=profile_id,
+            date_from="0001-01-01", date_to="9999-12-31",  # explícito: o recorte global da tela não vale aqui
+        )
+        query = f"SELECT payload FROM ({inner}) WHERE json_extract(payload, '$.grain') = ? ORDER BY fact_date, source_row"
+        params.append(grain)
+        with self._connection() as connection:
+            rows = connection.execute(query, tuple(params)).fetchall()
+        return [json.loads(row["payload"]) for row in rows]
+
     def list_listing_performance_periods(self, workspace_id: str, profile_id: str) -> list[dict[str, Any]]:
         """Períodos de desempenho por anúncio já publicados (um retrato por período), do mais recente ao mais antigo."""
         inner, params = self._facts_sql(

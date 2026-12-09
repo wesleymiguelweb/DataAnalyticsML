@@ -5,7 +5,7 @@ import { CheckCircle2, FileSpreadsheet, UploadCloud } from 'lucide-react'
 import { Callout, StatusPill } from '../../design-system/primitives'
 import { formatDate, formatInteger, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
 
-type Kind = 'ml_sales' | 'ml_ads' | 'ml_campaigns' | 'ml_campaign_summary' | 'ml_traffic' | 'ml_listing_performance'
+type Kind = 'ml_sales' | 'ml_ads' | 'ml_campaigns' | 'ml_campaign_summary' | 'ml_traffic' | 'ml_listing_performance' | 'ml_business_evolution'
 
 type Preview = {
   detected: Kind | null
@@ -47,6 +47,12 @@ type Preview = {
   grain?: 'day' | 'month'
   listings?: number
   listings_with_sales?: number
+  months?: number
+  price_bands?: number
+  buyer_types?: number
+  unique_buyers_last_month?: string | null
+  repurchase_pct_last_month?: string | null
+  last_complete_month?: string | null
   visits_unique?: string
   sales_count?: string
   gross?: string | null
@@ -80,6 +86,7 @@ const UNIT: Record<Kind, string> = {
   ml_ads: 'anúncios',
   ml_traffic: 'dias ou meses de visitas',
   ml_listing_performance: 'anúncios e variações',
+  ml_business_evolution: 'linhas de meses, faixas de preço e tipos de comprador',
 }
 
 const STATE_LABEL: Record<Item['state'], { text: string; tone: 'info' | 'positive' | 'warning' | 'negative' | 'neutral' }> = {
@@ -230,6 +237,7 @@ function SingleFile({ item, busy, onPublish, onCancel, onOpenQueries }: {
   const campaignSummary = preview.detected === 'ml_campaign_summary'
   const traffic = preview.detected === 'ml_traffic'
   const listingPerformance = preview.detected === 'ml_listing_performance'
+  const business = preview.detected === 'ml_business_evolution'
   return (
     <div className="ml-import__preview">
       <div className="ml-import__title">
@@ -238,7 +246,7 @@ function SingleFile({ item, busy, onPublish, onCancel, onOpenQueries }: {
       </div>
       <dl className="ml-import__grid">
         <div><dt>Linhas lidas</dt><dd>{formatInteger(preview.rows_read)}</dd></div>
-        <div><dt>{sales ? 'Itens de venda válidos' : campaigns ? 'Linhas campanha × semana × espaço' : campaignSummary ? 'Linhas campanha × período' : traffic ? (preview.grain === 'day' ? 'Dias' : 'Meses') : listingPerformance ? 'Anúncios e variações' : 'Anúncios com atividade'}</dt><dd>{formatInteger(preview.rows_valid)}</dd></div>
+        <div><dt>{sales ? 'Itens de venda válidos' : campaigns ? 'Linhas campanha × semana × espaço' : campaignSummary ? 'Linhas campanha × período' : traffic ? (preview.grain === 'day' ? 'Dias' : 'Meses') : listingPerformance ? 'Anúncios e variações' : business ? 'Meses, faixas e tipos de comprador' : 'Anúncios com atividade'}</dt><dd>{formatInteger(preview.rows_valid)}</dd></div>
         <div><dt>Em quarentena</dt><dd>{formatInteger(preview.rows_quarantined)}</dd></div>
         {sales && (
           <>
@@ -288,8 +296,16 @@ function SingleFile({ item, busy, onPublish, onCancel, onOpenQueries }: {
             <div><dt>Vendas brutas (arredondadas)</dt><dd>{formatMoney(preview.gross ?? null)}</dd></div>
           </>
         )}
+        {business && (
+          <>
+            <div><dt>Meses · faixas · tipos</dt><dd>{formatInteger(preview.months)} · {formatInteger(preview.price_bands)} · {formatInteger(preview.buyer_types)}</dd></div>
+            <div><dt>Compradores no último mês completo</dt><dd>{formatInteger(preview.unique_buyers_last_month == null ? null : Number(preview.unique_buyers_last_month))}</dd></div>
+            <div><dt>Recompra no último mês completo</dt><dd>{formatPercent(preview.repurchase_pct_last_month ?? null, { decimals: 2 })}</dd></div>
+          </>
+        )}
       </dl>
 
+      {business && preview.changes && <p className="ml-import__note">{preview.changes.rule}</p>}
       {listingPerformance && preview.changes && <p className="ml-import__note">{preview.changes.rule}</p>}
       {sales && preview.changes && (
         <p className="ml-import__changes">
