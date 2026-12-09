@@ -38,6 +38,26 @@ fields:
     default_entry_kind: "supplement"
     affects: ["unit_economics", "sku_profitability", "pricing", "abc_contribution"]
 
+  listing_sale_fee_rate:
+    label_pt: "Tarifa de venda do anúncio (% do preço)"
+    entity_types: ["listing"]
+    data_type: "decimal"
+    unit: "percentage_points"
+    required: ["valid_from", "reason"]
+    validation: ["0 <= value <= 100", "only_when_sales_report_lacks_fee", "sales_report_fee_takes_precedence"]
+    default_entry_kind: "supplement"
+    affects: ["unit_economics", "sku_profitability", "pricing"]
+
+  listing_fixed_fee:
+    label_pt: "Taxa fixa por unidade vendida do anúncio"
+    entity_types: ["listing"]
+    data_type: "decimal"
+    unit: "currency_per_unit"
+    required: ["currency", "valid_from", "reason"]
+    validation: ["value >= 0", "only_when_sales_report_lacks_fee", "sales_report_fee_takes_precedence"]
+    default_entry_kind: "supplement"
+    affects: ["unit_economics", "sku_profitability", "pricing"]
+
   tax_rate:
     label_pt: "Alíquota tributária gerencial"
     entity_types: ["profile", "sku", "product", "category"]

@@ -130,3 +130,64 @@ describe('Funil por anúncio', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
   })
 })
+
+describe('Funil por anúncio: custo, tarifa, taxa e sobra estimada', () => {
+  const free = { value: null, source: null, valid_from: null, editable: true, locked_reason: null, included: false }
+  const withCosts = (over: Record<string, unknown> = {}) => item({
+    listing_id: '1001', title: 'Tapete Sala', sku: 'TAP-1', gross: '2000', units: '20',
+    inputs: {
+      unit_cost: { ...free, value: '10.00', source: 'manual', valid_from: '2026-10-31', shared_with: 1 },
+      fee_rate: { ...free, value: '14.50', source: 'manual', valid_from: '2026-10-31' },
+      fixed_fee: { ...free, value: '6.25', source: 'manual', valid_from: '2026-10-31' },
+    },
+    estimated_result: '1385.00', result_missing: [], ...over,
+  })
+  const costsPayload = (items: unknown[], extra: Record<string, unknown> = {}) => (query: URLSearchParams) => ({ ...payload(query), items, ...extra })
+
+  it('mostra os três campos e a sobra estimada de cada anúncio', async () => {
+    fakeServer(costsPayload([withCosts()]))
+    renderView()
+    expect(await screen.findByText('Tapete Sala')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: /Custo do produto/ })).toHaveValue('10,00')
+    expect(screen.getByRole('textbox', { name: /Tarifa de venda/ })).toHaveValue('14,50')
+    expect(screen.getByRole('textbox', { name: /Taxa fixa/ })).toHaveValue('6,25')
+    expect(screen.getByText('R$ 1.385,00')).toBeInTheDocument()
+  })
+
+  it('sem os três valores a sobra fica em branco e o motivo diz o que falta', async () => {
+    fakeServer(costsPayload([withCosts({
+      inputs: { unit_cost: { ...free, shared_with: 1 }, fee_rate: { ...free, value: '14.50', source: 'manual' }, fixed_fee: free },
+      estimated_result: null, result_missing: ['unit_cost', 'fixed_fee'],
+    })]))
+    renderView()
+    await screen.findByText('Tapete Sala')
+    expect(screen.getByTitle('Falta: custo do produto, taxa fixa.')).toHaveTextContent('—')
+  })
+
+  it('ordenar pela sobra estimada pede sort=result ao servidor', async () => {
+    const calls = fakeServer(costsPayload([withCosts()]))
+    renderView()
+    await screen.findByText('Tapete Sala')
+    await userEvent.click(within(screen.getByRole('columnheader', { name: /Sobra estimada/ })).getByRole('button'))
+    await waitFor(() => expect(calls.at(-1)?.get('sort')).toBe('result'))
+    expect(calls.at(-1)?.get('direction')).toBe('desc')
+  })
+
+  it('modo privado: custo e sobra aparecem ocultos e a sobra deixa de ordenar', async () => {
+    fakeServer(costsPayload([withCosts({
+      inputs: {
+        unit_cost: { ...free, value: '••••••', source: 'manual', editable: false, masked: true, locked_reason: 'Custos ocultos.', shared_with: 1 },
+        fee_rate: { ...free, value: '14.50', source: 'manual' },
+        fixed_fee: { ...free, value: '6.25', source: 'manual' },
+      },
+      estimated_result: '••••••',
+    })], { costs_masked: true }))
+    renderView()
+    await screen.findByText('Tapete Sala')
+    expect(screen.getAllByText('••••••')).toHaveLength(2)                 // custo e sobra
+    expect(screen.queryByRole('textbox', { name: /Custo do produto/ })).not.toBeInTheDocument()
+    expect(screen.queryByText('R$ 1.385,00')).not.toBeInTheDocument()
+    expect(within(screen.getByRole('columnheader', { name: /Sobra estimada/ })).queryByRole('button')).not.toBeInTheDocument()
+  })
+})
+

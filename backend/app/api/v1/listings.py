@@ -8,11 +8,14 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, ConfigDict, Field
 
-from backend.app.analytics import listing_performance
+from backend.app.analytics import listing_costs, listing_performance
 from backend.app.api.pagination import PageParams, page_params
-from backend.app.core.auth import Principal, authorize_workspace, get_principal
+from backend.app.core.auth import Principal, authorize_workspace, get_principal, require_role
 from backend.app.core.local_db import LocalStore
+from backend.app.core.security import masking_enabled
+from backend.app.planning.service import PlanningValidationError
 
 router = APIRouter(prefix="/api/v1/listings", tags=["listings"])
 
@@ -44,5 +47,49 @@ def get_listing_performance(
         raise HTTPException(status_code=422, detail="Período inválido: use AAAA-MM-DD_AAAA-MM-DD.")
     return listing_performance.listing_performance(
         _store(request), workspace_id, profile_id, params=params, period=period, segment=segment, status=status,
-        q=q, sort=sort, direction=direction, min_visits=min_visits,
+        q=q, sort=sort, direction=direction, min_visits=min_visits, mask_costs=masking_enabled(request, principal),
     )
+
+
+class ListingInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    listing_id: str = Field(min_length=1, max_length=40)
+    variation: str | None = Field(default=None, max_length=120)
+    period: str = Field(description="Período do relatório, AAAA-MM-DD_AAAA-MM-DD; a vigência começa no primeiro dia.")
+    field: Literal["unit_cost", "fee_rate", "fixed_fee"]
+    value: str = Field(max_length=20, description="Número com ponto decimal. Tarifa em pontos percentuais (14.5 = 14,5%).")
+    workspace_id: str = "ws_principal"
+    profile_id: str = "loja_oficial"
+
+
+@router.put("/inputs")
+def put_listing_input(
+    request: Request,
+    body: ListingInput,
+    principal: Principal = Depends(require_role("admin", "manager")),
+) -> dict[str, Any]:
+    """Custo do produto, tarifa ou taxa fixa digitados para um anúncio, só onde a planilha não traz o dado.
+
+    O valor vale a partir do primeiro dia do período do relatório e é versionado (corrigir substitui, apagar não
+    existe). Se a planilha já traz o dado, responde 409 e nada é gravado.
+    """
+    authorize_workspace(request, body.workspace_id, principal)
+    if not listing_performance.PERIOD_PATTERN.match(body.period):
+        raise HTTPException(status_code=422, detail="Período inválido: use AAAA-MM-DD_AAAA-MM-DD.")
+    start, _, end = body.period.partition("_")
+    try:
+        saved = listing_costs.save_input(
+            _store(request), body.workspace_id, body.profile_id, operator_id=principal.operator_id,
+            period_start=start, period_end=end, listing_id=body.listing_id, variation=body.variation,
+            field=body.field, value_text=body.value,
+        )
+        if masking_enabled(request, principal):
+            listing_costs.mask_item(saved)
+        return saved
+    except listing_costs.InputNotFound as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except listing_costs.InputLocked as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except (listing_costs.InputError, PlanningValidationError) as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error

@@ -145,7 +145,9 @@ def create_manual_entry(store: LocalStore, *, workspace_id: str, profile_id: str
                         currency_code: str | None, valid_from: date, justification: str,
                         entry_kind: str, created_by: str, supersedes: str | None,
                         period_start: date | None = None, period_end: date | None = None,
-                        revenue_definition: str | None = None, scope_complete: bool = False) -> dict[str, Any]:
+                        revenue_definition: str | None = None, scope_complete: bool = False,
+                        origin: str | None = None) -> dict[str, Any]:
+    """``origin``: de onde veio o valor ("planilha" quando foi importado de arquivo, "digitado" na tela)."""
     definition = require_manual_field(field_code)
     allowed_entities = definition.get("entity_types", []) if definition else []
     if allowed_entities and entity_type not in allowed_entities:
@@ -230,6 +232,7 @@ def create_manual_entry(store: LocalStore, *, workspace_id: str, profile_id: str
         "scope_complete": scope_complete,
         "justification": justification,
         "entry_kind": entry_kind,
+        "origin": origin,
         "supersedes": supersedes,
         "created_by": created_by,
         "created_at": datetime.now(timezone.utc).isoformat(),
