@@ -1,4 +1,4 @@
-<#
+﻿<#
   Inicia o Dash Analytics no seu computador (uso pessoal, sem hospedagem e sem custo).
 
     .\iniciar.ps1         Só neste computador: http://localhost:8000 (sem senha)
@@ -12,26 +12,109 @@ param([switch]$Rede, [int]$Porta = 8000)
 $ErrorActionPreference = 'Stop'
 Set-Location -Path $PSScriptRoot
 
-function Find-Python {
-  foreach ($cmd in @('py', 'python', 'python3')) {
-    if (Get-Command $cmd -ErrorAction SilentlyContinue) { return $cmd }
+# Versões do Python com pacote pronto (wheel) para TODAS as dependências do requirements.txt no Windows.
+# Verificado: 3.12, 3.13 e 3.14. O 3.15 ainda não tem pacote do pandas/numpy/pyyaml fixados, e o pip
+# tentaria compilar do código-fonte (exige Visual Studio e falha). O 3.11 não serve para o numpy fixado.
+$PythonMenorMin = 12
+$PythonMenorMax = 14
+
+# Devolve "3.13" se o executável for um Python suportado; senão $null. Nunca derruba o script.
+function Get-PythonSuportado {
+  param([string]$Exe, [string[]]$ExeArgs = @())
+  $antes = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    $saida = & $Exe @ExeArgs -c "import sys; print('%d.%d' % sys.version_info[:2])" 2>$null
+    $codigo = $LASTEXITCODE
+  } catch {
+    return $null
+  } finally {
+    $ErrorActionPreference = $antes
   }
-  throw 'Python 3.11 ou mais novo não encontrado. Instale em https://www.python.org/downloads/ (marque "Add python.exe to PATH").'
+  if ($codigo -ne 0 -or -not $saida) { return $null }
+  $versao = ("$saida").Trim()
+  if ($versao -match '^3\.(\d+)$') {
+    $menor = [int]$Matches[1]
+    if ($menor -ge $PythonMenorMin -and $menor -le $PythonMenorMax) { return $versao }
+  }
+  return $null
+}
+
+# Procura o Python suportado preferindo o 3.13 (o mais testado). Devolve Exe, ExeArgs e Versao.
+function Find-Python {
+  # Só caminhos de executáveis já instalados. Não usa "py -3.13": o gerenciador novo do Python pode
+  # perguntar se quer instalar a versão que falta e deixaria o script parado esperando resposta.
+  $caminhos = @()
+  foreach ($v in @('313', '314', '312')) {
+    $dotted = $v.Insert(1, '.')
+    # Instalador do python.org / winget (por usuário ou para todos) e gerenciador novo (py install).
+    $caminhos += (Join-Path $env:LOCALAPPDATA "Programs\Python\Python$v\python.exe")
+    $caminhos += (Join-Path $env:ProgramFiles "Python$v\python.exe")
+    $caminhos += (Join-Path $env:LOCALAPPDATA "Python\pythoncore-$dotted-64\python.exe")
+  }
+  if (Get-Command py -ErrorAction SilentlyContinue) {
+    # "py -0p" só lista o que já está instalado, com o caminho de cada Python.
+    $antes = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { $lista = & py '-0p' 2>$null } catch { $lista = @() } finally { $ErrorActionPreference = $antes }
+    foreach ($linha in @($lista)) {
+      if ("$linha" -match '([A-Za-z]:\\[^\r\n]*?python[0-9.]*\.exe)\s*$') { $caminhos += $Matches[1] }
+    }
+  }
+  foreach ($cmd in @('python', 'python3')) {
+    $achado = Get-Command $cmd -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($achado) { $caminhos += $achado.Source }
+  }
+  $vistos = @{}
+  $achados = @()
+  foreach ($exe in $caminhos) {
+    if (-not $exe -or $vistos.ContainsKey($exe) -or -not (Test-Path $exe)) { continue }
+    $vistos[$exe] = $true
+    $versao = Get-PythonSuportado -Exe $exe
+    if ($versao) { $achados += [pscustomobject]@{ Exe = $exe; ExeArgs = @(); Versao = $versao } }
+  }
+  if ($achados.Count -gt 0) {
+    # Prefere 3.13, depois 3.14, depois 3.12.
+    foreach ($preferido in @('3.13', '3.14', '3.12')) {
+      $melhor = $achados | Where-Object { $_.Versao -eq $preferido } | Select-Object -First 1
+      if ($melhor) { return $melhor }
+    }
+  }
+  throw @'
+Não encontrei um Python compatível (3.12, 3.13 ou 3.14).
+O Python mais novo (3.15) ainda não tem pacotes prontos das bibliotecas usadas (pandas, numpy), então a instalação falha.
+Instale o Python 3.13 (pode manter o que já tem). Em um PowerShell, rode UM destes comandos:
+    winget install -e --id Python.Python.3.13
+    py install 3.13
+Ou baixe em https://www.python.org/downloads/windows/ (marque "Add python.exe to PATH").
+Depois feche esta janela e abra o iniciar.bat de novo.
+'@
 }
 
 # 1. Ambiente Python
 $venvPython = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
+if (Test-Path $venvPython) {
+  # Um .venv criado por outro Python (ex.: 3.15, de uma tentativa que falhou) não serve: recria.
+  if (-not (Get-PythonSuportado -Exe $venvPython)) {
+    Write-Host 'O ambiente .venv foi criado com um Python incompatível. Recriando com um Python suportado...'
+    Remove-Item -Recurse -Force (Join-Path $PSScriptRoot '.venv')
+  }
+}
 if (-not (Test-Path $venvPython)) {
   $py = Find-Python
-  Write-Host 'Criando o ambiente Python (.venv)...'
-  if ($py -eq 'py') { & py -3 -m venv .venv } else { & $py -m venv .venv }
+  Write-Host "Criando o ambiente Python (.venv) com o Python $($py.Versao)..."
+  $pyArgs = $py.ExeArgs
+  & $py.Exe @pyArgs -m venv .venv
   if ($LASTEXITCODE -ne 0) { throw 'Não foi possível criar o ambiente Python.' }
 }
 $stamp = Join-Path $PSScriptRoot '.venv\.requirements-instalados'
 if (-not (Test-Path $stamp) -or (Get-Item 'requirements.txt').LastWriteTime -gt (Get-Item $stamp).LastWriteTime) {
   Write-Host 'Instalando as dependências Python (só na primeira vez ou quando mudarem)...'
-  & $venvPython -m pip install -r requirements.txt
-  if ($LASTEXITCODE -ne 0) { throw 'Falha ao instalar as dependências Python.' }
+  # --only-binary: usa só pacotes prontos. Nunca tenta compilar (o que exigiria Visual Studio e falharia).
+  & $venvPython -m pip install --disable-pip-version-check '--only-binary=:all:' -r requirements.txt
+  if ($LASTEXITCODE -ne 0) {
+    throw 'Falha ao instalar as dependências Python. Confira a conexão com a internet. Se persistir, apague a pasta .venv e rode de novo.'
+  }
   New-Item -ItemType File -Force -Path $stamp | Out-Null
 }
 

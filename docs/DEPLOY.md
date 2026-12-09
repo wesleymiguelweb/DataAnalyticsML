@@ -6,7 +6,7 @@ O app roda no seu computador e abre no navegador. Não há mensalidade, os dados
 
 **Windows:** dê dois cliques em `iniciar.bat`. **macOS/Linux:** `./iniciar.sh`.
 
-Na primeira vez o script cria o ambiente Python, instala as dependências e compila a interface (alguns minutos). Nas próximas, abre em segundos e só recompila quando o código muda. Precisa de [Python 3.11+](https://www.python.org/downloads/) (no Windows, marque "Add python.exe to PATH") e de [Node.js LTS](https://nodejs.org/).
+Na primeira vez o script cria o ambiente Python, instala as dependências e compila a interface (alguns minutos). Nas próximas, abre em segundos e só recompila quando o código muda. Precisa de [Python 3.12, 3.13 ou 3.14](https://www.python.org/downloads/) (recomendado o 3.13; no Windows, marque "Add python.exe to PATH") e de [Node.js LTS](https://nodejs.org/). O Python 3.15 ainda não tem pacotes prontos do pandas/numpy fixados e o 3.11 não serve para o numpy fixado: o script escolhe sozinho um Python suportado entre os instalados, recria o `.venv` se ele tiver sido criado por outro, e instala só pacotes prontos (nunca compila). Se só houver o 3.15, ele mostra o comando para instalar o 3.13 sem remover o que você já tem (`winget install -e --id Python.Python.3.13`).
 
 | Situação | Como abrir | Login |
 |---|---|---|

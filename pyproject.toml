@@ -2,7 +2,7 @@
 name = "mercado-livre-analytics"
 version = "0.1.0"
 description = "Pipeline analitico e motor semantico para gestao financeira de vendedores do Mercado Livre"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = [
   "fastapi",
   "uvicorn[standard]",

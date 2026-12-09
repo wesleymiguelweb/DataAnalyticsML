@@ -8,15 +8,30 @@ PORTA="${PORTA:-8000}"
 REDE=0
 [ "${1:-}" = "--rede" ] && REDE=1
 
-PY="$(command -v python3 || command -v python || true)"
-[ -n "$PY" ] || { echo "Python 3.11+ não encontrado."; exit 1; }
+# Python com pacote pronto (wheel) para todas as dependências: 3.12, 3.13 ou 3.14. O 3.15 ainda não tem
+# pacote do pandas/numpy fixados (o pip tentaria compilar e falharia) e o 3.11 não serve para o numpy fixado.
+python_suportado() {  # imprime a versão (ex.: 3.13) se o executável $1 for suportado
+  local v
+  v="$("$1" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null)" || return 1
+  case "$v" in 3.12|3.13|3.14) echo "$v"; return 0 ;; *) return 1 ;; esac
+}
+PY=""
+for c in python3.13 python3.14 python3.12 python3 python; do
+  if command -v "$c" >/dev/null 2>&1 && python_suportado "$(command -v "$c")" >/dev/null; then PY="$(command -v "$c")"; break; fi
+done
+if [ -x .venv/bin/python ] && ! python_suportado .venv/bin/python >/dev/null; then
+  echo "O ambiente .venv foi criado com um Python incompatível. Recriando..."
+  rm -rf .venv
+fi
 if [ ! -x .venv/bin/python ]; then
-  echo "Criando o ambiente Python (.venv)..."
+  [ -n "$PY" ] || { echo "Não encontrei um Python 3.12, 3.13 ou 3.14 (o 3.15 ainda não tem pacotes prontos). Instale o 3.13 e rode de novo."; exit 1; }
+  echo "Criando o ambiente Python (.venv) com o Python $(python_suportado "$PY")..."
   "$PY" -m venv .venv
 fi
 if [ ! -f .venv/.requirements-instalados ] || [ requirements.txt -nt .venv/.requirements-instalados ]; then
   echo "Instalando as dependências Python..."
-  .venv/bin/python -m pip install -r requirements.txt
+  # --only-binary: só pacotes prontos, nunca compila do código-fonte.
+  .venv/bin/python -m pip install --disable-pip-version-check --only-binary=:all: -r requirements.txt
   touch .venv/.requirements-instalados
 fi
 
