@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useEscapeKey } from '../../lib/useEscapeKey'
 import ReactECharts from 'echarts-for-react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../lib/api'
@@ -57,6 +58,7 @@ function showGoalValue(value: DecimalString | null, unit: IndicatorEntityGoal['u
 export function IndicatorsView() {
   const [tab, setTab] = useState<Tab>('weeks')
   const [selectedAdId, setSelectedAdId] = useState<string | null>(null)
+  useEscapeKey(selectedAdId !== null, () => setSelectedAdId(null))
   const [expandedCampaign, setExpandedCampaign] = useState<string | null>(null)
   const query = useQuery({
     queryKey: ['indicator-review', 4],

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEscapeKey } from '../../lib/useEscapeKey'
 import { CalendarRange, Check } from 'lucide-react'
 import { formatDate } from '../../lib/format'
 import { ALL_HISTORY, setPeriod, type AnalysisPeriod } from '../../lib/period'
@@ -33,6 +34,7 @@ function monthLabel(iso: string): string {
 export function PeriodPicker() {
   const period = usePeriod()
   const [open, setOpen] = useState(false)
+  useEscapeKey(open, () => setOpen(false))
   const [custom, setCustom] = useState({ from: period.from ?? '', to: period.to ?? '' })
   const ref = useRef<HTMLDivElement>(null)
   const rangeQuery = useDataRange()

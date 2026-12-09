@@ -146,6 +146,20 @@ def test_longer_report_of_the_same_month_replaces_the_shorter_one(client: TestCl
     assert publish(client, overlapping, "ads_meio.xlsx").status_code == 422
 
 
+def test_preview_blocks_a_different_file_for_an_already_published_ads_period(client: TestClient) -> None:
+    first = ads_period(date(2026, 11, 1), date(2026, 11, 30),
+                       ads_row("Campanha A", "MLB1", spend="300.00", revenue="900.00", direct_revenue="900.00", indirect_revenue="0"))
+    other = ads_period(date(2026, 11, 1), date(2026, 11, 30),
+                       ads_row("Campanha A", "MLB1", spend="310.00", revenue="905.00", direct_revenue="905.00", indirect_revenue="0"))
+    assert publish(client, first, "ads_nov.xlsx").status_code == 201
+    same_file = client.post("/api/v1/ml-reports/preview", files={"file": ("ads_nov.xlsx", first)}).json()
+    assert "blocking" not in same_file and same_file["changes"]["already_published_same_period"] is True  # republicar o mesmo arquivo é inofensivo
+    preview = client.post("/api/v1/ml-reports/preview", files={"file": ("ads_nov_2.xlsx", other)}).json()
+    assert "contaria gasto em dobro" in preview["blocking"]  # a prévia avisa o que a publicação recusaria
+    assert preview["changes"]["already_published_same_period"] is True and preview["changes"]["same_file_already_published"] is False
+    assert publish(client, other, "ads_nov_2.xlsx").status_code == 422
+
+
 def test_full_months_compare_by_sum(client: TestClient) -> None:
     rows = [
         sale("1", "1 de outubro de 2026 10:00 hs.", "Entregue", 1, 100.0, -10.0, "", 90.0, listing="MLB1", price=100.0),

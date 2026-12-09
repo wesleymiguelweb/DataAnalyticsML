@@ -396,7 +396,7 @@ def _build_readiness(
             "missing_reason": "payment_release_date",
             "source": "nenhuma origem ativa",
             "revenue_exposed": None,
-            "action": _action("Ver o que falta", "cashflow"),
+            "action": None,  # este item é exibido na própria tela de caixa e nenhuma planilha importável traz a liberação
         }
     )
 

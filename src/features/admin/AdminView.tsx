@@ -9,6 +9,7 @@ import { QueryBoundary } from '../../design-system/QueryBoundary'
 import { usePagedQuery } from '../../api/usePagedQuery'
 import { useSession } from '../auth/session'
 import { ProfitSettings } from '../settings/ProfitSettings'
+import { rollbackBatch } from './rollback'
 import './AdminView.css'
 
 type AuthStatus = {
@@ -142,11 +143,9 @@ export function AdminView() {
 
   const [rollbackReason, setRollbackReason] = useState('')
   const rollback = useMutation({
-    mutationFn: async (batchId: string) => api<unknown>(`/api/v1/datasets/batches/${batchId}/rollback`, {
-      method: 'POST', body: JSON.stringify({ reason: rollbackReason || 'lote incorreto' }),
-    }),
+    mutationFn: async (batchId: string) => rollbackBatch(batchId, rollbackReason),
     onSuccess: () => { setMessage('Lote revertido.'); queryClient.invalidateQueries() },
-    onError: () => setMessage('Não foi possível reverter o lote.'),
+    onError: (error) => setMessage(`Não foi possível reverter o lote. ${error instanceof Error ? error.message : ''}`.trim()),
   })
 
   const downloadBackup = async () => {

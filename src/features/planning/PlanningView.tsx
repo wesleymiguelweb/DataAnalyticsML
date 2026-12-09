@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react'
+import { useEscapeKey } from '../../lib/useEscapeKey'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Check,
@@ -73,6 +74,7 @@ export function PlanningView() {
   const [activeTab, setActiveTab] = useState<'costs' | 'targets' | 'quarantine'>('costs')
   const [message, setMessage] = useState('')
   const [showCostModal, setShowCostModal] = useState(false)
+  useEscapeKey(showCostModal, () => setShowCostModal(false))
 
   // Modal "Novo custo" state (Cargoos 2-step accordion)
   const [openStep, setOpenStep] = useState<1 | 2>(1)
