@@ -20,6 +20,7 @@ export const navAreas: NavArea[] = [
   { id: 'month', label: 'Como estou', icon: LayoutDashboard, tabs: [
     { view: 'story', label: 'História do mês', path: '/historia' },
     { view: 'month', label: 'Resumo', path: '/resumo' },
+    { view: 'projection', label: 'Projeção e meta', path: '/projecao' },
     { view: 'overview', label: 'Painel completo', path: '/painel' },
     { view: 'indicators', label: 'Tendências', path: '/ferramentas/tendencias' },
     { view: 'skills', label: 'Estratégias', path: '/ferramentas/estrategias' },

@@ -6,6 +6,7 @@ import re
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
@@ -17,6 +18,7 @@ from backend.app.analytics import (
     cpc_control,
     general_costs,
     management,
+    projection_service,
     sku_costs,
     story,
 )
@@ -119,6 +121,65 @@ def get_campaign_diagnosis(
     result["calculated_at"] = datetime.now(UTC).isoformat()
     result["source"] = "Relatório de campanha (Mercado Ads › Campanhas), importado das planilhas"
     return result
+
+
+def _today() -> date:
+    """Dia de hoje no fuso do vendedor (o dia em curso não entra na projeção)."""
+    return datetime.now(ZoneInfo("America/Sao_Paulo")).date()
+
+
+@router.get("/projection")
+def get_projection(
+    request: Request,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Fechamento do mês, ritmo semanal para a meta digitada e cenário de Ads (teto otimista)."""
+    authorize_workspace(request, workspace_id, principal)
+    return projection_service.build(_store(request), workspace_id=workspace_id, profile_id=profile_id, today=_today())
+
+
+class RevenueGoalRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    month: str
+    target: str | None = Field(default=None, max_length=20)
+    min_contribution_margin_pct: str | None = Field(default=None, max_length=8)
+    workspace_id: str = "ws_principal"
+    profile_id: str = "loja_oficial"
+
+
+@router.put("/revenue-goal")
+def save_revenue_goal(
+    request: Request,
+    body: RevenueGoalRequest,
+    principal: Principal = Depends(require_role("admin", "manager")),
+) -> dict[str, Any]:
+    """Meta de faturamento do mês e margem mínima de contribuição. Campo enviado vazio apaga o valor; campo omitido não muda."""
+    authorize_workspace(request, body.workspace_id, principal)
+    if not MONTH.match(body.month):
+        raise HTTPException(status_code=422, detail="Mês inválido: use AAAA-MM.")
+    sent = body.model_fields_set & {"target", "min_contribution_margin_pct"}
+    if not sent:
+        raise HTTPException(status_code=422, detail="Informe a meta de faturamento ou a margem mínima.")
+    store = _store(request)
+    saved = 0
+    if "target" in sent:
+        target = _money_text(body.target, "Meta de faturamento", max_value=Decimal(1_000_000_000))
+        if target is not None and target <= 0:
+            raise HTTPException(status_code=422, detail="Meta de faturamento deve ser maior que zero.")
+        saved += store.save_ads_settings(
+            workspace_id=body.workspace_id, profile_id=body.profile_id, name=projection_service.GOAL_SETTING,
+            items=[{"scope_key": body.month, "value": target}], author=principal.operator_id,
+        )
+    if "min_contribution_margin_pct" in sent:
+        margin = _money_text(body.min_contribution_margin_pct, "Margem mínima de contribuição", max_value=Decimal(100))
+        saved += store.save_ads_settings(
+            workspace_id=body.workspace_id, profile_id=body.profile_id, name=projection_service.MARGIN_SETTING,
+            items=[{"scope_key": projection_service.MARGIN_KEY, "value": margin}], author=principal.operator_id,
+        )
+    return {"saved": saved}
 
 
 class BudgetItem(BaseModel):

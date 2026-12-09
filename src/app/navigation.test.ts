@@ -77,6 +77,12 @@ describe('navegação: uma fonte só para menu, rotas e telas', () => {
     for (const view of ['skills', 'indicators']) expect(areaOf(view).id).toBe('month')
   })
 
+  it('projeção e meta ficam em "Como estou", logo depois do resumo', () => {
+    const month = navAreas.find((area) => area.id === 'month')!
+    expect(month.tabs.map((tab) => tab.view).slice(0, 3)).toEqual(['story', 'month', 'projection'])
+    expect(month.tabs[2]).toMatchObject({ label: 'Projeção e meta', path: '/projecao' })
+  })
+
   it('o controle por envelope não é a porta de entrada de nenhuma área e fica fora do caminho principal', () => {
     expect(navAreas.every((area) => area.tabs[0].view !== 'budget')).toBe(true)
     expect(areaOf('budget').id).toBe('data')
