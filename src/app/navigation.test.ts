@@ -47,4 +47,43 @@ describe('navegação: uma fonte só para menu, rotas e telas', () => {
     expect(viewOfPath('/dados/configuracoes/sistema/')).toBe('settings')
     expect(viewOfPath('/nao-existe')).toBeNull()
   })
+
+  it('o menu segue as perguntas do dono da loja, em 5 áreas', () => {
+    expect(navAreas.map((area) => area.label)).toEqual(['Como estou', 'O que vender', 'Onde investir', 'Quanto sobra', 'Dados'])
+    expect(navAreas.map((area) => area.id)).toEqual(['month', 'sales', 'ads', 'result', 'data'])
+  })
+
+  it('nenhuma das telas anteriores à reorganização sumiu, e nenhum endereço mudou (favoritos e F5 continuam valendo)', () => {
+    const before: Record<string, string> = {
+      story: '/historia', month: '/resumo', overview: '/painel',
+      'sales-products': '/vendas/produtos', 'sales-listings': '/vendas/funil-anuncios', 'sales-period': '/vendas/mes',
+      'sales-cancel': '/vendas/cancelamentos', query: '/vendas/consulta',
+      'ads-brand': '/ads/marcas', 'ads-budget': '/ads/verba', 'ads-cpc': '/ads/cpc', 'ads-listings': '/ads/anuncios',
+      'ads-campaigns': '/ads/campanhas', advertising: '/ads/publicidade', cockpit: '/ads/funil',
+      'dre-monthly': '/resultado/dre-mes', dre: '/resultado/pedido-sku', cashflow: '/resultado/fluxo-de-caixa',
+      'company-dre': '/resultado/dre-empresa',
+      import: '/dados/importar', planning: '/dados/custos', settings: '/dados/configuracoes',
+      calculator: '/ferramentas/calculadora', promotions: '/ferramentas/promocoes', skills: '/ferramentas/estrategias',
+      indicators: '/ferramentas/tendencias', analysis: '/ferramentas/analise', skus: '/ferramentas/produtos',
+      budget: '/ferramentas/envelopes', tools: '/ferramentas/outras',
+    }
+    for (const [view, path] of Object.entries(before)) {
+      expect(tabs.some((tab) => tab.view === view), `tela ${view} sumiu do menu`).toBe(true)
+      expect(pathOf(view), `endereço de ${view} mudou`).toBe(path)
+    }
+  })
+
+  it('previsão, estratégias e tendências ficam em "Como estou", a um clique, e não 3 níveis abaixo de "Ferramentas"', () => {
+    for (const view of ['skills', 'indicators']) expect(areaOf(view).id).toBe('month')
+  })
+
+  it('o controle por envelope não é a porta de entrada de nenhuma área e fica fora do caminho principal', () => {
+    expect(navAreas.every((area) => area.tabs[0].view !== 'budget')).toBe(true)
+    expect(areaOf('budget').id).toBe('data')
+    expect(tabs.find((tab) => tab.view === 'budget')?.label).toMatch(/avançado/i)
+  })
+
+  it('cada área tem no máximo 8 abas (33 abas em 6 áreas era o problema)', () => {
+    for (const area of navAreas) expect(area.tabs.length, area.label).toBeLessThanOrEqual(8)
+  })
 })
