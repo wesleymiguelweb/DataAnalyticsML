@@ -131,7 +131,7 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
         <article className="mv-tile mv-tile--link" onClick={() => onNavigate('ads-budget')} role="button" tabIndex={0}
           onKeyDown={(event) => { if (event.key === 'Enter') onNavigate('ads-budget') }}>
           <span className="mv-tile__label">Verba de Ads de {data.budget.month.slice(5, 7)}/{data.budget.month.slice(0, 4)}</span>
-          <strong className="mv-tile__value">{formatMoney(data.budget.totals.budget, 'BRL', 'Sem verba')}</strong>
+          <strong className="mv-tile__value">{formatMoney(data.budget.totals.budget, 'BRL', 'Sem teto')}</strong>
           <span className="mv-tile__foot">
             <StatusPill tone={budgetStatus.tone}>{budgetStatus.label}</StatusPill>
             {data.budget.totals.pct_used && <> {formatPercent(data.budget.totals.pct_used, { decimals: 0 })} usado</>}

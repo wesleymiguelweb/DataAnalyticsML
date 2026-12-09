@@ -130,7 +130,7 @@ describe('CampaignDiagnosisView', () => {
     expect(within(boa).getByText('Perdeu por orçamento em 3 de 3 semana(s).')).toBeInTheDocument()
   })
 
-  it('sem nenhum teto digitado não mostra coluna de traços: avisa em uma linha e leva a Verba por campanha', async () => {
+  it('sem nenhum teto digitado não mostra coluna de traços: avisa em uma linha e leva a Teto por campanha', async () => {
     const body = structuredClone(BODY)
     body.campaigns = body.campaigns.map((c) => ({ ...c, monthly_cap: null as never }))
     stub(body)
