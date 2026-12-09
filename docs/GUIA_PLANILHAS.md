@@ -57,6 +57,10 @@ Abra **Vendas › Funil por anúncio** e leia o bloco **Resultado do período**:
 - “Sem vendas do período no relatório de Vendas” → ainda não há Vendas publicado para esse mês.
 - Linhas “Contribuição antes/após Ads” em “—” → nenhum SKU com custo informado; é opcional.
 
+## Depois de importar: investigar no Laboratório SQL
+
+**Dados › Laboratório SQL** consulta tudo o que foi importado com SQL, mostra o perfil dos dados e exporta CSV. Se uma análise precisa de uma tabela que o app ainda não monta, prepare a planilha com uma linha por registro e uma coluna de código de anúncio (MLB ou só os números) e importe pelo caminho normal; o que não for reconhecido continua indo para `nao-usados` com o motivo.
+
 ## Reconhecidos, mas ainda não lidos
 
 - **Recomendações proativas** (promoções sugeridas pelo Mercado Livre).

@@ -115,6 +115,14 @@ A rota **Laboratório** reúne o workbench dos quatro tipos de análise com um p
 
 O motor monta **waterfall** (ponte de resultado), **funil** (impressões → cliques → unidades), **histograma** (distribuição por faixa), **Pareto** (concentração), **dispersão**, **ranking** e **tendência**. Cada visual entrega `guide.when_to_use`, `guide.example` e `guide.avoid`; a tela mostra a orientação junto do gráfico. A ponte só é publicada quando as etapas reconciliam; o funil exige contagens do mesmo processo; a tendência exige dois ou mais períodos declarados. Pizza e mapa continuam fora — a primeira porque barra ordenada lê melhor, o segundo porque não há dado geográfico confiável.
 
+## Laboratório SQL (Dados › Laboratório SQL)
+
+Consulta SQL somente leitura sobre cópias de análise das bases publicadas (vendas por item, Ads por campanha e por anúncio, desempenho das publicações, visitas da conta, Evolução do negócio), com **perfil estatístico do resultado** (ausentes, distribuição, fora da faixa, correlações com aviso de amostra pequena), colunas `semana` e `mes` nas tabelas diárias, 16 consultas prontas, histórico e consultas salvas no navegador e exportação CSV. É exploratório: as telas do menu continuam sendo a referência dos números e correlação não é causa.
+
+- Só `SELECT`, uma instrução, 10 s e até 50.000 linhas por consulta; o motor (DuckDB em memória) não lê arquivo nem toca o banco operacional. Decisão e limites: `docs/adr/0013-laboratorio-sql-somente-leitura.md`.
+- Para cruzar anúncios entre relatórios use `anuncio_num` (número sem o prefixo MLB), nunca o título. Agregue cada lado antes do `JOIN`.
+- Contrato, tabelas e colunas: `docs/contracts/lab.md`. Classificação, regressão e previsão com modelos entram em entrega própria, com baseline e validação temporal.
+
 ## Ferramentas e DRE Mensal
 
 A rota **Ferramentas** é o catálogo de módulos por jornada (Dinheiro, Vendas, Anúncios e Pesquisa). Os 10 módulos com fonte aparecem por padrão; os 6 sem fonte ficam escondidos atrás de **Mostrar 6 indisponíveis**, que exibe o motivo de cada um — nunca zero e nunca promessa de tempo real, concorrência, Buy Box ou Mercado Pago sem integração.

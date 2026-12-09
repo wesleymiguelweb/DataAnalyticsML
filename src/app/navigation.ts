@@ -56,8 +56,9 @@ export const navAreas: NavArea[] = [
     { view: 'planning', label: 'Custos e despesas', path: '/dados/custos' },
     { view: 'settings', label: 'Configurações', path: '/dados/configuracoes' },
     { view: 'query', label: 'Consulta livre', path: '/vendas/consulta' },
+    { view: 'lab', label: 'Laboratório SQL', path: '/dados/laboratorio' },
     { view: 'tools', label: 'Todas as ferramentas', path: '/ferramentas/outras' },
-    { view: 'indicators-legacy', label: 'Tendências e previsão (antigo)', path: '/ferramentas/tendencias-antigo' },
+    { view: 'indicators-legacy', label: 'Tendências (antigo)', path: '/ferramentas/tendencias-antigo' },
     { view: 'budget', label: 'Envelopes (avançado)', path: '/ferramentas/envelopes' },
   ] },
 ]

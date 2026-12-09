@@ -33,6 +33,7 @@ export const screens: Record<string, ScreenLoader> = {
   'sales-period': () => import('../features/query/QueryView').then((m) => nav(m.QueryView, { fixed: true, initialPreset: 'mes' })),
   'sales-cancel': () => import('../features/query/QueryView').then((m) => nav(m.QueryView, { fixed: true, initialPreset: 'status' })),
   query: () => import('../features/query/QueryView').then((m) => nav(m.QueryView)),
+  lab: () => import('../features/lab/LabView').then((m) => plain(m.LabView)),
   'ads-diagnosis': () => import('../features/management/CampaignDiagnosisView').then((m) => nav(m.CampaignDiagnosisView)),
   'ads-brand': () => import('../features/management/BrandBudgetView').then((m) => nav(m.BrandBudgetView)),
   'ads-budget': () => import('../features/management/AdsBudgetView').then((m) => nav(m.AdsBudgetView)),

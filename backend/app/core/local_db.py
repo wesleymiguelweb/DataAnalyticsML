@@ -1069,6 +1069,25 @@ class LocalStore:
             rows = connection.execute(query, params).fetchall()
         return [dict(row) for row in rows]
 
+    def data_version(self, workspace_id: str, profile_id: str) -> str:
+        """Identidade do conteúdo publicado de um perfil: muda quando um lote entra, é revertido ou some.
+
+        Serve de chave de cache das leituras caras (Laboratório). É o conjunto de lotes ativos com o número de linhas
+        válidas de cada um, mais o tamanho da tabela de Ads diário (que também pode receber fatos sem lote).
+        """
+        with self._connection() as connection:
+            batches = connection.execute(
+                "SELECT batch_id, rows_valid FROM import_batches "
+                "WHERE workspace_id = ? AND profile_id = ? AND status = 'active' ORDER BY batch_id",
+                (workspace_id, profile_id),
+            ).fetchall()
+            ads = connection.execute(
+                "SELECT COUNT(*), COALESCE(MAX(rowid), 0) FROM ads_metrics_daily WHERE workspace_id = ? AND profile_id = ?",
+                (workspace_id, profile_id),
+            ).fetchone()
+        raw = "|".join(f"{row['batch_id']}:{row['rows_valid']}" for row in batches) + f"|ads:{ads[0]}:{ads[1]}"
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
     def page_import_batches(
         self, workspace_id: str, dataset_type: str | None, limit: int, offset: int
     ) -> tuple[list[dict[str, Any]], int]:

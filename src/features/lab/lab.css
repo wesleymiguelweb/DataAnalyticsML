@@ -1,0 +1,47 @@
+.lab, .lab > * { min-width: 0; }
+.lab-layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 14px; align-items: start; margin-top: 12px; }
+.lab-main { display: grid; gap: 12px; min-width: 0; }
+.lab-catalog { display: grid; gap: 8px; max-height: 78vh; overflow: auto; position: sticky; top: 12px; }
+.lab-search { display: flex; align-items: center; gap: 6px; border: 1px solid #d9dfea; border-radius: 8px; padding: 0 8px; height: 32px; color: #8d97a8; }
+.lab-search input { border: 0; outline: 0; font-size: 12px; width: 100%; background: transparent; }
+.lab-table-item { border-bottom: 1px solid #eef1f6; padding-bottom: 8px; }
+.lab-table-item__head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.lab-table-item__name { border: 0; background: none; padding: 0; font: inherit; font-size: 12px; font-weight: 700; color: #20283a; cursor: pointer; }
+.lab-table-item__body { font-size: 11px; color: #4b5565; line-height: 1.5; }
+.lab-table-item__body p { margin: 4px 0; }
+.lab-table-item__body ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; }
+.lab-table-item__body li { display: flex; justify-content: space-between; gap: 6px; }
+.lab-link { border: 0; background: none; padding: 0; font: inherit; font-size: 11px; color: #2f6fed; cursor: pointer; text-align: left; }
+.lab-link:hover { text-decoration: underline; }
+.lab-type, .lab-muted { font-size: 11px; color: #8d97a8; }
+.lab-editor { display: grid; gap: 8px; }
+.lab-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.lab-toolbar select, .lab-naming input { height: 34px; border: 1px solid #d9dfea; border-radius: 8px; padding: 0 8px; font-size: 12px; max-width: 280px; }
+.lab-toolbar__spacer { flex: 1; }
+.lab-naming { display: flex; gap: 6px; align-items: center; }
+.lab-sql { width: 100%; box-sizing: border-box; border: 1px solid #d9dfea; border-radius: 8px; padding: 10px 12px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #20283a; background: #fbfcfe; resize: vertical; tab-size: 2; }
+.lab-sql:focus { outline: 2px solid #cfdcf7; border-color: #2f6fed; }
+.lab-hint, .lab-question { margin: 0; font-size: 11px; color: #8d97a8; line-height: 1.5; }
+.lab-hint code { background: #eef1f6; border-radius: 4px; padding: 0 4px; }
+.lab-question { color: #4b5565; }
+.lab-saved { display: flex; flex-wrap: wrap; gap: 6px; }
+.lab-saved__item { display: inline-flex; align-items: center; gap: 4px; border: 1px solid #e3e8f0; border-radius: 999px; padding: 2px 8px; font-size: 11px; color: #4b5565; }
+.lab-saved__item button { border: 0; background: none; color: #b54708; cursor: pointer; display: inline-flex; padding: 0; }
+.lab-resultbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.lab-meta { font-size: 12px; color: #64748b; margin: 0; }
+.lab-chart__head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 13px; }
+.lab-chart__head select { height: 30px; border: 1px solid #d9dfea; border-radius: 6px; font-size: 12px; }
+.lab-table { max-height: 520px; overflow: auto; }
+.lab-table table { min-width: 0; width: 100%; border-collapse: collapse; font-size: 12px; }
+.lab-table th, .lab-table td { height: auto; padding: 6px 8px; border-bottom: 1px solid #eef1f6; white-space: nowrap; line-height: 1.35; font-size: 12px; color: #394258; }
+.lab-table th { position: sticky; top: 0; background: #f8fafc; color: #64748b; font-size: 11px; text-transform: none; letter-spacing: 0; z-index: 1; }
+.lab-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.lab-table td.lab-summary { white-space: normal; min-width: 260px; }
+.lab-table em { color: #8d97a8; font-style: normal; }
+.lab-profile { display: grid; gap: 10px; }
+.lab-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.lab-subtitle { margin: 6px 0 0; font-size: 13px; color: #20283a; }
+.lab-notes { margin: 0; padding-left: 18px; font-size: 11px; color: #8d97a8; line-height: 1.6; }
+.lab-hist { display: inline-flex; align-items: flex-end; gap: 1px; height: 28px; width: 96px; }
+.lab-hist i { flex: 1; background: #9db8f5; border-radius: 1px 1px 0 0; min-height: 0; }
+@media (max-width: 960px) { .lab-layout { grid-template-columns: 1fr; } .lab-catalog { position: static; max-height: 320px; } }
