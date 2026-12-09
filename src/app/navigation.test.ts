@@ -102,6 +102,13 @@ describe('navegação: uma fonte só para menu, rotas e telas', () => {
     expect(ads.tabs.map((tab) => tab.view)).toContain('ads-budget')
   })
 
+  it('o Laboratório SQL fica em "Dados", ao lado da consulta livre, num endereço próprio', () => {
+    expect(areaOf('lab').id).toBe('data')
+    expect(pathOf('lab')).toBe('/dados/laboratorio')
+    expect(viewOfPath('/dados/laboratorio')).toBe('lab')
+    expect(tabs.find((tab) => tab.view === 'lab')?.label).toBe('Laboratório SQL')
+  })
+
   it('cada área tem no máximo 8 abas (33 abas em 6 áreas era o problema)', () => {
     for (const area of navAreas) expect(area.tabs.length, area.label).toBeLessThanOrEqual(8)
   })
