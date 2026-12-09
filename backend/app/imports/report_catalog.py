@@ -25,14 +25,6 @@ def _key(value: Any) -> str:
 
 KNOWN: tuple[dict[str, Any], ...] = (
     {
-        "id": "ml_business_evolution",
-        "label": "Evolução do negócio (mês a mês)",
-        "status": NOT_NEEDED,
-        "header": {"taxa de recompra", "novos compradores"},
-        "message": "Não precisa importar: vendas, cancelamentos e ticket saem do relatório de Vendas, e visitas do "
-                   "relatório Desempenho dos produtos, com mais detalhe.",
-    },
-    {
         "id": "ml_proactive_recommendations",
         "label": "Recomendações proativas (promoções sugeridas pelo Mercado Livre)",
         "status": NOT_YET,
@@ -90,4 +82,6 @@ SUPPORTED = (
     {"label": "Desempenho dos produtos, por dia ou por mês (Métricas › Exportar)", "kind": "ml_traffic"},
     {"label": "Desempenho dos anúncios, visitas e vendas por anúncio (Métricas › Desempenho das publicações)",
      "kind": "ml_listing_performance"},
+    {"label": "Evolução do negócio, compradores novos × recorrentes por mês (Métricas › Evolução do negócio)",
+     "kind": "ml_business_evolution"},
 )
