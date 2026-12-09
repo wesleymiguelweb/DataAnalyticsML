@@ -56,8 +56,22 @@ Os percentuais vêm **inteiros e arredondados**, então três valores que somam 
 | `participacao_nao_fecha` | Soma fora de 100 ± 3, ou valor fora de 0–100 | Dado inconsistente: não é confiável |
 
 Ler 0/0/0 como "0% perdido" mostraria saúde onde há ausência de dado. Gasto, receita e vendas continuam valendo nessas
-linhas. No resumo, a participação da conta é **ponderada por impressões** e só das linhas em que existe
-(`impression_share`).
+linhas.
+
+**Sem média entre campanhas.** A participação é nativa de cada campanha e período e não é aditiva
+(`metric_catalog`: `native_period_only`); uma média de percentuais de linhas diferentes não é uma participação de
+ninguém. Por isso o resumo (`impression_share`) classifica cada linha pelos próprios valores e soma só o que é aditivo:
+contagem de linhas e gasto. Limites inclusivos, em pontos percentuais da linha:
+
+| Classe | Regra | Leitura |
+|---|---|---|
+| `orcamento` | perdidas por orçamento ≥ 15 | O orçamento diário acabou; mais verba aumenta as impressões. Vence quando os dois limites são atingidos |
+| `classificacao` | senão, perdidas por classificação ≥ 50 | O anúncio fica abaixo de outros vendedores; mais verba não aumenta as impressões |
+| `sem_gargalo` | nenhum dos dois | Sem causa dominante |
+
+O resumo traz, por classe, `rows` e `spend_pct` (fatia do gasto das linhas com participação; `null` se o gasto faltar),
+além de `rows_with_share`, `rows_without_share`, `lost_budget_max` e `lost_rank_min`. Os limites são regra de leitura do
+app, não parâmetro do Mercado Livre. Implementação em `backend/app/analytics/campaign_share.py`.
 
 ## Reconciliação e quarentena
 

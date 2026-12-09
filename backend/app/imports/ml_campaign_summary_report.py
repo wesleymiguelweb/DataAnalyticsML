@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
+from backend.app.analytics.campaign_share import summarize_classes
 from backend.app.imports.ml_dates import parse_ml_date
 from backend.app.imports.ml_numbers import parse_ml_decimal
 
@@ -179,7 +180,7 @@ def _text(value: Decimal | None) -> str | None:
 def parse(content: bytes, file_name: str) -> CampaignSummaryReport:
     try:
         workbook = _open(content)
-    except Exception as error:  # noqa: BLE001
+    except Exception as error:
         raise MlCampaignSummaryError("Não consegui abrir o arquivo como planilha .xlsx.") from error
     try:
         found = _scan(workbook)
@@ -267,19 +268,13 @@ def _day_month(iso: str) -> str:
 
 
 def _share_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """Participação ponderada por impressões, só nas linhas em que ela existe."""
-    with_share = [r for r in rows if r["shares_available"]]
-    without = [r for r in rows if not r["shares_available"] and Decimal(r["impressions"]) > 0]
-    result: dict[str, Any] = {"won": None, "lost_budget": None, "lost_rank": None,
-                              "rows_with_share": len(with_share), "rows_without_share": len(without),
-                              "impressions_with_share": None}
-    weight = sum((Decimal(r["impressions"]) for r in with_share), Decimal(0))
-    if weight > 0:
-        for name in ("won", "lost_budget", "lost_rank"):
-            total = sum((Decimal(r["impressions"]) * Decimal(r[f"share_{name}"]) for r in with_share), Decimal(0))
-            result[name] = str((total / weight).quantize(Decimal("0.1")))
-        result["impressions_with_share"] = str(weight)
-    return result
+    """Causa da perda de impressões por linha, sem tirar média de percentuais.
+
+    A participação é nativa de cada campanha-semana e não é aditiva (catálogo de métricas: ``native_period_only``).
+    Cada linha é classificada pelos próprios valores; o que se soma é contagem e gasto. Linha sem impressão não tem
+    participação por natureza e não conta como lacuna.
+    """
+    return summarize_classes(r for r in rows if r["shares_available"] or Decimal(r["impressions"]) > 0)
 
 
 def summary(report: CampaignSummaryReport) -> dict[str, Any]:
