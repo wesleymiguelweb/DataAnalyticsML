@@ -1,272 +1,178 @@
 import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { RefreshCw } from 'lucide-react'
 import { api } from '../../lib/api'
-import { Callout, EmptyState, SectionHeading, StatusPill } from '../../design-system/primitives'
-import { formatInteger, formatMoney, formatPercent } from '../../lib/format'
-import './Skills.css'
+import { Button } from '../../design-system/Button'
+import { cx } from '../../design-system/cx'
+import { Skeleton, StatusPill } from '../../design-system/primitives'
+import { SKILLS, summarize, type Category, type ResultStatus, type Skill } from './skills'
 
-type Category = 'Diagnóstico' | 'Operação' | 'Pesquisa'
+const CATEGORIES = ['Todas', 'Diagnóstico', 'Operação', 'Pesquisa'] as const
 
-type Skill = {
-  id: string
-  name: string
-  category: Category
-  description: string
-  available: boolean
-  reason?: string
-  endpoint?: string
-  source: string
-}
-
-const SKILLS: Skill[] = [
-  {
-    id: 'sales-drop',
-    name: 'Análise Diária — quedas e anúncios parados',
-    category: 'Diagnóstico',
-    description: 'Investiga quedas nas vendas e anúncios parados a partir dos desvios publicados.',
-    available: true,
-    endpoint: '/api/v1/analytics/deviations?dimension=sku',
-    source: 'vendas publicadas · fatos de Ads',
-  },
-  {
-    id: 'market',
-    name: 'Analista de Mercado — concorrência e preços',
-    category: 'Pesquisa',
-    description: 'Avalia nichos, concorrentes e preços para orientar onde vender mais.',
-    available: false,
-    reason: 'Planilhas não contêm concorrência, Buy Box nem preço de mercado. Sem fonte, a resposta é indisponível.',
-    source: 'sem fonte',
-  },
-  {
-    id: 'seo',
-    name: 'Revisão de títulos, fichas e descrições',
-    category: 'Pesquisa',
-    description: 'Revisa título, ficha e descrição com foco em SEO/AEO.',
-    available: false,
-    reason: 'Sem visitas, termos de busca ou texto do anúncio importados; não é possível afirmar ganho de busca.',
-    source: 'sem fonte',
-  },
-  {
-    id: 'full-stock',
-    name: 'Análise de Full e reposição de estoque',
-    category: 'Operação',
-    description: 'Planeja reposição de estoque no Full com base em cobertura e ritmo de vendas.',
-    available: false,
-    reason: 'Nenhum snapshot de estoque foi importado; cobertura em dias fica unavailable.',
-    source: 'sem fonte',
-  },
-  {
-    id: 'bundles',
-    name: 'Oportunidades de kits e combos',
-    category: 'Operação',
-    description: 'Identifica anúncios que podem virar kit ou combo com base nas vendas.',
-    available: false,
-    reason: 'Ainda não há histórico de combinação de SKUs no mesmo pedido com chave estável.',
-    source: 'sem fonte',
-  },
-  {
-    id: 'coupons',
-    name: 'Cupons e afiliados',
-    category: 'Operação',
-    description: 'Avalia diariamente quais ofertas e afiliados merecem prioridade.',
-    available: false,
-    reason: 'Sem base de cupons e comissões publicada.',
-    source: 'sem fonte',
-  },
-  {
-    id: 'growth',
-    name: 'Plano de crescimento',
-    category: 'Diagnóstico',
-    description: 'Monta um plano a partir dos destaques do cockpit e das sugestões de alocação.',
-    available: true,
-    endpoint: '/api/v1/analytics/cockpit',
-    source: 'Ads + vendas publicadas + perfil da empresa',
-  },
-  {
-    id: 'coordination',
-    name: 'Coordenação e prioridades da operação',
-    category: 'Diagnóstico',
-    description: 'Ordena o que precisa de atenção primeiro pelo score de saúde da conta.',
-    available: true,
-    endpoint: '/api/v1/analytics/account-health?workspace_id=ws_principal&profile_id=loja_oficial',
-    source: 'pedidos publicados',
-  },
-]
-
-type Finding = { label: string; value: string; note?: string }
-
-type SkillResult = {
-  title: string
-  summary: string
-  findings: Finding[]
-  actions: string[]
-  source: string
-}
-
-function summarize(skill: Skill, payload: unknown): SkillResult {
-  const data = payload && typeof payload === 'object' ? (payload as Record<string, any>) : {}
-  if (skill.id === 'sales-drop') {
-    const deviations = Array.isArray(data.deviations) ? data.deviations : []
-    return {
-      title: 'Quedas e desvios encontrados',
-      summary: String(data.interpretation ?? 'Leitura dos desvios publicados.'),
-      findings: [
-        { label: 'Grupos analisados', value: formatInteger(Number(data.coverage?.groups ?? 0)) },
-        { label: 'Desvios apontados', value: formatInteger(deviations.length) },
-        { label: 'Frete / receita', value: formatPercent(data.metrics?.freight_share_percent?.value ?? null) },
-        { label: 'Devoluções / receita', value: formatPercent(data.metrics?.returns_share_percent?.value ?? null) },
-      ],
-      actions: deviations.slice(0, 4).map((item: any) => `${item.title}: ${item.decision_support}`),
-      source: 'vendas publicadas · razões entre somas · sem causalidade automática',
-    }
-  }
-  if (skill.id === 'growth') {
-    const highlights = Array.isArray(data.highlights) ? data.highlights : []
-    const recommendations = Array.isArray(data.campaign_tree?.allocation_recommendations)
-      ? data.campaign_tree.allocation_recommendations
-      : []
-    return {
-      title: 'Prioridades do plano de crescimento',
-      summary: 'Ordenação baseada em resultados apurados; nenhuma ação é aplicada automaticamente.',
-      findings: [
-        { label: 'Receita via Ads', value: formatMoney(data.kpis?.attributed_revenue ?? null, data.currency_code ?? 'BRL') },
-        { label: 'ACOS', value: formatPercent(data.kpis?.acos_percent ?? null) },
-        { label: 'TACOS', value: formatPercent(data.kpis?.tacos_percent ?? null) },
-        { label: 'Lucro depois da mídia', value: formatMoney(data.profit?.last ?? null, data.currency_code ?? 'BRL') },
-      ],
-      actions: [
-        ...highlights.slice(0, 3).map((item: any) => `${item.title}: ${item.decision_support}`),
-        ...recommendations.slice(0, 2).map((item: any) => `${item.label} em ${item.ad_id}`),
-      ],
-      source: 'cockpit · Ads e vendas publicadas · perfil da empresa',
-    }
-  }
-  const cancellation = data.cancellation_rate_percent ?? null
-  const returns = data.return_rate_percent ?? null
-  return {
-    title: 'Prioridades da operação',
-    summary: String(data.label ?? 'Score de saúde apurado com os pedidos publicados.'),
-    findings: [
-      { label: 'Score', value: String(data.score ?? 'Indisponível') },
-      { label: 'Pedidos', value: formatInteger(Number(data.total_orders ?? 0)) },
-      { label: 'Cancelamentos', value: formatPercent(cancellation) },
-      { label: 'Devoluções', value: formatPercent(returns) },
-    ],
-    actions: [
-      'Cancelamentos altos: revisar estoque, descrição e prazo de envio.',
-      'Devoluções altas: revisar qualidade do produto e fidelidade do anúncio.',
-      'Mediação, atrasos e reclamações não estão em planilhas e ficam indisponíveis.',
-    ],
-    source: 'pedidos publicados · status preservados',
-  }
-}
-
+/**
+ * Estratégias: cada rotina disponível já abre com a leitura apurada (consulta somente leitura,
+ * cacheada pelo TanStack Query). As rotinas sem fonte nas planilhas dizem o que falta, sem número.
+ */
 export function SkillsView() {
   const [category, setCategory] = useState<'Todas' | Category>('Todas')
   const [showUnavailable, setShowUnavailable] = useState(false)
-  const [running, setRunning] = useState<string | null>(null)
-  const [results, setResults] = useState<Record<string, SkillResult>>({})
-  const [errors, setErrors] = useState<Record<string, string>>({})
 
-  const visible = SKILLS.filter((skill) =>
-    (category === 'Todas' || skill.category === category) && (skill.available || showUnavailable),
-  )
+  // Leituras calculadas primeiro; as sem dados vêm depois, só quando pedidas.
+  const visible = SKILLS.filter(
+    (skill) => (category === 'Todas' || skill.category === category) && (skill.available || showUnavailable),
+  ).sort((a, b) => Number(b.available) - Number(a.available))
   const available = SKILLS.filter((skill) => skill.available).length
   const unavailable = SKILLS.length - available
 
-  const run = async (skill: Skill) => {
-    if (!skill.endpoint) return
-    setRunning(skill.id)
-    setErrors((current) => ({ ...current, [skill.id]: '' }))
-    try {
-      const payload = await api<unknown>(skill.endpoint)
-      setResults((current) => ({ ...current, [skill.id]: summarize(skill, payload) }))
-    } catch (error) {
-      setErrors((current) => ({
-        ...current,
-        [skill.id]: error instanceof Error ? error.message : 'Falha ao executar a skill.',
-      }))
-    } finally {
-      setRunning(null)
-    }
-  }
+  return (
+    <div className="content flex flex-col gap-6 font-sans">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div className="max-w-2xl">
+          <h2 className="m-0 text-xl font-bold text-ink">Estratégias</h2>
+          <p className="m-0 mt-1 text-sm text-muted">
+            {available} leituras calculadas com as vendas e os Ads importados.{' '}
+            {unavailable} dependem de dados que as planilhas não trazem e aparecem só com o motivo, nunca com número.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="group" aria-label="Categoria" className="flex gap-1 rounded-full border border-line bg-surface p-1">
+            {CATEGORIES.map((item) => (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={category === item}
+                onClick={() => setCategory(item)}
+                className={cx(
+                  'h-8 cursor-pointer rounded-full border-0 px-3 font-sans text-xs font-semibold transition-colors',
+                  category === item ? 'bg-ink text-white' : 'bg-transparent text-muted hover:text-ink',
+                )}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+          <Button size="sm" variant="ghost" aria-pressed={showUnavailable} onClick={() => setShowUnavailable((value) => !value)}>
+            {showUnavailable ? `Ocultar ${unavailable} sem dados` : `Ver ${unavailable} sem dados`}
+          </Button>
+        </div>
+      </header>
+
+      {visible.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-line-strong bg-surface p-8 text-center">
+          <p className="m-0 text-base font-semibold text-ink">Nenhuma rotina nesta categoria</p>
+          <p className="m-0 mt-1 text-sm text-muted">
+            {showUnavailable ? 'Escolha outra categoria.' : 'As desta categoria precisam de dados que ainda não existem. Clique em “Ver sem dados”.'}
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+          {visible.map((skill) => (skill.available ? <SkillCard key={skill.id} skill={skill} /> : <MissingSkillCard key={skill.id} skill={skill} />))}
+        </div>
+      )}
+
+      <p className="m-0 text-xs text-faint">
+        Leitura sob consulta dos dados publicados. Nada é alterado no Mercado Livre e nada é agendado.
+      </p>
+    </div>
+  )
+}
+
+const STATUS: Record<ResultStatus, { label: string; tone: 'positive' | 'warning' | 'neutral' | 'negative' }> = {
+  complete: { label: 'Completa', tone: 'positive' },
+  partial: { label: 'Parcial', tone: 'warning' },
+  unavailable: { label: 'Sem dados', tone: 'neutral' },
+  demo: { label: 'Demonstração', tone: 'negative' },
+}
+
+function CardHeader({ skill, status }: { skill: Skill; status?: ResultStatus }) {
+  const pill = status ? STATUS[status] : skill.available ? { label: 'Calculando', tone: 'neutral' as const } : STATUS.unavailable
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <div>
+        <span className="text-xs font-semibold tracking-wide text-faint uppercase">{skill.category}</span>
+        <h3 className="m-0 mt-1 text-base font-bold text-ink">{skill.name}</h3>
+      </div>
+      <StatusPill tone={pill.tone}>{pill.label}</StatusPill>
+    </div>
+  )
+}
+
+function SkillCard({ skill }: { skill: Skill }) {
+  const query = useQuery({
+    queryKey: ['skill', skill.id, skill.endpoint],
+    queryFn: async () => summarize(skill, await api<unknown>(skill.endpoint as string)),
+    enabled: Boolean(skill.endpoint),
+  })
+  const result = query.data
 
   return (
-    <div className="skills-view">
-      <SectionHeading
-        eyebrow="Operação"
-        title="Rotinas sob demanda"
-        description={`${available} rotinas prontas para executar na hora. As ${unavailable} sem fonte ficam escondidas — e nunca devolvem zero.`}
-        actions={
-          <div className="skills-toolbar">
-            <div className="skills-chips" role="group" aria-label="Categoria">
-              {(['Todas', 'Diagnóstico', 'Operação', 'Pesquisa'] as const).map((item) => (
-                <button key={item} className={category === item ? 'active' : ''} onClick={() => setCategory(item)}>
-                  {item}
-                </button>
-              ))}
-            </div>
-            <button className="skills-toggle" aria-pressed={showUnavailable} onClick={() => setShowUnavailable((value) => !value)}>
-              {showUnavailable ? `Ocultar ${unavailable} indisponíveis` : `Mostrar ${unavailable} indisponíveis`}
-            </button>
-          </div>
-        }
-      />
+    <article className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-5 shadow-sm">
+      <CardHeader skill={skill} status={result?.status} />
 
-      <Callout tone="info" title="Execução manual">
-        Cada rotina usa somente fatos publicados e aprovados. Clique em **Executar** para apurar na hora; não há
-        agendamento, escrita externa nem promessa de tempo real.
-      </Callout>
+      {query.isPending && <Skeleton lines={4} />}
 
-      <div className="skills-grid">
-        {visible.map((skill) => {
-          const result = results[skill.id]
-          const error = errors[skill.id]
-          return (
-            <article key={skill.id} className={`skills-card ${skill.available ? '' : 'skills-card--unavailable'}`}>
-              <div className="skills-card__head">
-                <span className="skills-card__category">{skill.category}</span>
-                <StatusPill tone={skill.available ? 'positive' : 'neutral'}>
-                  {skill.available ? 'Pronta' : 'Indisponível'}
-                </StatusPill>
-              </div>
-              <h3>{skill.name}</h3>
-              <p>{skill.description}</p>
-              {!skill.available && <p className="skills-card__reason">{skill.reason}</p>}
-              <div className="skills-card__footer">
-                <span>{skill.source}</span>
-                {skill.available && (
-                  <button className="ds-button ds-button--primary" disabled={running === skill.id} onClick={() => run(skill)}>
-                    {running === skill.id ? 'Executando…' : 'Executar'}
-                  </button>
-                )}
-              </div>
-              {error && <Callout tone="negative" title="Falha na execução">{error}</Callout>}
-              {result && (
-                <div className="skills-result">
-                  <strong>{result.title}</strong>
-                  <p>{result.summary}</p>
-                  <div className="skills-findings">
-                    {result.findings.map((finding) => (
-                      <div key={finding.label}><span>{finding.label}</span><b>{finding.value}</b></div>
-                    ))}
-                  </div>
-                  {result.actions.length > 0 && (
-                    <ul>{result.actions.map((action, index) => <li key={`${action}-${index}`}>{action}</li>)}</ul>
-                  )}
-                  <small>Fonte: {result.source}</small>
-                </div>
-              )}
-            </article>
-          )
-        })}
-      </div>
-
-      {visible.length === 0 && (
-        <EmptyState
-          title="Nenhuma rotina nesta categoria"
-          description={showUnavailable ? 'Escolha outra categoria.' : 'Talvez ela esteja entre as indisponíveis. Use o botão acima para mostrá-las.'}
-        />
+      {query.isError && (
+        <div className="flex items-center justify-between gap-3 rounded-md bg-negative-soft p-3">
+          <p className="m-0 text-sm text-negative">
+            Não foi possível calcular: {query.error instanceof Error ? query.error.message : 'falha inesperada.'}
+          </p>
+          <Button size="sm" onClick={() => query.refetch()}>Tentar de novo</Button>
+        </div>
       )}
-    </div>
+
+      {result && (
+        <>
+          {result.status === 'demo' && (
+            <p className="m-0 rounded-md bg-negative-soft px-3 py-2 text-sm font-semibold text-negative">
+              Números de demonstração: nenhuma base sua foi publicada para esta leitura. Não use para decidir.
+            </p>
+          )}
+          <p className="m-0 text-sm text-text">{result.summary}</p>
+          <dl className="m-0 grid grid-cols-2 gap-2">
+            {result.findings.map((finding) => (
+              <div key={finding.label} className="rounded-md bg-surface-subtle px-3 py-2">
+                <dt className="text-xs text-muted">{finding.label}</dt>
+                <dd className={cx('m-0 text-lg font-bold', finding.value === '—' ? 'text-faint' : 'text-ink')}>
+                  {finding.value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {result.warnings.length > 0 && (
+            <ul className="m-0 flex flex-col gap-1 rounded-md bg-warning-soft py-2 pr-3 pl-7 text-xs text-warning">
+              {result.warnings.slice(0, 3).map((warning) => <li key={warning}>{warning}</li>)}
+            </ul>
+          )}
+          {result.actions.length > 0 && (
+            <div>
+              <p className="m-0 mb-1 text-xs font-semibold text-muted">O que olhar primeiro</p>
+              <ol className="m-0 flex flex-col gap-1 pl-5 text-sm text-text">
+                {result.actions.map((action, index) => <li key={`${index}-${action}`}>{action}</li>)}
+              </ol>
+            </div>
+          )}
+        </>
+      )}
+
+      <footer className="mt-auto flex items-center justify-between gap-3 border-t border-line-subtle pt-3">
+        <span className="text-xs text-faint">Fonte: {result?.source ?? skill.source}</span>
+        <Button size="sm" variant="ghost" disabled={query.isFetching} onClick={() => query.refetch()} aria-label={`Recalcular ${skill.name}`}>
+          <RefreshCw size={14} aria-hidden="true" className={query.isFetching ? 'animate-spin' : undefined} />
+          {query.isFetching ? 'Calculando…' : 'Recalcular'}
+        </Button>
+      </footer>
+    </article>
+  )
+}
+
+function MissingSkillCard({ skill }: { skill: Skill }) {
+  return (
+    <article className="flex flex-col gap-3 rounded-lg border border-dashed border-line-strong bg-surface-subtle p-5">
+      <CardHeader skill={skill} />
+      <p className="m-0 text-sm text-muted">{skill.description}</p>
+      <p className="m-0 rounded-md bg-warning-soft px-3 py-2 text-sm text-warning">
+        <strong>Falta:</strong> {skill.reason}
+      </p>
+    </article>
   )
 }

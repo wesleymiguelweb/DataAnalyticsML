@@ -25,6 +25,7 @@ import {
   StatusPill,
 } from '../../design-system/primitives'
 import './CockpitView.css'
+import { Button } from '../../design-system/Button'
 
 type Props = { onNavigate: (view: string) => void }
 
@@ -383,9 +384,9 @@ export function CockpitView({ onNavigate }: Props) {
           title="Ainda não há dados publicados"
           description="Importe o relatório de Product Ads e o Relatório de Vendas. O cockpit não inventa valores e não conecta à sua conta."
           action={
-            <button className="ds-button ds-button--primary" onClick={() => onNavigate('import')}>
+            <Button variant="primary" onClick={() => onNavigate('import')}>
               Importar planilhas
-            </button>
+            </Button>
           }
         />
       </div>
@@ -704,7 +705,7 @@ export function CockpitView({ onNavigate }: Props) {
           <EmptyState
             title={adTerm ? 'Nenhum anúncio encontrado' : 'Nenhuma campanha publicada'}
             description={adTerm ? 'Tente outro MLB, SKU ou parte do título do anúncio.' : 'Importe o relatório de Product Ads para desdobrar campanha, grupo e anúncio.'}
-            action={!adTerm ? <button className="ds-button" onClick={() => onNavigate('import')}>Importar</button> : undefined}
+            action={!adTerm ? <Button onClick={() => onNavigate('import')}>Importar</Button> : undefined}
           />
         ) : (
           <div className="cockpit-tree__list">
@@ -775,8 +776,8 @@ export function CockpitView({ onNavigate }: Props) {
         <h3>Como esta leitura foi construída</h3>
         <ul>{data.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
         <div className="cockpit-warnings__actions">
-          <button className="ds-button" onClick={() => onNavigate('planning')}>Completar receita da conta</button>
-          <button className="ds-button" onClick={() => onNavigate('import')}>Atualizar planilhas</button>
+          <Button onClick={() => onNavigate('planning')}>Completar receita da conta</Button>
+          <Button onClick={() => onNavigate('import')}>Atualizar planilhas</Button>
         </div>
       </section>
     </div>
