@@ -271,12 +271,20 @@ export interface PeriodDrePayload {
       margem_contribuicao_points?: DecimalString | null;
     };
     periodo_comparado: string | null;
+    /** Último e penúltimo período cobertos inteiros pelas vendas: só então há variação. */
+    comparacao_disponivel?: boolean;
   };
+  /** Primeira e última data de venda recebidas. */
+  data_coverage?: { from: string | null; to: string | null };
   series: Array<{
     key: string;
     label: string;
     period_start: string;
     period_end: string;
+    /** Vendas não cobrem o período inteiro (dias fora dos lotes ou planilha reprovada na conferência com o ML). */
+    incomplete?: boolean;
+    data_from?: string | null;
+    data_to?: string | null;
     faturamento: DecimalString | null;
     margem_contribuicao: DecimalString | null;
     margem_contribuicao_percent: DecimalString | null;

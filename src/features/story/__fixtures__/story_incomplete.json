@@ -1,0 +1,321 @@
+{
+ "status": "ok",
+ "month": "2026-11",
+ "data_as_of": "2026-11-30",
+ "imported_at": "2026-12-09T20:36:46",
+ "calculated_at": "2026-12-09T12:00:00+00:00",
+ "sources": [
+  {
+   "id": "vendas",
+   "label": "Vendas",
+   "to": "2026-11-13",
+   "imported_at": "2026-12-09T20:36:45"
+  },
+  {
+   "id": "ads",
+   "label": "Ads por anúncio",
+   "to": "2026-11-30",
+   "imported_at": "2026-12-09T20:36:46"
+  },
+  {
+   "id": "campanhas",
+   "label": "Campanhas",
+   "to": null,
+   "imported_at": null
+  },
+  {
+   "id": "trafego",
+   "label": "Visitas",
+   "to": null,
+   "imported_at": null,
+   "status": "unavailable"
+  }
+ ],
+ "label": "novembro de 2026",
+ "previous_label": "outubro",
+ "comparison": {
+  "basis": "media_diaria",
+  "current_days": 30,
+  "current_days_covered": 13,
+  "previous_days": 31,
+  "previous_days_covered": 22,
+  "available": true
+ },
+ "headline": {
+  "title": "Novembro: as vendas importadas não cobrem o mês",
+  "subtitle": "A planilha de vendas vai até 13/11/2026. Ads investiu R$ 95,00 com ACOS 3,39%, números do próprio relatório de Ads. Faturamento, TACOS, comparação com o mês anterior e para onde vai cada R$ 100 aparecem quando as vendas do mês inteiro forem importadas.",
+  "incomplete": true
+ },
+ "sales_complete": false,
+ "sales_scope": {
+  "complete": false,
+  "days": 30,
+  "days_covered": 13,
+  "head_missing": false,
+  "tail_missing": true,
+  "holes": false,
+  "reference_failed": false,
+  "reference": null,
+  "reasons": [
+   "A planilha de vendas vai até 13/11/2026."
+  ]
+ },
+ "kpis": {
+  "gross": {
+   "value": null,
+   "change_pct": null,
+   "status": "incomplete"
+  },
+  "orders": {
+   "value": null,
+   "change_pct": null,
+   "status": "incomplete"
+  },
+  "ticket": {
+   "value": null,
+   "change_pct": null,
+   "status": "incomplete"
+  },
+  "repasse_pct": {
+   "value": null,
+   "change_pp": null,
+   "status": "incomplete"
+  },
+  "tacos": {
+   "value": null,
+   "max": null
+  },
+  "acos": {
+   "value": "3.39",
+   "max": null,
+   "source": null
+  }
+ },
+ "chapters": {
+  "happened": {
+   "text": [
+    "Os totais de vendas deste mês vêm de um recorte da planilha e não são exibidos como o faturamento do mês. A planilha de vendas vai até 13/11/2026."
+   ],
+   "weeks": [
+    {
+     "week_start": "2026-11-09",
+     "days": 5,
+     "partial": true,
+     "faturamento_bruto": "3500.00",
+     "pedidos": "4",
+     "ticket_medio": "875.00"
+    }
+   ]
+  },
+  "why": {
+   "text": [
+    "Sem as vendas do mês inteiro não há como separar volume de ticket nem apontar quem subiu ou caiu.",
+    "Sem visitas importadas: não dá para separar tráfego de conversão. Importe o relatório Desempenho dos produtos."
+   ],
+   "decomposition": {
+    "available": false
+   },
+   "traffic": {
+    "current": {
+     "status": "unavailable",
+     "source": null,
+     "days_total": 30,
+     "days_covered": 0,
+     "note": "Importe o relatório Desempenho dos produtos (Métricas › Exportar) para ver visitas e conversão."
+    },
+    "previous": {
+     "status": "unavailable",
+     "source": null,
+     "days_total": 31,
+     "days_covered": 0,
+     "note": "Importe o relatório Desempenho dos produtos (Métricas › Exportar) para ver visitas e conversão."
+    },
+    "available": false
+   },
+   "gains": [],
+   "drops": []
+  },
+  "flow": {
+   "text": [],
+   "steps": []
+  },
+  "ads": {
+   "text": [
+    "Ads investiu R$ 95,00 e o Mercado Ads atribuiu R$ 2.800,00 em vendas: ACOS 3,39%, TACOS —.",
+    "100% da receita atribuída veio de 2 anúncios que usaram 74% do investimento. Os outros 26% trouxeram 0%.",
+    "2 anúncios receberam R$ 25,00 (26% do investimento) e não tiveram nenhuma venda atribuída; só 0 deles (R$ 0,00) tiveram 100+ cliques, o bastante para esperar 2 vendas com a conversão dos cliques da conta (2,00%). Nos outros, zero venda ainda é acaso.",
+    "ACOS máximo em uso: — (sem fonte). "
+   ],
+   "pareto": {
+    "points": [
+     {
+      "spend_pct": "0",
+      "revenue_pct": "0"
+     },
+     {
+      "spend_pct": "10.5",
+      "revenue_pct": "28.6"
+     },
+     {
+      "spend_pct": "73.7",
+      "revenue_pct": "100.0"
+     },
+     {
+      "spend_pct": "89.5",
+      "revenue_pct": "100.0"
+     },
+     {
+      "spend_pct": "100.0",
+      "revenue_pct": "100.0"
+     }
+    ],
+    "marker_90": {
+     "spend_pct": "73.7",
+     "revenue_pct": "100.0",
+     "listings": 2
+    },
+    "listings": 4,
+    "no_sale_listings": 2,
+    "no_sale_spend": "25.00",
+    "no_sale_spend_pct": "26.3",
+    "no_sale_judged_listings": 0,
+    "no_sale_judged_spend": "0.00",
+    "no_sale_judged_organic_listings": null,
+    "min_clicks": "100",
+    "ads_conversion_pct": "2.00"
+   },
+   "suggestion_basis": null,
+   "campaigns": [
+    {
+     "campaign": "Rofer [A]",
+     "spend": "60.00",
+     "acos": "3.00",
+     "acos_max": null,
+     "action": "definir_acos"
+    },
+    {
+     "campaign": "1.Em Alta",
+     "spend": "15.00",
+     "acos": null,
+     "acos_max": null,
+     "action": "definir_acos"
+    },
+    {
+     "campaign": "Silver Plastic [A]",
+     "spend": "10.00",
+     "acos": "1.25",
+     "acos_max": null,
+     "action": "definir_acos"
+    },
+    {
+     "campaign": "Rofer [B]",
+     "spend": "5.00",
+     "acos": null,
+     "acos_max": null,
+     "action": "definir_acos"
+    },
+    {
+     "campaign": "Silver Plastic [B]",
+     "spend": "5.00",
+     "acos": null,
+     "acos_max": null,
+     "action": "definir_acos"
+    }
+   ]
+  },
+  "brands": {
+   "text": [],
+   "rows": [
+    {
+     "brand": "Rofer",
+     "revenue_share": null,
+     "spend_share": "63.2",
+     "revenue": null,
+     "spend": "60.00",
+     "tacos": null
+    },
+    {
+     "brand": "Silver Plastic",
+     "revenue_share": null,
+     "spend_share": "10.5",
+     "revenue": null,
+     "spend": "10.00",
+     "tacos": null
+    },
+    {
+     "brand": "Sem marca",
+     "revenue_share": null,
+     "spend_share": "26.3",
+     "revenue": null,
+     "spend": "25.00",
+     "tacos": null
+    }
+   ]
+  },
+  "actions": {
+   "items": [
+    {
+     "id": "custo",
+     "impact": null,
+     "impact_label": null,
+     "title": "Cadastrar o custo dos 2 SKUs que somam 80% do faturamento sem custo",
+     "detail": "Sem custo do produto não há lucro por produto nem por campanha, e o ACOS sugerido é só referência de eficiência.",
+     "view": "planning",
+     "rank": 2
+    }
+   ]
+  },
+  "trust": {
+   "items": [
+    {
+     "id": "custo_produto",
+     "title": "Custo do produto",
+     "detail": "0% do faturamento tem custo. 4 SKUs sem custo; os 2 maiores somam 80% do faturamento sem custo.",
+     "blocks": "Margem por produto, lucro do mês e ROAS de equilíbrio.",
+     "view": "planning",
+     "action": "Informar custos"
+    },
+    {
+     "id": "imposto",
+     "title": "Imposto da empresa",
+     "detail": "Regime e alíquota efetiva não informados.",
+     "blocks": "Resultado após imposto e lucro da empresa.",
+     "view": "company",
+     "action": "Informar imposto"
+    },
+    {
+     "id": "anterior_parcial",
+     "title": "Período anterior incompleto",
+     "detail": "A base de vendas cobre 22 de 31 dias de 01/10/2026 a 31/10/2026 (começa em 10/10/2026). Faturamento, pedidos, unidades e repasse são comparados pela média por dia; os totais do período anterior ficam menores.",
+     "blocks": "Comparação de totais com o período anterior.",
+     "view": "import",
+     "action": "Importar vendas do período anterior inteiro"
+    },
+    {
+     "id": "vendas_atualizadas",
+     "title": "Vendas atualizadas",
+     "detail": "As vendas publicadas vão até 13/11/2026; o período escolhido vai até 30/11/2026.",
+     "blocks": "Comparação justa com o período anterior.",
+     "view": "import",
+     "action": "Importar vendas"
+    },
+    {
+     "id": "trafego",
+     "title": "Visitas não importadas",
+     "detail": "Importe o relatório Desempenho dos produtos (Métricas › Exportar) para ver visitas e conversão.",
+     "blocks": "Separar tráfego de conversão.",
+     "view": "import",
+     "action": "Importar desempenho"
+    }
+   ],
+   "assumptions": {
+    "tax_regime": "not_declared",
+    "tax_rate": null,
+    "min_margin": null,
+    "packaging": null,
+    "cost_coverage_pct": "0.00"
+   }
+  }
+ },
+ "currency": "BRL"
+}

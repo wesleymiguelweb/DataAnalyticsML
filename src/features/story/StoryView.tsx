@@ -1,12 +1,13 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import ReactECharts from 'echarts-for-react'
-import { ArrowRight, BookOpen } from 'lucide-react'
+import { ArrowRight, BookOpen, CircleAlert, Table2 } from 'lucide-react'
+import { Button } from '../../design-system/Button'
+import { cx } from '../../design-system/cx'
 import { Callout, Skeleton } from '../../design-system/primitives'
 import { api } from '../../lib/api'
 import { formatDate, formatDateTime, formatDecimal, formatMoney, formatPercent } from '../../lib/format'
 import { ProfitSettings } from '../settings/ProfitSettings'
-import './StoryView.css'
 
 // Paleta validada (skill de visualização): série 1 azul, série 2 laranja, queda vermelho, alta água.
 // Laranja e água ficam abaixo de 3:1 sobre o branco: toda barra delas leva rótulo visível.
@@ -23,7 +24,7 @@ const C = {
   unknown: '#e7e9ee',
 }
 
-type Kpi = { value: string | null; change_pct?: string | null; change_pp?: string | null; max?: string | null; source?: string | null; basis?: string }
+type Kpi = { value: string | null; change_pct?: string | null; change_pp?: string | null; max?: string | null; source?: string | null; basis?: string; status?: 'incomplete' }
 type Week = { week_start: string; days: number; partial: boolean; faturamento_bruto: string | null; pedidos: string | null }
 type Mover = { listing_id: string; title: string | null; change_abs: string | null; current: string | null; previous: string | null }
 type FlowStep = { id: string; label: string; value: string | null; kind: 'total' | 'out' | 'in' | 'unknown' }
@@ -41,7 +42,9 @@ type Story = {
   sources?: Source[]
   label: string
   previous_label: string
-  headline: { title: string; subtitle: string }
+  headline: { title: string; subtitle: string; incomplete?: boolean }
+  sales_complete?: boolean
+  sales_scope?: { days: number; days_covered: number; reasons: string[]; reference_failed: boolean }
   kpis: Record<'gross' | 'orders' | 'ticket' | 'repasse_pct' | 'tacos' | 'acos', Kpi>
   chapters: {
     happened: { text: string[]; weeks: Week[] }
@@ -54,7 +57,7 @@ type Story = {
     }
     flow: { text: string[]; steps: FlowStep[] }
     ads: { text: string[]; pareto: { points: Array<{ spend_pct: string; revenue_pct: string }>; marker_90: { spend_pct: string; revenue_pct: string; listings: number } | null } | null; suggestion_basis: string | null }
-    brands: { text: string[]; rows: Array<{ brand: string; revenue_share: string | null; spend_share: string | null }> }
+    brands: { text: string[]; rows: Array<{ brand: string; revenue_share: string | null; spend_share: string | null; spend?: string | null }> }
     actions: { items: Action[] }
     trust: { items: Gap[]; assumptions: { tax_rate: string | null; min_margin: string | null; cost_coverage_pct: string | null } }
   }
@@ -76,20 +79,71 @@ function Delta({ value, unit = '%', invert = false }: { value: string | null | u
   const v = Number(value)
   const good = invert ? v < 0 : v > 0
   const label = `${v > 0 ? '+' : ''}${n(value, 1)}${unit}`
-  return <span className={`story-delta ${v === 0 ? '' : good ? 'is-up' : 'is-down'}`}>{v > 0 ? '▲' : v < 0 ? '▼' : '•'} {label}</span>
+  return (
+    <span className={cx('text-xs font-bold', v === 0 ? 'text-muted' : good ? 'text-positive' : 'text-negative')}>
+      {v > 0 ? '▲' : v < 0 ? '▼' : '•'} {label}
+    </span>
+  )
 }
 
-function Chapter({ index, title, lead, children, aside }: { index: number; title: string; lead: string[]; children?: ReactNode; aside?: ReactNode }) {
+const CARD = 'rounded-xl border border-line bg-surface'
+const NOTE = 'm-0 text-xs leading-normal text-faint'
+
+/** Tabela que acompanha o gráfico: os mesmos números, para ler, copiar ou usar leitor de tela. */
+function DataTableToggle({ caption, columns, rows }: { caption: string; columns: string[]; rows: Array<Array<string>> }) {
+  const [open, setOpen] = useState(false)
+  if (!rows.length) return null
   return (
-    <section className="story-chapter" aria-labelledby={`story-ch-${index}`}>
-      <div className="story-chapter__text">
-        <span className="story-chapter__index">{String(index).padStart(2, '0')}</span>
-        <h2 id={`story-ch-${index}`}>{title}</h2>
-        {lead.map((sentence) => <p key={sentence}>{sentence}</p>)}
+    <div className="flex flex-col gap-2">
+      <Button size="sm" variant="ghost" className="self-start" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        <Table2 size={14} aria-hidden /> {open ? 'Ocultar tabela' : 'Ver como tabela'}
+      </Button>
+      {open && (
+        <div className="max-h-72 overflow-auto rounded-md border border-line-subtle">
+          <table className="w-full border-collapse text-xs">
+            <caption className="sr-only">{caption}</caption>
+            <thead className="sticky top-0 bg-surface-subtle">
+              <tr>{columns.map((column, index) => <th key={column} scope="col" className={cx('px-3 py-2 font-semibold text-muted', index ? 'text-right' : 'text-left')}>{column}</th>)}</tr>
+            </thead>
+            <tbody>
+              {rows.map((row, rowIndex) => (
+                <tr key={`${row[0]}-${rowIndex}`} className="border-t border-line-subtle">
+                  {row.map((cell, index) => <td key={index} className={cx('px-3 py-1.5 text-text', index ? 'text-right tabular-nums' : 'text-left')}>{cell}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Chapter({ id, index, title, lead, children, aside, wide = false }: { id: string; index: number; title: string; lead: string[]; children?: ReactNode; aside?: ReactNode; wide?: boolean }) {
+  // Sem gráfico (dado indisponível), o texto ocupa a largura toda em vez de deixar meia tela vazia.
+  return (
+    <section id={id} className={cx(CARD, 'grid scroll-mt-24 gap-6 p-5 lg:p-6', !wide && 'lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]')} aria-labelledby={`${id}-title`}>
+      <div className={cx('flex flex-col items-start gap-2.5', wide && 'max-w-4xl')}>
+        <span className="text-xs font-extrabold tracking-widest text-brand-ink">{String(index).padStart(2, '0')}</span>
+        <h2 id={`${id}-title`} className="m-0 text-lg font-bold text-ink">{title}</h2>
+        {lead.map((sentence) => <p key={sentence} className="m-0 text-base leading-relaxed text-text">{sentence}</p>)}
         {aside}
       </div>
-      {children && <div className="story-chapter__chart">{children}</div>}
+      {children && <div className="flex min-w-0 flex-col gap-1.5">{children}</div>}
     </section>
+  )
+}
+
+/** Indicador do topo. Sem valor por falta de dado, diz o porquê em vez de um traço. */
+function KpiCard({ label, value, delta, note, incomplete }: { label: string; value: string; delta?: ReactNode; note?: ReactNode; incomplete?: boolean }) {
+  return (
+    <div className={cx(CARD, 'flex flex-col gap-1 px-4 py-3', incomplete && 'border-dashed bg-surface-subtle')}>
+      <span className="text-xs font-semibold tracking-wide text-muted uppercase">{label}</span>
+      {incomplete
+        ? <strong className="text-lg font-bold text-muted">Indisponível</strong>
+        : <strong className="text-xl font-bold text-ink tabular-nums">{value}</strong>}
+      {incomplete ? <small className="text-xs text-muted">vendas do mês incompletas</small> : <>{delta}{note && <small className="text-xs text-faint">{note}</small>}</>}
+    </div>
   )
 }
 
@@ -212,9 +266,13 @@ function brandsOption(rows: Array<{ brand: string; revenue_share: string | null;
   }
 }
 
+const pct = (value: string | null | undefined, decimals = 1) => formatPercent(value ?? null, { decimals }) ?? '—'
+const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
+
 /**
  * História do mês: a análise contada em capítulos. Cada frase vem de uma regra aplicada aos dados publicados
- * (nada é inventado por modelo); cada gráfico mostra o número que o texto afirma.
+ * (nada é inventado por modelo); cada gráfico mostra o número que o texto afirma e abre como tabela.
+ * Com vendas que não cobrem o mês, a tela diz isso no topo e não exibe faturamento, TACOS nem comparação.
  */
 export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void }) {
   const [month, setMonth] = useState<string | null>(null)
@@ -223,13 +281,15 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
     queryFn: () => api<Story>(`/api/v1/management/story${month ? `?month=${month}` : ''}`),
   })
   const story = query.data
+  const complete = story?.status === 'ok' && story.sales_complete !== false
 
   const charts = useMemo(() => {
     if (!story || story.status !== 'ok') return null
     const d = story.chapters.why.decomposition
     const flow = story.chapters.flow.steps
+    const weeks = story.chapters.happened.weeks
     return {
-      weeks: weeksOption(story.chapters.happened.weeks),
+      weeks: complete && weeks.length ? weeksOption(weeks) : null,
       why: d.available ? waterfallOption([
         { label: story.previous_label, value: Number(d.start), kind: 'total' },
         { label: 'Pedidos', value: Number(d.volume_effect), kind: Number(d.volume_effect) >= 0 ? 'up' : 'down' },
@@ -243,9 +303,9 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
         kind: s.kind === 'total' ? 'total' : s.kind === 'unknown' ? 'unknown' : s.kind === 'in' ? 'up' : 'down',
       })), 'pct') : null,
       pareto: story.chapters.ads.pareto ? paretoOption(story.chapters.ads.pareto.points, story.chapters.ads.pareto.marker_90) : null,
-      brands: story.chapters.brands.rows.length ? brandsOption(story.chapters.brands.rows) : null,
+      brands: complete && story.chapters.brands.rows.length ? brandsOption(story.chapters.brands.rows) : null,
     }
-  }, [story])
+  }, [story, complete])
 
   if (query.isLoading) return <div className="content"><Skeleton lines={10} /></div>
   if (query.isError || !story) {
@@ -258,21 +318,54 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
   const ch = story.chapters
   const go = (view: string) => onNavigate?.(view)
   const needsSettings = ch.trust.assumptions.tax_rate == null || ch.trust.assumptions.min_margin == null
+  const showBrands = ch.brands.rows.length > 0
+  const sections = [
+    { id: 'story-happened', label: 'O que aconteceu' },
+    { id: 'story-why', label: 'Por que mudou' },
+    { id: 'story-flow', label: 'Cada R$ 100' },
+    { id: 'story-ads', label: 'Ads' },
+    ...(showBrands ? [{ id: 'story-brands', label: 'Marcas' }] : []),
+    { id: 'story-actions', label: `O que fazer (${ch.actions.items.length})` },
+    { id: 'story-trust', label: `Confiança (${ch.trust.items.length})` },
+  ]
+  const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const link = 'cursor-pointer border-0 bg-transparent p-0 text-left font-sans text-sm font-semibold text-brand-ink underline-offset-2 hover:underline'
 
   return (
-    <div className="content story">
-      <header className="story-hero">
-        <div className="story-hero__top">
-          <span className="story-eyebrow"><BookOpen size={14} aria-hidden /> História de {story.label}</span>
-          <label className="ab-month">
+    <div className="content flex flex-col gap-4 font-sans">
+      <header className={cx(CARD, 'flex flex-col gap-2.5 px-6 py-5', !complete && 'border-warning')}>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wider text-brand-ink uppercase">
+            <BookOpen size={14} aria-hidden /> História de {story.label}
+          </span>
+          <label className="flex items-center gap-2 text-xs font-semibold text-muted">
             Mês
-            <input type="month" value={month ?? story.month} onChange={(event) => setMonth(event.target.value || null)} />
+            <input
+              type="month"
+              className="h-8 rounded-sm border border-line-strong bg-surface px-2 font-sans text-sm text-ink"
+              value={month ?? story.month}
+              onChange={(event) => setMonth(event.target.value || null)}
+            />
           </label>
         </div>
-        <h1>{story.headline.title}</h1>
-        <p>{story.headline.subtitle}</p>
+        <h1 className="m-0 max-w-5xl text-2xl font-bold text-ink">{story.headline.title}</h1>
+        <p className="m-0 max-w-5xl text-base leading-relaxed text-text">{story.headline.subtitle}</p>
+        {!complete && (
+          <div role="note" className="flex flex-wrap items-start gap-3 rounded-md bg-warning-soft px-4 py-3 text-sm text-ink">
+            <CircleAlert size={16} className="mt-0.5 shrink-0 text-warning" aria-hidden />
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <strong>
+                Vendas incompletas para {story.label}
+                {story.sales_scope?.reference_failed ? ': a planilha é um recorte do que o Mercado Livre registra'
+                  : story.sales_scope ? ` (${story.sales_scope.days_covered} de ${story.sales_scope.days} dias nos arquivos)` : ''}
+              </strong>
+              <span>Exporte no Mercado Livre o relatório de vendas filtrado pela data da venda, cobrindo o mês inteiro, e importe aqui. Os números de Ads abaixo já são do relatório de Ads e continuam valendo.</span>
+            </div>
+            {onNavigate && <Button size="sm" variant="primary" onClick={() => go('import')}>Importar vendas</Button>}
+          </div>
+        )}
         {story.sources && (
-          <p className="story-asof" aria-label="Até quando vão os dados">
+          <p className="m-0 text-xs text-muted" aria-label="Até quando vão os dados">
             Dados até: {story.sources.filter((source) => source.to).map((source) => `${source.label.toLowerCase()} ${formatDate(source.to)}`).join(' · ') || '—'}
             {story.imported_at && <> · última importação {formatDateTime(story.imported_at)}</>}
             {story.calculated_at && <> · calculado {formatDateTime(story.calculated_at)}</>}
@@ -280,87 +373,132 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
         )}
       </header>
 
-      <section className="story-kpis" aria-label="Números do mês">
-        <div><span>Faturamento</span><strong>{formatMoney(k.gross.value)}</strong><Delta value={k.gross.change_pct} /><small>{k.gross.basis === 'media_diaria' ? 'por dia, contra ' : 'contra '}{story.previous_label}</small></div>
-        <div><span>Pedidos</span><strong>{n(k.orders.value)}</strong><Delta value={k.orders.change_pct} />{k.orders.basis === 'media_diaria' && <small>por dia</small>}</div>
-        <div><span>Ticket médio</span><strong>{formatMoney(k.ticket.value)}</strong><Delta value={k.ticket.change_pct} /></div>
-        <div><span>Chega na conta</span><strong>{formatPercent(k.repasse_pct.value, { decimals: 1 })}</strong><Delta value={k.repasse_pct.change_pp} unit=" p.p." /><small>do faturamento</small></div>
-        <div><span>TACOS</span><strong>{formatPercent(k.tacos.value, { decimals: 2 })}</strong><small>máx. sugerido {formatPercent(k.tacos.max ?? null, { decimals: 2 })}</small></div>
-        <div><span>ACOS</span><strong>{formatPercent(k.acos.value, { decimals: 2 })}</strong><small>máx. {formatPercent(k.acos.max ?? null, { decimals: 2 })} ({k.acos.source ?? '—'})</small></div>
+      <nav aria-label="Capítulos" className="sticky top-0 z-10 -mx-1 flex flex-wrap gap-1 rounded-full border border-line bg-surface/95 p-1 shadow-sm">
+        {sections.map((section) => (
+          <button key={section.id} type="button" onClick={() => jump(section.id)}
+            className="h-8 cursor-pointer rounded-full border-0 bg-transparent px-3 font-sans text-xs font-semibold text-muted hover:bg-surface-subtle hover:text-ink">
+            {section.label}
+          </button>
+        ))}
+      </nav>
+
+      <section className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-6" aria-label="Números do mês">
+        <KpiCard label="Faturamento" value={formatMoney(k.gross.value)} incomplete={k.gross.status === 'incomplete'}
+          delta={<Delta value={k.gross.change_pct} />} note={`${k.gross.basis === 'media_diaria' ? 'por dia, contra ' : 'contra '}${story.previous_label}`} />
+        <KpiCard label="Pedidos" value={n(k.orders.value)} incomplete={k.orders.status === 'incomplete'}
+          delta={<Delta value={k.orders.change_pct} />} note={k.orders.basis === 'media_diaria' ? 'por dia' : undefined} />
+        <KpiCard label="Ticket médio" value={formatMoney(k.ticket.value)} incomplete={k.ticket.status === 'incomplete'} delta={<Delta value={k.ticket.change_pct} />} />
+        <KpiCard label="Chega na conta" value={pct(k.repasse_pct.value)} incomplete={k.repasse_pct.status === 'incomplete'}
+          delta={<Delta value={k.repasse_pct.change_pp} unit=" p.p." />} note="do faturamento" />
+        <KpiCard label="TACOS" value={pct(k.tacos.value, 2)} incomplete={!complete && k.tacos.value == null}
+          note={`máx. sugerido ${pct(k.tacos.max, 2)}`} />
+        <KpiCard label="ACOS" value={pct(k.acos.value, 2)} note={`máx. ${pct(k.acos.max, 2)} (${k.acos.source ?? '—'})`} />
       </section>
 
-      <Chapter index={1} title="O que aconteceu" lead={ch.happened.text}>
-        {charts?.weeks && <ReactECharts option={charts.weeks} style={{ height: 240 }} notMerge aria-label="Faturamento por semana" />}
-        <p className="story-chart-note">Faturamento por semana (segunda a domingo). Barra clara = semana incompleta na base.</p>
+      <Chapter id="story-happened" index={1} title="O que aconteceu" lead={ch.happened.text} wide={!charts?.weeks}>
+        {charts?.weeks && <>
+          <ReactECharts option={charts.weeks} style={{ height: 240 }} notMerge aria-label="Faturamento por semana" />
+          <p className={NOTE}>Faturamento por semana (segunda a domingo). Barra clara = semana incompleta na base.</p>
+          <DataTableToggle caption="Faturamento por semana" columns={['Semana', 'Dias', 'Faturamento', 'Pedidos']}
+            rows={ch.happened.weeks.map((w) => [ddmm(w.week_start), `${w.days} de 7`, formatMoney(w.faturamento_bruto), n(w.pedidos)])} />
+        </>}
       </Chapter>
 
-      <Chapter index={2} title="Por que mudou" lead={ch.why.text}>
+      <Chapter id="story-why" index={2} title="Por que mudou" lead={ch.why.text} wide={!charts?.why && !charts?.movers && !ch.why.traffic?.available}>
         {charts?.why && <>
           <ReactECharts option={charts.why} style={{ height: 220 }} notMerge aria-label="Variação do faturamento por pedidos e ticket" />
-          <p className="story-chart-note">Faturamento {ch.why.decomposition.unit} separado em efeito pedidos e efeito ticket. As partes somam a variação.</p>
+          <p className={NOTE}>Faturamento {ch.why.decomposition.unit} separado em efeito pedidos e efeito ticket. As partes somam a variação.</p>
         </>}
         {ch.why.traffic?.available && (
-          <div className="story-traffic" aria-label="Visitas e conversão">
-            <div><span>Visitas únicas por dia</span><strong>{n(ch.why.traffic.current.visits_per_day)}</strong><Delta value={ch.why.traffic.visits_change_pct} /><small>antes {n(ch.why.traffic.previous.visits_per_day)}</small></div>
-            <div><span>Conversão (vendas ÷ visitas)</span><strong>{formatPercent(ch.why.traffic.current.conversion_pct ?? null, { decimals: 2 })}</strong><Delta value={ch.why.traffic.conversion_change_pct} /><small>antes {formatPercent(ch.why.traffic.previous.conversion_pct ?? null, { decimals: 2 })}</small></div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2" aria-label="Visitas e conversão">
+            <div className="flex flex-col gap-0.5 rounded-md border border-line-subtle bg-surface-subtle px-3 py-2.5">
+              <span className="text-xs text-muted">Visitas únicas por dia</span>
+              <strong className="text-lg text-ink tabular-nums">{n(ch.why.traffic.current.visits_per_day)}</strong>
+              <Delta value={ch.why.traffic.visits_change_pct} />
+              <small className="text-xs text-muted">antes {n(ch.why.traffic.previous.visits_per_day)}</small>
+            </div>
+            <div className="flex flex-col gap-0.5 rounded-md border border-line-subtle bg-surface-subtle px-3 py-2.5">
+              <span className="text-xs text-muted">Conversão (vendas ÷ visitas)</span>
+              <strong className="text-lg text-ink tabular-nums">{pct(ch.why.traffic.current.conversion_pct, 2)}</strong>
+              <Delta value={ch.why.traffic.conversion_change_pct} />
+              <small className="text-xs text-muted">antes {pct(ch.why.traffic.previous.conversion_pct, 2)}</small>
+            </div>
           </div>
         )}
         {charts?.movers && <>
           <ReactECharts option={charts.movers} style={{ height: 260 }} notMerge aria-label="Anúncios que mais subiram e caíram" />
-          <p className="story-chart-note">Anúncios que mais subiram (azul) e caíram (vermelho), em R$ contra {story.previous_label}.</p>
+          <p className={NOTE}>Anúncios que mais subiram (azul) e caíram (vermelho), em R$ contra {story.previous_label}.</p>
+          <DataTableToggle caption="Anúncios que mais subiram e caíram" columns={['Anúncio', story.previous_label, story.label.split(' ')[0], 'Variação']}
+            rows={[...ch.why.gains, ...ch.why.drops].map((m) => [m.title ?? m.listing_id, formatMoney(m.previous), formatMoney(m.current), formatMoney(m.change_abs)])} />
         </>}
       </Chapter>
 
-      <Chapter index={3} title="Para onde vai cada R$ 100 vendidos" lead={ch.flow.text}
-        aside={needsSettings ? <button type="button" className="link-button" onClick={() => document.getElementById('story-settings')?.scrollIntoView({ behavior: 'smooth' })}>Informar imposto e margem</button> : undefined}>
-        {charts?.flow && <ReactECharts option={charts.flow} style={{ height: 300 }} notMerge aria-label="Para onde vai cada 100 reais vendidos" />}
-        <p className="story-chart-note">Base de R$ 100 de faturamento bruto. "?" = dado que ainda não existe no app (não é zero).</p>
+      <Chapter id="story-flow" index={3} title="Para onde vai cada R$ 100 vendidos" lead={ch.flow.text.length ? ch.flow.text : ['Disponível quando as vendas do mês inteiro forem importadas: tarifa, frete e cancelamentos de um recorte de vendas não representam o mês.']}
+        aside={needsSettings ? <button type="button" className={link} onClick={() => jump('story-settings')}>Informar imposto e margem</button> : undefined}
+        wide={!charts?.flow}>
+        {charts?.flow && <>
+          <ReactECharts option={charts.flow} style={{ height: 300 }} notMerge aria-label="Para onde vai cada 100 reais vendidos" />
+          <p className={NOTE}>Base de R$ 100 de faturamento bruto. "?" = dado que ainda não existe no app (não é zero).</p>
+          <DataTableToggle caption="Para onde vai cada 100 reais" columns={['Degrau', 'R$ por 100 vendidos']}
+            rows={ch.flow.steps.map((s) => [s.label, s.value == null ? 'sem dado' : n(s.value, 2)])} />
+        </>}
       </Chapter>
 
-      <Chapter index={4} title="Ads: onde o investimento rende e onde vaza" lead={ch.ads.text}
-        aside={onNavigate ? <button type="button" className="link-button" onClick={() => go('ads-cpc')}>Ajustar campanhas em CPC e ROAS objetivo</button> : undefined}>
-        {charts?.pareto && <ReactECharts option={charts.pareto} style={{ height: 280 }} notMerge aria-label="Concentração da receita atribuída pelo investimento" />}
-        <p className="story-chart-note">Anúncios do menor para o maior ACOS; os sem venda ficam no fim. Quanto mais a curva sobe antes de andar para a direita, mais concentrado é o retorno. A diagonal é o investimento rendendo por igual.</p>
+      <Chapter id="story-ads" index={4} title="Ads: onde o investimento rende e onde vaza" lead={ch.ads.text}
+        aside={onNavigate ? <button type="button" className={link} onClick={() => go('ads-cpc')}>Ajustar campanhas em CPC e ROAS objetivo</button> : undefined}>
+        {charts?.pareto && <>
+          <ReactECharts option={charts.pareto} style={{ height: 280 }} notMerge aria-label="Concentração da receita atribuída pelo investimento" />
+          <p className={NOTE}>Anúncios do menor para o maior ACOS; os sem venda ficam no fim. Quanto mais a curva sobe antes de andar para a direita, mais concentrado é o retorno. A diagonal é o investimento rendendo por igual.</p>
+        </>}
       </Chapter>
 
-      {ch.brands.rows.length > 0 && (
-        <Chapter index={5} title="Marcas: investimento × faturamento" lead={ch.brands.text}
-          aside={onNavigate ? <button type="button" className="link-button" onClick={() => go('ads-brand')}>Ver verba por marca</button> : undefined}>
+      {showBrands && (
+        <Chapter id="story-brands" index={5} title="Marcas: investimento × faturamento" lead={ch.brands.text.length ? ch.brands.text : ['Participação no faturamento indisponível: as vendas importadas não cobrem o mês. A divisão do investimento em Ads por marca está na tabela.']}
+          aside={onNavigate ? <button type="button" className={link} onClick={() => go('ads-brand')}>Ver verba por marca</button> : undefined}>
           {charts?.brands && <ReactECharts option={charts.brands} style={{ height: Math.max(220, ch.brands.rows.length * 34) }} notMerge aria-label="Participação de cada marca no faturamento e no investimento" />}
+          <DataTableToggle caption="Marcas: faturamento e investimento" columns={['Marca', '% do faturamento', '% do investimento']}
+            rows={ch.brands.rows.map((r) => [r.brand, r.revenue_share == null ? 'indisponível' : pct(r.revenue_share), pct(r.spend_share)])} />
         </Chapter>
       )}
 
-      <section className="story-actions" aria-labelledby="story-actions-title">
-        <h2 id="story-actions-title">O que fazer agora</h2>
-        <ol>
-          {ch.actions.items.map((action) => (
-            <li key={action.id}>
-              <div>
-                <strong>{action.title}</strong>
-                <p>{action.detail}</p>
-              </div>
-              <div className="story-actions__side">
-                {action.impact && <span className="story-actions__impact">{formatMoney(action.impact)}<small>{action.impact_label}</small></span>}
-                {onNavigate && <button type="button" className="secondary-button" onClick={() => go(action.view)}>Abrir <ArrowRight size={13} /></button>}
-              </div>
-            </li>
-          ))}
-        </ol>
+      <section id="story-actions" className={cx(CARD, 'flex scroll-mt-24 flex-col gap-3 p-5 lg:p-6')} aria-labelledby="story-actions-title">
+        <h2 id="story-actions-title" className="m-0 text-lg font-bold text-ink">O que fazer agora</h2>
+        {ch.actions.items.length === 0 ? <p className="m-0 text-sm text-muted">Nenhuma ação comprovada pelos dados deste mês.</p> : (
+          <ol className="m-0 flex list-none flex-col gap-2 p-0">
+            {ch.actions.items.map((action, index) => (
+              <li key={action.id} className="grid grid-cols-[28px_minmax(0,1fr)] items-center gap-3 rounded-lg border border-line-subtle bg-surface-subtle px-3.5 py-3 md:grid-cols-[28px_minmax(0,1fr)_auto]">
+                <span className="grid size-7 place-items-center rounded-full bg-brand-soft text-sm font-extrabold text-brand-ink">{index + 1}</span>
+                <div className="min-w-0">
+                  <strong className="text-base text-ink">{action.title}</strong>
+                  <p className="m-0 mt-0.5 text-xs leading-normal text-muted">{action.detail}</p>
+                </div>
+                <div className="col-start-2 flex items-center justify-between gap-3 md:col-start-3 md:justify-end">
+                  {action.impact && (
+                    <span className="flex flex-col text-right text-base font-bold text-negative tabular-nums">
+                      {formatMoney(action.impact)}<small className="text-xs font-semibold text-faint">{action.impact_label}</small>
+                    </span>
+                  )}
+                  {onNavigate && <Button size="sm" onClick={() => go(action.view)}>Abrir <ArrowRight size={13} aria-hidden /></Button>}
+                </div>
+              </li>
+            ))}
+          </ol>
+        )}
       </section>
 
-      <section className="story-trust" aria-labelledby="story-trust-title">
-        <h2 id="story-trust-title">Quanto confiar nestes números</h2>
-        {ch.trust.items.length === 0 ? <p>Sem lacunas conhecidas neste mês.</p> : (
-          <ul>
+      <section id="story-trust" className={cx(CARD, 'flex scroll-mt-24 flex-col gap-3 p-5 lg:p-6')} aria-labelledby="story-trust-title">
+        <h2 id="story-trust-title" className="m-0 text-lg font-bold text-ink">Quanto confiar nestes números</h2>
+        {ch.trust.items.length === 0 ? <p className="m-0 text-sm text-muted">Sem lacunas conhecidas neste mês.</p> : (
+          <ul className="m-0 flex flex-col gap-2 pl-4 text-sm leading-normal text-text">
             {ch.trust.items.map((gap) => (
               <li key={gap.id}>
-                <strong>{gap.title}</strong> — {gap.detail}{gap.blocks ? <> <em>Afeta: {gap.blocks}</em></> : null}
-                {onNavigate && gap.view && gap.action && <> <button type="button" className="link-button" onClick={() => go(gap.view as string)}>{gap.action}</button></>}
+                <strong className="text-ink">{gap.title}</strong> — {gap.detail}{gap.blocks ? <> <span className="text-faint">Afeta: {gap.blocks}</span></> : null}
+                {onNavigate && gap.view && gap.action && <> <button type="button" className={link} onClick={() => go(gap.view as string)}>{gap.action}</button></>}
               </li>
             ))}
           </ul>
         )}
-        <div id="story-settings"><ProfitSettings /></div>
+        <div id="story-settings" className="scroll-mt-24"><ProfitSettings /></div>
       </section>
     </div>
   )
