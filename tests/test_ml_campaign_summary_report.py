@@ -9,14 +9,15 @@ tabela. Nada aqui usa o arquivo real.
 from __future__ import annotations
 
 import io
-from decimal import Decimal
 from pathlib import Path
 
 import openpyxl
 import pytest
 
 from backend.app.core.local_db import LocalStore
-from backend.app.imports import ml_campaign_report, ml_campaign_summary_report as mod, ml_reports_service as service
+from backend.app.imports import ml_campaign_report
+from backend.app.imports import ml_campaign_summary_report as mod
+from backend.app.imports import ml_reports_service as service
 
 HEADER = (
     "Nome", "Status", "Orçamento", "ROAS Objetivo", "Desde", "Até", "Impressões",
@@ -223,7 +224,7 @@ def test_workbook_without_the_table_is_refused_with_a_clear_message() -> None:
 
 # --------------------------------------------------------------------------- resumo
 
-def test_summary_reports_totals_period_and_impression_weighted_shares() -> None:
+def test_summary_reports_totals_period_and_share_classes_without_averaging_percentages() -> None:
     report = _parse([
         _row("A", impressions=10_000, won=10, lost_budget=0, lost_rank=90, spend="50.00", revenue="400.00"),
         _row("B", impressions=30_000, won=50, lost_budget=40, lost_rank=10, spend="100.00", revenue="600.00",
@@ -236,11 +237,14 @@ def test_summary_reports_totals_period_and_impression_weighted_shares() -> None:
     assert summary["period"] == {"from": "2026-11-02", "to": "2026-12-07"}
     assert summary["spend"] == "155.00" and summary["attributed_revenue"] == "1000.00"
     assert summary["campaigns"] == 2 and summary["weeks"] == 2
-    # ponderado por impressões, só nas linhas com participação: (10*10k + 50*30k)/40k = 40
+    # participação não é aditiva: nada de média; cada linha é classificada e o que soma é contagem e gasto
     share = summary["impression_share"]
     assert share["rows_with_share"] == 2 and share["rows_without_share"] == 1
-    assert Decimal(share["won"]) == Decimal("40.0")
-    assert Decimal(share["lost_budget"]) == Decimal("30.0") and Decimal(share["lost_rank"]) == Decimal("30.0")
+    assert not {"won", "lost_budget", "lost_rank"} & share.keys()
+    by = {c["code"]: c for c in share["classes"]}
+    assert (by["classificacao"]["rows"], by["classificacao"]["spend_pct"]) == (1, "33.3")   # 50 de 150
+    assert (by["orcamento"]["rows"], by["orcamento"]["spend_pct"]) == (1, "66.7")           # 100 de 150
+    assert share["lost_budget_max"] == "40" and share["lost_rank_min"] == "10"
     warnings = " ".join(summary["warnings"])
     assert summary["partial_weeks"] == [{"from": "2026-12-07", "to": "2026-12-07", "days": 1}]
     assert "sem participação calculada" in warnings and "incompleto" in warnings
@@ -249,7 +253,8 @@ def test_summary_reports_totals_period_and_impression_weighted_shares() -> None:
 def test_summary_without_share_rows_has_no_share_instead_of_zeros() -> None:
     report = _parse([_row(impressions=100, won=0, lost_budget=0, lost_rank=0)])
     share = mod.summary(report)["impression_share"]
-    assert share["won"] is None and share["rows_with_share"] == 0
+    assert share["rows_with_share"] == 0 and share["rows_without_share"] == 1
+    assert share["classes"] == [] and share["lost_budget_max"] is None and share["lost_rank_min"] is None
 
 
 # --------------------------------------------------------------------------- serviço, gravação e leitura

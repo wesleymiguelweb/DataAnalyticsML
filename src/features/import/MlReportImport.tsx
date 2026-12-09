@@ -38,11 +38,11 @@ type Preview = {
   cpc?: string | null
   campaign_settings?: Array<{ campaign: string; status: string | null; daily_budget: string | null; roas_target: string | null }>
   impression_share?: {
-    won: string | null
-    lost_budget: string | null
-    lost_rank: string | null
     rows_with_share: number
     rows_without_share: number
+    classes: Array<{ code: 'orcamento' | 'classificacao' | 'sem_gargalo'; rows: number; spend_pct: string | null }>
+    lost_budget_max: string | null
+    lost_rank_min: string | null
   }
   grain?: 'day' | 'month'
   listings?: number
@@ -345,26 +345,51 @@ function SingleFile({ item, busy, onPublish, onCancel, onOpenQueries }: {
   )
 }
 
+const SHARE_CLASS_LABEL = {
+  classificacao: 'Limitadas por classificação',
+  orcamento: 'Limitadas por orçamento',
+  sem_gargalo: 'Sem gargalo claro',
+} as const
+
 /**
- * Participação de impressões da conta, em duas causas que pedem ações opostas: perder por orçamento (a verba do dia
- * acabou → mais verba ajuda) ou por classificação (o anúncio perde o leilão → mais verba não ajuda). Sem participação
- * calculada nada é mostrado como 0%: vira traço.
+ * Por que as campanhas perdem impressões, em duas causas que pedem ações opostas: o orçamento do dia acabou (mais
+ * verba ajuda) ou o anúncio perde o leilão por classificação (mais verba não ajuda). A participação do Mercado Ads é
+ * nativa de cada campanha e período e não é aditiva, então não há média: cada linha é classificada pelos próprios
+ * valores e o que se mostra é contagem e fatia do gasto. Sem participação calculada, nada vira 0%.
  */
 function ImpressionShareBlock({ share }: { share: NonNullable<Preview['impression_share']> }) {
-  const lostRank = share.lost_rank == null ? null : Number(share.lost_rank)
-  const lostBudget = share.lost_budget == null ? null : Number(share.lost_budget)
-  const rankIsTheLimit = lostRank != null && lostBudget != null && lostRank >= 50 && lostBudget < 10
+  if (share.rows_with_share === 0) {
+    return (
+      <p className="ml-import__note">
+        Nenhuma linha trouxe participação de impressões calculada pelo Mercado Livre; ela fica indisponível, não zero.
+      </p>
+    )
+  }
+  const spendOf = (code: string) => share.classes.find((c) => c.code === code)?.spend_pct
+  const rankSpend = spendOf('classificacao') == null ? null : Number(spendOf('classificacao'))
+  const budgetSpend = spendOf('orcamento') == null ? null : Number(spendOf('orcamento'))
   return (
     <div className="ml-import__share">
-      <dl className="ml-import__grid" aria-label="Participação de impressões">
-        <div><dt>Ganhas</dt><dd>{formatPercent(share.won)}</dd></div>
-        <div><dt>Perdidas por orçamento</dt><dd>{formatPercent(share.lost_budget)}</dd></div>
-        <div><dt>Perdidas por classificação</dt><dd>{formatPercent(share.lost_rank)}</dd></div>
+      <dl className="ml-import__grid" aria-label="Por que as campanhas perdem impressões">
+        {share.classes.map((c) => (
+          <div key={c.code}>
+            <dt>{SHARE_CLASS_LABEL[c.code]}</dt>
+            <dd>
+              {c.rows} de {share.rows_with_share} campanhas-semana
+              {c.spend_pct != null && <> · {formatPercent(c.spend_pct)} do gasto</>}
+            </dd>
+          </div>
+        ))}
       </dl>
-      {rankIsTheLimit && (
+      {rankSpend != null && rankSpend >= 50 && (
         <p className="ml-import__note">
-          Quase tudo o que a campanha perde é por classificação, não por falta de verba: mais verba não aumenta as impressões.
+          A maior parte do gasto está em campanhas que perdem por classificação, não por falta de verba: mais verba não aumenta as impressões.
           Segundo o Mercado Livre, a classificação depende da relevância do anúncio e do objetivo de retorno (ROAS objetivo) da campanha.
+        </p>
+      )}
+      {budgetSpend != null && budgetSpend >= 50 && (
+        <p className="ml-import__note">
+          A maior parte do gasto está em campanhas cujo orçamento diário acaba antes do fim do dia: nelas, mais verba aumenta as impressões.
         </p>
       )}
     </div>
