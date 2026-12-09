@@ -36,7 +36,7 @@
 }
 .lp-count { margin-left: auto; color: var(--ds-text-muted); font-size: var(--ds-text-sm); align-self: center; font-variant-numeric: tabular-nums; }
 
-.lp-title { display: flex; flex-direction: column; gap: 2px; min-width: 220px; max-width: 420px; }
+.lp-title { display: flex; flex-direction: column; gap: 2px; min-width: 200px; max-width: 300px; }
 .lp-title strong { color: var(--ds-text-strong); font-weight: var(--ds-weight-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lp-title small { color: var(--ds-text-muted); font-size: var(--ds-text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lp-status { display: inline-flex; flex-wrap: wrap; gap: 4px; }
@@ -45,3 +45,25 @@
 .lp .data-table th { white-space: nowrap; }
 .lp .data-table td:nth-child(n + 3) { white-space: nowrap; }
 .lp-foot { color: var(--ds-text-muted); font-size: var(--ds-text-xs); }
+
+/* Custo, tarifa e taxa digitáveis: a planilha trava o campo; sem dado na planilha, aceita digitação. */
+.lp-costs { display: flex; flex-direction: column; gap: 2px; }
+.lp-costs-row { display: flex; gap: var(--ds-space-2); }
+.lp-cost { display: flex; flex-direction: column; gap: 2px; width: 76px; }
+.lp-cost small { color: var(--ds-text-faint); font-size: var(--ds-text-2xs); font-weight: var(--ds-weight-bold); text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+.lp-cost small b { margin-left: 4px; color: var(--ds-text-muted); font-weight: var(--ds-weight-semibold); }
+.lp-cost-box { display: flex; align-items: center; gap: 4px; min-height: 28px; border: 1px solid var(--ds-line); border-radius: var(--ds-radius-sm); background: var(--ds-surface); padding: 0 6px; }
+.lp-cost-box:focus-within { border-color: var(--ds-lime-border); box-shadow: 0 0 0 2px var(--ds-lime-soft); }
+.lp-cost.is-manual .lp-cost-box { background: var(--ds-lime-soft); border-color: var(--ds-lime-border); }
+.lp-cost.is-locked .lp-cost-box { background: var(--ds-surface-subtle); border-style: dashed; }
+.lp-cost-box i { color: var(--ds-text-faint); font-size: var(--ds-text-2xs); font-style: normal; }
+.lp-cost-box input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; font-size: var(--ds-text-sm); text-align: right; font-variant-numeric: tabular-nums; }
+.lp-cost-fixed { flex: 1; text-align: right; font-size: var(--ds-text-sm); color: var(--ds-text); white-space: nowrap; }
+.lp-cost-box em { color: var(--ds-text-faint); font-size: var(--ds-text-2xs); font-style: normal; }
+.lp-cost-msg { font-size: var(--ds-text-xs); white-space: normal; max-width: 280px; }
+.lp-cost-msg.is-saving, .lp-cost-msg.is-saved { color: var(--ds-text-muted); }
+.lp-cost-msg.is-error { color: var(--ds-negative-strong); }
+.lp-negative { color: var(--ds-negative-strong); }
+
+/* A tabela é mais larga que a tela (custo, tarifa e taxa por anúncio): o título fica fixo na rolagem horizontal. */
+.lp .data-table th:first-child, .lp .data-table td:first-child { position: sticky; left: 0; z-index: 1; background: var(--ds-surface); box-shadow: 1px 0 0 var(--ds-line); }

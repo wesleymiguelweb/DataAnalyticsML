@@ -656,6 +656,7 @@ async def upload_sku_costs(
                 store, workspace_id=workspace_id, profile_id=profile_id, entity_type="sku", entity_id=item["sku"],
                 field_code="sku_unit_cost", value=str(item["cost"]), currency_code="BRL", valid_from=start,
                 justification=reason, entry_kind=kind, created_by=principal.operator_id, supersedes=supersedes,
+                origin="planilha",
             )
             approve_manual_entry(store, entry["entry_id"], principal.operator_id)
             written += 1

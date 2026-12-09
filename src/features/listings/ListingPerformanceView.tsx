@@ -5,6 +5,7 @@ import { DataTable, type DataColumn, type SortDirection } from '../../design-sys
 import { QueryBoundary } from '../../design-system/QueryBoundary'
 import { Callout, EmptyState, MetricCard, SourceNote, StatusPill, type Tone } from '../../design-system/primitives'
 import { formatDate, formatDateTime, formatDecimal, formatMoney, formatPercent } from '../../lib/format'
+import { ListingCostCell, type CostInputs, type InputName } from './ListingCostCell'
 import './ListingPerformanceView.css'
 
 type Item = {
@@ -25,6 +26,11 @@ type Item = {
   segment: SegmentId
   above_average: boolean
   source_row: number
+  /** Custo, tarifa e taxa fixa: de onde vêm (planilha ou digitado) e se aceitam digitação. */
+  inputs: CostInputs
+  /** Sobra estimada (vendas brutas − custo − tarifa − taxas, antes de frete, imposto e Ads). Nula sem os três valores. */
+  estimated_result: string | null
+  result_missing: InputName[]
 }
 
 type SegmentId = 'vendem' | 'trafego_sem_venda' | 'pouco_trafego' | 'sem_visita' | 'sem_dados'
@@ -61,6 +67,8 @@ type Extra = {
   notes: string[]
   data_as_of?: string
   calculated_at: string
+  /** Modo privado (ou papel sem acesso a custos): o servidor esconde o custo do produto e a sobra estimada. */
+  costs_masked?: boolean
 }
 
 type Filters = {
@@ -109,6 +117,11 @@ const SEGMENT_SORT: Partial<Record<FilterId, Pick<Filters, 'sort' | 'direction'>
   sem_dados: { sort: 'title', direction: 'asc' },
 }
 const DEFAULT_SORT: Pick<Filters, 'sort' | 'direction'> = { sort: 'gross', direction: 'desc' }
+const DEFAULT_SORT_STATE = { id: DEFAULT_SORT.sort, direction: DEFAULT_SORT.direction }
+
+const HIDDEN = '••••••'
+
+const RESULT_LABEL: Record<InputName, string> = { unit_cost: 'custo do produto', fee_rate: 'tarifa', fixed_fee: 'taxa fixa' }
 
 const count = (value: string | null | undefined) => formatDecimal(value, 0) ?? '—'
 
@@ -139,6 +152,7 @@ export function ListingPerformanceView({ onNavigate }: { onNavigate?: (view: str
     update({ q: search.trim() })
   }
 
+  const masked = paged.query.data?.costs_masked === true
   const columns: DataColumn<Item>[] = [
     {
       id: 'title', header: 'Anúncio', sortable: true, firstSort: 'asc',
@@ -177,6 +191,37 @@ export function ListingPerformanceView({ onNavigate }: { onNavigate?: (view: str
     },
     { id: 'units', header: 'Unid.', align: 'right', sortable: true, cell: (item) => count(item.units) },
     { id: 'gross', header: 'Vendas brutas', align: 'right', sortable: true, cell: (item) => formatMoney(item.gross) },
+    {
+      id: 'costs', header: 'Custo · Tarifa · Taxa',
+      cell: (item) => {
+        const period = paged.query.data?.period
+        if (!period || !item.inputs) return '—'
+        return (
+          <ListingCostCell
+            listingId={item.listing_id} variation={item.variation} period={`${period.from}_${period.to}`}
+            inputs={item.inputs} label={item.title ?? `Anúncio ${item.listing_id}`}
+          />
+        )
+      },
+    },
+    {
+      id: 'result', header: 'Sobra estimada', align: 'right', sortable: !masked,
+      cell: (item) => {
+        if (masked && item.estimated_result) return <span className="lp-small-sample" title="Custos ocultos pelo modo privado.">{HIDDEN}</span>
+        if (item.estimated_result === null || item.estimated_result === undefined) {
+          const missing = (item.result_missing ?? []).map((name) => RESULT_LABEL[name]).join(', ')
+          return <span className="lp-small-sample" title={missing ? `Falta: ${missing}.` : 'Sem vendas no período: nada a estimar.'}>—</span>
+        }
+        return (
+          <span
+            className={item.estimated_result.startsWith('-') ? 'lp-negative' : undefined}
+            title="Estimativa: vendas brutas (arredondadas pelo ML) − custo × unidades − tarifa × vendas brutas − taxa × unidades. Antes de frete, imposto e Ads."
+          >
+            {formatMoney(item.estimated_result)}
+          </span>
+        )
+      },
+    },
     { id: 'experience', header: 'Experiência', cell: (item) => item.experience ?? '—' },
   ]
 
@@ -195,7 +240,7 @@ export function ListingPerformanceView({ onNavigate }: { onNavigate?: (view: str
             return (
               <EmptyState
                 title="Ainda não há relatório de desempenho dos anúncios"
-                description={data.reason ?? 'Exporte em Métricas › Desempenho dos anúncios e publique em Custos e dados › Importar planilhas.'}
+                description={data.reason ?? 'Exporte em Métricas › Desempenho das publicações e publique em Custos e dados › Importar planilhas.'}
                 action={onNavigate && <button type="button" className="secondary-button" onClick={() => onNavigate('import')}>Importar planilhas</button>}
               />
             )
@@ -300,7 +345,7 @@ export function ListingPerformanceView({ onNavigate }: { onNavigate?: (view: str
                 server={{
                   page: paged.page, pageSize: paged.pageSize, total: data.filtered_total,
                   onPageChange: paged.setPage, onPageSizeChange: paged.setPageSize, busy: paged.busy,
-                  sort: { id: filters.sort, direction: filters.direction },
+                  sort: masked && filters.sort === 'result' ? DEFAULT_SORT_STATE : { id: filters.sort, direction: filters.direction },
                   onSortChange: (id, direction) => update({ sort: id, direction }),
                 }}
               />

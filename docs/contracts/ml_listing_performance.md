@@ -78,5 +78,46 @@ automática quando o período cruza dois meses.
 `GET /api/v1/listings/performance` — envelope de paginação do servidor (`items`, `page`, `page_size`, `total`,
 `filtered_total`, `has_more`, `sort`, `tie_breaker = source_row`) mais `kpis`, `segments`, `concentration`,
 `quality`, `periods`, `data_as_of`, `calculated_at`. Parâmetros validados por lista fechada: `period`, `segment`,
-`status`, `q` (≤ 80), `sort` (`gross`, `visits`, `sales`, `units`, `conversion`, `title`, `listing_id`), `direction`,
+`status`, `q` (≤ 80), `sort` (`gross`, `visits`, `sales`, `units`, `conversion`, `title`, `listing_id`, `result`), `direction`,
 `min_visits`, `page`, `page_size` (≤ 200). Ausente é sempre o último, nos dois sentidos de ordenação.
+
+Cada item traz também `inputs` (custo, tarifa e taxa fixa), `estimated_result` e `result_missing`; o envelope traz
+`costs_masked`. Implementação: `backend/app/analytics/listing_costs.py`, testes em `tests/test_listing_costs.py`.
+
+## Custo, tarifa e taxa (campos que a planilha completa, e que se digitam onde ela não traz)
+
+Este relatório não traz custo, tarifa nem taxa. Três campos por anúncio aceitam digitação **somente onde nenhuma planilha
+já traz o dado**; onde a planilha traz, o campo fica travado, com a origem.
+
+| Campo (`field`) | Onde fica gravado | Entidade | Observação |
+|---|---|---|---|
+| `unit_cost` — custo do produto, R$/un. | `sku_unit_cost` | SKU | É o mesmo registro que a DRE e "SKUs sem custo" leem. Vale para todos os anúncios com o mesmo SKU (a tela mostra ×N). Anúncio sem SKU: travado, com o motivo. |
+| `fee_rate` — tarifa de venda, % do preço | `listing_sale_fee_rate` | anúncio | Pontos percentuais (`14.5` = 14,5%). |
+| `fixed_fee` — taxa fixa, R$/un. vendida | `listing_fixed_fee` | anúncio | |
+
+**Precedência (a planilha manda):**
+
+1. Vendas (`sale_fee`, que já soma tarifa, parcelamento e impostos): a tarifa efetiva do anúncio é a razão entre somas
+   (Σ tarifa ÷ Σ valor das linhas) das linhas reconhecidas do período do relatório, sem canceladas/devolvidas e sem linhas
+   com tarifa ou valor ausente. Com ela, a tarifa fica travada e a taxa fixa aparece como "na tarifa" (já incluída).
+2. Planilha de custos (entrada com origem `planilha`, ou justificativa antiga "Planilha de custos…"): trava o custo.
+3. Senão, o campo aceita digitação. Valor digitado nunca sobrescreve a planilha.
+
+**Versionamento (AGENTS.md §6.2):** o digitado vale a partir do primeiro dia do período do relatório e entra aprovado, com
+operador, justificativa e `origin = digitado`. Corrigir (mesmo início de vigência) cria entrada nova que substitui a
+anterior; mesmo valor não grava; **não existe apagar**. Vigência futura ou entrada pendente não é usada. Valores são
+`Decimal`, positivos, com ponto decimal e até 4 casas (a tela converte a vírgula); `fee_rate` de 0 a 100.
+
+**Sobra estimada** (`estimated_result`, ordenável por `sort=result`, ausente sempre por último):
+`vendas brutas − custo × unidades − tarifa% × vendas brutas − taxa × unidades`. Só existe com custo, tarifa e taxa (ou taxa
+"incluída") conhecidos e com vendas no período; senão é `null` e `result_missing` diz o que falta. Zero digitado conta como
+informado; ausente nunca vira zero. É uma estimativa: as vendas brutas vêm arredondadas pelo ML e não há frete, imposto nem
+Ads. Serve para comparar anúncios, não para fechar resultado.
+
+**Modo privado** (cabeçalho `X-Mask-Sensitive`, ou papel `analyst`/`viewer`): o servidor troca o custo do produto e a sobra
+por `••••••`, trava o campo de custo e ignora `sort=result` (ordenar revelaria a margem relativa). Tarifa e taxa continuam
+visíveis.
+
+`PUT /api/v1/listings/inputs` (papéis `admin` e `manager`) — corpo `{listing_id, variation, period, field, value}`, com
+`period = AAAA-MM-DD_AAAA-MM-DD` e `value` com ponto decimal. Respostas: `200` com os campos atualizados e a nova sobra;
+`404` anúncio ou variação inexistente; `409` a planilha já traz o dado (nada é gravado); `422` valor ou período inválido.

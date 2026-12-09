@@ -27,6 +27,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
+from backend.app.analytics import listing_costs
 from backend.app.api.pagination import PageParams, page_envelope
 from backend.app.core.local_db import LocalStore
 
@@ -43,14 +44,18 @@ OVERLAYS = {
     "experiencia_ruim": "Experiência de compra ruim",
 }
 FILTERS = (*SEGMENTS, *OVERLAYS)
-SORTS = ("gross", "visits", "sales", "units", "conversion", "title", "listing_id")
+SORTS = ("gross", "visits", "sales", "units", "conversion", "title", "listing_id", "result")
 PERIOD_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}$")
 NOTES = (
     "Vendas brutas vêm arredondadas em reais inteiros pelo Mercado Livre: servem para comparar anúncios, não para "
     "fechar faturamento.",
     "Visitas são únicas por anúncio: a soma dos anúncios passa das visitas únicas da conta, então só compare "
     "anúncios entre si.",
-    "Este relatório não traz custo, tarifa, frete nem Ads: não há margem aqui, só funil de visita para venda.",
+    "Este relatório não traz custo, tarifa, frete nem Ads. Custo, tarifa e taxa vêm da planilha de custos ou de vendas; "
+    "onde elas não trazem o dado, o campo aceita digitação (vale a partir do início do período, fica no histórico e só "
+    "se corrige). O custo é por SKU e vale para todos os anúncios com o mesmo SKU.",
+    "A sobra estimada é vendas brutas menos custo, tarifa e taxas, antes de frete, imposto e Ads: só aparece com os três "
+    "valores conhecidos e serve para comparar anúncios, não para fechar resultado.",
 )
 
 
@@ -163,6 +168,8 @@ def _sort_value(item: dict[str, Any], key: str) -> Any:
         return _norm(item["title"]) if item["title"] else None
     if key == "listing_id":
         return int(item["listing_key"]) if str(item.get("listing_key") or "").isdigit() else None
+    if key == "result":  # sobra estimada: só existe com custo, tarifa e taxas conhecidos (ver listing_costs)
+        return None if item.get("estimated_result") is None else Decimal(item["estimated_result"])
     name = {"gross": "gross", "visits": "visits_unique", "sales": "sales_count", "units": "units",
             "conversion": "conversion_pct"}[key]
     return None if item[name] is None else Decimal(item[name])
@@ -181,14 +188,14 @@ def resolve_period(periods: list[dict[str, Any]], requested: str | None) -> dict
 def listing_performance(
     store: LocalStore, workspace_id: str, profile_id: str, *, params: PageParams, period: str | None = None,
     segment: str | None = None, status: str | None = None, q: str | None = None, sort: str = "gross",
-    direction: str = "desc", min_visits: int = DEFAULT_MIN_VISITS,
+    direction: str = "desc", min_visits: int = DEFAULT_MIN_VISITS, mask_costs: bool = False,
 ) -> dict[str, Any]:
     periods = store.list_listing_performance_periods(workspace_id, profile_id)
     base: dict[str, Any] = {"available": False, "periods": periods, "notes": list(NOTES),
                             "calculated_at": datetime.now(UTC).isoformat()}
     if not periods:
         return {**base, "reason": "Nenhum relatório de desempenho dos anúncios publicado. Exporte em Métricas › "
-                                  "Desempenho dos anúncios e publique em Custos e dados › Importar planilhas."}
+                                  "Desempenho das publicações e publique em Custos e dados › Importar planilhas."}
     chosen = resolve_period(periods, period)
     if chosen is None:
         return {**base, "reason": "Período não encontrado entre os relatórios publicados."}
@@ -221,17 +228,27 @@ def listing_performance(
     else:
         listed = scoped
     key = sort if sort in SORTS else "gross"
+    if mask_costs and key == "result":
+        key = "gross"  # com os custos ocultos, a ordem pela sobra revelaria a margem relativa dos anúncios
     reverse = direction != "asc"
+    costs_ctx = listing_costs.build_context(store, workspace_id, profile_id, chosen["period_start"], chosen["period_end"], rows)
+    if key == "result":
+        listing_costs.enrich(listed, costs_ctx)  # ordenar pela sobra exige calcular todas as linhas filtradas
     present = [i for i in listed if _sort_value(i, key) is not None]
     absent = [i for i in listed if _sort_value(i, key) is None]  # ausente fica por último nos dois sentidos
     present.sort(key=lambda i: i["source_row"] or 0)
     present.sort(key=lambda i: _sort_value(i, key), reverse=reverse)
     ordered = present + sorted(absent, key=lambda i: i["source_row"] or 0)
     page = ordered[params.offset: params.offset + params.limit]
+    if key != "result":
+        listing_costs.enrich(page, costs_ctx)  # custo, tarifa e taxas só das linhas da página
+    if mask_costs:
+        for item in page:
+            listing_costs.mask_item(item)
     envelope = page_envelope(page, params, total=len(items), filtered_total=len(ordered),
                              sort=f"{key}:{'desc' if reverse else 'asc'}", tie_breaker="source_row")
     return {
-        **base, **envelope, "available": True,
+        **base, **envelope, "available": True, "costs_masked": mask_costs,
         "period": {"from": chosen["period_start"], "to": chosen["period_end"]},
         "data_as_of": chosen["period_end"], "currency_code": "BRL",
         "kpis": kpis, "segments": counts,

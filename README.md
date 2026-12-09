@@ -4,7 +4,7 @@ Cockpit operacional para análise financeira de vendedores do Mercado Livre. O m
 
 ## Executar em desenvolvimento
 
-Instale as dependências Python do projeto e as dependências JavaScript (`npm install`). Em terminais separados:
+Instale as dependências Python do projeto (Python 3.12 a 3.14; o 3.15 ainda não tem pacotes prontos) e as dependências JavaScript (`npm install`). Em terminais separados:
 
 ```powershell
 python -m uvicorn backend.app.main:app --reload --port 8000
@@ -147,7 +147,7 @@ São **25 verificações**: valores nos fatos, status preservado (cancelado/devo
 
 ## Fluxo de importação disponível
 
-**Relatórios do Mercado Livre sem mapear colunas** (Custos e dados › Importar planilhas, vários arquivos de uma vez, ou a pasta de entrada `data/entrada`): Vendas, Anúncios patrocinados por anúncio, Campanhas por espaço, **Desempenho dos produtos** (visitas, intenção e vendas da conta, por dia ou por mês) e **Desempenho dos anúncios** (visitas e vendas por anúncio, em Vendas › Funil por anúncio; contrato em `docs/contracts/ml_listing_performance.md`). O relatório de desempenho é conferido dia a dia contra o de Vendas (vendas brutas e unidades batem no centavo nas exportações reais testadas); o dia da exportação vem incompleto e não substitui uma versão completa; a coluna "Vendas brutas (ARS)" é rotulada errado pelo Mercado Livre e lida como R$. Evolução do negócio, Recomendações proativas e o relatório de vendas do Mercado Ads são reconhecidos e explicados (não usado / ainda não lido), em vez de "arquivo não reconhecido".
+**Relatórios do Mercado Livre sem mapear colunas** (Custos e dados › Importar planilhas, vários arquivos de uma vez, ou a pasta de entrada `data/entrada`): Vendas, Anúncios patrocinados por anúncio, Campanhas por espaço, **Desempenho dos produtos** (visitas, intenção e vendas da conta, por dia ou por mês) e **Desempenho dos anúncios** (visitas e vendas por anúncio, em Vendas › Funil por anúncio; contrato em `docs/contracts/ml_listing_performance.md`; a tabela tem colunas de custo, tarifa e taxa que a planilha trava onde traz o dado e que aceitam digitação onde não traz, e calcula a sobra estimada). O relatório de desempenho é conferido dia a dia contra o de Vendas (vendas brutas e unidades batem no centavo nas exportações reais testadas); o dia da exportação vem incompleto e não substitui uma versão completa; a coluna "Vendas brutas (ARS)" é rotulada errado pelo Mercado Livre e lida como R$. Evolução do negócio, Recomendações proativas e o relatório de vendas do Mercado Ads são reconhecidos e explicados (não usado / ainda não lido), em vez de "arquivo não reconhecido".
 
 Em **Vendas**, o vendedor começa pela base de itens de pedidos, confirma colunas/valores e revisa pedidos distintos, unidades, valor bruto das linhas, preço médio calculado e cobertura de SKU. Essa área também explica como pedidos, itens, anúncios/SKUs, produtos e custos se relacionam e oferece busca local citada nos catálogos.
 
