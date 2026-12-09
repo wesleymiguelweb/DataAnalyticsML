@@ -207,10 +207,8 @@ def cpc_control(store: LocalStore, *, workspace_id: str, profile_id: str, month:
     covered_days = len(days)
 
     weeks = store.list_campaign_weeks(workspace_id, profile_id, (start - timedelta(weeks=8)).isoformat(), end.isoformat())
-    config: dict[str, dict[str, Any]] = {}
-    for row in sorted(weeks, key=lambda r: (r["week_to"], r.get("import_batch_id") or "")):
-        config[row["campaign_name"]] = {"daily_budget": row.get("daily_budget"), "roas_target": row.get("roas_target"),
-                                        "status": row.get("campaign_status")}
+    # Configuração pela exportação mais recente entre o relatório por espaço e o de campanhas.
+    config = store.latest_campaign_config(workspace_id, profile_id)
     weekly: dict[str, dict[str, Acc]] = defaultdict(dict)
     week_days: dict[str, int] = {}
     for row in weeks:
@@ -353,7 +351,7 @@ def cpc_control(store: LocalStore, *, workspace_id: str, profile_id: str, month:
             "campaign_type_source": "informado" if chosen_type else ("sugerido" if suggested_type else None),
             "suggested_type": suggested_type,
             "daily_budget": _s(daily_budget),
-            "roas_target": _s(roas_target, "0.1"),
+            "roas_target": _s(roas_target, "0.01"),
             "acos_max": _s(acos_max),
             "acos_max_declared": _s(declared_campaign if declared_campaign is not None else declared_acos),
             "acos_max_source": acos_source,
@@ -414,8 +412,16 @@ def cpc_control(store: LocalStore, *, workspace_id: str, profile_id: str, month:
         la = item["acc"]
         if la.spend > 0 and la.orders == 0 and la.revenue == 0:
             no_sale_all += la.spend
+    in_month = {r["campaign"] for r in rows}
+    outside = sorted(
+        ({"campaign": name, "first_day": cfg["first_day"]} for name, cfg in config.items()
+         if name not in in_month and cfg.get("as_of") and cfg["as_of"] > end.isoformat()),  # sem gasto no mês, ativa depois dele
+        key=lambda item: (item["first_day"], item["campaign"]),
+    )
     return {
         "month": month,
+        "config_as_of": max((cfg["as_of"] for cfg in config.values()), default=None),
+        "campaigns_outside_month": outside,
         "simulated_acos_max": _s(acos_max_override),
         "ads_coverage_days": covered_days,
         "incrementality_pct": _s(incrementality),

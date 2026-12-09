@@ -287,13 +287,11 @@ def brand_budget(store: LocalStore, *, workspace_id: str, profile_id: str, month
     # Dias que faltam depois do último dia com gasto publicado: é onde ainda dá para agir.
     remaining_days = (month_end - ads_to).days if (ads_to and ads_to < month_end) else 0
     campaign_budgets: dict[str, dict[str, Any]] = defaultdict(lambda: {"daily": ZERO, "campaigns": []})
-    config: dict[str, dict[str, Any]] = {}
-    for row in sorted(store.list_campaign_weeks(workspace_id, profile_id, None, None), key=lambda r: r["week_to"]):
-        config[row["campaign_name"]] = row
+    config = store.latest_campaign_config(workspace_id, profile_id)  # exportação mais recente entre os dois relatórios
     for name, row in config.items():
         named = brand_from_campaign(name)
         budget = _d(row.get("daily_budget"))
-        if not named or budget is None or str(row.get("campaign_status") or "").lower().startswith("paus"):
+        if not named or budget is None or str(row.get("status") or "").lower().startswith("paus"):
             continue
         entry = campaign_budgets[resolver.name(named)]
         entry["daily"] += budget

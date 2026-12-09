@@ -17,6 +17,8 @@ from tests.test_brand_budget import by_brand
 from tests.test_brand_budget import seed as seed_brands
 from tests.test_management import ads_period
 from tests.test_ml_ads_report import _row as ads_row
+from tests.test_ml_campaign_summary_report import _row as summary_row
+from tests.test_ml_campaign_summary_report import _workbook as summary_workbook
 
 HEADER = ("Nome", "Status", "Orçamento", "ROAS Objetivo", "Página do espaço de publicidade", "Espaço de publicidade",
           "Desde", "Até", "Impressões", "Cliques", "Vendas por publicidade", "Investimento", "Receita")
@@ -248,3 +250,24 @@ def test_campaign_types_informed_or_suggested(client: TestClient) -> None:
     # Cara (objetivo 4, abaixo do mínimo) + Escala (informada) + Parada (8) = 100 + 300 + 90 = 490 de 550 investidos.
     assert visibility["campaigns"] == 3 and visibility["spend"] == "490.00" and visibility["spend_share_pct"] == "89"
     assert client.put("/api/v1/management/campaign-types", json={"items": [{"campaign": "X", "campaign_type": "outro"}]}).status_code == 422
+
+
+def test_budget_and_roas_target_come_from_the_latest_export(client: TestClient) -> None:
+    """O relatório por espaço (antigo) diz R$ 10 e 30x; o de campanhas exportado depois diz R$ 25 e 29,97x.
+    Os dois guardam a configuração do dia da exportação: vale a mais recente, como no Mercado Livre."""
+    seed(client)
+    publish(client, summary_workbook([
+        summary_row("Escala [A]", "2026-11-30", "2026-12-06", budget=25, roas_target="29.97"),
+        summary_row("Nova [A]", "2026-11-02", "2026-11-08", budget=50, roas_target="11.97", impressions=0, clicks=0,
+                    spend="0.00", revenue="0.00", direct=0, indirect=0, drev="0.00", irev="0.00"),  # listada zerada antes
+        summary_row("Nova [A]", "2026-12-01", "2026-12-07", budget=50, roas_target="11.97"),
+        summary_row("Virada [A]", "2026-11-30", "2026-12-06", budget=30, roas_target="9.97"),  # semana começa no mês, gasto só depois
+    ]), "relatorioCampana.xlsx")
+    body = client.get("/api/v1/management/cpc?month=2026-11").json()
+    escala = by_campaign(body)["Escala [A]"]
+    assert escala["daily_budget"] == "25.00" and float(escala["roas_target"]) == 29.97
+    assert by_campaign(body)["Cara [A]"]["daily_budget"] == "20.00"  # sem linha nova, continua a do relatório por espaço
+    assert body["config_as_of"] == "2026-12-07"
+    assert "Nova [A]" not in by_campaign(body)  # sem gasto em novembro, não entra na tabela do mês…
+    assert body["campaigns_outside_month"] == [  # …mas é avisada, inclusive a que entra na semana que vira o mês
+        {"campaign": "Virada [A]", "first_day": "2026-11-30"}, {"campaign": "Nova [A]", "first_day": "2026-12-01"}]

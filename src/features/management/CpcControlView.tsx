@@ -76,6 +76,8 @@ export type Suggestion = {
 }
 export type CpcData = {
   month: string
+  config_as_of?: string | null
+  campaigns_outside_month?: { campaign: string; first_day: string }[]
   simulated_acos_max?: string | null
   incrementality_pct?: string | null
   incrementality_source?: string
@@ -406,8 +408,8 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
                         <small>{row.budget_use_pct ? `${num(row.budget_use_pct)}% usado (${formatMoney(row.spend_per_day)}/dia)` : '—'}</small>
                       </td>
                       <td className="num">
-                        {num(row.roas_target, 1)}
-                        {row.recommendation.suggested_roas_target && <small className="cpc-suggest">→ {num(row.recommendation.suggested_roas_target, 1)}</small>}
+                        {num(row.roas_target, 2)}
+                        {row.recommendation.suggested_roas_target && <small className="cpc-suggest">→ {num(row.recommendation.suggested_roas_target, 2)}</small>}
                       </td>
                       <td className="num">{num(row.roas, 2)}<small>{row.objective_yield_pct ? `${num(row.objective_yield_pct)}% do objetivo` : '—'}</small></td>
                       <td className="num">
