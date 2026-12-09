@@ -1,4 +1,4 @@
-import { BarChart3, Boxes, Database, LayoutDashboard, Megaphone, Wrench } from 'lucide-react'
+import { BarChart3, Boxes, Database, LayoutDashboard, Megaphone } from 'lucide-react'
 
 export type NavTab = { view: string; label: string; path: string }
 
@@ -11,51 +11,51 @@ export type NavArea = {
 
 /**
  * Fonte única da navegação: o menu lateral, as abas, o breadcrumb e o roteador leem daqui.
+ * As áreas respondem às perguntas de quem toca a loja (como estou, o que vender, onde investir, quanto sobra);
+ * o endereço de cada tela não depende da área, então mudar uma aba de lugar não quebra favorito nem F5.
  * Cada aba tem um id de tela (`view`, usado pelos atalhos `onNavigate`) e um endereço (`path`),
  * então voltar/avançar do navegador, favoritos e F5 mantêm a tela aberta.
  */
 export const navAreas: NavArea[] = [
-  { id: 'month', label: 'Visão do mês', icon: LayoutDashboard, tabs: [
+  { id: 'month', label: 'Como estou', icon: LayoutDashboard, tabs: [
     { view: 'story', label: 'História do mês', path: '/historia' },
     { view: 'month', label: 'Resumo', path: '/resumo' },
     { view: 'overview', label: 'Painel completo', path: '/painel' },
+    { view: 'indicators', label: 'Tendências', path: '/ferramentas/tendencias' },
+    { view: 'skills', label: 'Estratégias', path: '/ferramentas/estrategias' },
   ] },
-  { id: 'sales', label: 'Vendas', icon: Boxes, tabs: [
+  { id: 'sales', label: 'O que vender', icon: Boxes, tabs: [
     { view: 'sales-products', label: 'Produtos e SKUs', path: '/vendas/produtos' },
     { view: 'sales-listings', label: 'Funil por anúncio', path: '/vendas/funil-anuncios' },
+    { view: 'analysis', label: 'Análise de produtos', path: '/ferramentas/analise' },
+    { view: 'skus', label: 'Produtos cadastrados', path: '/ferramentas/produtos' },
+    { view: 'promotions', label: 'Promoções', path: '/ferramentas/promocoes' },
     { view: 'sales-period', label: 'Por mês', path: '/vendas/mes' },
     { view: 'sales-cancel', label: 'Cancelamentos', path: '/vendas/cancelamentos' },
-    { view: 'query', label: 'Consulta livre', path: '/vendas/consulta' },
   ] },
-  { id: 'ads', label: 'Ads', icon: Megaphone, tabs: [
-    { view: 'ads-brand', label: 'Verba por marca', path: '/ads/marcas' },
+  { id: 'ads', label: 'Onde investir', icon: Megaphone, tabs: [
     { view: 'ads-budget', label: 'Verba por campanha', path: '/ads/verba' },
+    { view: 'ads-brand', label: 'Verba por marca', path: '/ads/marcas' },
     { view: 'ads-cpc', label: 'CPC e ROAS objetivo', path: '/ads/cpc' },
-    { view: 'ads-listings', label: 'Anúncios', path: '/ads/anuncios' },
     { view: 'ads-campaigns', label: 'Campanhas', path: '/ads/campanhas' },
-    { view: 'advertising', label: 'Publicidade (detalhe)', path: '/ads/publicidade' },
+    { view: 'ads-listings', label: 'Anúncios', path: '/ads/anuncios' },
     { view: 'cockpit', label: 'Funil', path: '/ads/funil' },
+    { view: 'advertising', label: 'Publicidade (detalhe)', path: '/ads/publicidade' },
   ] },
-  { id: 'result', label: 'Resultado', icon: BarChart3, tabs: [
+  { id: 'result', label: 'Quanto sobra', icon: BarChart3, tabs: [
     { view: 'dre-monthly', label: 'DRE do mês', path: '/resultado/dre-mes' },
     { view: 'dre', label: 'Por pedido e SKU', path: '/resultado/pedido-sku' },
     { view: 'cashflow', label: 'Fluxo de caixa', path: '/resultado/fluxo-de-caixa' },
     { view: 'company-dre', label: 'DRE da empresa', path: '/resultado/dre-empresa' },
+    { view: 'calculator', label: 'Calculadora de preço', path: '/ferramentas/calculadora' },
   ] },
-  { id: 'data', label: 'Custos e dados', icon: Database, tabs: [
+  { id: 'data', label: 'Dados', icon: Database, tabs: [
     { view: 'import', label: 'Importar planilhas', path: '/dados/importar' },
     { view: 'planning', label: 'Custos e despesas', path: '/dados/custos' },
     { view: 'settings', label: 'Configurações', path: '/dados/configuracoes' },
-  ] },
-  { id: 'tools', label: 'Ferramentas', icon: Wrench, tabs: [
-    { view: 'calculator', label: 'Calculadora', path: '/ferramentas/calculadora' },
-    { view: 'promotions', label: 'Promoções', path: '/ferramentas/promocoes' },
-    { view: 'skills', label: 'Estratégias', path: '/ferramentas/estrategias' },
-    { view: 'indicators', label: 'Tendências', path: '/ferramentas/tendencias' },
-    { view: 'analysis', label: 'Análise de produtos', path: '/ferramentas/analise' },
-    { view: 'skus', label: 'Produtos cadastrados', path: '/ferramentas/produtos' },
-    { view: 'budget', label: 'Envelopes de verba', path: '/ferramentas/envelopes' },
-    { view: 'tools', label: 'Outras', path: '/ferramentas/outras' },
+    { view: 'query', label: 'Consulta livre', path: '/vendas/consulta' },
+    { view: 'tools', label: 'Todas as ferramentas', path: '/ferramentas/outras' },
+    { view: 'budget', label: 'Envelopes (avançado)', path: '/ferramentas/envelopes' },
   ] },
 ]
 

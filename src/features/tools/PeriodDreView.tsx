@@ -109,7 +109,7 @@ export function PeriodDreView({ onNavigate }: Props) {
   if (query.isLoading) {
     return (
       <div className="tools-view">
-        <SectionHeading eyebrow="Ferramentas" title="DRE Mensal" description="Carregando o resultado dos períodos..." />
+        <SectionHeading eyebrow="Quanto sobra" title="DRE Mensal" description="Carregando o resultado dos períodos..." />
         <Skeleton lines={5} />
       </div>
     )
@@ -124,7 +124,7 @@ export function PeriodDreView({ onNavigate }: Props) {
   if (!data || data.status === 'unavailable') {
     return (
       <div className="tools-view">
-        <SectionHeading eyebrow="Ferramentas" title="DRE Mensal" description="O mês fechado em uma tela: quanto entrou, quanto saiu e quanto sobrou de verdade." />
+        <SectionHeading eyebrow="Quanto sobra" title="DRE Mensal" description="O mês fechado em uma tela: quanto entrou, quanto saiu e quanto sobrou de verdade." />
         <EmptyState
           title="Ainda não há vendas publicadas"
           description="Importe o Relatório de Vendas para apurar faturamento, custos e resultado por período."
@@ -141,7 +141,7 @@ export function PeriodDreView({ onNavigate }: Props) {
   return (
     <div className="tools-view">
       <SectionHeading
-        eyebrow="Ferramentas · Dinheiro"
+        eyebrow="Quanto sobra"
         title="DRE Mensal"
         description="O mês fechado em uma tela: quanto entrou, quanto saiu e quanto sobrou de verdade. Nenhum componente ausente virou zero."
         actions={
@@ -243,7 +243,7 @@ export function PeriodDreView({ onNavigate }: Props) {
         <div className="tools-actions">
           <button className="ds-button" onClick={() => onNavigate('company')}>Declarar imposto e custo fixo</button>
           <button className="ds-button" onClick={() => onNavigate('import')}>Atualizar vendas</button>
-          <button className="ds-button" onClick={() => onNavigate('tools')}>Voltar às Ferramentas</button>
+          <button className="ds-button" onClick={() => onNavigate('tools')}>Ver todas as ferramentas</button>
         </div>
       </section>
     </div>
