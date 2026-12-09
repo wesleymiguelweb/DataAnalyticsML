@@ -157,8 +157,13 @@ def build_period_dre(
     profile_id: str,
     granularity: str = "month",
     general_costs: list[dict[str, Any]] | None = None,
+    sales_evidence: Any = None,
 ) -> dict[str, Any]:
     """DRE por mês, trimestre ou ano.
+
+    ``sales_evidence`` (``sales_completeness.Evidence``): com ela, período completo = todos os dias dentro dos
+    lotes de vendas e sem reprovação na conferência com o relatório de desempenho do Mercado Livre. Sem ela,
+    vale a primeira e a última data de venda recebidas.
 
     Custo fixo do período: com custos gerais cadastrados (Custos e despesas › Custos gerais), soma dos
     custos que valem em cada mês do período, pela vigência de cada um; sem eles, o custo fixo mensal do
@@ -168,12 +173,17 @@ def build_period_dre(
         granularity = "month"
 
     buckets: dict[str, list[dict[str, Any]]] = {}
+    sale_dates: list[str] = []
     for fact in order_facts:
         payload = _payload(fact)
         raw = str(payload.get("order_date") or fact.get("fact_date") or "")
         key = _period_key(raw, granularity)
         if key:
             buckets.setdefault(key, []).append(fact)
+            sale_dates.append(raw[:10])
+    # Janela coberta pelas vendas publicadas: um período só é "fechado" se ela o cobre inteiro.
+    data_from = min(sale_dates) if sale_dates else None
+    data_to = max(sale_dates) if sale_dates else None
 
     months = _months_in_period(granularity)
     tax_rate = profile.effective_tax_rate_percent
@@ -204,6 +214,10 @@ def build_period_dre(
         contribution = _dec(metrics.get("contribution_before_ads"))
         margin = _dec(metrics.get("contribution_margin_before_ads"))
         ads = _ads_spend_for_period(ad_facts, start, end)
+        if sales_evidence is not None:
+            incomplete = not sales_evidence.covers(start, end)
+        else:
+            incomplete = not (data_from is not None and data_to is not None and data_from <= start and data_to >= end)
 
         company_tax = revenue * tax_rate / HUNDRED if (revenue is not None and tax_rate is not None) else None
         company_before = (
@@ -211,9 +225,10 @@ def build_period_dre(
             if None not in (revenue, cogs, fees, shipping, company_tax)
             else None
         )
+        # Vendas de parte do período − Ads e custo fixo do período inteiro = prejuízo que não existe.
         profit = (
             company_before - ads - bucket_fixed
-            if None not in (company_before, ads, bucket_fixed)
+            if None not in (company_before, ads, bucket_fixed) and not incomplete
             else None
         )
         profit_margin = (
@@ -239,6 +254,9 @@ def build_period_dre(
                 "lucro_liquido": _money(profit),
                 "lucro_liquido_percent": _percent(profit_margin),
                 "coverage_status": dre.get("coverage_status", "partial_actual"),
+                "incomplete": incomplete,
+                "data_from": max(start, data_from) if data_from else None,
+                "data_to": min(end, data_to) if data_to else None,
                 "order_lines": dre.get("metrics", {}).get("line_count"),
                 "deltas": {},
             }
@@ -270,9 +288,15 @@ def build_period_dre(
             "custo_fixo": _money(running_fixed) if has_fixed else None,
         }
 
+    skipped_comparisons: list[str] = []
     for index, row in enumerate(periods):
         previous = periods[index - 1] if index else None
         if previous is None:
+            continue
+        if row["incomplete"] or previous["incomplete"]:
+            # Mês com 1 dia de venda contra mês com 9 dava "+6.188%": variação sem base comparável.
+            row["deltas"] = {"faturamento_percent": None, "lucro_percent": None, "margem_contribuicao_points": None}
+            skipped_comparisons.append(f"{previous['label']} → {row['label']}")
             continue
         current_revenue = _dec(row["faturamento"])
         prior_revenue = _dec(previous["faturamento"])
@@ -298,6 +322,7 @@ def build_period_dre(
         "lucro_liquido": _money(_dec(periods[-1]["lucro_liquido"])) if periods else None,
         "lucro_liquido_percent": _percent(_dec(periods[-1]["lucro_liquido_percent"])) if periods else None,
         "comparacao": dict(periods[-1]["deltas"]) if len(periods) >= 2 else {},
+        "comparacao_disponivel": len(periods) >= 2 and not periods[-1]["incomplete"] and not periods[-2]["incomplete"],
         "periodo_comparado": (
             f"{periods[-2]['label']} → {periods[-1]['label']}" if len(periods) >= 2 else None
         ),
@@ -313,7 +338,18 @@ def build_period_dre(
     if not any(_dec(row["lucro_liquido"]) is not None for row in periods):
         unavailable.append("net_profit")
 
+    def _br(iso: str | None) -> str:
+        return f"{iso[8:10]}/{iso[5:7]}/{iso[:4]}" if iso else "—"
+
+    incomplete_labels = [
+        (f"{row['label']} (vendas de {_br(row['data_from'])} a {_br(row['data_to'])})" if row["data_from"] else f"{row['label']} (sem vendas)")
+        for row in periods if row["incomplete"]
+    ]
     warnings = [
+        *([(f"Período(s) incompleto(s) nas vendas publicadas: {', '.join(incomplete_labels)}. "
+            "Valores do período parcial não representam o mês inteiro.")] if incomplete_labels else []),
+        *([f"Comparação omitida em {', '.join(skipped_comparisons)}: ao menos um dos períodos está incompleto."]
+          if skipped_comparisons else []),
         "O imposto da empresa substitui o imposto do canal; nenhum imposto é contado duas vezes.",
         ("Custo fixo = soma dos custos gerais que valem em cada mês do período (vigência de cada custo)."
          if use_general else f"Custo fixo mensal do perfil × {months} mês(es) no período; premissa explícita."),
@@ -336,6 +372,7 @@ def build_period_dre(
             "from": periods[0]["period_start"] if periods else None,
             "to": periods[-1]["period_end"] if periods else None,
         },
+        "data_coverage": {"from": data_from, "to": data_to},
         "kpis": kpis,
         "series": periods,
         "unavailable_components": unavailable,

@@ -21,6 +21,7 @@ from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from typing import Any
 
 from backend.app.analytics import query_engine as engine
+from backend.app.analytics import sales_completeness
 from backend.app.core.local_db import LocalStore
 from backend.app.core.request_scope import Period
 
@@ -423,6 +424,16 @@ def summary(store: LocalStore, *, period: Period | None, workspace_id: str, prof
     if comparison["basis"] == "media_diaria":
         for metric in ("faturamento_bruto", "pedidos", "unidades", "repasse_ml"):
             kpis[metric] = _delta_per_day(kpis[metric], comparison["current_days_covered"], comparison["previous_days_covered"])
+    # A planilha de vendas cobre o período? (intervalo dos lotes + conferência com o relatório de desempenho do ML)
+    evidence = sales_completeness.evidence(store, workspace_id, profile_id)
+    scope_cur = evidence.period(current.start, current.end)
+    scope_prev = evidence.period(previous.start, previous.end)
+    # Planilha reprovada na conferência: os totais são um recorte de dias desconhecidos. Nem soma nem média por
+    # dia compara dois recortes assim: a variação fica indisponível.
+    comparison["available"] = not (scope_cur["reference_failed"] or scope_prev["reference_failed"])
+    if not comparison["available"]:
+        for metric in SALES_KPIS:
+            kpis[metric] = {**kpis[metric], "change_pct": None, "change_abs": None, "change_pp": None}
 
     # Ads no período: o motor só usa relatórios que cabem inteiros no período.
     cross = _run(store, current.period, "vendas_x_ads", ["faturamento_bruto", "gasto_ads", "receita_ads", "acos", "tacos", "repasse_ml"],
@@ -496,6 +507,8 @@ def summary(store: LocalStore, *, period: Period | None, workspace_id: str, prof
     deltas.sort(key=lambda x: x[0])
     drops = [mover(x) for x in deltas[:5] if x[0] < 0]
     gains = [mover(x) for x in reversed(deltas[-5:]) if x[0] > 0]
+    if not comparison["available"]:
+        drops, gains = [], []  # dois recortes de dias desconhecidos: "quem mais caiu" seria ruído do arquivo
 
     # Ads: anúncios com gasto, sem venda própria e sem receita atribuída no período (só com relatório
     # alinhado ao período). Anúncio sem venda própria mas com receita atribuída trouxe venda de outro
@@ -531,6 +544,15 @@ def summary(store: LocalStore, *, period: Period | None, workspace_id: str, prof
 
     # Pendências de dados: uma linha por motivo, com o que fica de fora e onde resolver.
     gaps: list[dict[str, Any]] = []
+    if scope_cur["reference_failed"] or scope_cur["head_missing"] or scope_cur["holes"]:
+        gaps.append({
+            "id": "vendas_incompletas",
+            "title": "Vendas incompletas",
+            "detail": " ".join(scope_cur["reasons"]),
+            "blocks": "Faturamento do período, comparação, TACOS e o que sobra depois de Ads.",
+            "view": "import",
+            "action": "Importar as vendas do período inteiro",
+        })
     cost = _cost_coverage(store, current, workspace_id, profile_id)
     coverage_pct = _d(cost["coverage_pct"])
     if coverage_pct is None or coverage_pct < 100:
@@ -695,6 +717,7 @@ def summary(store: LocalStore, *, period: Period | None, workspace_id: str, prof
         "actions": actions,
         "data_gaps": gaps,
         "comparison": comparison,
+        "sales_scope": {"current": scope_cur, "previous": scope_prev},
         "cost_coverage": cost,
         "currency": "BRL",
     }

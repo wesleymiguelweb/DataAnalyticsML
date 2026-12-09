@@ -163,8 +163,14 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
     sug = cpc["suggestion"]
     brands = brands_module.brand_budget(store, workspace_id=workspace_id, profile_id=profile_id, month=chosen)
     lines = store.list_order_lines(workspace_id, profile_id=profile_id, date_from=start.isoformat(), date_to=end.isoformat())
+    # A planilha de vendas cobre o mês? Mês em andamento pode terminar antes do fim; fora isso, falta de dias
+    # ou reprovação na conferência com o relatório de desempenho do ML tira faturamento, TACOS e comparação.
+    scope = summary["sales_scope"]["current"]
+    in_progress = end >= date.today()
+    sales_ok = not (scope["reference_failed"] or scope["head_missing"] or scope["holes"]
+                    or (scope["tail_missing"] and not in_progress))
     sold = {str(x["listing_id"]) for x in lines if x.get("listing_id") and (_d(x.get("line_amount")) or ZERO) > 0}
-    pareto = _pareto(store, workspace_id, profile_id, start, end, sold)
+    pareto = _pareto(store, workspace_id, profile_id, start, end, sold if sales_ok else None)
 
     k = summary["kpis"]
     comparison = summary["comparison"]
@@ -182,7 +188,7 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
 
     # ---------------- 3. Por que mudou: volume × ticket (exato: ΔF = ΔP·T0 + ΔT·P1) ----------------
     why: dict[str, Any] = {"available": False}
-    if None not in (gross, gross_prev, orders, orders_prev) and orders and orders_prev:
+    if sales_ok and None not in (gross, gross_prev, orders, orders_prev) and orders and orders_prev:
         assert gross is not None and gross_prev is not None and orders is not None and orders_prev is not None
         if per_day and cur_days and prev_days:
             f1, f0, p1, p0 = gross / cur_days, gross_prev / prev_days, orders / cur_days, orders_prev / prev_days
@@ -241,7 +247,7 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
     tacos = _d(summary["ads"].get("tacos"))
     tax_rate = getattr(company_profile, "effective_tax_rate_percent", None)
     flow: list[dict[str, Any]] = []
-    if None not in (fee, freight, repasse):
+    if sales_ok and None not in (fee, freight, repasse):
         assert fee is not None and freight is not None and repasse is not None
         other = HUNDRED - fee - freight - repasse
         line_gross = sum((_d(x.get("line_amount")) or ZERO for x in lines), ZERO)
@@ -296,7 +302,10 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
         })
     brand_chart.sort(key=lambda x: Decimal(x["revenue_share"] or "0"), reverse=True)
     brand_chart = brand_chart[:10]
-    over = sorted(
+    if not sales_ok:
+        for row in brand_chart:  # participação no faturamento de um recorte de vendas não é a da marca no mês
+            row["revenue_share"] = row["revenue"] = row["tacos"] = None
+    over = [] if not sales_ok else sorted(
         (b for b in brand_chart if b["brand"] != "Sem marca" and Decimal(b["spend_share"] or "0") >= 5),
         key=lambda b: Decimal(b["spend_share"] or "0") - Decimal(b["revenue_share"] or "0"), reverse=True,
     )
@@ -361,7 +370,8 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
     if (_d(cost.get("coverage_pct")) or ZERO) < 95:
         actions.append({
             "id": "custo", "impact": None, "impact_label": None,
-            "title": f"Cadastrar o custo dos {cost.get('skus_for_80pct_of_gap') or '—'} SKUs que somam 80% do faturamento sem custo",
+            "title": ("Cadastrar o custo do SKU que soma 80% do faturamento sem custo" if cost.get("skus_for_80pct_of_gap") == 1
+                      else f"Cadastrar o custo dos {cost.get('skus_for_80pct_of_gap') or '—'} SKUs que somam 80% do faturamento sem custo"),
             "detail": "Sem custo do produto não há lucro por produto nem por campanha, e o ACOS sugerido é só referência de eficiência.",
             "view": "planning",
         })
@@ -419,27 +429,40 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
     if actions:
         subtitle_parts.append(f"Primeiro passo: {actions[0]['title'][0].lower()}{actions[0]['title'][1:]}")
     headline = {"title": title, "subtitle": ". ".join(subtitle_parts) + "."}
+    if not sales_ok:
+        # Manchete honesta: o que se sabe (Ads, do relatório deles) e por que o resto não aparece.
+        parts = [" ".join(scope["reasons"])]
+        if summary["ads"].get("spend"):
+            parts.append(f"Ads investiu {money(summary['ads']['spend'])} com ACOS {pct(summary['ads'].get('acos'), 2)}, "
+                         "números do próprio relatório de Ads")
+        parts.append("Faturamento, TACOS, comparação com o mês anterior e para onde vai cada R$ 100 aparecem "
+                     "quando as vendas do mês inteiro forem importadas")
+        headline = {"title": f"{month_name.capitalize()}: as vendas importadas não cobrem o mês",
+                    "subtitle": " ".join(p if p.endswith(".") else p + "." for p in parts), "incomplete": True}
 
     # ---------------- 2. O que aconteceu ----------------
     weeks = summary["weeks"]
     full_weeks = [w for w in weeks if not w.get("partial") and w.get("faturamento_bruto")]
     best = max(full_weeks, key=lambda w: Decimal(w["faturamento_bruto"])) if full_weeks else None
     happened_text = []
-    if growth is not None:
+    if not sales_ok:
+        happened_text.append("Os totais de vendas deste mês vêm de um recorte da planilha e não são exibidos como o "
+                             f"faturamento do mês. {' '.join(scope['reasons'])}")
+    if sales_ok and growth is not None:
         happened_text.append(
             f"O faturamento foi de {money(gross)}, {pct(abs(growth), 1)} {'acima' if growth >= 0 else 'abaixo'} de {prev_label}"
             + (f" na média por dia (a base de vendas de {prev_label} cobre {prev_days} dias)" if per_day else "") + "."
         )
     ticket_kpi = k["ticket_medio"]
-    if ticket_kpi.get("current"):
+    if sales_ok and ticket_kpi.get("current"):
         happened_text.append(
             f"Foram {num(orders)} pedidos e {num(k['unidades']['current'])} unidades, com ticket médio de {money(ticket_kpi['current'], compact=False)}."
         )
-    if best:
+    if sales_ok and best:
         happened_text.append(f"A melhor semana completa começou em {date.fromisoformat(best['week_start']).strftime('%d/%m')}, "
                              f"com {money(best['faturamento_bruto'])}.")
     cancel = k["cancelamento_pct"]
-    if cancel.get("current") is not None:
+    if sales_ok and cancel.get("current") is not None:
         change = _d(cancel.get("change_pp"))
         happened_text.append(f"Cancelamentos e devoluções ficaram em {pct(cancel['current'], 1)} dos pedidos"
                              + (f" ({'+' if change > 0 else ''}{num(change, 1)} p.p.)" if change is not None else "") + ".")
@@ -482,6 +505,9 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
     elif traffic_now.get("status") == "unavailable":
         why_text.append("Sem visitas importadas: não dá para separar tráfego de conversão. Importe o relatório Desempenho dos produtos.")
     gains, drops = summary["products"]["gains"], summary["products"]["drops"]
+    if not sales_ok:
+        gains, drops = [], []
+        why_text.insert(0, "Sem as vendas do mês inteiro não há como separar volume de ticket nem apontar quem subiu ou caiu.")
     if gains:
         why_text.append(f"Quem mais puxou: {gains[0]['title'] or gains[0]['listing_id']} (+{money(gains[0]['change_abs'])}).")
     if drops:
@@ -514,8 +540,11 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
 
     ads_text: list[str] = []
     if summary["ads"].get("spend"):
+        tacos_text = (f"TACOS {pct(summary['ads'].get('tacos'), 2)}" if summary["ads"].get("tacos") is not None
+                      else "TACOS indisponível (vendas incompletas no período dos Ads)" if not sales_ok
+                      else "TACOS indisponível")
         ads_text.append(f"Ads investiu {money(summary['ads']['spend'])} e o Mercado Ads atribuiu {money(summary['ads']['attributed_revenue'])} "
-                        f"em vendas: ACOS {pct(summary['ads'].get('acos'), 2)}, TACOS {pct(summary['ads'].get('tacos'), 2)}.")
+                        f"em vendas: ACOS {pct(summary['ads'].get('acos'), 2)}, {tacos_text}.")
     if pareto and pareto.get("marker_90"):
         m = pareto["marker_90"]
         ads_text.append(f"{pct(m['revenue_pct'], 0)} da receita atribuída veio de {m['listings']} anúncios que usaram {pct(m['spend_pct'], 0)} "
@@ -572,11 +601,17 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
         "previous_label": prev_label,
         "comparison": comparison,
         "headline": headline,
+        "sales_complete": sales_ok,
+        "sales_scope": scope,
         "kpis": {
-            "gross": {"value": _s(gross), "change_pct": k["faturamento_bruto"].get("change_pct"), "basis": "media_diaria" if per_day else "total"},
-            "orders": {"value": k["pedidos"]["current"], "change_pct": k["pedidos"].get("change_pct"), "basis": "media_diaria" if per_day else "total"},
-            "ticket": {"value": ticket_kpi.get("current"), "change_pct": ticket_kpi.get("change_pct")},
-            "repasse_pct": {"value": k["repasse_pct"]["current"], "change_pp": k["repasse_pct"].get("change_pp")},
+            "gross": ({"value": _s(gross), "change_pct": k["faturamento_bruto"].get("change_pct"), "basis": "media_diaria" if per_day else "total"}
+                      if sales_ok else {"value": None, "change_pct": None, "status": "incomplete"}),
+            "orders": ({"value": k["pedidos"]["current"], "change_pct": k["pedidos"].get("change_pct"), "basis": "media_diaria" if per_day else "total"}
+                       if sales_ok else {"value": None, "change_pct": None, "status": "incomplete"}),
+            "ticket": ({"value": ticket_kpi.get("current"), "change_pct": ticket_kpi.get("change_pct")}
+                       if sales_ok else {"value": None, "change_pct": None, "status": "incomplete"}),
+            "repasse_pct": ({"value": k["repasse_pct"]["current"], "change_pp": k["repasse_pct"].get("change_pp")}
+                            if sales_ok else {"value": None, "change_pp": None, "status": "incomplete"}),
             "tacos": {"value": summary["ads"].get("tacos"), "max": sug.get("tacos_max")},
             "acos": {"value": summary["ads"].get("acos"), "max": cpc["account"].get("acos_max"), "source": cpc.get("acos_max_source")},
         },

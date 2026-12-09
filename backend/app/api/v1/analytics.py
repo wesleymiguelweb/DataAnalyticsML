@@ -35,6 +35,7 @@ from backend.app.core.masking import mask_payload
 from backend.app.core.security import masking_enabled
 from backend.app.core.events import publish
 from backend.app.analytics.diagnostic_service import AnalysisRepository
+from backend.app.analytics import sales_completeness
 from backend.app.analytics.period_dre import build_period_dre
 from backend.app.analytics.account_health import build_account_health
 from backend.app.analytics.ad_profitability import build_ad_profitability
@@ -283,6 +284,7 @@ def get_period_dre(
         workspace_id=workspace_id,
         profile_id=profile_id,
         general_costs=store.list_general_costs(workspace_id, profile_id),
+        sales_evidence=sales_completeness.evidence(store, workspace_id, profile_id),
         granularity=granularity,
     ))
 
@@ -426,6 +428,7 @@ def get_cockpit(
         workspace_id=workspace_id,
         profile_id=profile_id,
         general_costs=store.list_general_costs(workspace_id, profile_id),
+        sales_evidence=sales_completeness.evidence(store, workspace_id, profile_id),
         granularity="month",
     )
     return _with_mask(request, build_cockpit(
@@ -479,6 +482,7 @@ def get_financial_overview(
         workspace_id=workspace_id,
         profile_id=profile_id,
         general_costs=store.list_general_costs(workspace_id, profile_id),
+        sales_evidence=sales_completeness.evidence(store, workspace_id, profile_id),
         granularity="month",
     )
     cockpit = build_cockpit(
@@ -727,6 +731,7 @@ def get_indicator_review(
         workspace_id=workspace_id,
         profile_id=profile_id,
         general_costs=store.list_general_costs(workspace_id, profile_id),
+        sales_evidence=sales_completeness.evidence(store, workspace_id, profile_id),
         granularity="month",
     )
     cockpit = build_cockpit(

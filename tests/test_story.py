@@ -11,7 +11,8 @@ from fastapi.testclient import TestClient
 from backend.app.analytics.story import money, num
 from backend.app.core.local_db import LocalStore
 from backend.app.main import app
-from tests.test_brand_budget import seed as seed_sales_and_ads
+from tests.test_brand_budget import seed as seed_partial_november
+from tests.test_ml_sales_report import sale, workbook
 
 
 @pytest.fixture
@@ -22,6 +23,18 @@ def client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> TestClient:
     store.initialize()
     monkeypatch.setattr(app.state, "local_store", store, raising=False)
     return TestClient(app)
+
+
+def seed_sales_and_ads(client: TestClient) -> None:
+    """Base da história completa: o seed de marcas (vendas de 10/10 a 13/11) mais um arquivo com 1º e 30/11, que fecha novembro."""
+    seed_partial_november(client)
+    rows = [
+        sale("30", "1 de novembro de 2026 10:00 hs.", "Entregue", 1, 200.0, -20.0, "", 180.0, sku="R-2", listing="MLB2", price=200.0),
+        sale("31", "30 de novembro de 2026 10:00 hs.", "Entregue", 1, 100.0, -10.0, "", 90.0, sku="X-1", listing="MLB9", price=100.0),
+    ]
+    published = client.post("/api/v1/ml-reports/commit", files={"file": ("vendas-novembro.xlsx", workbook(rows))},
+                            data={"confirm": "true"})
+    assert published.status_code == 201, published.text
 
 
 def test_brazilian_number_formatting() -> None:
@@ -70,6 +83,27 @@ def test_story_chapters_are_consistent_with_the_numbers(client: TestClient) -> N
     trust = {t["id"] for t in body["chapters"]["trust"]["items"]}
     assert {"custo_produto", "imposto"} <= trust
     assert body["chapters"]["trust"]["assumptions"]["tax_rate"] is None
+
+
+def test_story_with_incomplete_sales_does_not_headline_a_partial_total(client: TestClient) -> None:
+    # Vendas de novembro só até 13/11 e Ads de novembro inteiro: o total de 13 dias não é "o faturamento de
+    # novembro" e gasto do mês ÷ vendas de 13 dias não é TACOS.
+    seed_partial_november(client)
+    body = client.get("/api/v1/management/story?month=2026-11").json()
+    assert body["status"] == "ok" and body["sales_complete"] is False
+    headline = body["headline"]
+    assert headline["incomplete"] is True
+    assert headline["title"] == "Novembro: as vendas importadas não cobrem o mês"
+    assert "vai até 13/11/2026" in headline["subtitle"] and "TACOS" in headline["subtitle"]
+    assert "Ads investiu R$ 95,00" in headline["subtitle"]
+    for key in ("gross", "orders", "ticket", "repasse_pct"):
+        assert body["kpis"][key]["value"] is None and body["kpis"][key]["status"] == "incomplete"
+    assert body["kpis"]["tacos"]["value"] is None and body["kpis"]["tacos"]["max"] is None
+    assert body["chapters"]["flow"]["steps"] == []
+    assert body["chapters"]["why"]["decomposition"]["available"] is False
+    assert body["chapters"]["why"]["gains"] == [] and body["chapters"]["why"]["drops"] == []
+    assert all(row["revenue_share"] is None for row in body["chapters"]["brands"]["rows"])
+    assert "vendas_atualizadas" in {t["id"] for t in body["chapters"]["trust"]["items"]}
 
 
 def test_tax_setting_enters_the_flow(client: TestClient) -> None:

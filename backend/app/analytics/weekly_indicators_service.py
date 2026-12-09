@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from backend.app.analytics import management, weekly_indicators
+from backend.app.analytics import management, sales_completeness, weekly_indicators
 from backend.app.analytics.projection_service import complete_sales_window
 from backend.app.core.local_db import LocalStore
 from backend.app.core.request_scope import Period
@@ -32,13 +32,17 @@ def _complete_sales_weeks(store: LocalStore, workspace_id: str, profile_id: str,
     first, as_of, _stale, _notes = window
     result = management._run(store, Period(first, as_of), "vendas", ["faturamento_bruto"], ["semana"],
                              workspace_id=workspace_id, profile_id=profile_id)
+    # Semana completa = 7 dias dentro dos lotes de vendas e sem reprovação na conferência com o relatório de
+    # desempenho do ML. Semana de um recorte de vendas daria "gasto ÷ faturamento" absurdo.
+    evidence = sales_completeness.evidence(store, workspace_id, profile_id)
     gross: dict[str, Decimal] = {}
     for row in result["rows"]:
         key, value = row["keys"].get("semana"), management._d(row["values"].get("faturamento_bruto"))
         if not key or value is None:
             continue
         start = date.fromisoformat(key)
-        if start >= first and start + timedelta(days=6) <= as_of:
+        end = start + timedelta(days=6)
+        if start >= first and end <= as_of and evidence.covers(start, end):
             gross[start.isoformat()] = value
     return gross
 

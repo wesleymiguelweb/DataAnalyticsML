@@ -19,6 +19,7 @@ from backend.app.analytics import (
     general_costs,
     management,
     projection_service,
+    sales_completeness,
     sku_costs,
     story,
     weekly_indicators,
@@ -60,6 +61,18 @@ def management_summary(
         _store(request), period=current_period(), workspace_id=workspace_id, profile_id=profile_id,
         company_profile=company,
     )
+
+
+@router.get("/sales-completeness")
+def get_sales_completeness(
+    request: Request,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Dias cobertos pelos lotes de vendas e a conferência com o relatório de desempenho do Mercado Livre."""
+    authorize_workspace(request, workspace_id, principal)
+    return sales_completeness.summary(_store(request), workspace_id, profile_id)
 
 
 @router.get("/story")

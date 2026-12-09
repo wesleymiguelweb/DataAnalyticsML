@@ -35,3 +35,21 @@ def test_account_health_endpoint_returns_score(monkeypatch, tmp_path) -> None:
     assert result["cancelled_orders"] == 1
     assert result["score"] is not None
     assert "mediation" in result["unavailable_components"]
+
+
+def test_account_health_without_orders_is_unavailable_not_zero() -> None:
+    from backend.app.analytics.account_health import build_account_health
+
+    empty = build_account_health([], workspace_id="ws", profile_id="p")
+    assert empty["status"] == "unavailable"
+    assert empty["total_orders"] is None
+    assert empty["score"] is None
+    assert empty["label"] == "Indisponível"
+
+    # Linhas sem número de pedido não podem virar "conta saudável, score 100".
+    no_ids = build_account_health(
+        [{"payload": {"order_id": "", "order_status": "paid"}}], workspace_id="ws", profile_id="p",
+    )
+    assert no_ids["status"] == "unavailable"
+    assert no_ids["score"] is None
+    assert no_ids["cancellation_rate_percent"] is None

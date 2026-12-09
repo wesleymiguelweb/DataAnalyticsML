@@ -114,16 +114,36 @@ def test_period_dre_monthly_kpis_and_deltas(tmp_path):
     assert first["faturamento"] == "1000.00"
     assert first["margem_contribuicao"] == "585.00"
     assert first["gasto_ads"] == "100.00"
-    # Imposto empresa = 1000 * 6% = 60; lucro = 1000-400-10-5-60-100(fixo)-100(ads) = 325
-    assert first["lucro_liquido"] == "325.00"
+    # Vendas só de 15/10 a 15/11: faturamento parcial − custo fixo e Ads do mês inteiro não é lucro do mês.
+    assert first["lucro_liquido"] is None and last["lucro_liquido"] is None
     assert last["faturamento"] == "1200.00"
     assert last["acumulado"]["faturamento"] == "2200.00"
-    assert last["deltas"]["faturamento_percent"] == "20.00"
-    assert last["deltas"]["lucro_percent"] == "27.08"
-    assert report["kpis"]["comparacao"]["faturamento_percent"] == "20.00"
+    # Vendas só de 15/10 a 15/11: nenhum dos dois meses está coberto inteiro, então não há variação.
+    assert first["incomplete"] is True and last["incomplete"] is True
+    assert last["deltas"]["faturamento_percent"] is None
+    assert report["kpis"]["comparacao_disponivel"] is False
     assert report["kpis"]["periodo_comparado"] == "10/26 → 11/26"
+    assert any("Comparação omitida" in warning for warning in report["warnings"])
     assert isinstance(report["kpis"]["margem_contribuicao_percent"], str)
-    assert isinstance(report["kpis"]["lucro_liquido_percent"], str)
+    assert report["kpis"]["lucro_liquido_percent"] is None
+
+    # Com os dois meses cobertos (evidência de completude), a fórmula do lucro vale.
+    from backend.app.analytics.sales_completeness import Evidence
+
+    covered = build_period_dre(
+        store.list_order_facts_for_analysis("ws_principal", profile_id="loja_oficial"),
+        store.list_manual_cost_entries("ws_principal", profile_id="loja_oficial"),
+        store.list_ads_metrics(workspace_id="ws_principal", profile_id="loja_oficial"),
+        _profile(),
+        workspace_id="ws_principal",
+        profile_id="loja_oficial",
+        sales_evidence=Evidence(spans=((date(2026, 10, 1), date(2026, 11, 30)),), reference=None),
+    )
+    october = covered["series"][0]
+    assert october["incomplete"] is False
+    # Imposto empresa = 1000 * 6% = 60; lucro = 1000-400-10-5-60-100(fixo)-100(ads) = 325
+    assert october["lucro_liquido"] == "325.00"
+    assert isinstance(covered["kpis"]["lucro_liquido_percent"], str)
 
 
 def test_period_dre_aggregate_granularities(tmp_path):
@@ -181,3 +201,47 @@ def test_period_dre_route(monkeypatch, tmp_path):
     body = response.json()
     assert body["granularity"] == "month"
     assert body["series"][0]["faturamento"] == "1000.00"
+
+
+def test_period_dre_compares_only_fully_covered_months() -> None:
+    facts = [
+        _fact("A1", "2026-10-01", "100.00", "40.00"),
+        _fact("A2", "2026-10-31", "900.00", "360.00"),
+        _fact("B1", "2026-11-01", "200.00", "80.00"),
+        _fact("B2", "2026-11-30", "1000.00", "400.00"),
+        _fact("C1", "2026-12-01", "50.00", "20.00"),
+    ]
+    report = build_period_dre(facts, [], [], _profile(), workspace_id="ws_principal", profile_id="loja_oficial")
+    october, november, december = report["series"]
+    assert (october["incomplete"], november["incomplete"], december["incomplete"]) == (False, False, True)
+    assert november["deltas"]["faturamento_percent"] == "20.00"
+    # Dezembro tem 1 dia de venda: a variação contra novembro fica omitida, não vira "-95,83%".
+    assert december["deltas"]["faturamento_percent"] is None
+    assert report["kpis"]["comparacao_disponivel"] is False
+    assert report["data_coverage"] == {"from": "2026-10-01", "to": "2026-12-01"}
+
+
+def test_period_dre_with_sales_that_fail_the_ml_check_has_no_profit_or_comparison() -> None:
+    from backend.app.analytics.sales_completeness import Evidence
+
+    facts = [
+        _fact("A1", "2026-10-01", "100.00", "40.00"),
+        _fact("A2", "2026-10-31", "900.00", "360.00"),
+        _fact("B1", "2026-11-01", "200.00", "80.00"),
+        _fact("B2", "2026-11-30", "1000.00", "400.00"),
+    ]
+    # As datas cobrem os dois meses, mas o relatório de desempenho do ML registra 50x mais vendas em novembro:
+    # a planilha é um recorte. Outubro fica fora do intervalo conferido e continua fechado.
+    evidence = Evidence(
+        spans=((date(2026, 10, 1), date(2026, 11, 30)),),
+        reference={"from": "2026-11-01", "to": "2026-11-30", "ml_gross": "60000", "file_gross": "1200",
+                   "ratio_pct": "2.0", "min_pct": "90", "complete": False, "source": "teste"},
+    )
+    profile = _profile()
+    report = build_period_dre(facts, [], [], profile, workspace_id="ws_principal", profile_id="loja_oficial",
+                              sales_evidence=evidence)
+    october, november = report["series"]
+    assert october["incomplete"] is False and november["incomplete"] is True
+    # Faturamento parcial − custo fixo do mês inteiro seria um prejuízo que não existe.
+    assert november["lucro_liquido"] is None and november["lucro_liquido_percent"] is None
+    assert november["deltas"]["faturamento_percent"] is None

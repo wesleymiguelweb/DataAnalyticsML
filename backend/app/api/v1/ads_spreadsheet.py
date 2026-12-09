@@ -11,6 +11,7 @@ Permite ao analista:
 from __future__ import annotations
 
 import uuid
+from pathlib import Path
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
@@ -483,11 +484,15 @@ async def get_ad_detail(
 
 # ─── Download de templates ────────────────────────────────────────────────
 
+# Caminho a partir da raiz do projeto: com caminho relativo, a rota dava 500 sempre que o servidor
+# era iniciado fora da pasta do repositório (serviço do Windows, atalho, teste em outra pasta).
+TEMPLATES_DIR = Path(__file__).resolve().parents[4] / "data" / "templates"
+
 
 @router.get("/templates/ads")
 async def download_ads_template() -> FileResponse:
     """Baixa o template CSV de métricas de Ads."""
-    path = "data/templates/ads_campanha_modelo.csv"
+    path = TEMPLATES_DIR / "ads_campanha_modelo.csv"
     return FileResponse(
         path,
         media_type="text/csv",
@@ -499,7 +504,7 @@ async def download_ads_template() -> FileResponse:
 @router.get("/templates/organic")
 async def download_organic_template() -> FileResponse:
     """Baixa o template CSV de vendas orgânicas."""
-    path = "data/templates/vendas_organicas_modelo.csv"
+    path = TEMPLATES_DIR / "vendas_organicas_modelo.csv"
     return FileResponse(
         path,
         media_type="text/csv",

@@ -26,24 +26,29 @@ def _payload(row: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
+def _unavailable(workspace_id: str, profile_id: str, warning: str) -> dict[str, Any]:
+    """Sem pedido identificável não há denominador: contagens e taxas ficam ausentes, nunca 0."""
+    return {
+        "status": "unavailable",
+        "coverage_status": "unavailable",
+        "workspace_id": workspace_id,
+        "profile_id": profile_id,
+        "score": None,
+        "label": "Indisponível",
+        "total_orders": None,
+        "cancelled_orders": None,
+        "returned_orders": None,
+        "recognized_orders": None,
+        "cancellation_rate_percent": None,
+        "return_rate_percent": None,
+        "unavailable_components": ["mediation", "shipping_delay", "complaints", "reputation", "sales"],
+        "warnings": [warning],
+    }
+
+
 def build_account_health(fact_rows: list[dict[str, Any]], *, workspace_id: str, profile_id: str) -> dict[str, Any]:
     if not fact_rows:
-        return {
-            "status": "unavailable",
-            "coverage_status": "unavailable",
-            "workspace_id": workspace_id,
-            "profile_id": profile_id,
-            "score": None,
-            "label": "Indisponivel",
-            "total_orders": 0,
-            "cancelled_orders": 0,
-            "returned_orders": 0,
-            "recognized_orders": 0,
-            "cancellation_rate_percent": None,
-            "return_rate_percent": None,
-            "unavailable_components": ["mediation", "shipping_delay", "complaints", "reputation", "sales"],
-            "warnings": ["Nenhum pedido publicado para calcular a saude da conta."],
-        }
+        return _unavailable(workspace_id, profile_id, "Nenhum pedido publicado para calcular a saúde da conta.")
 
     all_orders: set[str] = set()
     cancelled: set[str] = set()
@@ -61,19 +66,22 @@ def build_account_health(fact_rows: list[dict[str, Any]], *, workspace_id: str, 
             returned.add(order_id)
 
     total = len(all_orders)
+    if total == 0:
+        # Linhas sem número de pedido não provam nada sobre a conta: antes viravam score 100.
+        return _unavailable(workspace_id, profile_id, "As linhas publicadas não trazem número de pedido.")
     cancelled_count = len(cancelled)
     returned_count = len(returned)
     recognized_count = total - cancelled_count - returned_count
-    cancel_rate = (Decimal(cancelled_count) / Decimal(total) * Decimal("100")) if total else Decimal("0")
-    return_rate = (Decimal(returned_count) / Decimal(total) * Decimal("100")) if total else Decimal("0")
+    cancel_rate = Decimal(cancelled_count) / Decimal(total) * Decimal("100")
+    return_rate = Decimal(returned_count) / Decimal(total) * Decimal("100")
     score = max(Decimal("0"), min(Decimal("100"), Decimal("100") - cancel_rate * Decimal("1.5") - return_rate * Decimal("2")))
     score_int = int(score.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
     if score_int >= 80:
-        label = "Saudavel"
+        label = "Saudável"
     elif score_int >= 50:
-        label = "Atencao"
+        label = "Atenção"
     else:
-        label = "Critico"
+        label = "Crítico"
 
     return {
         "status": "complete_actual",

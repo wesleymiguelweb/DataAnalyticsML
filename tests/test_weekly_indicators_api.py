@@ -92,3 +92,22 @@ def test_response_carries_provenance_and_the_reading_rules(client: TestClient) -
     body = client.get(URL).json()
     assert body["data_as_of"] == "2026-11-22" and body["calculated_at"]
     assert "campanha" in body["source"].lower() and body["how_to_read"]
+
+
+def test_sales_that_fail_the_ml_check_do_not_enter_the_weekly_ratio(client: TestClient) -> None:
+    from tests.test_listing_performance import row as perf_row
+    from tests.test_listing_performance import xlsx as perf_xlsx
+
+    seed_sales(client)
+    seed_campaigns(client)
+    # O relatório de desempenho do ML registra muito mais vendas no período do que a planilha importada: ela é um
+    # recorte. Gasto ÷ faturamento de um recorte não é TACOS; a semana fica indisponível. A projeção também.
+    report = perf_xlsx([perf_row("1001", "Tapete", "100000", "4000", "R$ 900.000")],
+                       start="1 de novembro de 2026", end="30 de novembro de 2026")
+    assert client.post("/api/v1/ml-reports/commit", files={"file": ("desempenho.xlsx", report)}, data={"confirm": "true"}).status_code == 201
+    body = client.get(URL).json()
+    assert indicator(body, "gross_sales")["values"] == [None] * 3 and indicator(body, "tacos")["values"] == [None] * 3
+    assert indicator(body, "spend")["values"] == ["300.00", "350.00", "400.00"]  # o lado dos Ads continua
+    projection = client.get("/api/v1/management/projection").json()
+    assert projection["status"] == "insufficient_history" and "Vendas incompletas" in projection["reason"]
+    assert projection["run_rate"] is None
