@@ -1045,3 +1045,17 @@ a.nav-item, a.area-tab { text-decoration: none; }
 
 .nav-progress { position: fixed; inset: 0 0 auto 0; height: 3px; z-index: 60; background: linear-gradient(90deg, #5657d6, #2f6fed, #5657d6); background-size: 200% 100%; animation: nav-progress 1s linear infinite; }
 @keyframes nav-progress { from { background-position: 200% 0 } to { background-position: 0 0 } }
+
+/* Diagnóstico de campanhas */
+.cd-period { margin: 0; color: #64748b; font-size: 13px; line-height: 1.5; }
+.cd-panel { display: grid; gap: 8px; }
+.cd-panel h3 { margin: 0; font-size: 14px; color: #20283a; }
+.cd-verdicts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cd-verdicts li { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; font-size: 13px; color: #3b4658; }
+.cd-verdicts small, .cd-muted { color: #64748b; font-size: 12px; }
+.cd-table td small { display: block; color: #8d97a8; font-size: 11px; }
+.cd-action { min-width: 300px; max-width: 460px; line-height: 1.45; }
+.cd-evidence summary, .cd-read summary { cursor: pointer; color: #2f6fed; font-size: 12px; margin-top: 6px; }
+.cd-evidence ul, .cd-read ul { margin: 6px 0 0; padding-left: 18px; color: #3b4658; font-size: 12px; line-height: 1.5; }
+.ab-month select { height: 36px; border: 1px solid #d9dfea; border-radius: 8px; padding: 0 8px; font-size: 13px; background: #fff; }
+.cd-cap-note { margin: 0 0 8px; }

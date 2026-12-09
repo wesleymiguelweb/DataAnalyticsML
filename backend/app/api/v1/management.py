@@ -3,15 +3,23 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.app.analytics import brand_budget, cpc_control, general_costs, management, sku_costs, story
+from backend.app.analytics import (
+    brand_budget,
+    campaign_diagnosis,
+    cpc_control,
+    general_costs,
+    management,
+    sku_costs,
+    story,
+)
 from backend.app.analytics.order_dre import _manual_cost_timeline
 from backend.app.company.profile import CompanyProfile
 from backend.app.core.auth import Principal, authorize_workspace, get_principal, require_role
@@ -82,6 +90,35 @@ def get_ads_budget(
         raise HTTPException(status_code=422, detail="Mês inválido: use AAAA-MM.")
     chosen = month or management.default_budget_month(store, workspace_id, profile_id)
     return management.ads_budget(store, workspace_id=workspace_id, profile_id=profile_id, month=chosen)
+
+
+@router.get("/campaign-diagnosis")
+def get_campaign_diagnosis(
+    request: Request,
+    weeks: int = Query(campaign_diagnosis.DEFAULT_WEEKS, ge=1, le=26),
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Por campanha: gasto, retorno contra o ROAS objetivo e por que perde impressões, com a ação sugerida.
+
+    Lê o relatório de campanha (Mercado Ads) publicado. O teto mensal é o digitado em Verba por campanha, no mês da
+    última semana completa; o orçamento da conta não conta como teto de campanha.
+    """
+    authorize_workspace(request, workspace_id, principal)
+    store = _store(request)
+    rows = store.list_campaign_summary_weeks(workspace_id, profile_id)
+    ends = [str(r["week_to"]) for r in rows if not r["partial_week"]]
+    cap_month = max(ends)[:7] if ends else None
+    caps: dict[str, str] = {}
+    if cap_month:
+        caps = {row["campaign"]: str(row["amount"]) for row in store.list_ads_budget(workspace_id, profile_id, cap_month)
+                if row["campaign"] != management.ACCOUNT_BUDGET_KEY and row["amount"] is not None}
+    result = campaign_diagnosis.diagnose(rows, weeks=weeks, caps=caps, cap_month=cap_month)
+    result["data_as_of"] = result["period"]["to"] if result["period"] else None
+    result["calculated_at"] = datetime.now(UTC).isoformat()
+    result["source"] = "Relatório de campanha (Mercado Ads › Campanhas), importado das planilhas"
+    return result
 
 
 class BudgetItem(BaseModel):

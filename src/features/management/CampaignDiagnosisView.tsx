@@ -1,0 +1,251 @@
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { EmptyState, SourceNote, StatusPill, type Tone } from '../../design-system/primitives'
+import { QueryBoundary } from '../../design-system/QueryBoundary'
+import { api } from '../../lib/api'
+import { formatDate, formatDateTime, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
+
+type ShareClass = { code: 'orcamento' | 'classificacao' | 'sem_gargalo'; rows: number; spend_pct: string | null }
+type CampaignRow = {
+  campaign: string
+  status: string | null
+  daily_budget: string | null
+  roas_target: string | null
+  monthly_cap: string | null
+  weeks: number
+  spend: string
+  attributed_revenue: string
+  roas: string | null
+  acos_percent: string | null
+  roas_vs_target: 'acima' | 'perto' | 'abaixo' | 'sem_objetivo' | 'indisponivel'
+  roas_pct_of_target: string | null
+  share: { limit: string; weeks_with_share: number; weeks_without_share: number; classes: ShareClass[] }
+  verdict: string
+  verdict_label: string
+  action: string
+  evidence: string[]
+}
+type Diagnosis = {
+  status: 'ok' | 'sem_dados'
+  period: { from: string; to: string } | null
+  weeks_used: number
+  weeks_excluded_partial: Array<{ from: string; to: string; days: number }>
+  data_as_of: string | null
+  calculated_at: string
+  source: string
+  cap_month: string | null
+  totals: { campaigns: number; spend: string; attributed_revenue: string; roas: string | null; acos_percent: string | null } | null
+  verdicts: Array<{ code: string; label: string; campaigns: number; spend_pct: string | null }>
+  share: { rows_with_share: number; rows_without_share: number; classes: ShareClass[] }
+  campaigns: CampaignRow[]
+  how_to_read: string[]
+}
+
+const WEEK_OPTIONS = [2, 4, 8, 12]
+
+const VERDICT_TONE: Record<string, Tone> = {
+  sem_venda: 'negative',
+  abaixo_do_objetivo: 'warning',
+  candidata_a_verba: 'positive',
+  limitada_por_classificacao: 'info',
+  manter: 'neutral',
+  poucos_dados: 'neutral',
+  sem_gasto: 'neutral',
+}
+
+const SHARE_CLASS_LABEL = {
+  classificacao: 'Limitadas por classificação',
+  orcamento: 'Limitadas por orçamento',
+  sem_gargalo: 'Sem causa dominante',
+} as const
+
+const LIMIT_LABEL: Record<string, string> = {
+  orcamento: 'Orçamento',
+  classificacao: 'Classificação',
+  misto: 'Misto',
+  sem_gargalo: 'Sem causa dominante',
+  indisponivel: 'Indisponível',
+}
+
+const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
+const monthName = (month: string) => `${MONTHS[Number(month.slice(5, 7)) - 1]} de ${month.slice(0, 4)}`
+
+function names(campaigns: CampaignRow[], code: string): string {
+  const list = campaigns.filter((c) => c.verdict === code).map((c) => c.campaign)
+  return list.length > 4 ? `${list.slice(0, 4).join(', ')} e mais ${list.length - 4}` : list.join(', ')
+}
+
+/**
+ * Para cada campanha de Ads: quanto gastou, quanto voltou contra o ROAS objetivo e por que perde impressões
+ * (o orçamento do dia acabou ou a classificação), com a ação que a evidência sustenta. Tudo vem calculado do
+ * servidor a partir do relatório de campanha; esta tela só apresenta. O retorno é bruto de mídia, não lucro, e as
+ * ações são hipóteses a testar, não efeito medido.
+ */
+export function CampaignDiagnosisView({ onNavigate }: { onNavigate?: (view: string) => void }) {
+  const [weeks, setWeeks] = useState(4)
+  const query = useQuery({
+    queryKey: ['campaign-diagnosis', weeks],
+    queryFn: () => api<Diagnosis>(`/api/v1/management/campaign-diagnosis?weeks=${weeks}`),
+  })
+
+  return (
+    <div className="content ab">
+      <header className="ab-head">
+        <div>
+          <h2>Diagnóstico de campanhas</h2>
+          <p>Para cada campanha: quanto gastou, quanto voltou e o que fazer, com a evidência ao lado.</p>
+        </div>
+        <label className="ab-month">
+          Semanas analisadas
+          <select value={weeks} onChange={(event) => setWeeks(Number(event.target.value))}>
+            {WEEK_OPTIONS.map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </label>
+      </header>
+
+      <QueryBoundary query={query} lines={8}>
+        {(data) => (data.status === 'sem_dados' || !data.totals ? (
+          <EmptyState
+            title="Ainda não há relatório de campanha"
+            description="Exporte em Mercado Ads › Campanhas, escolha semanas fechadas (segunda a domingo) e envie em Importar planilhas."
+            action={onNavigate && <button type="button" className="primary-button" onClick={() => onNavigate('import')}>Importar planilha</button>}
+          />
+        ) : <Content data={data} totals={data.totals} onNavigate={onNavigate} />)}
+      </QueryBoundary>
+    </div>
+  )
+}
+
+function Content({ data, totals, onNavigate }: {
+  data: Diagnosis
+  totals: NonNullable<Diagnosis['totals']>
+  onNavigate?: (view: string) => void
+}) {
+  const period = data.period
+  const hasCaps = data.campaigns.some((c) => c.monthly_cap != null)
+  return (
+    <>
+      {period && (
+        <p className="cd-period">
+          Últimas {data.weeks_used} semana(s) completa(s), de {formatDate(period.from)} a {formatDate(period.to)}.
+          {data.weeks_excluded_partial.length > 0 && (
+            <> Fora das contas por serem períodos curtos: {data.weeks_excluded_partial.map((p) => `${formatDate(p.from)}${p.from === p.to ? '' : ` a ${formatDate(p.to)}`} (${p.days} dia${p.days === 1 ? '' : 's'})`).join('; ')}.</>
+          )}
+        </p>
+      )}
+
+      <section className="mv-tiles" aria-label="Resumo do período">
+        <article className="mv-tile">
+          <span className="mv-tile__label">Gasto em Ads</span>
+          <strong className="mv-tile__value">{formatMoney(totals.spend)}</strong>
+          <span className="mv-tile__foot">{totals.campaigns} campanha(s)</span>
+        </article>
+        <article className="mv-tile">
+          <span className="mv-tile__label">Receita atribuída a Ads</span>
+          <strong className="mv-tile__value">{formatMoney(totals.attributed_revenue)}</strong>
+          <span className="mv-tile__foot">vendas que o Mercado Livre atribui aos anúncios</span>
+        </article>
+        <article className="mv-tile" title="Receita atribuída ÷ gasto, das somas. Não desconta custo do produto, tarifa, frete nem imposto.">
+          <span className="mv-tile__label">Retorno bruto (ROAS)</span>
+          <strong className="mv-tile__value">{formatMultiple(totals.roas)}</strong>
+          <span className="mv-tile__foot">ACOS {formatPercent(totals.acos_percent, { decimals: 2 })} · retorno de mídia, não é lucro</span>
+        </article>
+      </section>
+
+      <section className="mv-card cd-panel" aria-label="O que fazer primeiro">
+        <h3>O que fazer primeiro</h3>
+        <ul className="cd-verdicts">
+          {data.verdicts.map((v) => (
+            <li key={v.code}>
+              <StatusPill tone={VERDICT_TONE[v.code] ?? 'neutral'}>{v.label}</StatusPill>
+              <span>{v.campaigns} campanha(s){v.spend_pct != null && <> · {formatPercent(v.spend_pct)} do gasto</>}</span>
+              <small>{names(data.campaigns, v.code)}</small>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <ShareBlock share={data.share} />
+
+      <section className="mv-card" aria-label="Campanhas por gasto">
+        {!hasCaps && data.cap_month && (
+          <p className="cd-muted cd-cap-note">
+            Nenhum teto definido para {monthName(data.cap_month)}.{' '}
+            {onNavigate && <button type="button" className="link-button" onClick={() => onNavigate('ads-budget')}>Definir teto</button>}
+          </p>
+        )}
+        <div className="table-wrap">
+          <table className="mv-table ab-table cd-table" aria-label="Campanhas">
+            <thead>
+              <tr>
+                <th>Campanha</th>
+                <th>Veredito</th>
+                <th className="num">Gasto</th>
+                <th className="num">Retorno (ROAS)</th>
+                <th>Perde impressões por</th>
+                {hasCaps && <th className="num">Teto de {data.cap_month ? monthName(data.cap_month) : 'mês'}</th>}
+                <th>O que fazer</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.campaigns.map((c) => (
+                <tr key={c.campaign}>
+                  <td>{c.campaign}<small>{c.status ?? 'status não informado'} · {c.weeks} semana(s)</small></td>
+                  <td><StatusPill tone={VERDICT_TONE[c.verdict] ?? 'neutral'}>{c.verdict_label}</StatusPill></td>
+                  <td className="num">{formatMoney(c.spend)}</td>
+                  <td className="num">
+                    <strong>{formatMultiple(c.roas)}</strong>
+                    <small>{c.roas_target ? `objetivo ${formatMultiple(c.roas_target)}${c.roas_pct_of_target ? ` · ${formatPercent(c.roas_pct_of_target)} atingido` : ''}` : 'sem objetivo informado'}</small>
+                  </td>
+                  <td>{LIMIT_LABEL[c.share.limit] ?? c.share.limit}</td>
+                  {hasCaps && <td className="num">{formatMoney(c.monthly_cap, 'BRL', '—')}</td>}
+                  <td className="cd-action">
+                    {c.action}
+                    <details className="cd-evidence">
+                      <summary>Ver evidência</summary>
+                      <ul>{c.evidence.map((line) => <li key={line}>{line}</li>)}</ul>
+                    </details>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <details className="cd-read">
+        <summary>Como ler este diagnóstico</summary>
+        <ul>{data.how_to_read.map((line) => <li key={line}>{line}</li>)}</ul>
+      </details>
+      <SourceNote>
+        {data.source} · dados até {formatDate(data.data_as_of)} · calculado em {formatDateTime(data.calculated_at)}
+      </SourceNote>
+    </>
+  )
+}
+
+/** Perda de impressões da conta em causas que pedem ações opostas. Contagem e fatia do gasto: percentual de participação não se soma. */
+function ShareBlock({ share }: { share: Diagnosis['share'] }) {
+  if (share.rows_with_share === 0) {
+    return (
+      <section className="mv-card cd-panel" aria-label="Por que perdem impressões">
+        <h3>Por que perdem impressões</h3>
+        <p className="cd-muted">O Mercado Livre ainda não calculou a participação de impressões nessas semanas; ela fica indisponível, não zero.</p>
+      </section>
+    )
+  }
+  return (
+    <section className="mv-card cd-panel" aria-label="Por que perdem impressões">
+      <h3>Por que perdem impressões</h3>
+      <ul className="cd-verdicts">
+        {share.classes.map((c) => (
+          <li key={c.code}>
+            <strong>{SHARE_CLASS_LABEL[c.code]}</strong>
+            <span>{c.rows} de {share.rows_with_share} campanhas-semana{c.spend_pct != null && <> · {formatPercent(c.spend_pct)} do gasto</>}</span>
+          </li>
+        ))}
+      </ul>
+      <small className="cd-muted">Cada campanha-semana é classificada pelos próprios percentuais; não há média entre campanhas.</small>
+    </section>
+  )
+}
