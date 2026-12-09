@@ -86,6 +86,7 @@ SUPPORTED = (
     {"label": "Vendas (Vendas › Exportar)", "kind": "ml_sales"},
     {"label": "Anúncios patrocinados por anúncio (Mercado Ads › Relatórios)", "kind": "ml_ads"},
     {"label": "Campanhas por espaço (Mercado Ads › Relatórios › Campanhas)", "kind": "ml_campaigns"},
+    {"label": "Relatório de campanha, com participação de impressões (Mercado Ads › Campanhas)", "kind": "ml_campaign_summary"},
     {"label": "Desempenho dos produtos, por dia ou por mês (Métricas › Exportar)", "kind": "ml_traffic"},
     {"label": "Desempenho dos anúncios, visitas e vendas por anúncio (Métricas › Desempenho das publicações)",
      "kind": "ml_listing_performance"},

@@ -1302,6 +1302,31 @@ class LocalStore:
             rows = connection.execute(query, tuple(params)).fetchall()
         return self._with_campaign_names([json.loads(row["payload"]) for row in rows])
 
+    def list_campaign_summary_weeks(
+        self, workspace_id: str, profile_id: str, date_from: str | None = None, date_to: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Linhas campanha × período do relatório de campanha (versão mais recente de cada uma).
+
+        ``date_from``/``date_to`` pegam só períodos inteiros dentro do intervalo; sem eles, devolve tudo.
+        """
+        inner, params = self._facts_sql(
+            workspace_id, dataset_type="ml_campaign_week", profile_id=profile_id, date_from=None, date_to=None,
+        )
+        query = f"SELECT payload FROM ({inner})"
+        conditions: list[str] = []
+        if date_from:
+            conditions.append("json_extract(payload, '$.week_from') >= ?")
+            params.append(date_from)
+        if date_to:
+            conditions.append("json_extract(payload, '$.week_to') <= ?")
+            params.append(date_to)
+        if conditions:
+            query += " WHERE " + " AND ".join(conditions)
+        query += " ORDER BY json_extract(payload, '$.week_from'), json_extract(payload, '$.campaign_name')"
+        with self._connection() as connection:
+            rows = connection.execute(query, tuple(params)).fetchall()
+        return self._with_campaign_names([json.loads(row["payload"]) for row in rows])
+
     # ------------------------------------------------------------------
     # Nomes de campanha: nome anterior no Mercado Ads → nome atual; nome exibido no app
     # ------------------------------------------------------------------

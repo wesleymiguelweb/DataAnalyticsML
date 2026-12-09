@@ -5,7 +5,7 @@ import { CheckCircle2, FileSpreadsheet, UploadCloud } from 'lucide-react'
 import { Callout, StatusPill } from '../../design-system/primitives'
 import { formatDate, formatInteger, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
 
-type Kind = 'ml_sales' | 'ml_ads' | 'ml_campaigns' | 'ml_traffic' | 'ml_listing_performance'
+type Kind = 'ml_sales' | 'ml_ads' | 'ml_campaigns' | 'ml_campaign_summary' | 'ml_traffic' | 'ml_listing_performance'
 
 type Preview = {
   detected: Kind | null
@@ -37,6 +37,13 @@ type Preview = {
   weeks?: number
   cpc?: string | null
   campaign_settings?: Array<{ campaign: string; status: string | null; daily_budget: string | null; roas_target: string | null }>
+  impression_share?: {
+    won: string | null
+    lost_budget: string | null
+    lost_rank: string | null
+    rows_with_share: number
+    rows_without_share: number
+  }
   grain?: 'day' | 'month'
   listings?: number
   listings_with_sales?: number
@@ -69,6 +76,7 @@ type Item = {
 const UNIT: Record<Kind, string> = {
   ml_sales: 'itens de venda',
   ml_campaigns: 'linhas de campanha por semana',
+  ml_campaign_summary: 'linhas de campanha por período',
   ml_ads: 'anúncios',
   ml_traffic: 'dias ou meses de visitas',
   ml_listing_performance: 'anúncios e variações',
@@ -219,6 +227,7 @@ function SingleFile({ item, busy, onPublish, onCancel, onOpenQueries }: {
   const sales = preview.detected === 'ml_sales'
   const ads = preview.detected === 'ml_ads'
   const campaigns = preview.detected === 'ml_campaigns'
+  const campaignSummary = preview.detected === 'ml_campaign_summary'
   const traffic = preview.detected === 'ml_traffic'
   const listingPerformance = preview.detected === 'ml_listing_performance'
   return (
@@ -229,7 +238,7 @@ function SingleFile({ item, busy, onPublish, onCancel, onOpenQueries }: {
       </div>
       <dl className="ml-import__grid">
         <div><dt>Linhas lidas</dt><dd>{formatInteger(preview.rows_read)}</dd></div>
-        <div><dt>{sales ? 'Itens de venda válidos' : campaigns ? 'Linhas campanha × semana × espaço' : traffic ? (preview.grain === 'day' ? 'Dias' : 'Meses') : listingPerformance ? 'Anúncios e variações' : 'Anúncios com atividade'}</dt><dd>{formatInteger(preview.rows_valid)}</dd></div>
+        <div><dt>{sales ? 'Itens de venda válidos' : campaigns ? 'Linhas campanha × semana × espaço' : campaignSummary ? 'Linhas campanha × período' : traffic ? (preview.grain === 'day' ? 'Dias' : 'Meses') : listingPerformance ? 'Anúncios e variações' : 'Anúncios com atividade'}</dt><dd>{formatInteger(preview.rows_valid)}</dd></div>
         <div><dt>Em quarentena</dt><dd>{formatInteger(preview.rows_quarantined)}</dd></div>
         {sales && (
           <>
@@ -244,6 +253,14 @@ function SingleFile({ item, busy, onPublish, onCancel, onOpenQueries }: {
             <div><dt>Gasto</dt><dd>{formatMoney(preview.spend)}</dd></div>
             <div><dt>Receita atribuída</dt><dd>{formatMoney(preview.attributed_revenue)}</dd></div>
             <div><dt>CPC médio</dt><dd>{formatMoney(preview.cpc ?? null)}</dd></div>
+          </>
+        )}
+        {campaignSummary && (
+          <>
+            <div><dt>Campanhas · períodos</dt><dd>{formatInteger(preview.campaigns)} · {formatInteger(preview.weeks)}</dd></div>
+            <div><dt>Gasto</dt><dd>{formatMoney(preview.spend)}</dd></div>
+            <div><dt>Receita atribuída</dt><dd>{formatMoney(preview.attributed_revenue)}</dd></div>
+            <div><dt>ACOS · ROAS</dt><dd>{formatPercent(preview.acos_percent ?? null)} · {formatMultiple(preview.roas ?? null)}</dd></div>
           </>
         )}
         {ads && (
@@ -294,6 +311,8 @@ function SingleFile({ item, busy, onPublish, onCancel, onOpenQueries }: {
           (diferença somada: {formatMoney(preview.reconciliation.gap_total)}). A diferença fica registrada por venda e não é atribuída a tarifa nem frete.
         </p>
       )}
+      {campaignSummary && preview.impression_share && <ImpressionShareBlock share={preview.impression_share} />}
+      {campaignSummary && preview.changes && <p className="ml-import__note">{preview.changes.rule}</p>}
       {ads && preview.changes?.already_published_same_period && (
         <p className="ml-import__note">Este período de Ads já está publicado; publicar de novo o mesmo arquivo não duplica nada.</p>
       )}
@@ -322,6 +341,32 @@ function SingleFile({ item, busy, onPublish, onCancel, onOpenQueries }: {
         </button>
         <button type="button" className="secondary-button" onClick={onCancel} disabled={busy}>Cancelar</button>
       </div>
+    </div>
+  )
+}
+
+/**
+ * Participação de impressões da conta, em duas causas que pedem ações opostas: perder por orçamento (a verba do dia
+ * acabou → mais verba ajuda) ou por classificação (o anúncio perde o leilão → mais verba não ajuda). Sem participação
+ * calculada nada é mostrado como 0%: vira traço.
+ */
+function ImpressionShareBlock({ share }: { share: NonNullable<Preview['impression_share']> }) {
+  const lostRank = share.lost_rank == null ? null : Number(share.lost_rank)
+  const lostBudget = share.lost_budget == null ? null : Number(share.lost_budget)
+  const rankIsTheLimit = lostRank != null && lostBudget != null && lostRank >= 50 && lostBudget < 10
+  return (
+    <div className="ml-import__share">
+      <dl className="ml-import__grid" aria-label="Participação de impressões">
+        <div><dt>Ganhas</dt><dd>{formatPercent(share.won)}</dd></div>
+        <div><dt>Perdidas por orçamento</dt><dd>{formatPercent(share.lost_budget)}</dd></div>
+        <div><dt>Perdidas por classificação</dt><dd>{formatPercent(share.lost_rank)}</dd></div>
+      </dl>
+      {rankIsTheLimit && (
+        <p className="ml-import__note">
+          Quase tudo o que a campanha perde é por classificação, não por falta de verba: mais verba não aumenta as impressões.
+          Segundo o Mercado Livre, a classificação depende da relevância do anúncio e do objetivo de retorno (ROAS objetivo) da campanha.
+        </p>
+      )}
     </div>
   )
 }

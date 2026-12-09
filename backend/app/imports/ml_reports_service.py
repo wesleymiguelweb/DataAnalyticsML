@@ -9,6 +9,7 @@ uma explicação de ``report_catalog``):
   em ``ads_metrics_daily``; um período que se sobrepõe a outro já publicado (sem ser idêntico) é
   recusado, porque somar os dois contaria o gasto duas vezes.
 - ``ml_campaigns``: campanhas por semana e espaço (Mercado Ads → Relatórios → Campanhas).
+- ``ml_campaign_summary``: relatório de campanha por período, com participação de impressões (perdidas por orçamento × classificação).
 - ``ml_traffic``: Métricas do desempenho dos seus produtos (visitas, intenção e vendas da conta por dia ou mês).
   Cada dia/mês vale pela exportação mais recente.
 - ``ml_listing_performance``: Métricas de desempenho dos seus anúncios (visitas e vendas por anúncio e variação, num
@@ -29,6 +30,7 @@ from typing import Any
 from backend.app.core.local_db import LocalStore
 from backend.app.imports import (
     ml_campaign_report,
+    ml_campaign_summary_report,
     ml_listing_performance_report,
     ml_sales_report,
     ml_traffic_report,
@@ -41,7 +43,7 @@ from backend.app.imports.ml_ads_report import (
     parse_ml_ads_workbook,
 )
 
-KINDS = ("ml_sales", "ml_ads", "ml_campaigns", "ml_traffic", "ml_listing_performance")
+KINDS = ("ml_sales", "ml_ads", "ml_campaigns", "ml_campaign_summary", "ml_traffic", "ml_listing_performance")
 ADS_PERIOD_NOTE = (
     "Gasto e receita atribuída vêm por anúncio e campanha, para o período inteiro do relatório. "
     "Telas com recorte menor que esse período não usam este relatório (o gasto não é repartido por dia)."
@@ -56,6 +58,7 @@ class MlReportError(ValueError):
 # Erros de leitura de cada relatório: a rota devolve 422 com a mensagem, nunca 500.
 READ_ERRORS: tuple[type[Exception], ...] = (
     MlReportError, ml_sales_report.MlSalesReportError, ml_campaign_report.MlCampaignReportError,
+    ml_campaign_summary_report.MlCampaignSummaryError,
     ml_traffic_report.MlTrafficReportError, ml_listing_performance_report.MlListingPerformanceError, MlAdsReportError,
 )
 
@@ -78,6 +81,8 @@ def detect(content: bytes, file_name: str) -> str | None:
         return "ml_ads"
     if ml_campaign_report.detect(content, file_name):
         return "ml_campaigns"
+    if ml_campaign_summary_report.detect(content, file_name):
+        return "ml_campaign_summary"
     if ml_traffic_report.detect(content, file_name):
         return "ml_traffic"
     if ml_listing_performance_report.detect(content, file_name):
@@ -208,6 +213,12 @@ def preview(content: bytes, file_name: str, store: LocalStore, workspace_id: str
         result = ml_campaign_report.summary(campaigns)
         result["changes"] = {"rule": "Semanas já publicadas da mesma campanha e espaço são substituídas por esta versão."}
         return result
+    if kind == "ml_campaign_summary":
+        summary_report = ml_campaign_summary_report.parse(content, file_name)
+        result = ml_campaign_summary_report.summary(summary_report)
+        result["changes"] = {"rule": "Períodos já publicados da mesma campanha são substituídos por esta versão. "
+                                     "Reexportar o mesmo relatório não duplica nada."}
+        return result
     if kind == "ml_sales":
         report = ml_sales_report.parse(content, file_name)
         result = ml_sales_report.summary(report)
@@ -268,6 +279,8 @@ def commit(
         return _commit_sales(store, content, file_name, workspace_id, profile_id, principal_id, committed_at)
     if kind == "ml_campaigns":
         return _commit_campaigns(store, content, file_name, workspace_id, profile_id, principal_id, committed_at)
+    if kind == "ml_campaign_summary":
+        return _commit_campaign_summary(store, content, file_name, workspace_id, profile_id, principal_id, committed_at)
     return _commit_ads(store, content, file_name, workspace_id, profile_id, principal_id, committed_at)
 
 
@@ -417,6 +430,50 @@ def _commit_campaigns(
         facts=facts, quarantine=quarantine, audit=_audit(principal_id, batch_id, "ml_campaigns", len(facts)),
     )
     return {"batch_id": batch_id, "kind": "ml_campaigns", "status": "active", "idempotent": False,
+            "rows_valid": len(facts), "rows_quarantined": len(quarantine), "period": summary["period"],
+            "warnings": summary["warnings"]}
+
+
+def _commit_campaign_summary(
+    store: LocalStore, content: bytes, file_name: str, workspace_id: str, profile_id: str,
+    principal_id: str, committed_at: str,
+) -> dict[str, Any]:
+    report = ml_campaign_summary_report.parse(content, file_name)
+    if not report.rows:
+        raise MlReportError("Nenhuma linha de campanha legível no arquivo; nada foi publicado.")
+    batch_id, idempotent = _batch_id(store, workspace_id, profile_id, "ml_campaign_summary", report.file_hash,
+                                     ml_campaign_summary_report.SOURCE_VERSION)
+    summary = ml_campaign_summary_report.summary(report)
+    if idempotent:
+        current = store.get_import_batch(batch_id, workspace_id) or {}
+        return {"batch_id": batch_id, "kind": "ml_campaign_summary", "status": "active", "idempotent": True,
+                "rows_valid": current.get("rows_valid"), "period": summary["period"]}
+    data_source_id = f"src-ml-campanha-periodo-{profile_id}"
+    manifest = {
+        "kind": "ml_campaign_summary", "source_version": ml_campaign_summary_report.SOURCE_VERSION,
+        "file_name": file_name, "file_hash": report.file_hash, "sheet_or_table": report.sheet,
+        "ignored_sheets": report.ignored_sheets, "period": summary["period"], "workspace_id": workspace_id,
+        "profile_id": profile_id, "data_source_id": data_source_id, "write_mode": "upsert_por_campanha_periodo",
+        "warnings": summary["warnings"], "committed_at": committed_at, "campaign_settings": summary["campaign_settings"],
+    }
+    facts = [
+        {"fact_id": str(uuid.uuid4()), "grain": ml_campaign_summary_report.GRAIN, "entity_id": row["campaign_name"],
+         "fact_date": row["week_to"], "source_row": row["source_row"],
+         "payload": {**row, "import_batch_id": batch_id, "data_source_id": data_source_id}}
+        for row in report.rows
+    ]
+    quarantine = [
+        {"quarantine_id": str(uuid.uuid4()), "source_row": q["source_row"], "reason_code": q["reason_code"],
+         "payload": {"message": q["message"]}}
+        for q in report.quarantine
+    ]
+    store.publish_import_batch(
+        batch_id=batch_id, workspace_id=workspace_id, profile_id=profile_id, data_source_id=data_source_id,
+        dataset_type="ml_campaign_week", file_hash=report.file_hash, rows_total=summary["rows_read"],
+        rows_valid=len(facts), rows_quarantined=len(quarantine), committed_at=committed_at, manifest=manifest,
+        facts=facts, quarantine=quarantine, audit=_audit(principal_id, batch_id, "ml_campaign_summary", len(facts)),
+    )
+    return {"batch_id": batch_id, "kind": "ml_campaign_summary", "status": "active", "idempotent": False,
             "rows_valid": len(facts), "rows_quarantined": len(quarantine), "period": summary["period"],
             "warnings": summary["warnings"]}
 

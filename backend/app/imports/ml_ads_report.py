@@ -23,13 +23,15 @@ import io
 import re
 import unicodedata
 from dataclasses import dataclass
-from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 from backend.app.analytics.ads_metrics_service import AdsMetricDuplicateError, AdsMetricsService
 from backend.app.core.local_db import LocalStore
+from backend.app.imports.ml_dates import parse_ml_date
+from backend.app.imports.ml_numbers import parse_ml_decimal
 
 MAX_FILE_BYTES = 25 * 1024 * 1024
 MAX_ROWS = 50_000
@@ -198,49 +200,11 @@ def _find_header(
 
 
 def _parse_date(value: Any) -> date | None:
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    text = str(value or "").strip()
-    if not text:
-        return None
-    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d/%m/%y", "%d-%m-%y"):
-        try:
-            return datetime.strptime(text, fmt).date()
-        except ValueError:
-            continue
-    return None
+    return parse_ml_date(value)
 
 
 def _parse_decimal(value: Any) -> Decimal | None:
-    if value is None:
-        return None
-    if isinstance(value, Decimal):
-        return value
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, (int, float)):
-        return Decimal(str(value))
-    text = str(value).strip().replace("\xa0", " ").replace("R$", "").strip()
-    if text in ("", "-", "–", "—", "N/A", "n/a"):
-        return None
-    negative = text.startswith("(") and text.endswith(")")
-    if negative:
-        text = text[1:-1]
-    text = text.replace("%", "").strip()
-    if "," in text and "." in text:
-        if text.rfind(",") > text.rfind("."):
-            text = text.replace(".", "").replace(",", ".")
-        else:
-            text = text.replace(",", "")
-    elif "," in text:
-        text = text.replace(",", ".")
-    try:
-        result = Decimal(text)
-    except InvalidOperation:
-        return None
-    return -result if negative else result
+    return parse_ml_decimal(value)
 
 
 def _parse_int(value: Any) -> int | None:
