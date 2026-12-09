@@ -112,9 +112,10 @@ def test_newest_export_wins_and_rollback_restores_previous_version(client: TestC
 
 
 def test_sales_x_ads_only_uses_ads_periods_inside_the_range(client: TestClient) -> None:
+    # Vendas do mês inteiro (1º e 30/11 no mesmo arquivo): só assim gasto do mês ÷ vendas do mês é TACOS.
     rows = [
-        sale("1", "10 de novembro de 2026 10:00 hs.", "Entregue", 2, 200.0, -30.0, -20.0, 150.0, listing="MLB1", price=100.0),
-        sale("2", "12 de novembro de 2026 10:00 hs.", "Entregue", 1, 80.0, -12.0, "", 68.0, listing="MLB9", price=80.0),
+        sale("1", "1 de novembro de 2026 10:00 hs.", "Entregue", 2, 200.0, -30.0, -20.0, 150.0, listing="MLB1", price=100.0),
+        sale("2", "30 de novembro de 2026 10:00 hs.", "Entregue", 1, 80.0, -12.0, "", 68.0, listing="MLB9", price=80.0),
     ]
     assert publish(client, workbook(rows)).status_code == 201
     ads = ads_workbook([
@@ -145,6 +146,32 @@ def test_sales_x_ads_only_uses_ads_periods_inside_the_range(client: TestClient) 
     assert partial["totals"]["gasto_ads"] is None
     assert partial["totals"]["resultado_apos_ads"] is None
     assert partial["ads_excluded_periods"] == [{"from": "2026-11-01", "to": "2026-11-30"}]
+
+
+def test_sales_x_ads_blocks_mixed_metrics_when_sales_do_not_cover_the_ads_period(client: TestClient) -> None:
+    # Vendas só de 10 a 12/11 e Ads de novembro inteiro: R$ 20 de gasto do mês ÷ R$ 200 de três dias não é TACOS.
+    rows = [
+        sale("1", "10 de novembro de 2026 10:00 hs.", "Entregue", 2, 200.0, -30.0, -20.0, 150.0, listing="MLB1", price=100.0),
+        sale("2", "12 de novembro de 2026 10:00 hs.", "Entregue", 1, 80.0, -12.0, "", 68.0, listing="MLB9", price=80.0),
+    ]
+    assert publish(client, workbook(rows)).status_code == 201
+    ads = ads_workbook([
+        ads_row("Campanha A", "MLB1", spend="20.00", revenue="300.00", direct_revenue="200.00", indirect_revenue="100.00"),
+    ])
+    assert publish(client, ads, "ads.xlsx").status_code == 201
+    body = {"dataset": "vendas_x_ads", "dimensions": ["anuncio"],
+            "metrics": ["faturamento_bruto", "gasto_ads", "acos", "tacos", "participacao_ads", "resultado_apos_ads"]}
+    result = query(client, body, "?period_from=2026-11-01&period_to=2026-11-30").json()
+    mlb1 = next(r for r in result["rows"] if r["keys"]["anuncio"] == "MLB1")
+    # Cada lado continua certo sozinho: faturamento das vendas, gasto e ACOS dos Ads.
+    assert mlb1["values"]["faturamento_bruto"] == "200.00" and mlb1["values"]["gasto_ads"] == "20.00"
+    assert mlb1["values"]["acos"] == "6.67"
+    for metric in ("tacos", "participacao_ads", "resultado_apos_ads"):
+        assert mlb1["values"][metric] is None
+        assert result["totals"][metric] is None
+        assert result["totals_coverage"][metric]["status"] == "unavailable"
+    assert result["alignment"]["sales_complete"] is False and result["alignment"]["aligned"] is False
+    assert any("não cobrem todo o período dos Ads" in w and "começa em 10/11/2026" in w for w in result["warnings"])
 
 
 def test_pagination_sort_and_csv_export_are_safe(client: TestClient) -> None:

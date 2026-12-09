@@ -26,6 +26,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
+from backend.app.analytics import sales_completeness
 from backend.app.core.local_db import LocalStore
 from backend.app.core.request_scope import Period, current_period, reset_period, set_period
 from backend.app.imports.ml_sales_report import status_group
@@ -167,6 +168,9 @@ CROSS_METRICS: dict[str, Metric] = {
     "resultado_apos_ads": Metric("resultado_apos_ads", "Resultado após Ads (antes do CMV)", "money", "derived",
                                  help="Bruto − reembolsos − tarifas − frete + bônus − gasto em Ads. Sem custo do produto."),
 }
+
+# Cruzam gasto/receita de Ads com vendas: exigem os dois lados no mesmo período, com vendas completas.
+MIXED_METRICS = frozenset({"tacos", "participacao_ads", "resultado_apos_ads"})
 
 CATALOG = {
     "vendas": (SALES_DIMENSIONS, SALES_METRICS, ("sku", "anuncio", "status", "tipo_anuncio", "venda_por_ads", "busca")),
@@ -471,9 +475,22 @@ def run(store: LocalStore, spec: QuerySpec, *, paginate: bool = True) -> dict[st
             alignment = {"ads_from": ads_span[0], "ads_to": ads_span[1],
                          "sales_from": spec.period.iso_from if spec.period and spec.period.iso_from else (sales_range or {}).get("from"),
                          "sales_to": spec.period.iso_to if spec.period and spec.period.iso_to else (sales_range or {}).get("to")}
-            alignment["aligned"] = bool(ads_span[0]) and ads_span == (alignment["sales_from"], alignment["sales_to"])
+            # Mesmo período no papel não basta: as vendas precisam cobrir todos os dias dos Ads (e passar na
+            # conferência com o relatório de desempenho do Mercado Livre). Sem isso, gasto do mês ÷ vendas de
+            # poucos dias vira um TACOS absurdo.
+            evidence = sales_completeness.evidence(store, spec.workspace_id, spec.profile_id)
+            alignment["sales_complete"] = bool(ads_span[0]) and evidence.covers(ads_span[0], ads_span[1])
+            alignment["aligned"] = (bool(ads_span[0]) and ads_span == (alignment["sales_from"], alignment["sales_to"])
+                                    and alignment["sales_complete"])
             if not facts:
                 warnings.append("Nenhum relatório de Ads cabe no período escolhido: as métricas de Ads ficam indisponíveis.")
+            elif not alignment["sales_complete"]:
+                reasons = evidence.period(date.fromisoformat(ads_span[0][:10]), date.fromisoformat(ads_span[1][:10]))["reasons"]
+                warnings.append(
+                    f"As vendas importadas não cobrem todo o período dos Ads ({_br(ads_span[0])} a {_br(ads_span[1])}). "
+                    + " ".join(reasons)
+                    + " TACOS, receita de Ads % do faturamento e resultado após Ads ficam indisponíveis."
+                )
             elif not alignment["aligned"]:
                 warnings.append(
                     f"Ads cobrem {_br(ads_span[0])} a {_br(ads_span[1])} e as vendas "
@@ -497,8 +514,20 @@ def run(store: LocalStore, spec: QuerySpec, *, paginate: bool = True) -> dict[st
             warnings.append(f"{no_listing.lines} itens de venda sem número de anúncio ficam numa linha à parte.")
 
     rows: list[dict[str, Any]] = []
+    # Métricas que dividem gasto de Ads por vendas (ou somam os dois) só valem com os dois lados no mesmo período.
+    mixed_blocked = spec.dataset == "vendas_x_ads" and ads_used > 0 and not (alignment or {}).get("aligned")
+    blocked = {m.id for m in metrics if mixed_blocked and m.id in MIXED_METRICS}
+
+    def value_of(acc: Acc, m: Metric) -> Decimal | None:
+        return None if m.id in blocked else _value(acc, m)
+
+    def coverage_of(acc: Acc, m: Metric) -> dict[str, Any]:
+        if m.id in blocked:
+            return {"status": "unavailable", "reason": "periodos_diferentes"}
+        return _coverage(acc, m)
+
     for k, acc in groups.items():
-        values = {m.id: _value(acc, m) for m in metrics}
+        values = {m.id: value_of(acc, m) for m in metrics}
         label = acc.label if any(d.id == "anuncio" for d in chosen_dims) else None
         rows.append({
             "keys": {
@@ -507,7 +536,7 @@ def run(store: LocalStore, spec: QuerySpec, *, paginate: bool = True) -> dict[st
             },
             "label": label,
             "values": values,
-            "coverage": {m.id: _coverage(acc, m) for m in metrics},
+            "coverage": {m.id: coverage_of(acc, m) for m in metrics},
         })
 
     sort_key = spec.sort or (chosen_dims[0].id if chosen_dims and chosen_dims[0].time else spec.metrics[0])
@@ -533,7 +562,7 @@ def run(store: LocalStore, spec: QuerySpec, *, paginate: bool = True) -> dict[st
     units = {m.id: m.unit for m in metrics}
     for r in page_rows:
         r["values"] = {mid: _fmt(v, units[mid]) for mid, v in r["values"].items()}
-    totals = {m.id: _fmt(_value(total, m), m.unit) for m in metrics}
+    totals = {m.id: _fmt(value_of(total, m), m.unit) for m in metrics}
 
     return {
         "dataset": spec.dataset,
@@ -541,7 +570,7 @@ def run(store: LocalStore, spec: QuerySpec, *, paginate: bool = True) -> dict[st
         "metrics": [{"id": m.id, "label": m.label, "unit": m.unit, "help": m.help or None} for m in metrics],
         "rows": page_rows,
         "totals": totals,
-        "totals_coverage": {m.id: _coverage(total, m) for m in metrics},
+        "totals_coverage": {m.id: coverage_of(total, m) for m in metrics},
         "page": spec.page if paginate else 1,
         "page_size": spec.page_size if paginate else len(page_rows),
         "total": total_groups,

@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from backend.app.analytics import ads_scenario, management, projection
+from backend.app.analytics import ads_scenario, management, projection, sales_completeness
 from backend.app.core.local_db import LocalStore
 from backend.app.core.request_scope import Period
 
@@ -81,8 +81,16 @@ def build(store: LocalStore, *, workspace_id: str, profile_id: str, today: date)
         return {"status": "empty", "message": "Nenhuma venda publicada. Importe a planilha de vendas para ver a projeção."}
     first, as_of, stale_days, notes = window_info
 
-    daily = daily_gross_sales(store, workspace_id, profile_id, max(first, as_of - timedelta(days=MAX_HISTORY_DAYS)), as_of)
+    history_from = max(first, as_of - timedelta(days=MAX_HISTORY_DAYS))
+    daily = daily_gross_sales(store, workspace_id, profile_id, history_from, as_of)
     result = projection.month_end_projection(daily, as_of=as_of)
+    # Planilha de vendas reprovada na conferência com o relatório de desempenho do ML: projetar um recorte daria
+    # um fechamento de mês que não existe. O ritmo também não vale.
+    evidence = sales_completeness.evidence(store, workspace_id, profile_id)
+    if result.get("status") == "ok" and evidence.reference_fails(history_from, as_of):
+        reasons = evidence.period(history_from, as_of)["reasons"]
+        result = {**projection._insufficient(result, "Vendas incompletas: " + " ".join(r for r in reasons if "Mercado Livre" in r), None),
+                  "run_rate": None}
 
     month = result["month"]
     goals = store.list_ads_settings(workspace_id, profile_id, GOAL_SETTING)

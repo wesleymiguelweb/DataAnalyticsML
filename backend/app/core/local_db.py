@@ -1486,6 +1486,21 @@ class LocalStore:
             return None
         return {"from": str(row["d0"]), "to": str(row["d1"])}
 
+    def list_order_line_spans(self, workspace_id: str, profile_id: str | None) -> list[dict[str, str]]:
+        """Primeiro e último dia de venda de cada lote ativo: dois arquivos com um buraco entre eles não cobrem o buraco."""
+        query = """SELECT f.batch_id, MIN(f.fact_date) AS d0, MAX(f.fact_date) AS d1 FROM silver_facts f
+                   JOIN import_batches b ON b.batch_id = f.batch_id
+                   WHERE b.status = 'active' AND f.workspace_id = ? AND f.dataset_type = 'order_items'
+                     AND f.fact_date IS NOT NULL"""
+        params: list[Any] = [workspace_id]
+        if profile_id:
+            query += " AND f.profile_id = ?"
+            params.append(profile_id)
+        query += " GROUP BY f.batch_id ORDER BY d0"
+        with self._connection() as connection:
+            rows = connection.execute(query, tuple(params)).fetchall()
+        return [{"from": str(row["d0"])[:10], "to": str(row["d1"])[:10]} for row in rows]
+
     def list_order_facts_for_analysis(
         self,
         workspace_id: str,

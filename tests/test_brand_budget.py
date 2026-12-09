@@ -144,3 +144,12 @@ def test_mapping_spreadsheet() -> None:
     ]
     with pytest.raises(ValueError):
         parse_mapping_file(b"a;b\n1;2\n", "x.csv")
+
+
+def test_brand_tacos_needs_sales_for_every_ads_day(client: TestClient) -> None:
+    # Vendas de novembro só até 13/11 e Ads de novembro inteiro: gasto da marca ÷ faturamento de 13 dias não é TACOS.
+    seed(client)
+    body = client.get("/api/v1/management/brand-budget?month=2026-11").json()
+    rows = by_brand(body)
+    assert rows["Rofer"]["spend"] == "60.00" and rows["Rofer"]["tacos"] is None
+    assert any("não cobrem o período dos Ads" in w for w in body["warnings"])

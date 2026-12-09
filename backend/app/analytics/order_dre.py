@@ -338,7 +338,14 @@ def build_order_dre(
         and totals["contribution_before_ads"] is not None
         and all(group["coverage_status"] == "complete_actual" for group in orders)
     )
-    status = "complete_actual" if complete else "unavailable"
+    # Receita, tarifa e frete apurados valem mesmo sem custo do produto: o resultado é parcial,
+    # não indisponível. Indisponível só sem venda reconhecida ou com moedas misturadas.
+    if complete:
+        status = "complete_actual"
+    elif not mixed_currency and recognized_lines and totals["net_revenue"] is not None:
+        status = "partial_actual"
+    else:
+        status = "unavailable"
 
     return {
         "status": status,

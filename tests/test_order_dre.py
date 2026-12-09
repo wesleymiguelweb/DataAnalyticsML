@@ -132,6 +132,24 @@ def test_order_dre_keeps_missing_components_unavailable() -> None:
     assert result["metrics"]["contribution_before_ads"] is None
 
 
+def test_order_dre_with_revenue_but_no_cogs_is_partial_not_unavailable() -> None:
+    # Como no relatório de Vendas: receita, tarifa e frete presentes; custo do produto ausente.
+    mapped = ["sale_fee", "shipping_cost", "discount_amount", "refund_amount"]
+    result = build_order_dre(
+        [_fact(
+            "P1", "2026-11-01", "SKU-A", 1, "100", "paid",
+            sale_fee="10", shipping_cost="5", discount_amount="0", refund_amount="0", mapped=mapped,
+        )],
+        [],
+        workspace_id="ws_principal",
+        profile_id="loja_oficial",
+    )
+    assert result["metrics"]["net_revenue"] == "100.00"
+    assert result["status"] == "partial_actual"
+    assert "cogs" in result["unavailable_components"]
+    assert result["metrics"]["contribution_before_ads"] is None
+
+
 def test_order_dre_resolves_manual_cost_for_sku() -> None:
     result = build_order_dre(
         [
