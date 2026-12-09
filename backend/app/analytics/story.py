@@ -620,7 +620,7 @@ def _sources(store: LocalStore, workspace_id: str, profile_id: str, summary: dic
         {"id": "vendas", "label": "Vendas", "to": str(sales_range.get("to") or "")[:10] or None,
          "imported_at": last(("order_items",))},
         {"id": "ads", "label": "Ads por anúncio", "to": ads_cov.get("to"), "imported_at": last(("ml_ads_period", "ads_metrics_daily"))},
-        {"id": "campanhas", "label": "Campanhas", "to": None, "imported_at": last(("ml_campaign_placement",))},
+        {"id": "campanhas", "label": "Campanhas", "to": None, "imported_at": last(("ml_campaign_placement", "ml_campaign_week"))},
         {"id": "trafego", "label": "Visitas", "to": traffic_to, "imported_at": last(("ml_traffic",)),
          "status": traffic_now.get("status")},
     ]

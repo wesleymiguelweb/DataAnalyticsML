@@ -22,6 +22,7 @@ Sem a planilha 2, o Funil por anúncio mostra só visitas, conversão e uma esti
 | Vendas | Vendas › Exportar (Excel) | Período inteiro, pode ser mais | Faturamento bruto, tarifa, frete, cancelamentos, bônus e “venda por publicidade” por anúncio; DRE por pedido; Resultado do período |
 | Anúncios patrocinados por anúncio | Mercado Ads › Relatórios › Anúncios patrocinados | Mês fechado | Gasto, receita atribuída, ACOS e TACOS por anúncio; sobra após Ads |
 | Campanhas por espaço | Mercado Ads › Relatórios › Campanhas | Semanas fechadas | Ads por campanha e por semana (CPC, orçamento, ROAS objetivo) |
+| Relatório de campanha | Mercado Ads › Campanhas › Relatório de campanha | Semanas fechadas | **Por que a campanha não aparece**: impressões ganhas e perdidas por orçamento ou por classificação (contrato em `docs/contracts/ml_campaign_summary.md`) |
 | Desempenho dos produtos | Métricas › Exportar, por dia ou por mês | Dia a dia, do início do mês até ontem | Visitas e conversão da conta; conferência diária contra o relatório de Vendas |
 | Custo do produto (sua planilha) | Você mesmo monta: coluna de SKU (ou EAN/código) e coluna de custo unitário | Data de início da vigência | Contribuição antes e após Ads; DRE com custo |
 
