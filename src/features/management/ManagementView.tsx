@@ -4,7 +4,7 @@ import { Callout, EmptyState, Skeleton, StatusPill, type Tone } from '../../desi
 import { decimalSign, formatDate, formatDecimal, formatMoney, formatPercent } from '../../lib/format'
 import { setPeriod } from '../../lib/period'
 import { BUDGET_STATUS } from './budgetStatus'
-import { useManagementSummary, type Kpi, type Mover } from './summary'
+import { salesIncomplete, useManagementSummary, type Kpi, type Mover } from './summary'
 
 function Change({ kpi, inverse = false }: { kpi: Kpi; inverse?: boolean }) {
   const pp = kpi.unit === 'percent'
@@ -23,7 +23,7 @@ function Change({ kpi, inverse = false }: { kpi: Kpi; inverse?: boolean }) {
   )
 }
 
-function KpiTile({ label, kpi, kind, inverse, hint }: { label: string; kpi: Kpi | undefined; kind: 'money' | 'count' | 'percent'; inverse?: boolean; hint?: string }) {
+function KpiTile({ label, kpi, kind, inverse, hint, partial }: { label: string; kpi: Kpi | undefined; kind: 'money' | 'count' | 'percent'; inverse?: boolean; hint?: string; partial?: boolean }) {
   if (!kpi) return null
   const value = kind === 'money'
     ? formatMoney(kpi.current, 'BRL', '—')
@@ -39,7 +39,7 @@ function KpiTile({ label, kpi, kind, inverse, hint }: { label: string; kpi: Kpi 
     <article className="mv-tile" title={kpi.basis === 'media_diaria'
       ? `${hint ? `${hint} ` : ''}Período anterior incompleto na base: variação pela média por dia coberto.`
       : hint}>
-      <span className="mv-tile__label">{label}</span>
+      <span className="mv-tile__label">{label}{partial && <> <StatusPill tone="warning" title="As vendas importadas não cobrem o período: o valor é de um recorte.">Parcial</StatusPill></>}</span>
       <strong className="mv-tile__value">{value}</strong>
       <span className="mv-tile__foot"><Change kpi={kpi} inverse={inverse} /> <span className="mv-tile__prev">antes {previous}</span></span>
     </article>
@@ -89,6 +89,7 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
   }
 
   const k = data.kpis
+  const partial = salesIncomplete(data.sales_scope?.current)
   const budgetStatus = BUDGET_STATUS[data.budget.totals.status] ?? { label: data.budget.totals.status, tone: 'neutral' as Tone }
   const weeks = data.weeks
 
@@ -104,12 +105,22 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
         </div>
       </header>
 
+      {partial && data.sales_scope && (
+        <Callout tone="warning" title={data.sales_scope.current.reference_failed
+          ? 'Vendas incompletas: a planilha de vendas é um recorte do que o Mercado Livre registra'
+          : `Vendas incompletas: ${data.sales_scope.current.days_covered} de ${data.sales_scope.current.days} dias nos arquivos`}>
+          {data.sales_scope.current.reasons.join(' ')} Os valores de vendas abaixo são de um recorte; comparação, TACOS e sobra após Ads
+          ficam indisponíveis.{' '}
+          <button type="button" className="link-button" onClick={() => onNavigate('import')}>Importar as vendas do período inteiro</button>
+        </Callout>
+      )}
+
       <section className="mv-tiles" aria-label="Vendas do período">
-        <KpiTile label="Faturamento bruto" kpi={k.faturamento_bruto} kind="money" />
-        <KpiTile label="Pedidos" kpi={k.pedidos} kind="count" />
-        <KpiTile label="Ticket médio" kpi={k.ticket_medio} kind="money" />
-        <KpiTile label="Cancelado/devolvido" kpi={k.cancelamento_pct} kind="percent" inverse hint="Faturamento de vendas canceladas ou devolvidas ÷ faturamento bruto." />
-        <KpiTile label="Repasse do ML" kpi={k.repasse_pct} kind="percent" hint="Total que o Mercado Livre informa repassar ÷ faturamento bruto (depois de tarifa, frete, cancelamentos e bônus)." />
+        <KpiTile label="Faturamento bruto" kpi={k.faturamento_bruto} kind="money" partial={partial} />
+        <KpiTile label="Pedidos" kpi={k.pedidos} kind="count" partial={partial} />
+        <KpiTile label="Ticket médio" kpi={k.ticket_medio} kind="money" partial={partial} />
+        <KpiTile label="Cancelado/devolvido" kpi={k.cancelamento_pct} kind="percent" inverse partial={partial} hint="Faturamento de vendas canceladas ou devolvidas ÷ faturamento bruto." />
+        <KpiTile label="Repasse do ML" kpi={k.repasse_pct} kind="percent" partial={partial} hint="Total que o Mercado Livre informa repassar ÷ faturamento bruto (depois de tarifa, frete, cancelamentos e bônus)." />
       </section>
 
       <section className="mv-tiles mv-tiles--ads" aria-label="Ads e margem">

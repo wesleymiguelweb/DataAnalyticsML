@@ -1,40 +1,94 @@
 import { useMemo, useState } from 'react'
-import { fieldList } from '../../lib/labels'
 import ReactECharts from 'echarts-for-react'
 import { useQuery } from '@tanstack/react-query'
+import { CircleAlert } from 'lucide-react'
+import { fieldList } from '../../lib/labels'
 import { api } from '../../lib/api'
 import { periodDreSchema } from '../../../frontend/contracts/analytics.schema'
 import type { PeriodDrePayload } from '../../../frontend/contracts/analytics'
-import { decimalSign, formatMoney, formatPercent, type DecimalString } from '../../lib/format'
-import {
-  Callout,
-  DataStateBadge,
-  EmptyState,
-  MetricCard,
-  SectionHeading,
-  Skeleton,
-  SourceNote,
-  StatusPill,
-} from '../../design-system/primitives'
-import './Tools.css'
+import { decimalSign, formatDate, formatMoney, formatPercent, type DecimalString } from '../../lib/format'
+import { Callout, DataStateBadge, EmptyState, Skeleton, StatusPill } from '../../design-system/primitives'
 import { Button } from '../../design-system/Button'
+import { cx } from '../../design-system/cx'
 
 type Props = { onNavigate: (view: string) => void }
+type Row = PeriodDrePayload['series'][number]
 
 const GRANULARITY_LABEL = { month: 'Mensal', quarter: 'Trimestral', year: 'Anual' } as const
+const CARD = 'rounded-xl border border-line bg-surface'
+// Cores do gráfico: tokens do design system (ECharts não lê variável CSS).
+const INK = '#20283a'
+const MUTED = '#64748b'
+const GRID = '#eef1f5'
+const BAR = '#475569'
+const BAR_PARTIAL = '#cbd5e1'
+const PROFIT = '#257de0'
 
 function Delta({ value, points = false }: { value: DecimalString | null | undefined; points?: boolean }) {
-  if (value == null) return <span className="tools-delta tools-delta--none">—</span>
+  if (value == null) return <span className="text-sm text-faint">—</span>
   const sign = decimalSign(value)
   return (
-    <span className={`tools-delta tools-delta--${sign === 1 ? 'positive' : sign === -1 ? 'negative' : 'none'}`}>
-      {formatPercent(value)}{points ? ' p.p.' : ''}
+    <span className={cx('text-sm font-bold tabular-nums', sign === 1 ? 'text-positive' : sign === -1 ? 'text-negative' : 'text-muted')}>
+      {sign === 1 ? '+' : ''}{formatPercent(value)}{points ? ' p.p.' : ''}
     </span>
   )
 }
 
+function Kpi({ label, value, hint, tone = 'neutral' }: { label: string; value: string; hint: string; tone?: 'neutral' | 'positive' | 'negative' }) {
+  return (
+    <article className={cx(CARD, 'flex flex-col gap-1 px-4 py-3')}>
+      <span className="text-xs font-semibold tracking-wide text-muted uppercase">{label}</span>
+      <strong className={cx('text-xl font-bold tabular-nums', tone === 'negative' ? 'text-negative' : tone === 'positive' ? 'text-positive' : 'text-ink')}>{value}</strong>
+      <small className="text-xs leading-normal text-faint">{hint}</small>
+    </article>
+  )
+}
+
+/** Do faturamento ao lucro de um período, degrau por degrau. Degrau sem dado aparece como tal, nunca como zero. */
+function PeriodBreakdown({ row, money }: { row: Row; money: (v: DecimalString | null | undefined) => string }) {
+  const steps: Array<{ label: string; value: DecimalString | null; sign: 1 | -1 | 0 }> = [
+    { label: 'Receita reconhecida', value: row.faturamento, sign: 0 },
+    { label: 'Custo do produto (CMV)', value: row.cogs, sign: -1 },
+    { label: 'Tarifas do Mercado Livre', value: row.tarifas, sign: -1 },
+    { label: 'Frete', value: row.frete, sign: -1 },
+    { label: 'Imposto da empresa', value: row.imposto_empresa, sign: -1 },
+    { label: 'Contribuição antes de Ads', value: row.contribuicao_antes_ads, sign: 0 },
+    { label: 'Gasto em Ads', value: row.gasto_ads, sign: -1 },
+    { label: 'Custo fixo', value: row.custo_fixo, sign: -1 },
+    { label: 'Lucro líquido', value: row.lucro_liquido, sign: 0 },
+  ]
+  const base = Math.abs(Number(row.faturamento ?? 0)) || 1
+  return (
+    <ol className="m-0 flex list-none flex-col gap-1.5 p-0" aria-label={`Composição de ${row.label}`}>
+      {steps.map((step) => {
+        const total = step.sign === 0
+        const width = step.value == null ? 0 : Math.min(100, (Math.abs(Number(step.value)) / base) * 100)
+        return (
+          <li key={step.label} className={cx('grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] items-center gap-3 text-sm', total && 'font-semibold')}>
+            <span className={total ? 'text-ink' : 'text-text'}>{step.sign === -1 ? '− ' : ''}{step.label}</span>
+            <span className="h-2 overflow-hidden rounded-full bg-surface-subtle" aria-hidden>
+              {step.value != null && (
+                <span className={cx('block h-full rounded-full', decimalSign(step.value) === -1 ? 'bg-negative' : total ? 'bg-ink' : 'bg-line-strong')} style={{ width: `${width}%` }} />
+              )}
+            </span>
+            <span className={cx('text-right tabular-nums', step.value == null ? 'text-faint' : 'text-ink')}>
+              {step.value == null ? (row.incomplete && step.label === 'Lucro líquido' ? 'vendas incompletas' : 'sem dado') : money(step.value)}
+            </span>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+/**
+ * DRE por mês, trimestre ou ano. Período que as vendas não cobrem inteiro fica marcado, sem lucro e sem
+ * variação: faturamento de parte dos dias contra Ads e custo fixo do período inteiro não é resultado.
+ * Clique num período (gráfico ou tabela) para ver a composição dele.
+ */
 export function PeriodDreView({ onNavigate }: Props) {
   const [granularity, setGranularity] = useState<'month' | 'quarter' | 'year'>('month')
+  const [selected, setSelected] = useState<string | null>(null)
 
   const query = useQuery({
     queryKey: ['period-dre', granularity],
@@ -51,81 +105,62 @@ export function PeriodDreView({ onNavigate }: Props) {
 
   const chart = useMemo(() => {
     if (!data?.series.length) return null
-    const labels = data.series.map((row) => row.label)
+    const brl = (value: DecimalString | null | undefined) => formatMoney(value ?? null, currency)
     return {
       tooltip: {
-        trigger: 'axis',
-        axisPointer: { type: 'shadow' as const },
-        backgroundColor: '#172033',
-        borderWidth: 0,
-        textStyle: { color: '#ffffff', fontSize: 11 },
+        trigger: 'axis', axisPointer: { type: 'shadow' as const }, backgroundColor: INK, borderWidth: 0,
+        textStyle: { color: '#ffffff', fontSize: 12 },
+        formatter: (items: Array<{ dataIndex: number }>) => {
+          const row = data.series[items[0].dataIndex]
+          return `${row.label}${row.incomplete ? ' · vendas incompletas' : ''}<br/>Receita ${brl(row.faturamento)}<br/>Lucro ${row.lucro_liquido == null ? 'indisponível' : brl(row.lucro_liquido)}<br/>MC ${formatPercent(row.margem_contribuicao_percent ?? null, { decimals: 1 })}`
+        },
       },
-      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 10 } },
-      grid: { left: 12, right: 16, top: 24, bottom: 34, containLabel: true },
-      xAxis: { type: 'category', data: labels, axisLabel: { color: '#64748b', fontSize: 10, interval: 0 } },
+      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: MUTED, fontSize: 12 } },
+      grid: { left: 12, right: 16, top: 24, bottom: 36, containLabel: true },
+      xAxis: { type: 'category', data: data.series.map((row) => (row.incomplete ? `${row.label}*` : row.label)), axisLabel: { color: MUTED, fontSize: 12, interval: 0 } },
       yAxis: [
-        {
-          type: 'value',
-          axisLabel: {
-            color: '#94a3b8',
-            fontSize: 10,
-            formatter: (value: number) => formatMoney(String(value), currency),
-          },
-          splitLine: { lineStyle: { color: '#edf1f7' } },
-        },
-        {
-          type: 'value',
-          axisLabel: { color: '#94a3b8', fontSize: 10, formatter: (value: number) => `${value}%` },
-          splitLine: { show: false },
-        },
+        { type: 'value', axisLabel: { color: MUTED, fontSize: 12, formatter: (value: number) => formatMoney(String(value), currency) }, splitLine: { lineStyle: { color: GRID } } },
+        { type: 'value', axisLabel: { color: MUTED, fontSize: 12, formatter: (value: number) => `${value}%` }, splitLine: { show: false } },
       ],
       series: [
         {
-          name: 'Faturamento',
-          type: 'bar',
-          data: data.series.map((row) => row.faturamento),
-          itemStyle: { color: '#475569', borderRadius: [4, 4, 0, 0] },
-          barMaxWidth: 42,
+          name: 'Receita reconhecida', type: 'bar', barMaxWidth: 42,
+          data: data.series.map((row) => ({ value: row.faturamento, itemStyle: { color: row.incomplete ? BAR_PARTIAL : BAR, borderRadius: [4, 4, 0, 0] } })),
         },
-        {
-          name: 'Lucro líquido',
-          type: 'bar',
-          data: data.series.map((row) => row.lucro_liquido),
-          itemStyle: { color: '#facc15', borderRadius: [4, 4, 0, 0] },
-          barMaxWidth: 42,
-        },
-        {
-          name: 'Margem de contribuição %',
-          type: 'line',
-          yAxisIndex: 1,
-          smooth: true,
-          symbolSize: 7,
-          data: data.series.map((row) => row.margem_contribuicao_percent),
-          itemStyle: { color: '#111827' },
-        },
+        { name: 'Lucro líquido', type: 'bar', barMaxWidth: 42, data: data.series.map((row) => row.lucro_liquido), itemStyle: { color: PROFIT, borderRadius: [4, 4, 0, 0] } },
+        { name: 'Margem de contribuição %', type: 'line', yAxisIndex: 1, symbolSize: 7, data: data.series.map((row) => row.margem_contribuicao_percent), itemStyle: { color: INK } },
       ],
     }
   }, [data, currency])
 
-  if (query.isLoading) {
-    return (
-      <div className="tools-view">
-        <SectionHeading eyebrow="Quanto sobra" title="DRE Mensal" description="Carregando o resultado dos períodos..." />
-        <Skeleton lines={5} />
+  const heading = (
+    <header className="flex flex-wrap items-end justify-between gap-4">
+      <div className="max-w-3xl">
+        <span className="text-xs font-bold tracking-wider text-brand-ink uppercase">Quanto sobra</span>
+        <h2 className="m-0 mt-1 text-xl font-bold text-ink">DRE {GRANULARITY_LABEL[granularity].toLowerCase()}</h2>
+        <p className="m-0 mt-1 text-sm text-muted">Quanto entrou, quanto saiu e quanto sobrou em cada período. Nenhum componente ausente virou zero.</p>
       </div>
-    )
-  }
+      <div role="group" aria-label="Granularidade" className="flex gap-1 rounded-full border border-line bg-surface p-1">
+        {(['month', 'quarter', 'year'] as const).map((key) => (
+          <button key={key} type="button" aria-pressed={granularity === key}
+            onClick={() => { setGranularity(key); setSelected(null) }}
+            className={cx('h-8 cursor-pointer rounded-full border-0 px-3 font-sans text-xs font-semibold transition-colors',
+              granularity === key ? 'bg-ink text-white' : 'bg-transparent text-muted hover:text-ink')}>
+            {GRANULARITY_LABEL[key]}
+          </button>
+        ))}
+      </div>
+    </header>
+  )
+
+  if (query.isLoading) return <div className="flex flex-col gap-4 font-sans">{heading}<Skeleton lines={5} /></div>
   if (query.isError) {
-    return (
-      <div className="tools-view">
-        <Callout tone="negative" title="Não foi possível calcular a DRE">{(query.error as Error).message}</Callout>
-      </div>
-    )
+    return <div className="flex flex-col gap-4 font-sans">{heading}<Callout tone="negative" title="Não foi possível calcular a DRE">{(query.error as Error).message}</Callout></div>
   }
-  if (!data || data.status === 'unavailable') {
+  if (!data || data.status === 'unavailable' || data.series.length === 0) {
     return (
-      <div className="tools-view">
-        <SectionHeading eyebrow="Quanto sobra" title="DRE Mensal" description="O mês fechado em uma tela: quanto entrou, quanto saiu e quanto sobrou de verdade." />
+      <div className="flex flex-col gap-4 font-sans">
+        {heading}
         <EmptyState
           title="Ainda não há vendas publicadas"
           description="Importe o Relatório de Vendas para apurar faturamento, custos e resultado por período."
@@ -137,31 +172,35 @@ export function PeriodDreView({ onNavigate }: Props) {
 
   const kpis = data.kpis
   const comparison = kpis.comparacao
-  const hasComparison = kpis.periodo_comparado != null
+  const incompleteRows = data.series.filter((row) => row.incomplete)
+  const comparable = kpis.comparacao_disponivel !== false && kpis.periodo_comparado != null
+  const current = data.series.find((row) => row.key === selected) ?? data.series[data.series.length - 1]
 
   return (
-    <div className="tools-view">
-      <SectionHeading
-        eyebrow="Quanto sobra"
-        title="DRE Mensal"
-        description="O mês fechado em uma tela: quanto entrou, quanto saiu e quanto sobrou de verdade. Nenhum componente ausente virou zero."
-        actions={
-          <div className="tools-granularity" role="group" aria-label="Granularidade">
-            {(['month', 'quarter', 'year'] as const).map((key) => (
-              <button key={key} className={granularity === key ? 'active' : ''} onClick={() => setGranularity(key)}>
-                {GRANULARITY_LABEL[key]}
-              </button>
-            ))}
-          </div>
-        }
-      />
+    <div className="flex flex-col gap-4 font-sans">
+      {heading}
 
-      <div className="tools-context">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
         <DataStateBadge state={data.coverage_status} />
-        <SourceNote title={`Regime: ${data.tax_regime} · alíquota: ${pct(data.effective_tax_rate_percent)} · custo fixo mensal: ${money(data.fixed_cost_monthly)}`}>
-          Período {data.period.from ?? '—'} a {data.period.to ?? '—'} · moeda {currency} · origem: vendas publicadas + perfil da empresa
-        </SourceNote>
+        <span>
+          Vendas de {formatDate(data.data_coverage?.from ?? data.period.from, '—')} a {formatDate(data.data_coverage?.to ?? data.period.to, '—')} ·
+          moeda {currency} · regime {data.tax_regime === 'not_declared' ? 'não declarado' : data.tax_regime.replaceAll('_', ' ')} · alíquota {pct(data.effective_tax_rate_percent)} · custo fixo mensal {money(data.fixed_cost_monthly)}
+        </span>
       </div>
+
+      {incompleteRows.length > 0 && (
+        <div role="note" className="flex flex-wrap items-start gap-3 rounded-md border border-warning bg-warning-soft px-4 py-3 text-sm text-ink">
+          <CircleAlert size={16} className="mt-0.5 shrink-0 text-warning" aria-hidden />
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <strong>{incompleteRows.length === data.series.length ? 'Nenhum período tem vendas completas' : `${incompleteRows.length} período(s) com vendas incompletas`}</strong>
+            <span>
+              {incompleteRows.map((row) => row.label).join(', ')}: faturamento de parte do período; lucro e variação ficam indisponíveis.
+              Importe o relatório de vendas do Mercado Livre filtrado pela data da venda, cobrindo os períodos inteiros.
+            </span>
+          </div>
+          <Button size="sm" variant="primary" onClick={() => onNavigate('import')}>Importar vendas</Button>
+        </div>
+      )}
 
       {data.unavailable_components.length > 0 && (
         <Callout tone="warning" title="Resultado incompleto">
@@ -169,68 +208,83 @@ export function PeriodDreView({ onNavigate }: Props) {
         </Callout>
       )}
 
-      <section className="tools-kpis">
-        <MetricCard label="Receita reconhecida" value={money(kpis.faturamento_acumulado)} hint="Vendas sem as canceladas e devolvidas. O faturamento bruto do Resumo inclui todas as vendas." tone="neutral" />
-        <MetricCard
-          label="Margem de contribuição"
-          value={`${money(kpis.margem_contribuicao)} · ${pct(kpis.margem_contribuicao_percent)}`}
-          hint="Contribuição antes de Ads sobre a receita líquida"
-          tone="positive"
-        />
-        <MetricCard label="Custos gerais acumulados" value={money(kpis.custo_fixo_acumulado)} hint="Soma dos custos gerais que valem em cada mês (Custos e despesas); sem eles, o custo fixo mensal do perfil" />
-        <MetricCard
-          label="Lucro líquido"
-          value={`${money(kpis.lucro_liquido)} · ${pct(kpis.lucro_liquido_percent)}`}
-          hint="Depois de imposto da empresa, Ads e custo fixo"
-          tone={decimalSign(kpis.lucro_liquido) === -1 ? 'negative' : 'positive'}
-        />
+      <section className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4" aria-label="Acumulado">
+        <Kpi label="Receita reconhecida" value={money(kpis.faturamento_acumulado)} hint="Vendas sem as canceladas e devolvidas. O faturamento bruto do Resumo inclui todas as vendas." />
+        <Kpi label="Margem de contribuição" value={`${money(kpis.margem_contribuicao)} · ${pct(kpis.margem_contribuicao_percent)}`} hint="Antes de Ads, sobre a receita reconhecida." tone="positive" />
+        <Kpi label="Custos gerais acumulados" value={money(kpis.custo_fixo_acumulado)} hint="Custos gerais que valem em cada mês; sem eles, o custo fixo mensal do perfil." />
+        <Kpi label="Lucro líquido" value={kpis.lucro_liquido == null ? 'Indisponível' : `${money(kpis.lucro_liquido)} · ${pct(kpis.lucro_liquido_percent)}`}
+          hint={kpis.lucro_liquido == null ? 'Falta imposto, custo do produto ou vendas completas no período.' : 'Depois de imposto da empresa, Ads e custo fixo.'}
+          tone={kpis.lucro_liquido == null ? 'neutral' : decimalSign(kpis.lucro_liquido) === -1 ? 'negative' : 'positive'} />
       </section>
 
-      <section className="tools-comparison">
+      <section className={cx(CARD, 'flex flex-wrap items-center gap-x-8 gap-y-2 px-5 py-3')} aria-label="Comparação com o período anterior">
+        <div className="flex flex-col">
+          <strong className="text-sm text-ink">{kpis.periodo_comparado ?? 'Sem período anterior'}</strong>
+          <span className="text-xs text-muted">{comparable ? 'Último período contra o anterior' : 'Comparação indisponível: um dos períodos não tem vendas completas'}</span>
+        </div>
+        <div className="flex items-center gap-2"><span className="text-xs text-muted">Receita</span><Delta value={comparable ? comparison.faturamento_percent : null} /></div>
+        <div className="flex items-center gap-2"><span className="text-xs text-muted">Lucro</span><Delta value={comparable ? comparison.lucro_percent : null} /></div>
+        <div className="flex items-center gap-2"><span className="text-xs text-muted">MC</span><Delta value={comparable ? comparison.margem_contribuicao_points : null} points /></div>
+      </section>
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <section className={cx(CARD, 'flex flex-col gap-2 p-5')}>
+          <div>
+            <h3 className="m-0 text-base font-bold text-ink">Receita, lucro e MC %</h3>
+            <p className="m-0 text-xs text-muted">Barras em {currency} · linha da margem em pontos percentuais · * e barra clara = vendas incompletas · clique para detalhar</p>
+          </div>
+          {chart && (
+            <ReactECharts option={chart} style={{ height: 300 }} notMerge
+              onEvents={{ click: (event: { dataIndex: number }) => setSelected(data.series[event.dataIndex]?.key ?? null) }} />
+          )}
+        </section>
+        <section className={cx(CARD, 'flex flex-col gap-3 p-5')} aria-live="polite">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="m-0 text-base font-bold text-ink">Composição de {current.label}</h3>
+            {current.incomplete
+              ? <StatusPill tone="warning">{current.data_from ? `Vendas de ${formatDate(current.data_from)} a ${formatDate(current.data_to ?? null)}` : 'Vendas incompletas'}</StatusPill>
+              : <StatusPill tone={current.coverage_status === 'complete_actual' ? 'positive' : 'warning'}>{current.coverage_status === 'complete_actual' ? 'Completo' : 'Custos parciais'}</StatusPill>}
+          </div>
+          <PeriodBreakdown row={current} money={money} />
+        </section>
+      </div>
+
+      <section className={cx(CARD, 'flex flex-col gap-2 p-5')}>
         <div>
-          <strong>{hasComparison ? kpis.periodo_comparado : 'Sem período anterior'}</strong>
-          <span>Comparação com o período imediatamente anterior</span>
+          <h3 className="m-0 text-base font-bold text-ink">Composição por período</h3>
+          <p className="m-0 text-xs text-muted">Tarifa, frete, imposto da empresa, Ads e custo fixo separados. Selecione um período para detalhar.</p>
         </div>
-        <div><span>Faturamento</span><Delta value={comparison.faturamento_percent} /></div>
-        <div><span>Lucro</span><Delta value={comparison.lucro_percent} /></div>
-        <div><span>MC</span><Delta value={comparison.margem_contribuicao_points} points /></div>
-      </section>
-
-      <section className="tools-panel">
-        <div className="tools-panel__head">
-          <div><h3>Faturamento, lucro e MC %</h3><p>Barras em {currency} · linha da margem em pontos percentuais</p></div>
-        </div>
-        {chart && <ReactECharts option={chart} style={{ height: 320 }} />}
-      </section>
-
-      <section className="tools-panel">
-        <div className="tools-panel__head">
-          <div><h3>Composição por período</h3><p>Tarifa, frete, imposto da empresa, Ads e custo fixo aparecem separados</p></div>
-        </div>
-        <div className="tools-table-wrap">
-          <table className="ds-table">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[960px] border-collapse text-sm">
             <thead>
-              <tr>
-                <th>Período</th><th>Faturamento</th><th>CMV</th><th>Tarifas</th><th>Frete</th>
-                <th>Imposto empresa</th><th>Contribuição</th><th>Gasto Ads</th><th>Custo fixo</th>
-                <th>Lucro líquido</th><th>MC %</th><th>Cobertura</th>
+              <tr className="text-xs text-muted">
+                {['Período', 'Receita', 'CMV', 'Tarifas', 'Frete', 'Imposto', 'Contribuição', 'Ads', 'Custo fixo', 'Lucro', 'MC %', 'Vendas'].map((head, index) => (
+                  <th key={head} scope="col" className={cx('border-b border-line px-2 py-2 font-semibold', index ? 'text-right' : 'text-left')}>{head}</th>
+                ))}
               </tr>
             </thead>
             <tbody>
               {data.series.map((row) => (
-                <tr key={row.key}>
-                  <td><strong>{row.label}</strong><small>{row.period_start} a {row.period_end}</small></td>
-                  <td>{money(row.faturamento)}</td>
-                  <td>{money(row.cogs)}</td>
-                  <td>{money(row.tarifas)}</td>
-                  <td>{money(row.frete)}</td>
-                  <td>{money(row.imposto_empresa)}</td>
-                  <td>{money(row.margem_contribuicao)}</td>
-                  <td>{money(row.gasto_ads)}</td>
-                  <td>{money(row.custo_fixo)}</td>
-                  <td className={decimalSign(row.lucro_liquido) === -1 ? 'tools-negative' : 'tools-positive'}>{money(row.lucro_liquido)}</td>
-                  <td>{pct(row.margem_contribuicao_percent)}</td>
-                  <td><StatusPill tone={row.coverage_status === 'complete_actual' ? 'positive' : 'warning'}>{row.coverage_status === 'complete_actual' ? 'Completo' : 'Parcial'}</StatusPill></td>
+                <tr key={row.key} className={cx('border-b border-line-subtle', row.key === current.key && 'bg-brand-soft', row.incomplete && 'text-muted')}>
+                  <td className="px-2 py-2">
+                    <button type="button" onClick={() => setSelected(row.key)} aria-pressed={row.key === current.key}
+                      className="cursor-pointer border-0 bg-transparent p-0 text-left font-sans text-sm font-semibold text-ink hover:underline">
+                      {row.label}
+                    </button>
+                    <small className="block text-xs text-faint">{formatDate(row.period_start)} a {formatDate(row.period_end)}</small>
+                  </td>
+                  {[row.faturamento, row.cogs, row.tarifas, row.frete, row.imposto_empresa, row.margem_contribuicao, row.gasto_ads, row.custo_fixo].map((value, index) => (
+                    <td key={index} className="px-2 py-2 text-right tabular-nums">{money(value)}</td>
+                  ))}
+                  <td className={cx('px-2 py-2 text-right font-semibold tabular-nums', row.lucro_liquido == null ? 'text-faint' : decimalSign(row.lucro_liquido) === -1 ? 'text-negative' : 'text-positive')}>
+                    {row.lucro_liquido == null && row.incomplete ? 'indisponível' : money(row.lucro_liquido)}
+                  </td>
+                  <td className="px-2 py-2 text-right tabular-nums">{pct(row.margem_contribuicao_percent)}</td>
+                  <td className="px-2 py-2 text-right">
+                    {row.incomplete
+                      ? <StatusPill tone="warning" title={row.data_from ? `Vendas de ${formatDate(row.data_from)} a ${formatDate(row.data_to ?? null)}` : undefined}>Incompletas</StatusPill>
+                      : <StatusPill tone="positive">Período inteiro</StatusPill>}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -238,13 +292,13 @@ export function PeriodDreView({ onNavigate }: Props) {
         </div>
       </section>
 
-      <section className="tools-panel tools-warnings">
-        <h3>Premissas desta apuração</h3>
-        <ul>{data.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
-        <div className="tools-actions">
+      <section className={cx(CARD, 'flex flex-col gap-3 p-5')}>
+        <h3 className="m-0 text-base font-bold text-ink">Premissas desta apuração</h3>
+        <ul className="m-0 flex flex-col gap-1.5 pl-4 text-sm leading-normal text-text">{data.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
+        <div className="flex flex-wrap gap-2">
           <Button onClick={() => onNavigate('company')}>Declarar imposto e custo fixo</Button>
           <Button onClick={() => onNavigate('import')}>Atualizar vendas</Button>
-          <Button onClick={() => onNavigate('tools')}>Ver todas as ferramentas</Button>
+          <Button variant="ghost" onClick={() => onNavigate('tools')}>Ver todas as ferramentas</Button>
         </div>
       </section>
     </div>
