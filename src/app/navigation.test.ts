@@ -83,6 +83,13 @@ describe('navegação: uma fonte só para menu, rotas e telas', () => {
     expect(month.tabs[2]).toMatchObject({ label: 'Projeção e meta', path: '/projecao' })
   })
 
+  it('os indicadores semanais usam os dados importados; a tela antiga de tendências fica em "Dados"', () => {
+    const month = navAreas.find((area) => area.id === 'month')!
+    expect(month.tabs.find((tab) => tab.view === 'indicators')).toMatchObject({ label: 'Indicadores semanais', path: '/ferramentas/tendencias' })
+    expect(areaOf('indicators-legacy').id).toBe('data')
+    expect(pathOf('indicators-legacy')).toBe('/ferramentas/tendencias-antigo')
+  })
+
   it('o controle por envelope não é a porta de entrada de nenhuma área e fica fora do caminho principal', () => {
     expect(navAreas.every((area) => area.tabs[0].view !== 'budget')).toBe(true)
     expect(areaOf('budget').id).toBe('data')

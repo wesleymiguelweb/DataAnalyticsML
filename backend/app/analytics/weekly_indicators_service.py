@@ -1,0 +1,54 @@
+"""Monta a tela de indicadores semanais: relatório semanal de campanha publicado + faturamento da loja por semana."""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+from backend.app.analytics import management, weekly_indicators
+from backend.app.analytics.projection_service import complete_sales_window
+from backend.app.core.local_db import LocalStore
+from backend.app.core.request_scope import Period
+
+SOURCE = "Relatório de campanha (Mercado Ads › Campanhas) e vendas publicadas (relatório de vendas do Mercado Livre)"
+
+HOW_TO_READ = [
+    "Só entram semanas completas (segunda a domingo). Períodos curtos aparecem à parte e ficam fora das contas.",
+    ("Gasto, receita atribuída, impressões, cliques e pedidos são somados entre as campanhas. CTR, CPC, ACOS, ROAS e conversão "
+     "saem da razão dessas somas, nunca da média das taxas de cada campanha."),
+    "Valor ausente ou denominador zero aparece como \"indisponível\", nunca como zero.",
+    "Variação é contra a semana anterior: percentual para valores e ROAS, pontos percentuais para as taxas.",
+    ("Faturamento bruto da loja só aparece nas semanas com todos os 7 dias de vendas importados. A razão gasto ÷ faturamento "
+     "bruto aproxima o TACOS (que usa receita líquida)."),
+    "A receita atribuída é bruta e é a que o Mercado Livre atribui aos anúncios: não é lucro nem prova de causa.",
+]
+
+
+def _complete_sales_weeks(store: LocalStore, workspace_id: str, profile_id: str, today: date) -> dict[str, Decimal]:
+    window = complete_sales_window(store, workspace_id, profile_id, today)
+    if window is None:
+        return {}
+    first, as_of, _stale, _notes = window
+    result = management._run(store, Period(first, as_of), "vendas", ["faturamento_bruto"], ["semana"],
+                             workspace_id=workspace_id, profile_id=profile_id)
+    gross: dict[str, Decimal] = {}
+    for row in result["rows"]:
+        key, value = row["keys"].get("semana"), management._d(row["values"].get("faturamento_bruto"))
+        if not key or value is None:
+            continue
+        start = date.fromisoformat(key)
+        if start >= first and start + timedelta(days=6) <= as_of:
+            gross[start.isoformat()] = value
+    return gross
+
+
+def build(store: LocalStore, *, workspace_id: str, profile_id: str, today: date, weeks: int) -> dict[str, Any]:
+    rows = store.list_campaign_summary_weeks(workspace_id, profile_id)
+    sales = _complete_sales_weeks(store, workspace_id, profile_id, today)
+    result = weekly_indicators.weekly_indicators(rows, weeks=weeks, sales_gross=sales)
+    result["data_as_of"] = result["weeks"][-1]["to"] if result["weeks"] else None
+    result["calculated_at"] = datetime.now(UTC).isoformat()
+    result["source"] = SOURCE
+    result["how_to_read"] = HOW_TO_READ
+    return result

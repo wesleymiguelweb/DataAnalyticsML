@@ -22,7 +22,7 @@ export const navAreas: NavArea[] = [
     { view: 'month', label: 'Resumo', path: '/resumo' },
     { view: 'projection', label: 'Projeção e meta', path: '/projecao' },
     { view: 'overview', label: 'Painel completo', path: '/painel' },
-    { view: 'indicators', label: 'Tendências', path: '/ferramentas/tendencias' },
+    { view: 'indicators', label: 'Indicadores semanais', path: '/ferramentas/tendencias' },
     { view: 'skills', label: 'Estratégias', path: '/ferramentas/estrategias' },
   ] },
   { id: 'sales', label: 'O que vender', icon: Boxes, tabs: [
@@ -57,6 +57,7 @@ export const navAreas: NavArea[] = [
     { view: 'settings', label: 'Configurações', path: '/dados/configuracoes' },
     { view: 'query', label: 'Consulta livre', path: '/vendas/consulta' },
     { view: 'tools', label: 'Todas as ferramentas', path: '/ferramentas/outras' },
+    { view: 'indicators-legacy', label: 'Tendências e previsão (antigo)', path: '/ferramentas/tendencias-antigo' },
     { view: 'budget', label: 'Envelopes (avançado)', path: '/ferramentas/envelopes' },
   ] },
 ]

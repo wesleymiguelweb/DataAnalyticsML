@@ -1081,3 +1081,18 @@ a.nav-item, a.area-tab { text-decoration: none; }
 .pj-panel td small { display: block; color: #8d97a8; font-size: 11px; }
 .pj-panel .ab-table th.num { white-space: normal; min-width: 110px; }
 .pj-panel .ab-table td.num { white-space: nowrap; }
+
+/* Indicadores por semana */
+.wi-table td.num { white-space: nowrap; }
+.wi-table td.num strong { display: block; }
+.wi-table .wi-group th { text-align: left; background: #f8fafc; color: #64748b; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; padding: 6px 8px; }
+.wi-table tbody th[scope="row"] { text-align: left; font-weight: 600; color: #20283a; font-size: 12px; text-transform: none; letter-spacing: 0; white-space: normal; }
+.wi-change { font-weight: 700; font-size: 11px; color: #64748b; }
+.wi-change[data-tone="good"] { color: #067647; }
+.wi-change[data-tone="bad"] { color: #b42318; }
+.wi-change[data-tone="none"] { font-weight: 500; color: #8d97a8; }
+.wi-table td.num .wi-change { display: block; }
+.wi-na { color: #8d97a8; font-size: 11px; font-style: italic; }
+.wi-chart-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.wi-chart-head h3 { margin: 0; }
+.wi-foot { margin: 8px 0 0; }
