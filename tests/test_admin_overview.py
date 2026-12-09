@@ -221,7 +221,7 @@ def test_cash_is_explicitly_unavailable_and_says_what_unlocks_it(tmp_path):
 
     readiness = {item["id"]: item for item in report["data_readiness"]}
     assert readiness["settlement"]["status"] == "unavailable"
-    assert readiness["settlement"]["action"]["view"] == "cashflow"
+    assert readiness["settlement"]["action"] is None  # o item já está na tela de caixa; não há origem importável para oferecer
 
 
 def test_no_sales_returns_import_decision_without_estimates(tmp_path):

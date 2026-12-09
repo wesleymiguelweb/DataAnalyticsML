@@ -406,7 +406,7 @@ export function SkuPortfolioView({
           className={skuTab === 'supplier' ? 'is-active' : ''}
           onClick={() => setSkuTab('supplier')}
         >
-          Custo por fornecedor <span className="cg-badge cg-badge--lime" style={{ marginLeft: 4 }}>PRO</span>
+          Custo por fornecedor
         </button>
       </div>
 
@@ -443,7 +443,25 @@ export function SkuPortfolioView({
         </Callout>
       )}
 
-      {data && (
+      {data && data.totals.sku_count === 0 && (
+        <section className="sku-panel">
+          <EmptyState
+            title="Nenhuma análise de produto cadastrada"
+            description="Esta tela soma as análises de produto que você cadastra (custo, preço, Ads por SKU). Sem nenhuma, não há receita, margem nem curva ABC a mostrar. Para o ranking de SKUs com os dados importados das vendas, use Consulta livre."
+            action={
+              <span style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                {onNavigate && (
+                  <button type="button" className="secondary-button" onClick={() => onNavigate('query')}>Ver ranking de SKUs das vendas</button>
+                )}
+                <button type="button" className="primary-button" onClick={openCreate}><Plus size={15} /> Nova análise</button>
+              </span>
+            }
+            icon={<Boxes size={22} />}
+          />
+        </section>
+      )}
+
+      {data && data.totals.sku_count > 0 && (
         <>
           <section className="sku-context" aria-label="Contexto dos dados">
             <div className="sku-context__item">

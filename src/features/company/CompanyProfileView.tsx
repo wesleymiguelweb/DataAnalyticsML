@@ -31,6 +31,10 @@ function CompanyForm({ profile, onNavigate }: { profile: CompanyProfile; onNavig
   const [units, setUnits] = useState('1000')
   const [markup, setMarkup] = useState<MarkupResult | null>(null)
 
+  const validCost = /^\d+(\.\d+)?$/.test(normalizeDecimal(unitCost) ?? '') && Number(normalizeDecimal(unitCost)) > 0
+  const validUnits = /^\d+$/.test(units.trim()) && Number(units) > 0
+  const markupMissing = !validCost ? 'Informe o custo de caixa unitário (número maior que zero).' : !validUnits ? 'Informe as unidades projetadas (número inteiro).' : null
+
   const markupMutation = useMutation({
     mutationFn: async (event: FormEvent) => {
       event.preventDefault()
@@ -114,8 +118,9 @@ function CompanyForm({ profile, onNavigate }: { profile: CompanyProfile; onNavig
           <label><span>Custo de caixa unitário (R$)</span><input inputMode="decimal" value={unitCost} onChange={(event) => setUnitCost(event.target.value)} placeholder="Ex.: 4,00" /></label>
           <label><span>Tarifa percentual (%)</span><input inputMode="decimal" value={feePercent} onChange={(event) => setFeePercent(event.target.value)} /></label>
           <label><span>Unidades projetadas</span><input inputMode="numeric" value={units} onChange={(event) => setUnits(event.target.value)} /></label>
-          <button type="submit" className="primary-button" disabled={markupMutation.isPending}>Calcular preço</button>
+          <button type="submit" className="primary-button" disabled={markupMutation.isPending || markupMissing !== null}>Calcular preço</button>
         </form>
+        {markupMissing && <p className="cmp-dre__note">{markupMissing}</p>}
         {markupMutation.isError && <p className="cmp-error">{markupMutation.error instanceof Error ? markupMutation.error.message : 'Falha no cálculo.'}</p>}
         {markup && (
           <div className="cmp-pricing__result">

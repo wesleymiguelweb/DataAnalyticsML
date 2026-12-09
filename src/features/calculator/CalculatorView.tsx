@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Calculator, Eraser, Info, RefreshCw, TrendingUp } from 'lucide-react'
+import { Calculator, Eraser, Info, TrendingUp } from 'lucide-react'
 import { api } from '../../lib/api'
 import { decimalSign, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
 import { Callout, SegmentedControl } from '../../design-system/primitives'
@@ -232,12 +232,9 @@ export function CalculatorView() {
         <article className="calc-card" aria-label="Parâmetros da calculadora">
           <div className="calc-detection">
             <div>
-              <strong>Produto não detectado</strong>
-              <span>Abra um anúncio no Mercado Livre ou insira os valores manualmente. Os valores abaixo são premissas do seu cenário — não são confirmados pelo Meli.</span>
+              <strong>Cenário digitado por você</strong>
+              <span>Os valores abaixo são premissas do seu cenário, não dados confirmados pelo Meli. Comissão e frete exatos da sua categoria estão no simulador oficial indicado mais abaixo.</span>
             </div>
-            <button type="button" className="secondary-button" onClick={() => priceRef.current?.focus()}>
-              <RefreshCw size={14} /> Tentar novamente
-            </button>
           </div>
 
           <div className="calc-row-2">

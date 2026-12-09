@@ -63,6 +63,7 @@ type Preview = {
     updated_items?: number
     rule: string
     already_published_same_period?: boolean
+    same_file_already_published?: boolean
     conflicting_periods?: Array<{ from: string; to: string }>
   }
   blocking?: string
@@ -329,7 +330,7 @@ function SingleFile({ item, busy, onPublish, onCancel, onOpenQueries }: {
       )}
       {campaignSummary && preview.impression_share && <ImpressionShareBlock share={preview.impression_share} />}
       {campaignSummary && preview.changes && <p className="ml-import__note">{preview.changes.rule}</p>}
-      {ads && preview.changes?.already_published_same_period && (
+      {ads && preview.changes?.already_published_same_period && preview.changes?.same_file_already_published && (
         <p className="ml-import__note">Este período de Ads já está publicado; publicar de novo o mesmo arquivo não duplica nada.</p>
       )}
       {campaigns && preview.campaign_settings && (

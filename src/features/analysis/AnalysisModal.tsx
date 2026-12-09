@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useEscapeKey } from '../../lib/useEscapeKey'
 import { type Analysis } from '../overview/types'
 
 export function AnalysisModal({
@@ -9,9 +10,11 @@ export function AnalysisModal({
 }: {
   item: Analysis | null
   close: () => void
+
   submit: (payload: Record<string, unknown>) => void
   loading: boolean
 }) {
+  useEscapeKey(true, close)
   const [form, setForm] = useState<Record<string, string | number>>(
     item
       ? {

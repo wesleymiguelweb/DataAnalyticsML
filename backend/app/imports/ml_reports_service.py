@@ -250,9 +250,12 @@ def preview(content: bytes, file_name: str, store: LocalStore, workspace_id: str
     ads = _parse_ads(content, file_name)
     assert ads is not None
     result = _ads_summary(ads)
-    overlap = _ads_overlap(store, workspace_id, profile_id, ads.period_start.isoformat(), ads.period_end.isoformat())
+    start, end = ads.period_start.isoformat(), ads.period_end.isoformat()
+    overlap = _ads_overlap(store, workspace_id, profile_id, start, end)
+    _, same_file = _batch_id(store, workspace_id, profile_id, "ml_ads", ads.file_sha256, "ml_ads_por_anuncio/v1")
     result["changes"] = {
         "already_published_same_period": bool(overlap["identical"]),
+        "same_file_already_published": same_file,
         "replaces_periods": [{"from": p["period_start"], "to": p["period_end"]} for p in overlap["superseded"]],
         "conflicting_periods": [
             {"from": p["period_start"], "to": p["period_end"], "source": p["data_source_id"]}
@@ -260,10 +263,13 @@ def preview(content: bytes, file_name: str, store: LocalStore, workspace_id: str
         ],
         "rule": "Períodos de Ads não podem se sobrepor: o mesmo gasto seria contado duas vezes.",
     }
-    if overlap["overlapping"]:
+    if same_file:
+        return result  # o mesmo arquivo de novo é idempotente: nada a bloquear
+    if overlap["overlapping"] or overlap["identical"]:
+        periods = ", ".join(f"{p['period_start']}–{p['period_end']}" for p in overlap["overlapping"] + overlap["identical"])
         result["blocking"] = (
-            "Já existe relatório de Ads com período que se sobrepõe a este sem ser igual. "
-            "Reverta o lote anterior ou exporte períodos que não se sobreponham (por exemplo, mês a mês)."
+            f"Já há Ads publicados em {periods}. Publicar {start}–{end} contaria gasto em dobro. "
+            "Reverta o lote anterior em Dados › Configurações › Acesso, backup e lotes ou exporte um período que não se sobreponha."
         )
     return result
 
@@ -372,7 +378,7 @@ def _commit_ads(
         periods = ", ".join(f"{p['period_start']}–{p['period_end']}" for p in overlap["overlapping"] + overlap["identical"])
         raise MlReportError(
             f"Já há Ads publicados em {periods}. Publicar {start}–{end} contaria gasto em dobro. "
-            "Reverta o lote anterior em Importar → Lotes publicados ou exporte um período que não se sobreponha."
+            "Reverta o lote anterior em Dados › Configurações › Acesso, backup e lotes ou exporte um período que não se sobreponha."
         )
     data_source_id = f"src-{batch_id.removeprefix('batch-')}"
     summary = _ads_summary(report)
