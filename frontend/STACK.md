@@ -4,6 +4,12 @@
 
 Stack de referência: React + TypeScript estrito, contrato OpenAPI gerado (`openapi-typescript` ou ferramenta equivalente), Zod para validação runtime de payloads críticos, TanStack Query, TanStack Table, TanStack Virtual, Apache ECharts e `decimal.js` somente quando uma operação decimal no cliente for inevitável. Schemas de referência: `contracts/analytics.ts` e `contracts/analytics.schema.ts`.
 
+## Estilo (ADR 0014)
+
+- Tailwind v4 com tema restrito aos tokens (`src/styles/tailwind.css`): só cores semânticas, menor fonte 12 px.
+- Botões só por `<Button>` (`src/design-system/Button.tsx`). Tela nova ou migrada não cria `.css` próprio.
+- Margem da página: `.content` no componente ou `navPadded`/`plainPadded` em `src/app/screens.tsx`.
+
 ## Padrão obrigatório de tela
 
 - Consultar dados por hooks/API compartilhados e client tipado gerado do OpenAPI; não criar `fetch` independente em cada card/gráfico.

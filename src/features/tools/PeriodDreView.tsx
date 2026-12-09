@@ -17,6 +17,7 @@ import {
   StatusPill,
 } from '../../design-system/primitives'
 import './Tools.css'
+import { Button } from '../../design-system/Button'
 
 type Props = { onNavigate: (view: string) => void }
 
@@ -128,7 +129,7 @@ export function PeriodDreView({ onNavigate }: Props) {
         <EmptyState
           title="Ainda não há vendas publicadas"
           description="Importe o Relatório de Vendas para apurar faturamento, custos e resultado por período."
-          action={<button className="ds-button ds-button--primary" onClick={() => onNavigate('import')}>Importar dados</button>}
+          action={<Button variant="primary" onClick={() => onNavigate('import')}>Importar dados</Button>}
         />
       </div>
     )
@@ -241,9 +242,9 @@ export function PeriodDreView({ onNavigate }: Props) {
         <h3>Premissas desta apuração</h3>
         <ul>{data.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
         <div className="tools-actions">
-          <button className="ds-button" onClick={() => onNavigate('company')}>Declarar imposto e custo fixo</button>
-          <button className="ds-button" onClick={() => onNavigate('import')}>Atualizar vendas</button>
-          <button className="ds-button" onClick={() => onNavigate('tools')}>Ver todas as ferramentas</button>
+          <Button onClick={() => onNavigate('company')}>Declarar imposto e custo fixo</Button>
+          <Button onClick={() => onNavigate('import')}>Atualizar vendas</Button>
+          <Button onClick={() => onNavigate('tools')}>Ver todas as ferramentas</Button>
         </div>
       </section>
     </div>

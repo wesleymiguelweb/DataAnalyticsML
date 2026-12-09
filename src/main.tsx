@@ -7,6 +7,7 @@ import { periodKey } from './lib/period'
 import './design-system/tokens.css'
 import './design-system/primitives.css'
 import './index.css'
+import './styles/tailwind.css'
 import App from './App.tsx'
 import { AuthGate } from './features/auth/AuthGate'
 
