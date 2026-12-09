@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Eye, Pencil, Rocket, Search, Target, X } from 'lucide-react'
 import { Callout, Skeleton, StatusPill, type Tone } from '../../design-system/primitives'
 import { api } from '../../lib/api'
-import { formatDecimal, formatMoney, formatPercent } from '../../lib/format'
+import { formatDate, formatDecimal, formatMoney, formatPercent } from '../../lib/format'
 import type { Campaign, CpcData } from './CpcControlView'
 
 const TYPES: Array<{ value: string; label: string; tone: Tone; help: string; icon: typeof Target }> = [
@@ -23,6 +23,12 @@ type Draft = {
 
 const num = (value: string | null | undefined, places = 0) => formatDecimal(value ?? null, places) ?? '—'
 const toInput = (value: string | null | undefined) => (value == null ? '' : value.replace('.', ','))
+
+function monthRange(month: string): string {
+  const [year, mon] = month.split('-').map(Number)
+  const last = new Date(Date.UTC(year, mon, 0)).getUTCDate()
+  return `01/${String(mon).padStart(2, '0')}/${year} a ${last}/${String(mon).padStart(2, '0')}/${year}`
+}
 
 function monthLabel(month: string): string {
   const names = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
@@ -116,6 +122,10 @@ export function CampaignsView({ onNavigate }: { onNavigate?: (view: string) => v
         <div>
           <h2>Campanhas — {monthLabel(activeMonth)}</h2>
           <p>Quanto o anúncio come do seu resultado, campanha por campanha. Dê o nome que quiser a cada campanha e junte o histórico de campanhas renomeadas no Mercado Ads.</p>
+          <p className="cmp-period">
+            Período desta tela: {monthRange(activeMonth)}, pelo relatório de anúncios patrocinados. O seletor de período do topo não muda esta tela; o painel do Mercado Ads costuma mostrar os últimos 30 dias, por isso os números não batem com ele.
+            {data.config_as_of && <> Orçamento e ROAS objetivo: configuração exportada até {formatDate(data.config_as_of)}.</>}
+          </p>
         </div>
         <label className="ab-month">
           Mês
@@ -193,14 +203,19 @@ export function CampaignsView({ onNavigate }: { onNavigate?: (view: string) => v
             <input type="search" placeholder="Buscar campanha, marca ou nome antigo" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Buscar campanha" />
           </label>
         </div>
+        {(data.campaigns_outside_month ?? []).length > 0 && (
+          <p className="cmp-outside">
+            Fora desta tabela: {(data.campaigns_outside_month ?? []).map((c) => `${c.campaign} (nos relatórios semanais desde ${formatDate(c.first_day)})`).join('; ')}. Não têm gasto no relatório de anúncios deste mês; aparecem no mês em que você importar o relatório de anúncios patrocinados correspondente.
+          </p>
+        )}
         <div className="table-wrap">
-          <table className="mv-table ab-table cmp-table">
+          <table className="mv-table ab-table cmp-table" aria-label="Campanhas do mês">
             <thead>
               <tr>
                 <th>Nome da campanha</th>
                 <th>Status</th>
                 <th>Tipo</th>
-                <th className="num">Pedidos</th>
+                <th className="num" title="Vendas por publicidade (diretas + indiretas) do relatório do Mercado Ads. O relatório conta unidades vendidas, não pedidos.">Vendas</th>
                 <th className="num">Investido</th>
                 <th className="num">Faturado</th>
                 <th className="num" title={data.rules.surplus}>Sobra após Ads</th>

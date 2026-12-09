@@ -1003,6 +1003,8 @@
 .cmp-card--funnel li span { font-size: 10px; color: #475569; font-weight: 600; text-transform: uppercase; }
 .cmp-card--funnel li strong { font-size: 14px; color: #20283a; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cmp-card th.num, .cmp-card td.num { padding-left: 8px; }
+.cmp-period { margin-top: 6px; font-size: 12.5px; color: var(--text-muted, #667085); }
+.cmp-outside { margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: var(--surface-subtle, #f6f7f9); font-size: 12.5px; color: var(--text-muted, #667085); }
 .cmp-title { margin: 0; font-size: 15px; color: #20283a; display: flex; gap: 8px; align-items: center; }
 .cmp-title span { font-size: 12px; background: #f1f5f9; color: #475569; border-radius: 999px; padding: 1px 8px; }
 .cmp-search { display: flex; align-items: center; gap: 6px; border: 1px solid #d9dfea; border-radius: 8px; padding: 0 10px; height: 36px; min-width: 280px; color: #94a3b8; }

@@ -1358,6 +1358,27 @@ class LocalStore:
             rows = connection.execute(query, tuple(params)).fetchall()
         return self._with_campaign_names([json.loads(row["payload"]) for row in rows])
 
+    def latest_campaign_config(self, workspace_id: str, profile_id: str) -> dict[str, dict[str, Any]]:
+        """Orçamento diário, ROAS objetivo e status de cada campanha pela exportação mais recente.
+
+        Os dois relatórios de campanha (por espaço e de campanhas) trazem a configuração do dia da
+        exportação, repetida em todas as semanas. Vale a do período que termina mais tarde; no empate,
+        o relatório de campanhas. ``as_of`` é o fim desse período (aproximação da data da exportação).
+        """
+        tagged = [(row, 0) for row in self.list_campaign_weeks(workspace_id, profile_id, None, None)]
+        tagged += [(row, 1) for row in self.list_campaign_summary_weeks(workspace_id, profile_id)]
+        config: dict[str, dict[str, Any]] = {}
+        for row, _rank in sorted(tagged, key=lambda item: (item[0]["week_to"], item[1], item[0].get("import_batch_id") or "")):
+            name = row["campaign_name"]
+            first = (config.get(name) or {}).get("first_day")
+            # O relatório lista a campanha zerada nas semanas antes de ela rodar: "desde" conta a partir da 1ª atividade.
+            active = any(str(row.get(key) or "0") not in ("0", "0.00", "0.0") for key in ("impressions", "spend"))
+            if active and (first is None or row["week_from"] < first):
+                first = row["week_from"]
+            config[name] = {"daily_budget": row.get("daily_budget"), "roas_target": row.get("roas_target"),
+                            "status": row.get("campaign_status"), "as_of": row["week_to"], "first_day": first}
+        return config
+
     # ------------------------------------------------------------------
     # Nomes de campanha: nome anterior no Mercado Ads → nome atual; nome exibido no app
     # ------------------------------------------------------------------
