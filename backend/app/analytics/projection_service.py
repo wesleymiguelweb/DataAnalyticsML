@@ -54,11 +54,14 @@ def daily_gross_sales(store: LocalStore, workspace_id: str, profile_id: str, fir
     return daily
 
 
-def build(store: LocalStore, *, workspace_id: str, profile_id: str, today: date) -> dict[str, Any]:
+def complete_sales_window(
+    store: LocalStore, workspace_id: str, profile_id: str, today: date,
+) -> tuple[date, date, int, list[str]] | None:
+    """Primeiro dia de venda e último dia **completo**: o dia em curso fica de fora, porque a planilha costuma ser
+    exportada antes de ele terminar. Devolve também os dias sem importação até ontem e os avisos."""
     sales_range = store.get_order_lines_date_range(workspace_id, profile_id)
     if not sales_range:
-        return {"status": "empty", "message": "Nenhuma venda publicada. Importe a planilha de vendas para ver a projeção."}
-
+        return None
     first, last_sale = date.fromisoformat(sales_range["from"]), date.fromisoformat(sales_range["to"])
     yesterday = today - timedelta(days=1)
     as_of = min(last_sale, yesterday)
@@ -69,6 +72,14 @@ def build(store: LocalStore, *, workspace_id: str, profile_id: str, today: date)
     if stale_days:
         notes.append(f"Última venda importada em {as_of.strftime('%d/%m/%Y')}: {stale_days} dia(s) sem importar vendas até ontem. "
                      "A projeção parte do último dia importado.")
+    return first, as_of, stale_days, notes
+
+
+def build(store: LocalStore, *, workspace_id: str, profile_id: str, today: date) -> dict[str, Any]:
+    window_info = complete_sales_window(store, workspace_id, profile_id, today)
+    if window_info is None:
+        return {"status": "empty", "message": "Nenhuma venda publicada. Importe a planilha de vendas para ver a projeção."}
+    first, as_of, stale_days, notes = window_info
 
     daily = daily_gross_sales(store, workspace_id, profile_id, max(first, as_of - timedelta(days=MAX_HISTORY_DAYS)), as_of)
     result = projection.month_end_projection(daily, as_of=as_of)

@@ -1,0 +1,43 @@
+# Contrato: Indicadores por semana
+
+Tela "Como estou › Indicadores semanais". Rota `GET /api/v1/management/weekly-indicators?weeks=N` (2 a 26, padrão 8).
+Código: `backend/app/analytics/weekly_indicators.py` (cálculo puro), `weekly_indicators_service.py` (leitura dos dados publicados).
+
+## Entrada
+
+* Relatório semanal de campanha (`ml_campaign_week`): uma linha por campanha e semana. Só semanas completas (segunda a domingo); período curto fica fora das contas e é listado à parte quando é do intervalo mostrado ou mais novo.
+* Faturamento bruto da loja por semana (`vendas › faturamento_bruto` por semana). Só entra a semana com os 7 dias dentro do intervalo de vendas importado e anteriores ao dia em curso (mesma regra de dia completo da Projeção).
+
+## Indicadores
+
+| id | Cálculo | Melhor |
+|---|---|---|
+| `gross_sales` | faturamento bruto da loja na semana | subir |
+| `spend` | soma do gasto das campanhas | sem juízo |
+| `attributed_revenue` | soma da receita atribuída a Ads | subir |
+| `tacos` | gasto ÷ faturamento bruto da loja × 100 | descer |
+| `roas` | receita atribuída ÷ gasto | subir |
+| `acos` | gasto ÷ receita atribuída × 100 | descer |
+| `orders` | soma dos pedidos atribuídos | subir |
+| `impressions`, `clicks` | somas | sem juízo |
+| `ctr` | cliques ÷ impressões × 100 | subir |
+| `cpc` | gasto ÷ cliques | descer |
+| `cvr` | pedidos atribuídos ÷ cliques × 100 | subir |
+
+`tacos` usa receita **bruta**; o `tacos` do catálogo usa receita líquida. A tela rotula a razão como "Gasto ÷ faturamento bruto (TACOS)" e diz isso em "Como ler".
+
+## Regras
+
+* Somas entre campanhas; razões saem da razão das somas, nunca da média das taxas de cada campanha.
+* Valor ausente em qualquer campanha da semana, denominador zero ou faturamento da loja ausente: `null` ("indisponível"). Soma zero de valores presentes é zero.
+* Variação contra a semana anterior: percentual para valores e ROAS, pontos percentuais para percentuais. Sem semana anterior, indisponível ou base zero: sem variação.
+* A cor da variação segue a direção que é melhor; gasto, impressões e cliques ficam neutros.
+* Receita atribuída é bruta, atribuída pelo Mercado Livre; não é lucro nem prova de causa.
+
+## Testes
+
+`tests/test_weekly_indicators.py`, `tests/test_weekly_indicators_api.py`, `src/features/management/WeeklyIndicatorsView.test.tsx`.
+
+## Tela antiga
+
+A tela "Tendências" anterior lia só os fatos de Ads mensais e mostrava "Indisponível" e "0" nas semanas sem fato semanal. Continua acessível em Dados › "Tendências e previsão (antigo)" (`/ferramentas/tendencias-antigo`); o endereço `/ferramentas/tendencias` abre a tela nova.

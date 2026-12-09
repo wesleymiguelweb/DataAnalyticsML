@@ -21,6 +21,8 @@ from backend.app.analytics import (
     projection_service,
     sku_costs,
     story,
+    weekly_indicators,
+    weekly_indicators_service,
 )
 from backend.app.analytics.order_dre import _manual_cost_timeline
 from backend.app.company.profile import CompanyProfile
@@ -138,6 +140,21 @@ def get_projection(
     """Fechamento do mês, ritmo semanal para a meta digitada e cenário de Ads (teto otimista)."""
     authorize_workspace(request, workspace_id, principal)
     return projection_service.build(_store(request), workspace_id=workspace_id, profile_id=profile_id, today=_today())
+
+
+@router.get("/weekly-indicators")
+def get_weekly_indicators(
+    request: Request,
+    weeks: int = Query(weekly_indicators.DEFAULT_WEEKS, ge=2, le=weekly_indicators.MAX_WEEKS),
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Gasto, receita atribuída, ROAS, ACOS, CTR, CPC e conversão por semana, com o faturamento da loja ao lado."""
+    authorize_workspace(request, workspace_id, principal)
+    return weekly_indicators_service.build(
+        _store(request), workspace_id=workspace_id, profile_id=profile_id, today=_today(), weeks=weeks,
+    )
 
 
 class RevenueGoalRequest(BaseModel):
