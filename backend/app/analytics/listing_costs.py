@@ -24,6 +24,8 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from backend.app.analytics import listing_economics
+from backend.app.analytics.listing_economics import listing_key  # noqa: F401  (reexportado: testes e rotas usam)
 from backend.app.analytics.order_dre import _payload
 from backend.app.core.local_db import LocalStore
 from backend.app.core.masking import MASKED
@@ -54,11 +56,6 @@ class InputNotFound(InputError):
 
 class InputLocked(InputError):
     """A planilha já traz o dado, ou falta a chave para guardá-lo (vira 409)."""
-
-
-def listing_key(value: Any) -> str:
-    """Só os dígitos do ID do anúncio: o relatório de desempenho traz sem o prefixo MLB, o de vendas pode trazer."""
-    return re.sub(r"\D", "", str(value or ""))
 
 
 def _dec(value: Any) -> Decimal | None:
@@ -138,8 +135,22 @@ def sheet_fee_rates(lines: list[dict[str, Any]]) -> dict[str, dict[str, Decimal]
             for key in revenue if revenue[key] > 0}
 
 
+def _ads_context(store: LocalStore, workspace_id: str, profile_id: str, period_start: str, period_end: str) -> dict[str, Any] | None:
+    """Gasto de Ads por anúncio dentro do período, ou None se nenhum relatório de Ads foi publicado."""
+    periods = store.list_ads_report_periods(workspace_id, profile_id)
+    if not periods:
+        return None
+    facts = store.list_ads_metrics(workspace_id=workspace_id, profile_id=profile_id, grain="ad",
+                                   start_date=period_start, end_date=period_end)
+    excluded = [{"from": p["period_start"], "to": p["period_end"]} for p in periods
+                if not (p["period_end"] < period_start or p["period_start"] > period_end)
+                and not (p["period_start"] >= period_start and p["period_end"] <= period_end)]
+    return listing_economics.ads_context(facts, period_start, period_end, excluded)
+
+
 def build_context(store: LocalStore, workspace_id: str, profile_id: str, period_start: str, period_end: str,
-                  rows: list[dict[str, Any]]) -> dict[str, Any]:
+                  rows: list[dict[str, Any]], *, tax_rate: Decimal | None = None,
+                  packaging: Decimal | None = None) -> dict[str, Any]:
     manual = store.list_records("manual_entries", "workspace_id = ?", (workspace_id,))
     lines = store.list_order_lines(workspace_id, profile_id=profile_id, date_from=period_start, date_to=period_end)
     listings_by_sku: dict[str, set[str]] = defaultdict(set)
@@ -151,6 +162,9 @@ def build_context(store: LocalStore, workspace_id: str, profile_id: str, period_
         "fees": sheet_fee_rates(lines),
         "sku_listings": {sku: len(keys) for sku, keys in listings_by_sku.items()},
         "on": period_end,
+        "sales": listing_economics.aggregate_sales(lines),
+        "ads": _ads_context(store, workspace_id, profile_id, period_start, period_end),
+        "tax_rate": tax_rate, "packaging": packaging,
     }
 
 
@@ -220,13 +234,41 @@ def mask_item(item: dict[str, Any]) -> None:
     cost["editable"], cost["locked_reason"], cost["masked"] = False, HIDDEN_REASON, True
     if item.get("estimated_result") is not None:
         item["estimated_result"] = MASKED
+    economics = item.get("economics")
+    if economics is not None:
+        mask_economics(economics)
+
+
+#: O que revela o custo do produto: ele próprio e tudo que o inclui. Antes do custo do produto nada se esconde.
+COST_KEYS = ("unit_cost", "product_cost", "contribution_before_ads", "contribution_after_ads")
+
+
+def mask_economics(economics: dict[str, Any]) -> None:
+    for name in COST_KEYS:
+        if economics.get(name) is not None:
+            economics[name] = MASKED
+        if economics.get("pct_of_gross", {}).get(name) is not None:
+            economics["pct_of_gross"][name] = MASKED
+    economics["masked"] = True
+
+
+def mask_summary(summary: dict[str, Any]) -> None:
+    with_cost = summary.get("with_cost") or {}
+    for name in ("product_cost", "contribution_before_ads", "contribution_after_ads"):
+        if with_cost.get(name) is not None:
+            with_cost[name] = MASKED
+        if with_cost.get("pct_of_gross", {}).get(name) is not None:
+            with_cost["pct_of_gross"][name] = MASKED  # a razão sobre a venda também revela o custo
+    summary["masked"] = True
 
 
 def enrich(items: list[dict[str, Any]], ctx: dict[str, Any]) -> None:
+    """Campos digitáveis, cascata exata (com o relatório de Vendas) e a estimativa pelo relatório de desempenho."""
     for item in items:
         inputs = inputs_for(item, ctx)
         result, missing = estimate(item, inputs)
         item["inputs"], item["estimated_result"], item["result_missing"] = inputs, result, missing
+        item["economics"] = listing_economics.for_item(item, inputs, ctx)
 
 
 def save_input(store: LocalStore, workspace_id: str, profile_id: str, *, operator_id: str, period_start: str,

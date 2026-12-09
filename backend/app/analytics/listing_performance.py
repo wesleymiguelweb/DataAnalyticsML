@@ -27,7 +27,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from backend.app.analytics import listing_costs
+from backend.app.analytics import listing_costs, listing_economics
 from backend.app.api.pagination import PageParams, page_envelope
 from backend.app.core.local_db import LocalStore
 
@@ -51,11 +51,16 @@ NOTES = (
     "fechar faturamento.",
     "Visitas são únicas por anúncio: a soma dos anúncios passa das visitas únicas da conta, então só compare "
     "anúncios entre si.",
-    "Este relatório não traz custo, tarifa, frete nem Ads. Custo, tarifa e taxa vêm da planilha de custos ou de vendas; "
-    "onde elas não trazem o dado, o campo aceita digitação (vale a partir do início do período, fica no histórico e só "
-    "se corrige). O custo é por SKU e vale para todos os anúncios com o mesmo SKU.",
-    "A sobra estimada é vendas brutas menos custo, tarifa e taxas, antes de frete, imposto e Ads: só aparece com os três "
-    "valores conhecidos e serve para comparar anúncios, não para fechar resultado.",
+    "Este relatório não traz tarifa, frete nem Ads. O resultado de cada anúncio vem do relatório de Vendas (tarifa, "
+    "frete, cancelamentos, bônus e o que cai na conta) e do relatório de anúncios patrocinados (gasto com Ads): vendas "
+    "brutas com e sem Ads, sobra antes e após o Ads. O custo do produto é opcional e só acrescenta a contribuição.",
+    "O gasto com Ads só entra quando o relatório de Ads cobre ao menos 95% dos dias do período; senão fica em branco, "
+    "nunca zero. Imposto e embalagem entram só se declarados em Configurações. Venda de pacote com vários produtos é "
+    "repartida pelo preço: estimativa.",
+    "Custo, tarifa e taxa vêm da planilha de custos ou de vendas; onde elas não trazem o dado, o campo aceita digitação "
+    "(vale a partir do início do período, fica no histórico e só se corrige). O custo é por SKU e vale para todos os "
+    "anúncios com o mesmo SKU. Sem o relatório de Vendas, a sobra estimada usa o relatório de desempenho "
+    "(vendas brutas − custo − tarifa − taxas) e serve só para comparar anúncios.",
 )
 
 
@@ -168,7 +173,11 @@ def _sort_value(item: dict[str, Any], key: str) -> Any:
         return _norm(item["title"]) if item["title"] else None
     if key == "listing_id":
         return int(item["listing_key"]) if str(item.get("listing_key") or "").isdigit() else None
-    if key == "result":  # sobra estimada: só existe com custo, tarifa e taxas conhecidos (ver listing_costs)
+    if key == "result":
+        # Com vendas no relatório de Vendas: sobra após Ads (ou antes, sem Ads), sempre antes do custo do produto.
+        # Sem elas: a estimativa pelo relatório de desempenho, que só existe com custo, tarifa e taxas.
+        if item.get("economics") is not None:
+            return listing_economics.sort_value(item["economics"])
         return None if item.get("estimated_result") is None else Decimal(item["estimated_result"])
     name = {"gross": "gross", "visits": "visits_unique", "sales": "sales_count", "units": "units",
             "conversion": "conversion_pct"}[key]
@@ -202,6 +211,11 @@ def listing_performance(
     rows = store.list_listing_performance(workspace_id, profile_id, chosen["period_start"], chosen["period_end"])
     kpis = _kpis(rows, min_visits)
     items = [_item(r, min_visits) for r in rows]
+    company = store.load_company_profile()
+    costs_ctx = listing_costs.build_context(
+        store, workspace_id, profile_id, chosen["period_start"], chosen["period_end"], rows,
+        tax_rate=getattr(company, "effective_tax_rate_percent", None), packaging=getattr(company, "packaging_cost", None))
+    listing_costs.enrich(items, costs_ctx)  # custo, tarifa, taxa e a cascata de resultado de cada anúncio
     scoped = items
     if status in ("ativa", "inativa"):
         scoped = [i for i in scoped if i["active"] is (status == "ativa")]
@@ -231,24 +245,21 @@ def listing_performance(
     if mask_costs and key == "result":
         key = "gross"  # com os custos ocultos, a ordem pela sobra revelaria a margem relativa dos anúncios
     reverse = direction != "asc"
-    costs_ctx = listing_costs.build_context(store, workspace_id, profile_id, chosen["period_start"], chosen["period_end"], rows)
-    if key == "result":
-        listing_costs.enrich(listed, costs_ctx)  # ordenar pela sobra exige calcular todas as linhas filtradas
     present = [i for i in listed if _sort_value(i, key) is not None]
     absent = [i for i in listed if _sort_value(i, key) is None]  # ausente fica por último nos dois sentidos
     present.sort(key=lambda i: i["source_row"] or 0)
     present.sort(key=lambda i: _sort_value(i, key), reverse=reverse)
     ordered = present + sorted(absent, key=lambda i: i["source_row"] or 0)
     page = ordered[params.offset: params.offset + params.limit]
-    if key != "result":
-        listing_costs.enrich(page, costs_ctx)  # custo, tarifa e taxas só das linhas da página
+    economics = listing_economics.summarize(items, costs_ctx)
     if mask_costs:
         for item in page:
             listing_costs.mask_item(item)
+        listing_costs.mask_summary(economics)
     envelope = page_envelope(page, params, total=len(items), filtered_total=len(ordered),
                              sort=f"{key}:{'desc' if reverse else 'asc'}", tie_breaker="source_row")
     return {
-        **base, **envelope, "available": True, "costs_masked": mask_costs,
+        **base, **envelope, "available": True, "costs_masked": mask_costs, "economics": economics,
         "period": {"from": chosen["period_start"], "to": chosen["period_end"]},
         "data_as_of": chosen["period_end"], "currency_code": "BRL",
         "kpis": kpis, "segments": counts,

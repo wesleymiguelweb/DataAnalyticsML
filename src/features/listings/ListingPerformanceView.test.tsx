@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ListingPerformanceView } from './ListingPerformanceView'
@@ -131,7 +131,7 @@ describe('Funil por anúncio', () => {
   })
 })
 
-describe('Funil por anúncio: custo, tarifa, taxa e sobra estimada', () => {
+describe('Funil por anúncio: custo, tarifa, taxa e sobra estimada (sem o relatório de Vendas)', () => {
   const free = { value: null, source: null, valid_from: null, editable: true, locked_reason: null, included: false }
   const withCosts = (over: Record<string, unknown> = {}) => item({
     listing_id: '1001', title: 'Tapete Sala', sku: 'TAP-1', gross: '2000', units: '20',
@@ -161,14 +161,14 @@ describe('Funil por anúncio: custo, tarifa, taxa e sobra estimada', () => {
     })]))
     renderView()
     await screen.findByText('Tapete Sala')
-    expect(screen.getByTitle('Falta: custo do produto, taxa fixa.')).toHaveTextContent('—')
+    expect(screen.getByTitle('Falta: custo do produto, taxa fixa. Ou importe o relatório de Vendas para ver a cascata completa.')).toHaveTextContent('—')
   })
 
   it('ordenar pela sobra estimada pede sort=result ao servidor', async () => {
     const calls = fakeServer(costsPayload([withCosts()]))
     renderView()
     await screen.findByText('Tapete Sala')
-    await userEvent.click(within(screen.getByRole('columnheader', { name: /Sobra estimada/ })).getByRole('button'))
+    await userEvent.click(within(screen.getByRole('columnheader', { name: /Sobra após Ads/ })).getByRole('button'))
     await waitFor(() => expect(calls.at(-1)?.get('sort')).toBe('result'))
     expect(calls.at(-1)?.get('direction')).toBe('desc')
   })
@@ -187,7 +187,231 @@ describe('Funil por anúncio: custo, tarifa, taxa e sobra estimada', () => {
     expect(screen.getAllByText('••••••')).toHaveLength(2)                 // custo e sobra
     expect(screen.queryByRole('textbox', { name: /Custo do produto/ })).not.toBeInTheDocument()
     expect(screen.queryByText('R$ 1.385,00')).not.toBeInTheDocument()
-    expect(within(screen.getByRole('columnheader', { name: /Sobra estimada/ })).queryByRole('button')).not.toBeInTheDocument()
+    expect(within(screen.getByRole('columnheader', { name: /Sobra após Ads/ })).queryByRole('button')).not.toBeInTheDocument()
   })
 })
 
+
+describe('Funil por anúncio: resultado com e sem Ads, antes e após Ads', () => {
+  const free = { value: null, source: null, valid_from: null, editable: true, locked_reason: null, included: false }
+  const noInputs = { unit_cost: { ...free, shared_with: 1 }, fee_rate: free, fixed_fee: free }
+  // Vendas 2.000 (600 por publicidade), cancelamentos 100, tarifa 300, frete 150, bônus 20 -> chega 1.470; imposto 6% de 1.900.
+  const economics = (over: Record<string, unknown> = {}) => ({
+    source: 'vendas', lines: 12, allocated_lines: 0, units: '20', gross: '2000.00', gross_ads: '600.00', gross_organic: '1400.00',
+    cancelled: '100.00', refunds: '100.00', fee: '300.00', shipping: '150.00', bonus: '20.00', other_deductions: '0.00', repasse: '1470.00',
+    tax: '114.00', packaging: null, before_cost_before_ads: '1356.00', product_cost: null, contribution_before_ads: null,
+    spend: '100.00', ads_revenue: '600.00', after_ads_before_cost: '1256.00', contribution_after_ads: null,
+    unit_cost: null, acos: '16.67', tacos: '5.00', tax_rate: '6.00', tax_included: true, packaging_included: false, ads_known: true,
+    missing: ['unit_cost'],
+    pct_of_gross: {
+      gross_ads: '30.00', gross_organic: '70.00', refunds: '5.00', fee: '15.00', shipping: '7.50', bonus: '1.00', other_deductions: '0.00',
+      repasse: '73.50', tax: '5.70', before_cost_before_ads: '67.80', spend: '5.00', after_ads_before_cost: '62.80',
+      product_cost: null, contribution_before_ads: null, contribution_after_ads: null,
+    },
+    ...over,
+  })
+  const withCost = (over: Record<string, unknown> = {}) => economics({
+    product_cost: '320.00', contribution_before_ads: '1036.00', contribution_after_ads: '936.00', unit_cost: '16.00', missing: [],
+    pct_of_gross: { ...economics().pct_of_gross, product_cost: '16.00', contribution_before_ads: '51.80', contribution_after_ads: '46.80' },
+    ...over,
+  })
+  const summary = (over: Record<string, unknown> = {}) => ({
+    listings: 1, unmatched_gross: '0.00', sales_vs_report: { report_gross: '2000.00', sales_gross: '2000.00', ratio_pct: '100.00', matches: true, direction: 'ok' },
+    gross: '2000.00', gross_ads: '600.00', gross_organic: '1400.00', ads_share_pct: '30.00',
+    cancelled: '100.00', refunds: '100.00', fee: '300.00', shipping: '150.00', bonus: '20.00', other_deductions: '0.00', repasse: '1470.00',
+    tax: '114.00', packaging: null, before_cost_before_ads: '1356.00', spend: '100.00', after_ads_before_cost: '1256.00',
+    pct_of_gross: economics().pct_of_gross, tax_rate: '6.00', tax_included: true, packaging_included: false,
+    ads: { known: true, coverage_pct: '100.00', covered_days: 31, period_days: 31, excluded: [] },
+    with_cost: {
+      listings: 0, gross: '0.00', share_of_gross_pct: '0.00', before_cost_before_ads: '0.00', product_cost: null, contribution_before_ads: null,
+      spend: '0.00', contribution_after_ads: null, pct_of_gross: {},
+    },
+    ...over,
+  })
+  const listing = (eco: unknown, over: Record<string, unknown> = {}) => item({
+    listing_id: '1001', title: 'Tapete Sala', sku: 'TAP-1', gross: '2000', units: '20', inputs: noInputs,
+    estimated_result: null, result_missing: ['unit_cost', 'fee_rate', 'fixed_fee'], economics: eco, ...over,
+  })
+  const serve = (items: unknown[], eco: unknown, extra: Record<string, unknown> = {}) =>
+    fakeServer((query) => ({ ...payload(query), items, economics: eco, ...extra }))
+  const summaryTable = () => screen.getByRole('table', { name: 'Cascata de resultado do período' })
+  const rowOf = (table: HTMLElement, label: RegExp) => within(table).getByRole('row', { name: label })
+
+  it('sem custo do produto mostra tudo até a sobra após Ads e deixa o custo como opcional', async () => {
+    serve([listing(economics())], summary())
+    renderView()
+    await screen.findByText('Tapete Sala')
+    const table = summaryTable()
+    expect(rowOf(table, /^Vendas brutas/)).toHaveTextContent('R$ 2.000,00')
+    expect(rowOf(table, /^com Ads/)).toHaveTextContent('R$ 600,00')
+    expect(rowOf(table, /^com Ads/)).toHaveTextContent('30,0%')
+    expect(rowOf(table, /sem Ads/)).toHaveTextContent('R$ 1.400,00')
+    expect(rowOf(table, /Tarifa do Mercado Livre/)).toHaveTextContent('-R$ 300,00')
+    expect(rowOf(table, /Tarifa do Mercado Livre/)).toHaveTextContent('15,0%')
+    expect(rowOf(table, /Frete pago por você/)).toHaveTextContent('-R$ 150,00')
+    expect(rowOf(table, /Cancelamentos e devoluções/)).toHaveTextContent('-R$ 100,00')
+    expect(rowOf(table, /Bônus do Mercado Livre/)).toHaveTextContent('R$ 20,00')
+    expect(rowOf(table, /Chega na sua conta/)).toHaveTextContent('R$ 1.470,00')
+    expect(rowOf(table, /Imposto \(6\.00% da venda reconhecida\)/)).toHaveTextContent('-R$ 114,00')
+    expect(rowOf(table, /Sobra antes do custo do produto e do Ads/)).toHaveTextContent('R$ 1.356,00')
+    expect(rowOf(table, /Gasto com Ads/)).toHaveTextContent('-R$ 100,00')
+    expect(rowOf(table, /Sobra após Ads, antes do custo/)).toHaveTextContent('R$ 1.256,00')
+    // Sem custo: as linhas de contribuição existem, mas aparecem como "—" com o motivo, nunca como R$ 0,00.
+    expect(rowOf(table, /^Contribuição antes do Ads/)).toHaveTextContent('—')
+    expect(rowOf(table, /^Contribuição após Ads/)).toHaveTextContent('—')
+    expect(rowOf(table, /^Custo do produto/)).toHaveTextContent('Opcional')
+    expect(rowOf(table, /^Contribuição antes do Ads/)).toHaveClass('is-unknown')
+    expect(rowOf(table, /^Sobra após Ads, antes do custo/)).toHaveClass('is-result')
+    expect(within(table).queryByText(/R\$ 0,00/)).not.toBeInTheDocument()
+  })
+
+  it('com custo informado a contribuição antes e após Ads aparece, só dos anúncios que têm custo', async () => {
+    serve([listing(withCost())], summary({
+      with_cost: {
+        listings: 1, gross: '2000.00', share_of_gross_pct: '100.00', before_cost_before_ads: '1356.00', product_cost: '320.00',
+        contribution_before_ads: '1036.00', spend: '100.00', contribution_after_ads: '936.00',
+        pct_of_gross: { before_cost_before_ads: '67.80', product_cost: '16.00', contribution_before_ads: '51.80', spend: '5.00', contribution_after_ads: '46.80' },
+      },
+    }))
+    renderView()
+    await screen.findByText('Tapete Sala')
+    const table = summaryTable()
+    expect(within(table).getByText(/Com o custo do produto — só dos 1 anúncios que têm custo/)).toBeInTheDocument()
+    expect(rowOf(table, /^Custo do produto/)).toHaveTextContent('-R$ 320,00')
+    expect(rowOf(table, /^Contribuição antes do Ads/)).toHaveTextContent('R$ 1.036,00')
+    expect(rowOf(table, /^Contribuição antes do Ads/)).toHaveTextContent('51,8%')
+    expect(rowOf(table, /^Contribuição após Ads/)).toHaveTextContent('R$ 936,00')
+    expect(rowOf(table, /^Contribuição após Ads/)).toHaveTextContent('46,8%')
+  })
+
+  it('a coluna mostra a sobra após Ads e, com custo, a contribuição; sem custo não mostra linha de custo', async () => {
+    serve([
+      listing(withCost(), { listing_id: '1001', title: 'Tapete Sala' }),
+      listing(economics(), { listing_id: '1002', title: 'Capacho', sku: 'CAP-1' }),
+    ], summary())
+    renderView()
+    await screen.findByText('Capacho')
+    const tapete = screen.getByRole('button', { name: /Ver a cascata de resultado de Tapete Sala/ })
+    expect(tapete).toHaveTextContent('R$ 1.256,00')
+    expect(tapete).toHaveTextContent('após Ads, antes do custo')
+    expect(tapete).toHaveTextContent('com custo: R$ 936,00')
+    const capacho = screen.getByRole('button', { name: /Ver a cascata de resultado de Capacho/ })
+    expect(capacho).toHaveTextContent('R$ 1.256,00')
+    expect(capacho).not.toHaveTextContent('com custo')
+  })
+
+  it('sem relatório de Ads que cubra o período o gasto fica em "—" e a coluna cai para antes do Ads', async () => {
+    const noAds = {
+      spend: null, ads_revenue: null, after_ads_before_cost: null, contribution_after_ads: null, acos: null, tacos: null, ads_known: false,
+      missing: ['unit_cost', 'ads_spend'],
+      pct_of_gross: { ...economics().pct_of_gross, spend: null, after_ads_before_cost: null },
+    }
+    serve([listing(economics(noAds))], summary({
+      spend: null, after_ads_before_cost: null, pct_of_gross: { ...economics().pct_of_gross, spend: null, after_ads_before_cost: null },
+      ads: { known: false, coverage_pct: '48.39', covered_days: 15, period_days: 31, excluded: [] },
+    }))
+    renderView()
+    await screen.findByText('Tapete Sala')
+    const table = summaryTable()
+    expect(rowOf(table, /Gasto com Ads/)).toHaveTextContent('—')
+    expect(rowOf(table, /Gasto com Ads/)).toHaveTextContent('cobre 15 de 31 dias')
+    expect(rowOf(table, /Sobra após Ads, antes do custo/)).toHaveTextContent('—')
+    const cell = screen.getByRole('button', { name: /Ver a cascata de resultado de Tapete Sala/ })
+    expect(cell).toHaveTextContent('antes do Ads e do custo')
+    expect(cell).toHaveTextContent('R$ 1.356,00')                      // o número conhecido aparece; não vira "—"
+    expect(cell).not.toHaveTextContent('R$ 1.256,00')
+  })
+
+  it('avisa quando o relatório de Vendas não cobre o período do relatório de desempenho, e só então', async () => {
+    serve([listing(economics())], summary())
+    renderView()
+    await screen.findByText('Tapete Sala')
+    expect(screen.queryByText('O relatório de Vendas não cobre o período inteiro')).not.toBeInTheDocument()
+    cleanup()
+    serve([listing(economics())], summary({ sales_vs_report: { report_gross: '5000.00', sales_gross: '2000.00', ratio_pct: '40.00', matches: false, direction: 'below' } }))
+    renderView()
+    await screen.findByText('Tapete Sala')
+    const warning = screen.getByText('O relatório de Vendas não cobre o período inteiro').parentElement as HTMLElement
+    expect(warning).toHaveTextContent('R$ 2.000,00 em vendas brutas, 40,0% dos R$ 5.000,00')
+    expect(warning).toHaveTextContent('31/10/2026 a 30/11/2026')
+  })
+
+  it('Vendas maior que o desempenho tem aviso próprio: períodos ou contas diferentes, não "cobertura parcial"', async () => {
+    serve([listing(economics())], summary({ sales_vs_report: { report_gross: '2000.00', sales_gross: '6000.00', ratio_pct: '300.00', matches: false, direction: 'above' } }))
+    renderView()
+    await screen.findByText('Tapete Sala')
+    expect(screen.queryByText('O relatório de Vendas não cobre o período inteiro')).not.toBeInTheDocument()
+    const warning = screen.getByText('O relatório de Vendas soma mais que o de desempenho').parentElement as HTMLElement
+    expect(warning).toHaveTextContent('R$ 6.000,00 em vendas brutas, 300,0% dos R$ 2.000,00')
+    expect(warning).toHaveTextContent('mesma conta e do mesmo período')
+  })
+
+  it('imposto não declarado aparece como não informado, não como zero', async () => {
+    serve([listing(economics({ tax: null, tax_included: false, tax_rate: null }))], summary({ tax: null, tax_included: false, tax_rate: null }))
+    renderView()
+    await screen.findByText('Tapete Sala')
+    const row = rowOf(summaryTable(), /Imposto \(não informado\)/)
+    expect(row).toHaveTextContent('—')
+    expect(row).toHaveTextContent('Configurações')
+  })
+
+  it('o detalhe do anúncio abre como diálogo com a cascata, fecha com Esc e devolve o foco', async () => {
+    serve([listing(withCost())], summary())
+    renderView()
+    await screen.findByText('Tapete Sala')
+    const opener = screen.getByRole('button', { name: /Ver a cascata de resultado de Tapete Sala/ })
+    await userEvent.click(opener)
+    const dialog = screen.getByRole('dialog', { name: 'Tapete Sala' })
+    expect(dialog.closest('td')).toBeNull()            // fora da célula: não herda alinhamento nem nowrap dela
+    expect(within(dialog).getByRole('button', { name: 'Fechar' })).toHaveFocus()
+    const table = within(dialog).getByRole('table', { name: 'Cascata de resultado de Tapete Sala' })
+    expect(within(table).getByRole('row', { name: /^Contribuição após Ads/ })).toHaveTextContent('R$ 936,00')
+    expect(within(table).getByRole('row', { name: /^com Ads/ })).toHaveTextContent('R$ 600,00')
+    expect(within(dialog).getByText(/ACOS 16,7%/)).toBeInTheDocument()
+    await userEvent.keyboard('{Tab}')
+    expect(within(dialog).getByRole('button', { name: 'Fechar' })).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(opener).toHaveFocus()
+  })
+
+  it('a coluna de custo diz que é opcional e o resultado aparece mesmo com o campo vazio', async () => {
+    serve([listing(economics())], summary())
+    renderView()
+    await screen.findByText('Tapete Sala')
+    expect(screen.getByRole('columnheader', { name: /Custo \(opcional\)/ })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: /Custo do produto/ })).toHaveValue('')
+    expect(screen.getByRole('button', { name: /Ver a cascata de resultado de Tapete Sala/ })).toHaveTextContent('R$ 1.256,00')
+  })
+
+  it('sem vendas no relatório de Vendas explica o que importar e mantém a estimativa do relatório de desempenho', async () => {
+    serve([listing(null, { estimated_result: '1385.00', result_missing: [] })], summary({ listings: 0 }))
+    renderView()
+    await screen.findByText('Tapete Sala')
+    expect(screen.getByText('Sem vendas do período no relatório de Vendas')).toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: 'Cascata de resultado do período' })).not.toBeInTheDocument()
+    const cell = screen.getByText('estimativa').parentElement as HTMLElement
+    expect(cell).toHaveTextContent('R$ 1.385,00')
+  })
+
+  it('modo privado: contribuição com custo oculta, valores antes do custo seguem visíveis', async () => {
+    const masked = withCost({ product_cost: '••••••', contribution_before_ads: '••••••', contribution_after_ads: '••••••', unit_cost: '••••••' })
+    serve([listing(masked)], summary({
+      with_cost: {
+        listings: 1, gross: '2000.00', share_of_gross_pct: '100.00', before_cost_before_ads: '1356.00', product_cost: '••••••',
+        contribution_before_ads: '••••••', spend: '100.00', contribution_after_ads: '••••••',
+        pct_of_gross: { before_cost_before_ads: '67.80', product_cost: '••••••', contribution_before_ads: '••••••', spend: '5.00', contribution_after_ads: '••••••' },
+      },
+      masked: true,
+    }), { costs_masked: true })
+    renderView()
+    await screen.findByText('Tapete Sala')
+    const table = summaryTable()
+    expect(rowOf(table, /^Contribuição após Ads/)).toHaveTextContent('••••••')
+    expect(rowOf(table, /^Custo do produto/)).toHaveTextContent('••••••')
+    expect(rowOf(table, /Sobra após Ads, antes do custo/)).toHaveTextContent('R$ 1.256,00')
+    expect(screen.queryByText('R$ 936,00')).not.toBeInTheDocument()
+    expect(screen.queryByText('R$ 320,00')).not.toBeInTheDocument()
+    expect(screen.queryByText('R$ 1.036,00')).not.toBeInTheDocument()
+  })
+})

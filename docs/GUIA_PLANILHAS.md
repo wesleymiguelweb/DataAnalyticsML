@@ -1,0 +1,74 @@
+# Quais planilhas exportar e onde enviar
+
+O app não usa API: tudo vem das exportações do Mercado Livre. Este guia diz o que exportar, de qual menu, para qual período e onde enviar, e o que cada planilha libera. Os menus abaixo são os que o próprio app reconhece (`backend/app/imports/report_catalog.py`); se o Mercado Livre mudar um nome, o app ainda identifica a planilha pelo conteúdo, não pelo nome do arquivo.
+
+## O mínimo para a cascata completa de cada anúncio
+
+Três exportações dão, por anúncio, o faturamento bruto com e sem Ads, a tarifa, o frete, os cancelamentos, o gasto com Ads e a sobra antes e após o Ads. O custo do produto é **opcional**: sem ele a conta vai até “Sobra após Ads, antes do custo do produto”.
+
+| # | Planilha | Onde exportar | Período |
+|---|---|---|---|
+| 1 | Desempenho das publicações | Métricas › Desempenho das publicações | Um mês fechado (ex.: 31/10 a 30/11). Define o período de toda a tela |
+| 2 | Vendas | Vendas › Exportar (Excel) | O período inteiro do item 1 (pode cobrir mais; o app recorta pelas datas) |
+| 3 | Anúncios patrocinados por anúncio | Mercado Ads › Relatórios › Anúncios patrocinados | O mesmo mês fechado, dentro do período do item 1 |
+
+Sem a planilha 2, o Funil por anúncio mostra só visitas, conversão e uma estimativa pelo relatório de desempenho. Sem a 3, a cascata para em “Sobra antes do Ads” e o gasto aparece como “—”, nunca como zero.
+
+## Todas as planilhas que o app lê
+
+| Planilha | Onde exportar | Período | O que libera |
+|---|---|---|---|
+| Desempenho das publicações | Métricas › Desempenho das publicações | Mês fechado | Vendas › Funil por anúncio: visitas, conversão, anúncios com tráfego e sem venda; é a base do período |
+| Vendas | Vendas › Exportar (Excel) | Período inteiro, pode ser mais | Faturamento bruto, tarifa, frete, cancelamentos, bônus e “venda por publicidade” por anúncio; DRE por pedido; Resultado do período |
+| Anúncios patrocinados por anúncio | Mercado Ads › Relatórios › Anúncios patrocinados | Mês fechado | Gasto, receita atribuída, ACOS e TACOS por anúncio; sobra após Ads |
+| Campanhas por espaço | Mercado Ads › Relatórios › Campanhas | Semanas fechadas | Ads por campanha e por semana (CPC, orçamento, ROAS objetivo) |
+| Desempenho dos produtos | Métricas › Exportar, por dia ou por mês | Dia a dia, do início do mês até ontem | Visitas e conversão da conta; conferência diária contra o relatório de Vendas |
+| Custo do produto (sua planilha) | Você mesmo monta: coluna de SKU (ou EAN/código) e coluna de custo unitário | Data de início da vigência | Contribuição antes e após Ads; DRE com custo |
+
+## Onde enviar
+
+1. **Custos e dados › Importar planilhas.** Arraste todos os arquivos de uma vez. O app reconhece cada um pelo conteúdo, mostra uma prévia (período, linhas lidas, o que foi para quarentena e por quê) e só publica quando você confirma.
+2. **Pasta de entrada `data\entrada`.** Salve os arquivos lá. Com o app aberto, a pasta é lida a cada 5 minutos, ou na hora em **Custos e dados › Configurações › Importação › Sincronizar agora**. Cada arquivo vai para `processados/AAAA-MM`, `nao-usados` (conhecido, mas o app ainda não lê) ou `com-erro` (com o motivo ao lado).
+3. **Custo do produto.** Duas formas, qualquer uma serve: digitar na coluna de custo do Funil por anúncio (vale para o SKU inteiro), ou enviar a planilha em **Custos e dados › Custos e despesas** (prévia, depois gravar). Reenviar o mesmo arquivo não muda nada; valor diferente na mesma vigência vira correção, e o histórico fica guardado.
+
+O mesmo arquivo enviado duas vezes não duplica nada.
+
+## Regras de período (o que faz o app aceitar ou recusar)
+
+- **Vendas** pode cobrir mais que o mês, nunca menos. Se a soma de Vendas for menor que o bruto do relatório de desempenho em mais de 2%, a tela mostra o aviso “O relatório de Vendas não cobre o período inteiro” com as datas a exportar.
+- **Anúncios patrocinados** tem de caber inteiro dentro do período do relatório de desempenho e cobrir pelo menos 95% dos dias. Cobrindo menos, o gasto fica em branco para todos os anúncios (um anúncio ausente de um relatório parcial não significa gasto zero). Um relatório maior que o período aparece como “excluído”. Um período que se sobrepõe a outro já publicado é recusado: exporte o mês fechado uma vez só.
+- **Desempenho das publicações** é um retrato do período inteiro; enviar o mesmo período de novo substitui o anterior.
+- **Campanhas** e **Desempenho dos produtos** não entram na cascata por anúncio; servem às telas de Ads e de tráfego.
+
+## O que não vem de planilha
+
+- **Imposto e embalagem:** Custos e dados › Configurações (alíquota efetiva e custo de embalagem por unidade). Se não forem declarados, a cascata diz “Imposto (não informado)” e a sobra fica antes do imposto. O imposto do Mercado Livre já está dentro da coluna “Tarifa de venda e impostos” do Vendas; o imposto da sua empresa não está.
+- **Custo do produto:** opcional, veja acima.
+
+## Como saber se ficou completo
+
+Abra **Vendas › Funil por anúncio** e leia o bloco **Resultado do período**:
+
+- “Gasto com Ads: —” com a nota “O relatório de Ads cobre X de Y dias” → falta exportar Anúncios patrocinados para o mês inteiro.
+- “Imposto (não informado)” → declare a alíquota em Configurações.
+- Aviso de Vendas que não cobre o período → exporte Vendas de novo cobrindo as datas indicadas.
+- “Sem vendas do período no relatório de Vendas” → ainda não há Vendas publicado para esse mês.
+- Linhas “Contribuição antes/após Ads” em “—” → nenhum SKU com custo informado; é opcional.
+
+## Reconhecidos, mas ainda não lidos
+
+- **Recomendações proativas** (promoções sugeridas pelo Mercado Livre).
+- **Relatório de vendas do Mercado Ads** (anúncio patrocinado × anúncio vendido). A divisão “com Ads / sem Ads” do app vem da coluna **Venda por publicidade** do relatório de Vendas, não deste.
+- **Evolução do negócio:** não precisa; vendas e visitas saem das planilhas acima, com mais detalhe.
+
+Esses arquivos vão para `nao-usados` com a explicação, sem erro.
+
+## Privacidade
+
+Nome, documento, endereço e rastreio do comprador que vêm no relatório de Vendas **não são lidos nem guardados**. A pasta `data\entrada` guarda os arquivos originais no seu computador e fica fora do Git.
+
+## Rotina sugerida
+
+- **Início de cada mês (dias 1 a 3):** Desempenho das publicações, Anúncios patrocinados e Vendas do mês anterior fechado; envie os três juntos.
+- **Toda segunda:** Campanhas por espaço (semana fechada) e Desempenho dos produtos por dia, se você acompanha Ads e tráfego na semana.
+- **Quando mudar um custo:** digite no Funil por anúncio ou reenvie a planilha de custos com a nova vigência.

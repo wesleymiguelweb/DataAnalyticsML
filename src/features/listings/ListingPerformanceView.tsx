@@ -5,7 +5,11 @@ import { DataTable, type DataColumn, type SortDirection } from '../../design-sys
 import { QueryBoundary } from '../../design-system/QueryBoundary'
 import { Callout, EmptyState, MetricCard, SourceNote, StatusPill, type Tone } from '../../design-system/primitives'
 import { formatDate, formatDateTime, formatDecimal, formatMoney, formatPercent } from '../../lib/format'
-import { ListingCostCell, type CostInputs, type InputName } from './ListingCostCell'
+import { ListingCostCell, type CostInputs } from './ListingCostCell'
+import { ListingResultCell } from './ListingResultCell'
+import { ResultCascade } from './ResultCascade'
+import { SalesCoverageNotice } from './SalesCoverageNotice'
+import { cascadeForSummary, type Economics, type EconomicsSummary } from './cascade'
 import './ListingPerformanceView.css'
 
 type Item = {
@@ -30,7 +34,9 @@ type Item = {
   inputs: CostInputs
   /** Sobra estimada (vendas brutas − custo − tarifa − taxas, antes de frete, imposto e Ads). Nula sem os três valores. */
   estimated_result: string | null
-  result_missing: InputName[]
+  result_missing: string[]
+  /** Cascata exata (relatório de Vendas + Ads): bruto com e sem Ads, custos da plataforma, contribuição antes e após Ads. */
+  economics: Economics | null
 }
 
 type SegmentId = 'vendem' | 'trafego_sem_venda' | 'pouco_trafego' | 'sem_visita' | 'sem_dados'
@@ -69,6 +75,8 @@ type Extra = {
   calculated_at: string
   /** Modo privado (ou papel sem acesso a custos): o servidor esconde o custo do produto e a sobra estimada. */
   costs_masked?: boolean
+  /** Cascata do período inteiro, somada sobre os anúncios com venda no relatório de Vendas. */
+  economics?: EconomicsSummary
 }
 
 type Filters = {
@@ -118,10 +126,6 @@ const SEGMENT_SORT: Partial<Record<FilterId, Pick<Filters, 'sort' | 'direction'>
 }
 const DEFAULT_SORT: Pick<Filters, 'sort' | 'direction'> = { sort: 'gross', direction: 'desc' }
 const DEFAULT_SORT_STATE = { id: DEFAULT_SORT.sort, direction: DEFAULT_SORT.direction }
-
-const HIDDEN = '••••••'
-
-const RESULT_LABEL: Record<InputName, string> = { unit_cost: 'custo do produto', fee_rate: 'tarifa', fixed_fee: 'taxa fixa' }
 
 const count = (value: string | null | undefined) => formatDecimal(value, 0) ?? '—'
 
@@ -192,7 +196,7 @@ export function ListingPerformanceView({ onNavigate }: { onNavigate?: (view: str
     { id: 'units', header: 'Unid.', align: 'right', sortable: true, cell: (item) => count(item.units) },
     { id: 'gross', header: 'Vendas brutas', align: 'right', sortable: true, cell: (item) => formatMoney(item.gross) },
     {
-      id: 'costs', header: 'Custo · Tarifa · Taxa',
+      id: 'costs', header: 'Custo (opcional) · Tarifa · Taxa',
       cell: (item) => {
         const period = paged.query.data?.period
         if (!period || !item.inputs) return '—'
@@ -205,22 +209,14 @@ export function ListingPerformanceView({ onNavigate }: { onNavigate?: (view: str
       },
     },
     {
-      id: 'result', header: 'Sobra estimada', align: 'right', sortable: !masked,
-      cell: (item) => {
-        if (masked && item.estimated_result) return <span className="lp-small-sample" title="Custos ocultos pelo modo privado.">{HIDDEN}</span>
-        if (item.estimated_result === null || item.estimated_result === undefined) {
-          const missing = (item.result_missing ?? []).map((name) => RESULT_LABEL[name]).join(', ')
-          return <span className="lp-small-sample" title={missing ? `Falta: ${missing}.` : 'Sem vendas no período: nada a estimar.'}>—</span>
-        }
-        return (
-          <span
-            className={item.estimated_result.startsWith('-') ? 'lp-negative' : undefined}
-            title="Estimativa: vendas brutas (arredondadas pelo ML) − custo × unidades − tarifa × vendas brutas − taxa × unidades. Antes de frete, imposto e Ads."
-          >
-            {formatMoney(item.estimated_result)}
-          </span>
-        )
-      },
+      id: 'result', header: 'Sobra após Ads', align: 'right', sortable: !masked,
+      cell: (item) => (
+        <ListingResultCell
+          title={item.title ?? `Anúncio ${item.listing_id}`}
+          subtitle={`${item.listing_id}${item.variation ? ` · ${item.variation}` : ''}${item.sku ? ` · SKU ${item.sku}` : ''}`}
+          economics={item.economics ?? null} estimate={item.estimated_result ?? null} missing={item.result_missing ?? []}
+        />
+      ),
     },
     { id: 'experience', header: 'Experiência', cell: (item) => item.experience ?? '—' },
   ]
@@ -286,6 +282,27 @@ export function ListingPerformanceView({ onNavigate }: { onNavigate?: (view: str
                   tone={k.visits_without_sales_pct && Number(k.visits_without_sales_pct) >= 30 ? 'warning' : 'neutral'}
                   hint="das visitas foram para anúncios que não venderam"
                 />
+              </section>
+
+              <section className="lp-economics" aria-labelledby="lp-economics-title">
+                <h3 id="lp-economics-title">Resultado do período</h3>
+                {data.economics && data.economics.listings > 0 ? (
+                  <>
+                    <p className="lp-hint">
+                      Das vendas do relatório de Vendas ({data.economics.listings} anúncios): do faturamento bruto, com e sem Ads, até a contribuição antes e
+                      após Ads. O custo do produto é opcional.
+                      {data.economics.unmatched_gross && data.economics.unmatched_gross !== '0.00' && ` ${formatMoney(data.economics.unmatched_gross)} de vendas são de anúncios que não estão no relatório de desempenho e ficam fora desta conta.`}
+                    </p>
+                    <SalesCoverageNotice check={data.economics.sales_vs_report} period={data.period} />
+                    <ResultCascade rows={cascadeForSummary(data.economics)} caption="Cascata de resultado do período" />
+                  </>
+                ) : (
+                  <EmptyState
+                    title="Sem vendas do período no relatório de Vendas"
+                    description="Importe o relatório de Vendas (e o de anúncios patrocinados) para ver tarifa, frete, Ads e a contribuição de cada anúncio."
+                    action={onNavigate && <button type="button" className="secondary-button" onClick={() => onNavigate('import')}>Importar planilhas</button>}
+                  />
+                )}
               </section>
 
               {concentration && (

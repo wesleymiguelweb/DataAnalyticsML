@@ -67,3 +67,35 @@
 
 /* A tabela é mais larga que a tela (custo, tarifa e taxa por anúncio): o título fica fixo na rolagem horizontal. */
 .lp .data-table th:first-child, .lp .data-table td:first-child { position: sticky; left: 0; z-index: 1; background: var(--ds-surface); box-shadow: 1px 0 0 var(--ds-line); }
+
+/* Resultado por anúncio (coluna) e do período (resumo): cascata do bruto à contribuição */
+.lp-result { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 1px; border: 0; background: transparent; padding: 2px 4px; font: inherit; color: inherit; text-align: right; white-space: nowrap; }
+button.lp-result { cursor: pointer; border-radius: var(--ds-radius-sm); }
+button.lp-result:hover strong { text-decoration: underline; }
+button.lp-result:focus-visible { outline: 2px solid var(--ds-lime-border); outline-offset: 1px; }
+.lp-result strong { font-variant-numeric: tabular-nums; font-weight: var(--ds-weight-semibold); }
+.lp-result small { color: var(--ds-text-muted); font-size: var(--ds-text-2xs); }
+.lp-result .lp-result-cost { color: var(--ds-text); font-weight: var(--ds-weight-semibold); }
+
+.lp-economics { display: flex; flex-direction: column; gap: var(--ds-space-2); }
+.lp-economics h3 { margin: 0; font-size: var(--ds-text-md); }
+.lp-cascade { width: 100%; max-width: 760px; min-width: 0; border-collapse: collapse; font-size: var(--ds-text-sm); }
+.lp-cascade th, .lp-cascade td { height: auto; padding: 6px 10px; border-bottom: 1px solid var(--ds-line); text-align: left; vertical-align: top; text-transform: none; letter-spacing: 0; color: var(--ds-text); font-size: var(--ds-text-sm); }
+.lp-cascade thead th { color: var(--ds-text-muted); font-size: var(--ds-text-xs); font-weight: var(--ds-weight-semibold); }
+.lp-cascade thead th:not(:first-child), .lp-cascade td { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lp-cascade tbody th { font-weight: var(--ds-weight-regular); }
+.lp-cascade small { display: block; margin-top: 2px; color: var(--ds-text-muted); font-size: var(--ds-text-xs); font-weight: var(--ds-weight-regular); white-space: normal; }
+.lp-cascade-row.is-sub th { padding-left: 28px; color: var(--ds-text-muted); }
+.lp-cascade-row.is-total th, .lp-cascade-row.is-total td { font-weight: var(--ds-weight-semibold); background: var(--ds-surface-subtle); }
+.lp-cascade-row.is-result th, .lp-cascade-row.is-result td { font-weight: var(--ds-weight-bold); border-bottom-color: var(--ds-lime-border); }
+.lp-cascade-row.is-unknown th, .lp-cascade-row.is-unknown td { color: var(--ds-text-muted); }
+.lp-cascade-heading th { padding-top: var(--ds-space-3); font-size: var(--ds-text-xs); font-weight: var(--ds-weight-bold); white-space: normal; }
+
+.lp-dialog-backdrop { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(15, 23, 42, 0.45); padding: var(--ds-space-4); }
+.lp-dialog { width: min(820px, 100%); max-height: 90vh; overflow: auto; border-radius: var(--ds-radius-md); background: var(--ds-surface); padding: var(--ds-space-4); box-shadow: 0 20px 50px rgba(15, 23, 42, 0.3); display: flex; flex-direction: column; gap: var(--ds-space-3); }
+.lp-dialog-head { display: flex; justify-content: space-between; gap: var(--ds-space-3); }
+.lp-dialog-head h3 { margin: 0; font-size: var(--ds-text-lg); }
+.lp-dialog-head p { margin: 2px 0 0; color: var(--ds-text-muted); font-size: var(--ds-text-sm); }
+.lp-dialog-close { align-self: flex-start; display: inline-flex; border: 1px solid var(--ds-line); border-radius: var(--ds-radius-sm); background: var(--ds-surface); padding: 6px; cursor: pointer; }
+.lp-dialog-close:focus-visible { outline: 2px solid var(--ds-lime-border); outline-offset: 1px; }
+.lp-dialog-notes { margin: 0; padding-left: 18px; color: var(--ds-text-muted); font-size: var(--ds-text-xs); display: flex; flex-direction: column; gap: 4px; }
