@@ -6,7 +6,7 @@ export const BUDGET_STATUS: Record<string, { label: string; tone: Tone }> = {
   abaixo_do_ritmo: { label: 'Abaixo do ritmo', tone: 'info' },
   acima_do_ritmo: { label: 'Acima do ritmo', tone: 'warning' },
   estourou: { label: 'Passou da verba', tone: 'negative' },
-  sem_verba: { label: 'Sem verba', tone: 'neutral' },
+  sem_verba: { label: 'Sem teto', tone: 'neutral' },
   sem_dados: { label: 'Sem gasto publicado', tone: 'neutral' },
   sem_ritmo: { label: 'Sem ritmo', tone: 'neutral' },
 }

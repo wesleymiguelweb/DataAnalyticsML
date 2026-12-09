@@ -161,7 +161,7 @@ docker compose cp app:/var/data/backups ./backups-$(date +%F)   # depois envie p
 
 1. Entrar (a sessão dura 12 h).
 2. **Custos e dados › Importar planilhas:** subir os relatórios do Mercado Livre exportados no dia. Reimportar o mesmo arquivo não duplica.
-3. **Visão do mês** e **Ads › CPC e ROAS objetivo / Verba por marca:** conferir ritmo, ACOS e as recomendações.
+3. **Visão do mês** e **Ads › CPC e ROAS objetivo / Teto por marca:** conferir ritmo, ACOS e as recomendações.
 4. Ajustes de verba, regras e custos ficam registrados com autor e data (trilha de auditoria em Configurações).
 
 ## Variáveis de ambiente

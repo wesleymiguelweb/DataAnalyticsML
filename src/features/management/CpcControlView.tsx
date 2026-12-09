@@ -493,7 +493,7 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
         <p className="mv-muted">
           {data.rules.suggested_acos} {data.rules.cpc_max} {data.rules.suggested_roas} {data.rules.sample} {data.rules.scale} {data.rules.steps} {data.rules.incrementality}
           {' '}Receita atribuída inclui vendas indiretas (outro produto comprado depois do clique).
-          {onNavigate && <> Quanto cada campanha pode gastar no mês fica em <button type="button" className="link-button" onClick={() => onNavigate('ads-budget')}>Verba por campanha</button>.</>}
+          {onNavigate && <> Quanto cada campanha pode gastar no mês fica em <button type="button" className="link-button" onClick={() => onNavigate('ads-budget')}>Teto por campanha</button>.</>}
         </p>
       </section>
     </div>

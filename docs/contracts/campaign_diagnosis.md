@@ -22,7 +22,7 @@ Código: `backend/app/analytics/campaign_diagnosis.py` (função pura), `campaig
 | `roas_pct_of_target` | `roas` ÷ `roas_target` × 100; `null` sem objetivo ou sem gasto |
 | `roas_vs_target` | `acima` (≥ objetivo), `perto` (≥ 90% do objetivo), `abaixo` (< 90%), `sem_objetivo`, `indisponivel` |
 | `share.limit` | causa dominante da perda de impressões pela contagem de semanas: `orcamento`, `classificacao`, `sem_gargalo`, `misto` (empate no topo) ou `indisponivel` |
-| `monthly_cap` | teto digitado em Verba por campanha, no mês da última semana completa; o orçamento da conta (`__conta__`) não conta |
+| `monthly_cap` | teto digitado em Teto por campanha, no mês da última semana completa; o orçamento da conta (`__conta__`) não conta |
 
 A participação de impressões não é somada nem tirada em média: cada campanha-semana é classificada pelos próprios
 percentuais (`campaign_share.classify_share`: orçamento ≥ 15, classificação ≥ 50) e só contagem e gasto se somam.

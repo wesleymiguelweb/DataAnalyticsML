@@ -142,7 +142,7 @@ function SuggestionList({ title, help, items, field }: { title: string; help: st
 }
 
 /**
- * Verba por marca: cada marca pode ter teto (valor aprovado em R$) e/ou piso (% do faturamento da
+ * Teto por marca: cada marca pode ter teto (valor aprovado em R$) e/ou piso (% do faturamento da
  * marca sobre o mês anterior, o mês atual ou uma meta). Gasto vem do relatório de Ads; marca vem da
  * ligação anúncio → marca. Sugestões mostram onde pôr ou tirar verba; nada muda no Mercado Livre.
  */
@@ -261,7 +261,7 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
     <div className="content ab">
       <header className="ab-head">
         <div>
-          <h2>Verba por marca — {monthLabel(activeMonth)}</h2>
+          <h2>Teto por marca — {monthLabel(activeMonth)}</h2>
           <p>
             Para cada marca, use o <b>teto</b> (valor aprovado em R$, limite), o <b>piso</b> (% do faturamento da marca e/ou mínimo em R$ que tem de ser investido) ou os dois.
             Cada regra vale a partir de um mês, até outro ou <b>sem fim</b>: nos meses seguintes continua valendo até você mudar.
@@ -456,7 +456,7 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
         <p className="mv-muted">
           Teto: {data.rules_help.teto} Piso: {data.rules_help.piso} Base do mês anterior: {data.rules_help.mes_anterior}
           {' '}Base do mês atual: {data.rules_help.mes_atual} TACOS = gasto ÷ faturamento bruto da marca nos dias do relatório de Ads.
-          {onNavigate && <> Verba por campanha fica em <button type="button" className="link-button" onClick={() => onNavigate('ads-budget')}>Verba por campanha</button>.</>}
+          {onNavigate && <> O teto por campanha fica em <button type="button" className="link-button" onClick={() => onNavigate('ads-budget')}>Teto por campanha</button>.</>}
         </p>
       </section>
     </div>
