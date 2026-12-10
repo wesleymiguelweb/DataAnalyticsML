@@ -33,7 +33,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
-from backend.app.imports import xlsx_tables
+from backend.app.imports import base_profile, xlsx_tables
 from backend.app.pipeline.mapping import ValueNormalizer
 
 MAX_BYTES = 60 * 1024 * 1024
@@ -245,6 +245,13 @@ class MlSalesReport:
     packs: int = 0
     pack_items: int = 0
     warnings: list[str] = field(default_factory=list)
+    #: Perfil da base: campo → nome da coluna no arquivo, e todas as colunas do arquivo (base_profile).
+    columns_read: dict[str, str] = field(default_factory=dict)
+    file_columns: list[str] = field(default_factory=list)
+    #: Colunas de comprador e envio presentes no arquivo e nunca lidas (só o nome da coluna, nenhum valor).
+    personal_columns: list[str] = field(default_factory=list)
+    #: Colunas lidas que entram numa conta em vez de virar um campo sozinhas (tarifa, frete, pacote).
+    columns_used: list[str] = field(default_factory=list)
 
     @property
     def period(self) -> tuple[date, date] | None:
@@ -298,6 +305,17 @@ def _parse_rows(sheet: Any, header_row: int, header: list[Any], file_name: str, 
     currency = _currency(header, cols.get("product_revenue")) or "BRL"
     report = MlSalesReport(file_name=file_name, file_hash=hashlib.sha256(content).hexdigest(), sheet=sheet.title,
                            header_row=header_row, currency=currency)
+    # Coluna que vira um campo sozinha leva o nome do arquivo; as que entram numa conta (tarifa, frete) contam como lidas.
+    one_to_one = {"order_number": "order_id", "order_date": "order_date", "sku": "sku", "listing_id": "listing_id",
+                  "title": "product_name", "variation": "variation", "units": "quantity", "unit_price": "unit_price",
+                  "status": "order_status_original", "listing_type": "listing_type", "ad_sale": "ad_sale",
+                  "delivery": "delivery", "product_revenue": "line_amount", "refunds": "refund_amount",
+                  "discounts_bonus": "bonus_amount", "total": "ml_total"}
+    report.columns_read, report.file_columns = base_profile.file_columns(
+        header, {one_to_one[name]: index for name, index in cols.items() if name in one_to_one})
+    report.columns_used = [" ".join(str(header[index]).split()) for index in cols.values()
+                           if index < len(header) and header[index] is not None]
+    report.personal_columns = [str(h).strip() for h in header if h is not None and _is_personal(_key(h))]
     if "listing_id" not in cols:
         report.warnings.append("O arquivo não traz o número do anúncio: o cruzamento com Ads por anúncio fica indisponível.")
 

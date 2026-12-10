@@ -6,6 +6,7 @@ import { Callout, StatusPill, Term } from '../../design-system/primitives'
 import { FONTES, MEDIDAS, type MedidaId } from '../../../frontend/contracts/glossary'
 import { Button } from '../../design-system/Button'
 import { formatDate, formatInteger, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
+import { BaseProfile, type BaseProfileData } from './BaseProfile'
 import { InformedDates } from './InformedDates'
 import { appendHints, NEED_TITLE, PERIOD_SOURCE_LABEL, type Hints, type Need, type PeriodSource } from './hints'
 
@@ -86,6 +87,8 @@ type Preview = {
   }
   blocking?: string
   warnings?: string[]
+  /** Raio-X da base (info + describe) sobre as linhas já tratadas. */
+  profile?: BaseProfileData
 }
 
 type CommitResult = { batch_id: string; kind: Kind; idempotent: boolean; rows_valid: number; rows_quarantined?: number; period?: { from: string; to: string }; warnings?: string[] }
@@ -454,6 +457,7 @@ function SingleFile({ item, busy, onPublish, onCancel, onInform, onOpenQueries }
           {preview.quarantine_reasons.map((reason) => <li key={reason.message}>{reason.rows} linha(s): {reason.message}</li>)}
         </ul>
       )}
+      {preview.profile && <BaseProfile profile={preview.profile} />}
       {preview.blocking && <Callout tone="negative" title="Publicação bloqueada">{preview.blocking}</Callout>}
 
       <div className="ml-import__actions">

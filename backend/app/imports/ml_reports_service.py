@@ -27,6 +27,7 @@ informado vai junto na publicação e fica registrado no manifesto do lote (``pe
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import uuid
@@ -36,6 +37,7 @@ from typing import Any
 
 from backend.app.core.local_db import LocalStore
 from backend.app.imports import (
+    base_profile,
     ml_business_report,
     ml_campaign_report,
     ml_campaign_summary_report,
@@ -231,6 +233,22 @@ def _hint_tag(source: str, informed: str) -> str:
     return f"|informado={informed}" if source == "informed" else ""
 
 
+def _profile(report: Any) -> dict[str, Any]:
+    """Perfil (info + describe) das linhas tratadas de qualquer relatório: vai na prévia e no manifesto do lote."""
+    if isinstance(report, MlAdsReport):
+        rows: list[dict[str, Any]] = [dataclasses.asdict(row) for row in report.rows]
+    else:
+        rows = list(getattr(report, "records", None) or getattr(report, "rows", []))
+    merged = len(getattr(report, "merged", {})) + sum(int(r.get("duplicate_rows") or 0) for r in rows)
+    quarantined = len(getattr(report, "quarantine", []))
+    personal = {name: "dado do comprador: nunca é lido" for name in getattr(report, "personal_columns", [])}
+    return base_profile.profile(
+        rows, columns_read=getattr(report, "columns_read", None), file_columns=getattr(report, "file_columns", None),
+        rows_read=getattr(report, "rows_read", None) or None, rows_quarantined=quarantined, rows_merged=merged,
+        ignore_reason=personal, columns_used=getattr(report, "columns_used", None),
+    )
+
+
 def preview(content: bytes, file_name: str, store: LocalStore, workspace_id: str, profile_id: str,
             hints: ReportHints | None = None) -> dict[str, Any]:
     kind = detect(content, file_name)
@@ -251,6 +269,7 @@ def _preview(kind: str, content: bytes, file_name: str, store: LocalStore, works
     if kind == "ml_traffic":
         traffic = ml_traffic_report.parse(content, file_name, hints)
         result = ml_traffic_report.summary(traffic)
+        result["profile"] = _profile(traffic)
         check = _traffic_check(store, workspace_id, profile_id, traffic)
         result["check_against_sales"] = check
         if check and check.get("days_compared") and check["days_matching"] == check["days_compared"]:
@@ -261,6 +280,7 @@ def _preview(kind: str, content: bytes, file_name: str, store: LocalStore, works
     if kind == "ml_listing_prices":
         prices = ml_listing_prices_report.parse(content, file_name, hints)
         result = ml_listing_prices_report.summary(prices)
+        result["profile"] = _profile(prices)
         result["changes"] = {
             "rule": "Cada planilha é um retrato do dia da captura e fica guardada ao lado das anteriores (histórico de "
                     "preço). A mesma captura publicada de novo não duplica. O app nunca altera preço no Mercado Livre."
@@ -269,6 +289,7 @@ def _preview(kind: str, content: bytes, file_name: str, store: LocalStore, works
     if kind == "ml_business_evolution":
         business = ml_business_report.parse(content, file_name)
         result = ml_business_report.summary(business)
+        result["profile"] = _profile(business)
         result["changes"] = {
             "rule": "Cada mês já publicado é substituído pela versão desta exportação; mês incompleto não substitui um "
                     "completo. Faixa de preço e tipo de comprador de períodos diferentes ficam lado a lado, sem somar.",
@@ -277,6 +298,7 @@ def _preview(kind: str, content: bytes, file_name: str, store: LocalStore, works
     if kind == "ml_listing_performance":
         listings = ml_listing_performance_report.parse(content, file_name, hints)
         result = ml_listing_performance_report.summary(listings, today=datetime.now(UTC).date())
+        result["profile"] = _profile(listings)
         result["changes"] = {
             "rule": "Cada anúncio e variação do mesmo período já publicado é substituído pela versão desta exportação. "
                     "Períodos diferentes ficam lado a lado e nunca são somados.",
@@ -285,17 +307,20 @@ def _preview(kind: str, content: bytes, file_name: str, store: LocalStore, works
     if kind == "ml_campaigns":
         campaigns = ml_campaign_report.parse(content, file_name)
         result = ml_campaign_report.summary(campaigns)
+        result["profile"] = _profile(campaigns)
         result["changes"] = {"rule": "Semanas já publicadas da mesma campanha e espaço são substituídas por esta versão."}
         return result
     if kind == "ml_campaign_summary":
         summary_report = ml_campaign_summary_report.parse(content, file_name)
         result = ml_campaign_summary_report.summary(summary_report)
+        result["profile"] = _profile(summary_report)
         result["changes"] = {"rule": "Períodos já publicados da mesma campanha são substituídos por esta versão. "
                                      "Reexportar o mesmo relatório não duplica nada."}
         return result
     if kind == "ml_sales":
         report = ml_sales_report.parse(content, file_name)
         result = ml_sales_report.summary(report)
+        result["profile"] = _profile(report)
         period = report.period
         if period:
             existing = store.existing_order_item_keys(workspace_id, profile_id, period[0].isoformat(), period[1].isoformat())
@@ -309,6 +334,7 @@ def _preview(kind: str, content: bytes, file_name: str, store: LocalStore, works
     ads = _parse_ads(content, file_name)
     assert ads is not None
     result = _ads_summary(ads)
+    result["profile"] = _profile(ads)
     start, end = ads.period_start.isoformat(), ads.period_end.isoformat()
     overlap = _ads_overlap(store, workspace_id, profile_id, start, end)
     _, same_file = _batch_id(store, workspace_id, profile_id, "ml_ads", ads.file_sha256, "ml_ads_por_anuncio/v1")
@@ -408,6 +434,7 @@ def _commit_sales(
         "currency_code": report.currency, "period": summary["period"], "workspace_id": workspace_id,
         "profile_id": profile_id, "data_source_id": data_source_id, "write_mode": "upsert_por_item",
         "reconciliation": summary["reconciliation"], "warnings": summary["warnings"], "committed_at": committed_at,
+        "profile": _profile(report),
     }
     facts = [
         {"fact_id": str(uuid.uuid4()), "grain": "order_item", "entity_id": record["order_id"],
@@ -465,6 +492,7 @@ def _commit_ads(
         "workspace_id": workspace_id, "profile_id": profile_id, "data_source_id": data_source_id,
         "write_mode": "append_periodo_unico", "warnings": summary["warnings"], "committed_at": committed_at,
         "totals": {k: summary[k] for k in ("spend", "attributed_revenue", "impressions", "clicks", "orders")},
+        "profile": _profile(report),
     }
     # O lote é registrado antes dos fatos para a leitura de Ads já respeitar o status dele.
     store.publish_import_batch(
@@ -477,7 +505,8 @@ def _commit_ads(
         store, report, workspace_id=workspace_id, profile_id=profile_id, data_source_id=data_source_id,
         import_batch_id=batch_id,
     )
-    # Só depois de o novo estar gravado: o relatório mais curto do mesmo mês sai de cena (fica guardado).
+    # Só depois de o novo estar gravado: o relatório mais curto do mesmo mês sai (os dados saem, o registro fica;
+    # ADR 0019).
     replaced = []
     for previous in overlap["superseded"]:
         store.rollback_import_batch(
@@ -510,7 +539,7 @@ def _commit_campaigns(
         "file_hash": report.file_hash, "sheet_or_table": report.sheet, "period": summary["period"],
         "workspace_id": workspace_id, "profile_id": profile_id, "data_source_id": data_source_id,
         "write_mode": "upsert_por_campanha_semana_espaco", "warnings": summary["warnings"], "committed_at": committed_at,
-        "campaign_settings": summary["campaign_settings"],
+        "campaign_settings": summary["campaign_settings"], "profile": _profile(report),
     }
     facts = [
         {"fact_id": str(uuid.uuid4()), "grain": "campaign_week_placement", "entity_id": row["campaign_name"],
@@ -555,6 +584,7 @@ def _commit_campaign_summary(
         "ignored_sheets": report.ignored_sheets, "period": summary["period"], "workspace_id": workspace_id,
         "profile_id": profile_id, "data_source_id": data_source_id, "write_mode": "upsert_por_campanha_periodo",
         "warnings": summary["warnings"], "committed_at": committed_at, "campaign_settings": summary["campaign_settings"],
+        "profile": _profile(report),
     }
     facts = [
         {"fact_id": str(uuid.uuid4()), "grain": ml_campaign_summary_report.GRAIN, "entity_id": row["campaign_name"],
@@ -614,6 +644,7 @@ def _commit_traffic(
         "period_source": report.period_source, "workspace_id": workspace_id, "profile_id": profile_id, "data_source_id": data_source_id,
         "write_mode": "upsert_por_dia_ou_mes", "warnings": summary["warnings"], "committed_at": committed_at,
         "columns_missing": report.columns_missing,
+        "profile": _profile(report),
     }
     facts = [
         {"fact_id": str(uuid.uuid4()), "grain": f"account_{row['grain']}", "entity_id": row["grain"],
@@ -658,6 +689,7 @@ def _commit_listing_performance(
         "profile_id": profile_id, "data_source_id": data_source_id, "write_mode": "upsert_por_anuncio_variacao_periodo",
         "warnings": summary["warnings"], "committed_at": committed_at, "columns_missing": report.columns_missing,
         "duplicates": summary["duplicates"],
+        "profile": _profile(report),
     }
     facts = [
         {"fact_id": str(uuid.uuid4()), "grain": "listing_variation_period", "entity_id": row["listing_id"],
@@ -703,6 +735,7 @@ def _commit_listing_prices(
         "captured_source": summary["captured_source"], "workspace_id": workspace_id, "profile_id": profile_id,
         "data_source_id": data_source_id, "write_mode": "retrato_por_data_de_captura",
         "warnings": summary["warnings"], "committed_at": committed_at,
+        "profile": _profile(report),
     }
     facts = [
         {"fact_id": str(uuid.uuid4()), "grain": "listing_variation_snapshot", "entity_id": row["listing_id"],
@@ -756,6 +789,7 @@ def _commit_business(
         "workspace_id": workspace_id, "profile_id": profile_id, "data_source_id": data_source_id,
         "write_mode": "upsert_por_mes_faixa_e_tipo", "warnings": summary["warnings"], "committed_at": committed_at,
         "columns_missing": report.columns_missing,
+        "profile": _profile(report),
     }
     facts = [
         {"fact_id": str(uuid.uuid4()), "grain": f"business_{row['grain']}",

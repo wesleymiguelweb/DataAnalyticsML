@@ -32,6 +32,7 @@ from decimal import Decimal
 from typing import Any
 
 from backend.app.analytics.campaign_share import summarize_classes
+from backend.app.imports import base_profile
 from backend.app.imports.ml_dates import parse_ml_date
 from backend.app.imports.ml_numbers import parse_ml_decimal
 
@@ -106,6 +107,9 @@ class CampaignSummaryReport:
     ignored_sheets: list[str] = field(default_factory=list)
     rows: list[dict[str, Any]] = field(default_factory=list)
     quarantine: list[dict[str, Any]] = field(default_factory=list)
+    #: Perfil da base: campo → nome da coluna no arquivo, e todas as colunas do arquivo (base_profile).
+    columns_read: dict[str, str] = field(default_factory=dict)
+    file_columns: list[str] = field(default_factory=list)
 
 
 def _is_header(keys: set[str]) -> bool:
@@ -195,6 +199,9 @@ def parse(content: bytes, file_name: str) -> CampaignSummaryReport:
             file_name=file_name, file_hash=hashlib.sha256(content).hexdigest(), sheet=sheet.title,
             ignored_sheets=[other.title for other, _, _ in found[1:]],
         )
+        renamed = {"campaign": "campaign_name", "status": "campaign_status"}
+        report.columns_read, report.file_columns = base_profile.file_columns(
+            header, {renamed.get(name, name): index for name, index in columns.items()})
         seen: set[str] = set()
         for number, row in enumerate(sheet.iter_rows(min_row=header_row + 1, values_only=True), start=header_row + 1):
             def raw(name: str, r: tuple[Any, ...] = row) -> Any:

@@ -44,7 +44,7 @@ from typing import Any
 
 from openpyxl import load_workbook
 
-from backend.app.imports import xlsx_tables
+from backend.app.imports import base_profile, xlsx_tables
 from backend.app.imports.report_hints import ReportHints, resolve_period
 
 SOURCE_VERSION = "ml_desempenho_anuncios/v1"
@@ -108,6 +108,9 @@ class ListingPerformanceReport:
     # "file" (escrito no topo) | "informed" (o vendedor informou) | "file_name" (lido do nome do arquivo)
     period_source: str = "file"
     sold_only: bool = False  # toda linha tem venda: a exportação deixou de fora os anúncios sem venda
+    #: Perfil da base: campo → nome da coluna no arquivo, e todas as colunas do arquivo (base_profile).
+    columns_read: dict[str, str] = field(default_factory=dict)
+    file_columns: list[str] = field(default_factory=list)
 
 
 def _key(value: Any) -> str:
@@ -299,6 +302,8 @@ def parse(content: bytes, file_name: str, hints: ReportHints | None = None) -> L
         report = ListingPerformanceReport(file_name=file_name, file_hash=hashlib.sha256(content).hexdigest(),
                                           sheet=sheet.title, period_start=start, period_end=end,
                                           period_source=period_source, warnings=warnings)
+        report.columns_read, report.file_columns = base_profile.file_columns(
+            header, {**text_cols, **count_cols, **money_cols, **percent_cols})
         table = xlsx_tables.reader(content, sheet, header_row)
         every = {**TEXT_COLUMNS, **COUNT_COLUMNS, **MONEY_COLUMNS, **PERCENT_COLUMNS}
         report.columns_missing = [name for key, name in every.items() if key not in keys]
