@@ -18,6 +18,7 @@ indiretas com o total reportado. Nenhum valor ausente é convertido em zero.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import io
 import re
@@ -30,7 +31,7 @@ from typing import Any
 
 from backend.app.analytics.ads_metrics_service import AdsMetricDuplicateError, AdsMetricsService
 from backend.app.core.local_db import LocalStore
-from backend.app.imports import xlsx_tables
+from backend.app.imports import base_profile, xlsx_tables
 from backend.app.imports.ml_dates import parse_ml_date
 from backend.app.imports.ml_numbers import parse_ml_decimal
 
@@ -152,6 +153,9 @@ class MlAdsReport:
     total_rows: int
     zero_activity_rows: int
     notes: tuple[str, ...] = ()
+    #: Perfil da base: campo → nome da coluna no arquivo, e todas as colunas do arquivo (base_profile).
+    columns_read: dict[str, str] = dataclasses.field(default_factory=dict)
+    file_columns: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -427,6 +431,10 @@ def parse_ml_ads_workbook(content: bytes, *, file_name: str = "") -> MlAdsReport
             f"{zero_activity} linha(s) sem atividade foram lidas e podem ser ignoradas "
             "na importação."
         )
+    renamed = {"from": "period_start", "to": "period_end", "title": "listing_title", "revenue": "attributed_revenue",
+               "ctr": "ctr_percent", "cvr": "cvr_percent", "acos": "acos_percent"}
+    columns_read, file_columns = base_profile.file_columns(
+        rows[header_index], {renamed.get(name, name): index for name, index in columns.items()})
     return MlAdsReport(
         file_name=file_name,
         file_sha256=hashlib.sha256(content).hexdigest(),
@@ -437,6 +445,8 @@ def parse_ml_ads_workbook(content: bytes, *, file_name: str = "") -> MlAdsReport
         total_rows=len(parsed),
         zero_activity_rows=zero_activity,
         notes=tuple(notes),
+        columns_read=columns_read,
+        file_columns=tuple(file_columns),
     )
 
 

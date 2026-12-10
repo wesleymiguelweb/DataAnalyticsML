@@ -21,6 +21,8 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from backend.app.imports import base_profile
+
 # v2: dias cobertos pela aba Ajuda. v3: linhas com a mesma campanha × semana × espaço são somadas (antes a última
 # linha do arquivo, quase sempre zerada, escondia a que tinha gasto).
 SOURCE_VERSION = "ml_campanhas_por_espaco/v3"
@@ -91,6 +93,9 @@ class CampaignReport:
     coverage: tuple[date, date] | None = None
     #: Linhas do arquivo somadas a outra de mesma chave: {linha absorvida: linha que ficou}.
     merged: dict[int, int] = field(default_factory=dict)
+    #: Perfil da base: campo → nome da coluna no arquivo, e todas as colunas do arquivo (base_profile).
+    columns_read: dict[str, str] = field(default_factory=dict)
+    file_columns: list[str] = field(default_factory=list)
 
     @property
     def weeks_span(self) -> tuple[date, date] | None:
@@ -179,6 +184,9 @@ def parse(content: bytes, file_name: str) -> CampaignReport:
             raise MlCampaignReportError("Colunas ausentes no relatório de campanhas: " + ", ".join(missing) + ".")
         report = CampaignReport(file_name=file_name, file_hash=hashlib.sha256(content).hexdigest(), sheet=sheet.title,
                                 coverage=_coverage(workbook, sheet))
+        renamed = {"campaign": "campaign_name", "status": "campaign_status"}
+        report.columns_read, report.file_columns = base_profile.file_columns(
+            header, {renamed.get(name, name): index for name, index in cols.items()})
         header_row = next(i for i, row in enumerate(sheet.iter_rows(min_row=1, max_row=5, values_only=True), start=1)
                           if list(row) == header)
         position: dict[str, int] = {}

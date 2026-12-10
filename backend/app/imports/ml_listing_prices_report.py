@@ -41,7 +41,7 @@ from typing import Any
 
 from openpyxl import load_workbook
 
-from backend.app.imports import xlsx_tables
+from backend.app.imports import base_profile, xlsx_tables
 from backend.app.imports.report_hints import InputNeeded, ReportHints
 
 SOURCE_VERSION = "ml_precos_anuncios/v1"
@@ -101,6 +101,9 @@ class ListingPricesReport:
     rows: list[dict[str, Any]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     quarantine: list[dict[str, Any]] = field(default_factory=list)
+    #: Perfil da base: campo → nome da coluna no arquivo, e todas as colunas do arquivo (base_profile).
+    columns_read: dict[str, str] = field(default_factory=dict)
+    file_columns: list[str] = field(default_factory=list)
 
 
 def _key(value: Any) -> str:
@@ -246,6 +249,15 @@ def parse(content: bytes, file_name: str, hints: ReportHints | None = None) -> L
         index = {code: i for i, code in enumerate(codes) if code}
         tiers = [(index.get(f"TIERED_PRICING_QUANTITY_{n}"), index.get(f"TIERED_PRICING_PRICE_{n}"))
                  for n in range(1, TIERS + 1)]
+        raw_header = next(sheet.iter_rows(min_row=header_row, max_row=header_row, values_only=True), ())
+        read_at = {name: index[code] for code, name in {**TEXT_CODES, **MONEY_CODES}.items() if code in index}
+        if "CURRENCY_ID" in index:
+            read_at["currency"] = index["CURRENCY_ID"]
+        for tier, (qty_at, price_at) in enumerate(tiers, start=1):  # o atacado vira a lista "tiers" de cada linha
+            for kind, at in (("quantidade", qty_at), ("preco", price_at)):
+                if at is not None:
+                    read_at[f"atacado_{tier}_{kind}"] = at
+        report.columns_read, report.file_columns = base_profile.file_columns(raw_header, read_at)
         seen: dict[tuple[str, str], int] = {}
         read = 0
         for number, row in enumerate(table.rows(header_row + 1), start=header_row + 1):

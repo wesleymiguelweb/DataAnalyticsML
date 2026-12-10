@@ -45,7 +45,7 @@ from typing import Any
 
 from openpyxl import load_workbook
 
-from backend.app.imports import xlsx_tables
+from backend.app.imports import base_profile, xlsx_tables
 from backend.app.imports.report_hints import InputNeeded, ReportHints, fmt, resolve_period
 
 SOURCE_VERSION = "ml_desempenho_produtos/v1"
@@ -94,6 +94,9 @@ class TrafficReport:
     totals_mismatch: dict[str, dict[str, str]] = field(default_factory=dict)
     intent_below_buyers: list[str] = field(default_factory=list)  # meses (AAAA-MM-01)
     period_source: str = "file"  # "file" | "informed" | "file_name" | "data" (datas das linhas, relatório por dia)
+    #: Perfil da base: campo → nome da coluna no arquivo, e todas as colunas do arquivo (base_profile).
+    columns_read: dict[str, str] = field(default_factory=dict)
+    file_columns: list[str] = field(default_factory=list)
 
 
 def _key(value: Any) -> str:
@@ -221,6 +224,7 @@ def parse(content: bytes, file_name: str, hints: ReportHints | None = None) -> T
                                grain=grain, period_start=period[0], period_end=period[1], warnings=warnings,
                                period_source=period_source)
         report.columns_missing = [name for name in METRICS if name not in cols]
+        report.columns_read, report.file_columns = base_profile.file_columns(header, {**cols, "period_date": 0})
         raw_gross = next((str(v) for v in header if _key(v) == "vendas brutas"), "")
         if "ARS" in raw_gross.upper():
             report.warnings.append(
