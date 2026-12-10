@@ -1170,6 +1170,8 @@ export interface RoutineCoverage {
 export interface RoutineLane {
   id: RoutineLaneId;
   label: string;
+  /** Explicação curta da fonte, vinda de metrics/glossary.yml. */
+  description: string;
   grain: string;
   status: "complete" | "partial" | "none" | "not_applicable" | "stale";
   target: RoutineCoverage;
@@ -1183,6 +1185,10 @@ export interface RoutineReading {
   id: string;
   lane: string;
   label: string;
+  /** O que a medida conta, vinda de metrics/glossary.yml. */
+  description: string;
+  /** Métrica do catálogo semântico; null quando a leitura não tem métrica catalogada. */
+  metric_id: string | null;
   unit: "money" | "count" | "percent" | "multiple";
   better: "up" | "down" | null;
   value: DecimalString | null;
@@ -1219,7 +1225,7 @@ export interface RoutinePayload {
     cadence: string;
     when: string;
     question: string;
-    exports: Array<{ lane: string; report: string; menu: string; period: string }>;
+    exports: Array<{ lane: string; report: string; menu: string; period: string; description: string }>;
   }>;
   data_as_of: string | null;
   calculated_at: string;

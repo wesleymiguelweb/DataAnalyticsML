@@ -73,8 +73,23 @@ export function Multiple({
   )
 }
 
+/**
+ * Nome de uma medida, dimensão ou fonte com a explicação do glossário ao passar o mouse.
+ * O nome vem de metrics/glossary.yml (frontend/contracts/glossary.ts): a tela não inventa nome próprio.
+ * Sem explicação, mostra só o nome, sem sublinhado que prometa uma dica inexistente.
+ */
+export function Term({ name, description }: { name: string; description?: string | null }) {
+  if (!description) return <>{name}</>
+  return (
+    <span title={description} className="cursor-help underline decoration-faint decoration-dotted underline-offset-2">
+      {name}
+    </span>
+  )
+}
+
 export function MetricCard({
   label,
+  about,
   value,
   hint,
   tone = 'neutral',
@@ -82,6 +97,8 @@ export function MetricCard({
   icon,
 }: {
   label: string
+  /** Explicação do glossário, mostrada ao passar o mouse sobre o nome. */
+  about?: string
   value: ReactNode
   hint?: ReactNode
   tone?: Tone
@@ -91,7 +108,7 @@ export function MetricCard({
   return (
     <article className={`ds-metric-card ds-tone-${tone}`}>
       <div className="ds-metric-card__head">
-        <span className="ds-metric-card__label">{label}</span>
+        <span className="ds-metric-card__label"><Term name={label} description={about} /></span>
         {icon && <span className="ds-metric-card__icon">{icon}</span>}
       </div>
       <div className="ds-metric-card__value">{value}</div>

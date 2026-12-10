@@ -2,15 +2,26 @@ import { useState } from 'react'
 import { upload as postForm } from '../../lib/api'
 import { useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, FileSpreadsheet, UploadCloud } from 'lucide-react'
-import { Callout, StatusPill } from '../../design-system/primitives'
+import { Callout, StatusPill, Term } from '../../design-system/primitives'
+import { FONTES, MEDIDAS, type MedidaId } from '../../../frontend/contracts/glossary'
+import { Button } from '../../design-system/Button'
 import { formatDate, formatInteger, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
+import { InformedDates } from './InformedDates'
+import { appendHints, NEED_TITLE, PERIOD_SOURCE_LABEL, type Hints, type Need, type PeriodSource } from './hints'
 
 type Kind = 'ml_sales' | 'ml_ads' | 'ml_campaigns' | 'ml_campaign_summary' | 'ml_traffic' | 'ml_listing_performance' | 'ml_business_evolution' | 'ml_listing_prices'
 
 type Preview = {
   detected: Kind | null
+  /** O arquivo foi reconhecido, mas falta uma data que só você sabe (o título foi apagado ao tratar a base). */
+  needs?: Need[]
+  period_source?: PeriodSource
+  captured_source?: 'file_name' | 'informed'
   message?: string
   label?: string
+  /** Explicação da fonte e onde exportá-la no Mercado Livre, do glossário. */
+  label_description?: string
+  export_path?: string
   recognized_as?: string | null
   recognized_status?: 'nao_precisa' | 'ainda_nao' | null
   supported?: string[]
@@ -84,7 +95,9 @@ type Item = {
   preview?: Preview
   result?: CommitResult
   error?: string
-  state: 'lendo' | 'pronto' | 'publicando' | 'publicado' | 'nao_usado' | 'bloqueado' | 'erro'
+  /** Datas informadas por você: vão na prévia e na publicação. */
+  hints?: Hints
+  state: 'lendo' | 'falta_data' | 'pronto' | 'publicando' | 'publicado' | 'nao_usado' | 'bloqueado' | 'erro'
 }
 
 const UNIT: Record<Kind, string> = {
@@ -98,8 +111,14 @@ const UNIT: Record<Kind, string> = {
   ml_listing_prices: 'anúncios e variações com preço',
 }
 
+/** Nome da medida pelo glossário, com a explicação ao passar o mouse. */
+function M({ id }: { id: MedidaId }) {
+  return <Term name={MEDIDAS[id].nome} description={MEDIDAS[id].descricao} />
+}
+
 const STATE_LABEL: Record<Item['state'], { text: string; tone: 'info' | 'positive' | 'warning' | 'negative' | 'neutral' }> = {
   lendo: { text: 'Lendo…', tone: 'neutral' },
+  falta_data: { text: 'Falta uma data', tone: 'warning' },
   pronto: { text: 'Pronto para publicar', tone: 'info' },
   publicando: { text: 'Publicando…', tone: 'neutral' },
   publicado: { text: 'Publicado', tone: 'positive' },
@@ -121,21 +140,34 @@ export function MlReportImport({ onOpenQueries }: { onOpenQueries?: () => void }
   const update = (index: number, patch: Partial<Item>) =>
     setItems((current) => current.map((item, i) => (i === index ? { ...item, ...patch } : item)))
 
+  const read = async (index: number, file: File, hints?: Hints) => {
+    update(index, { state: 'lendo', error: undefined, hints })
+    try {
+      const form = new FormData()
+      form.append('file', file)
+      appendHints(form, hints)
+      const preview = await postForm<Preview>('/api/v1/ml-reports/preview', form)
+      const state: Item['state'] = preview.detected === null ? 'nao_usado'
+        : preview.needs?.length ? 'falta_data' : preview.blocking ? 'bloqueado' : 'pronto'
+      update(index, { preview, state })
+    } catch (err) {
+      update(index, { error: err instanceof Error ? err.message : 'Falha na leitura.', state: 'erro' })
+    }
+  }
+
   const choose = async (files: FileList | null) => {
     const list = files ? Array.from(files) : []
     setItems(list.map((file) => ({ file, state: 'lendo' })))
     if (!list.length) return
     setBusy(true)
-    for (const [index, file] of list.entries()) {
-      try {
-        const form = new FormData()
-        form.append('file', file)
-        const preview = await postForm<Preview>('/api/v1/ml-reports/preview', form)
-        update(index, { preview, state: preview.detected === null ? 'nao_usado' : preview.blocking ? 'bloqueado' : 'pronto' })
-      } catch (err) {
-        update(index, { error: err instanceof Error ? err.message : 'Falha na leitura.', state: 'erro' })
-      }
-    }
+    for (const [index, file] of list.entries()) await read(index, file)
+    setBusy(false)
+  }
+
+  /** Lê de novo com as datas informadas: a nova prévia mostra o resultado antes de publicar. */
+  const inform = async (index: number, hints: Hints) => {
+    setBusy(true)
+    await read(index, items[index].file, hints)
     setBusy(false)
   }
 
@@ -148,6 +180,7 @@ export function MlReportImport({ onOpenQueries }: { onOpenQueries?: () => void }
         const form = new FormData()
         form.append('file', item.file)
         form.append('confirm', 'true')
+        appendHints(form, item.hints)
         const result = await postForm<CommitResult>('/api/v1/ml-reports/commit', form)
         update(index, { result, state: 'publicado' })
       } catch (err) {
@@ -168,9 +201,12 @@ export function MlReportImport({ onOpenQueries }: { onOpenQueries?: () => void }
         <div>
           <h3 id="ml-import-title">Relatórios do Mercado Livre, sem mapear colunas</h3>
           <p>
-            Lidos direto: <b>Vendas</b> (Vendas → Exportar), <b>Anúncios patrocinados por anúncio</b> e <b>Campanhas</b> (Mercado Ads →
-            Relatórios), <b>Desempenho dos produtos</b> (Métricas → Exportar, por dia ou por mês), que traz visitas e conversão,
-            <b>Desempenho das publicações</b> (visitas e vendas por anúncio) e a <b>planilha de preços</b> (Anúncios → Modificar em massa).
+            Lidos direto:{' '}
+            {Object.values(FONTES).map((fonte, index, all) => (
+              <span key={fonte.kind}>
+                <b><Term name={fonte.nome} description={fonte.descricao} /></b> ({fonte.onde_exportar}){index < all.length - 1 ? '; ' : '. '}
+              </span>
+            ))}
             Pode escolher vários de uma vez. O app reconhece cada arquivo pelo cabeçalho e mostra o que vai publicar. Dados do comprador não são lidos.
           </p>
         </div>
@@ -182,17 +218,20 @@ export function MlReportImport({ onOpenQueries }: { onOpenQueries?: () => void }
         <input type="file" accept=".xlsx,.xlsm" multiple onChange={(event) => void choose(event.target.files)} />
       </label>
 
-      {single && <SingleFile item={single} busy={busy} onPublish={() => void publish([0])} onCancel={() => void choose(null)} onOpenQueries={onOpenQueries} />}
+      {single && (
+        <SingleFile item={single} busy={busy} onPublish={() => void publish([0])} onCancel={() => void choose(null)}
+          onInform={(hints) => void inform(0, hints)} onOpenQueries={onOpenQueries} />
+      )}
 
       {items.length > 1 && (
         <div className="ml-import__batch">
           <table className="ml-import__table">
             <thead><tr><th>Arquivo</th><th>O que é</th><th>Período</th><th>Situação</th></tr></thead>
             <tbody>
-              {items.map((item) => (
+              {items.map((item, index) => (
                 <tr key={item.file.name}>
                   <td className="ml-import__file">{item.file.name}</td>
-                  <td>{item.preview?.label ?? item.preview?.recognized_as ?? (item.preview ? 'Não reconhecido' : '—')}</td>
+                  <td>{item.preview?.label ? <Term name={item.preview.label} description={item.preview.label_description} /> : item.preview?.recognized_as ?? (item.preview ? 'Não reconhecido' : '—')}</td>
                   <td>{item.preview?.period ? `${formatDate(item.preview.period.from)} a ${formatDate(item.preview.period.to)}` : '—'}</td>
                   <td>
                     <StatusPill tone={STATE_LABEL[item.state].tone}>{STATE_LABEL[item.state].text}</StatusPill>
@@ -200,6 +239,12 @@ export function MlReportImport({ onOpenQueries }: { onOpenQueries?: () => void }
                       <small className="ml-import__why">{item.error ?? item.preview?.blocking ?? item.preview?.message}</small>
                     )}
                     {item.result && <small className="ml-import__why">{item.result.idempotent ? 'Já estava publicado.' : `${formatInteger(item.result.rows_valid)} ${UNIT[item.result.kind]}.`}</small>}
+                    {item.state === 'falta_data' && item.preview?.needs && (
+                      <div className="mt-2 grid gap-2">
+                        <small className="ml-import__why">{item.preview.message}</small>
+                        <InformedDates needs={item.preview.needs} initial={item.hints} busy={busy} onApply={(hints) => void inform(index, hints)} />
+                      </div>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -217,14 +262,36 @@ export function MlReportImport({ onOpenQueries }: { onOpenQueries?: () => void }
   )
 }
 
-function SingleFile({ item, busy, onPublish, onCancel, onOpenQueries }: {
-  item: Item; busy: boolean; onPublish: () => void; onCancel: () => void; onOpenQueries?: () => void
+function SingleFile({ item, busy, onPublish, onCancel, onInform, onOpenQueries }: {
+  item: Item; busy: boolean; onPublish: () => void; onCancel: () => void; onInform: (hints: Hints) => void
+  onOpenQueries?: () => void
 }) {
+  const [correcting, setCorrecting] = useState(false)
   const preview = item.preview
   const result = item.result
   if (item.state === 'lendo') return <p className="ml-import__status">Lendo o arquivo…</p>
-  if (item.error && !result) return <Callout tone="negative" title="Não deu certo">{item.error}</Callout>
+  if (item.error && !result) {
+    return (
+      <div className="grid gap-3">
+        <Callout tone="negative" title="Não deu certo">{item.error}</Callout>
+        {item.hints && preview?.needs && (
+          <InformedDates needs={preview.needs} initial={item.hints} busy={busy} onApply={onInform} />
+        )}
+      </div>
+    )
+  }
   if (!preview) return null
+  if (preview.needs?.length) {
+    return (
+      <div className="grid gap-3">
+        <Callout tone="warning" title={`${preview.label}: ${NEED_TITLE[preview.needs[0]].toLowerCase()}`}>
+          {preview.message} A data informada fica registrada no lote como informada por você.
+        </Callout>
+        <InformedDates needs={preview.needs} initial={item.hints} busy={busy} onApply={onInform} />
+        <div><Button size="sm" onClick={onCancel} disabled={busy}>Cancelar</Button></div>
+      </div>
+    )
+  }
   if (preview.detected === null) {
     return (
       <Callout tone="warning" title={preview.recognized_as ? `${preview.recognized_as}: ${preview.recognized_status === 'nao_precisa' ? 'não precisa importar' : 'ainda não é lido pelo app'}` : 'Arquivo não reconhecido'}>
@@ -249,71 +316,88 @@ function SingleFile({ item, busy, onPublish, onCancel, onOpenQueries }: {
   const listingPerformance = preview.detected === 'ml_listing_performance'
   const business = preview.detected === 'ml_business_evolution'
   const prices = preview.detected === 'ml_listing_prices'
+  // Data que não veio escrita no arquivo pode ser corrigida aqui (nome de arquivo renomeado, exportação até outro dia).
+  const source: PeriodSource | undefined = prices ? preview.captured_source : preview.period_source
+  const correctable = source === 'file_name' || source === 'data' || source === 'informed'
+  const correctNeeds: Need[] = prices ? ['captured_on'] : ['period']
+  const current: Hints = prices
+    ? { captured_on: preview.period?.from }
+    : { period_start: preview.period?.from, period_end: preview.period?.to }
   return (
     <div className="ml-import__preview">
       <div className="ml-import__title">
-        <StatusPill tone="info">{preview.label}</StatusPill>
+        <StatusPill tone="info"><Term name={preview.label ?? ''} description={preview.label_description} /></StatusPill>
         {prices
-          ? <span>Retrato dos preços em <b>{formatDate(preview.period?.from)}</b>{preview.captured_at ? ` às ${preview.captured_at.slice(11, 16)}` : ''}</span>
-          : <span>Período nos dados: <b>{formatDate(preview.period?.from)} a {formatDate(preview.period?.to)}</b></span>}
+          ? <span>Retrato dos preços em <b>{formatDate(preview.period?.from)}</b>{preview.captured_at && preview.captured_source !== 'informed' ? ` às ${preview.captured_at.slice(11, 16)}` : ''}</span>
+          : <span>Período: <b>{formatDate(preview.period?.from)} a {formatDate(preview.period?.to)}</b></span>}
+        {source && source !== 'file' && <span className="text-xs text-muted">({PERIOD_SOURCE_LABEL[source]})</span>}
+        {correctable && !correcting && (
+          <Button size="sm" variant="ghost" onClick={() => setCorrecting(true)} disabled={busy}>
+            {prices ? 'Corrigir o dia' : 'Corrigir o período'}
+          </Button>
+        )}
       </div>
+      {correcting && (
+        <InformedDates needs={correctNeeds} initial={current} busy={busy} applyLabel="Ler de novo com essas datas"
+          onApply={(hints) => { setCorrecting(false); onInform(hints) }} />
+      )}
       <dl className="ml-import__grid">
         <div><dt>Linhas lidas</dt><dd>{formatInteger(preview.rows_read)}</dd></div>
         <div><dt>{sales ? 'Itens de venda válidos' : campaigns ? 'Linhas campanha × semana × espaço' : campaignSummary ? 'Linhas campanha × período' : traffic ? (preview.grain === 'day' ? 'Dias' : 'Meses') : listingPerformance || prices ? 'Anúncios e variações' : business ? 'Meses, faixas e tipos de comprador' : 'Anúncios com atividade'}</dt><dd>{formatInteger(preview.rows_valid)}</dd></div>
         <div><dt>Em quarentena</dt><dd>{formatInteger(preview.rows_quarantined)}</dd></div>
         {sales && (
           <>
-            <div><dt>Pedidos</dt><dd>{formatInteger(preview.orders)}</dd></div>
-            <div><dt>Faturamento bruto</dt><dd>{formatMoney(preview.gross_revenue)}</dd></div>
+            <div><dt><M id="pedidos" /></dt><dd>{formatInteger(preview.orders)}</dd></div>
+            <div><dt><M id="faturamento_bruto" /></dt><dd>{formatMoney(preview.gross_revenue)}</dd></div>
             <div><dt>Cancelados/devolvidos</dt><dd>{formatInteger(preview.cancelled_or_returned_lines)} itens</dd></div>
           </>
         )}
         {campaigns && (
           <>
             <div><dt>Campanhas · semanas</dt><dd>{formatInteger(preview.campaigns)} · {formatInteger(preview.weeks)}</dd></div>
-            <div><dt>Gasto</dt><dd>{formatMoney(preview.spend)}</dd></div>
-            <div><dt>Receita atribuída</dt><dd>{formatMoney(preview.attributed_revenue)}</dd></div>
-            <div><dt>CPC médio</dt><dd>{formatMoney(preview.cpc ?? null)}</dd></div>
+            <div><dt><M id="gasto_ads" /></dt><dd>{formatMoney(preview.spend)}</dd></div>
+            <div><dt><M id="receita_ads" /></dt><dd>{formatMoney(preview.attributed_revenue)}</dd></div>
+            <div><dt><M id="cpc" /></dt><dd>{formatMoney(preview.cpc ?? null)}</dd></div>
           </>
         )}
         {campaignSummary && (
           <>
             <div><dt>Campanhas · períodos</dt><dd>{formatInteger(preview.campaigns)} · {formatInteger(preview.weeks)}</dd></div>
-            <div><dt>Gasto</dt><dd>{formatMoney(preview.spend)}</dd></div>
-            <div><dt>Receita atribuída</dt><dd>{formatMoney(preview.attributed_revenue)}</dd></div>
-            <div><dt>ACOS · ROAS</dt><dd>{formatPercent(preview.acos_percent ?? null)} · {formatMultiple(preview.roas ?? null)}</dd></div>
+            <div><dt><M id="gasto_ads" /></dt><dd>{formatMoney(preview.spend)}</dd></div>
+            <div><dt><M id="receita_ads" /></dt><dd>{formatMoney(preview.attributed_revenue)}</dd></div>
+            <div><dt><M id="acos" /> · <M id="roas" /></dt><dd>{formatPercent(preview.acos_percent ?? null)} · {formatMultiple(preview.roas ?? null)}</dd></div>
           </>
         )}
         {ads && (
           <>
-            <div><dt>Gasto</dt><dd>{formatMoney(preview.spend)}</dd></div>
-            <div><dt>Receita atribuída</dt><dd>{formatMoney(preview.attributed_revenue)}</dd></div>
-            <div><dt>ACOS · ROAS</dt><dd>{formatPercent(preview.acos_percent ?? null)} · {formatMultiple(preview.roas ?? null)}</dd></div>
+            <div><dt><M id="gasto_ads" /></dt><dd>{formatMoney(preview.spend)}</dd></div>
+            <div><dt><M id="receita_ads" /></dt><dd>{formatMoney(preview.attributed_revenue)}</dd></div>
+            <div><dt><M id="acos" /> · <M id="roas" /></dt><dd>{formatPercent(preview.acos_percent ?? null)} · {formatMultiple(preview.roas ?? null)}</dd></div>
             <div><dt>Campanhas · anúncios</dt><dd>{formatInteger(preview.campaigns)} · {formatInteger(preview.ads)}</dd></div>
           </>
         )}
         {traffic && (
           <>
-            <div><dt>Visitas únicas</dt><dd>{formatInteger(preview.visits_unique == null ? null : Number(preview.visits_unique))}</dd></div>
-            <div><dt>Vendas (contagem do ML)</dt><dd>{formatInteger(preview.sales_count == null ? null : Number(preview.sales_count))}</dd></div>
-            <div><dt>Conversão</dt><dd>{formatPercent(preview.conversion_pct ?? null, { decimals: 2 })}</dd></div>
-            <div><dt>Vendas brutas</dt><dd>{preview.gross == null ? 'não vem no relatório mensal' : formatMoney(preview.gross)}</dd></div>
+            <div><dt><M id="visitas" /></dt><dd>{formatInteger(preview.visits_unique == null ? null : Number(preview.visits_unique))}</dd></div>
+            <div><dt><M id="vendas_ml" /></dt><dd>{formatInteger(preview.sales_count == null ? null : Number(preview.sales_count))}</dd></div>
+            <div><dt><M id="conversao" /></dt><dd>{formatPercent(preview.conversion_pct ?? null, { decimals: 2 })}</dd></div>
+            <div><dt><M id="vendas_brutas" /></dt><dd>{preview.gross == null ? 'não vem no relatório mensal' : formatMoney(preview.gross)}</dd></div>
           </>
         )}
         {listingPerformance && (
           <>
             <div><dt>Anúncios · que venderam</dt><dd>{formatInteger(preview.listings)} · {formatInteger(preview.listings_with_sales)}</dd></div>
-            <div><dt>Visitas únicas (soma)</dt><dd>{formatInteger(preview.visits_unique == null ? null : Number(preview.visits_unique))}</dd></div>
-            <div><dt>Vendas (contagem do ML)</dt><dd>{formatInteger(preview.sales_count == null ? null : Number(preview.sales_count))}</dd></div>
-            <div><dt>Conversão</dt><dd>{formatPercent(preview.conversion_pct ?? null, { decimals: 2 })}</dd></div>
-            <div><dt>Vendas brutas</dt><dd>{formatMoney(preview.gross ?? null)}</dd></div>
+            <div><dt><M id="visitas" /></dt><dd>{formatInteger(preview.visits_unique == null ? null : Number(preview.visits_unique))}</dd></div>
+            <div><dt><M id="vendas_ml" /></dt><dd>{formatInteger(preview.sales_count == null ? null : Number(preview.sales_count))}</dd></div>
+            <div><dt><M id="conversao" /></dt><dd>{formatPercent(preview.conversion_pct ?? null, { decimals: 2 })}</dd></div>
+            <div><dt><M id="vendas_brutas_anuncios" /></dt><dd>{formatMoney(preview.gross ?? null)}</dd></div>
           </>
         )}
         {prices && (
           <>
             <div><dt>Anúncios</dt><dd>{formatInteger(preview.listings)}</dd></div>
-            <div><dt>Acima do preço em outros canais</dt><dd>{formatInteger(preview.above_channel)} de {formatInteger(preview.with_channel_price)}</dd></div>
-            <div><dt>Diferença mediana</dt><dd>{formatPercent(preview.median_gap_pct ?? null, { decimals: 2 })}</dd></div>
+            <div><dt>Acima do <Term name="preço em outros canais" description={MEDIDAS.preco_outros_canais.descricao} /></dt><dd>{formatInteger(preview.above_channel)} de {formatInteger(preview.with_channel_price)}</dd></div>
+            <div><dt><Term name="Diferença mediana para outros canais" description={MEDIDAS.diferenca_outros_canais.descricao} /></dt><dd>{formatPercent(preview.median_gap_pct ?? null, { decimals: 2 })}</dd></div>
             <div><dt>Em promoção</dt><dd>{formatInteger(preview.on_sale)}</dd></div>
           </>
         )}

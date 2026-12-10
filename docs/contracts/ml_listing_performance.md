@@ -61,8 +61,17 @@ texto. Colunas de nome, documento, endereço ou rastreio de comprador **não exi
    as linhas (caso real: `152` visitas nas duas, `0` venda numa e `9` na outra). Somar contaria as visitas em dobro,
    então vale o **maior valor de cada métrica** e o aviso diz quantos casos houve. Mesmo ID com variações diferentes são
    linhas legítimas e ficam separadas.
-6. **Período obrigatório:** vem da frase "de … até …" no topo ou, no formato de dez/2026, do nome do arquivo. Sem
-   nenhum dos dois, o arquivo é recusado (topo editado ou arquivo renomeado).
+6. **Período obrigatório** (ADR 0018). A precedência é:
+   1. a frase "de … até …" escrita acima do cabeçalho (`period_source = file`);
+   2. o período informado pelo vendedor (`informed`), que é ignorado com aviso se discordar do escrito;
+   3. o nome do arquivo (`file_name`), com aviso para conferir.
+
+   Sem nenhum deles, a prévia responde `needs: ["period"]` e a tela pede as duas datas; o arquivo não é recusado. O
+   período informado entra na identidade do lote.
+7. **Base tratada como Tabela do Excel:** a linha de totais da Tabela fica fora. Sem ela, essa linha dobrava as vendas
+   brutas em silêncio. Uma linha "Total" digitada fora da Tabela só é reconhecida na coluna do ID do anúncio. Filtro
+   ligado não remove linha. Percentual com formato `%` é lido em pontos percentuais. O cabeçalho é encontrado nas 15
+   primeiras linhas, com ou sem título.
 
 ## Cuidados na análise (`backend/app/analytics/listing_performance.py`)
 

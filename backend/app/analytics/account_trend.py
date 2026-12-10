@@ -32,6 +32,7 @@ from typing import Any
 
 from backend.app.analytics.br_text import money, num, pct
 from backend.app.core.local_db import LocalStore
+from backend.app.semantic import glossary
 
 ZERO = Decimal(0)
 HUNDRED = Decimal(100)
@@ -43,12 +44,12 @@ MONTH_ABBR = ("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "ou
 COUNTS = ("visits_unique", "visits_total", "likes", "intent_visitors", "sales_count", "buyers", "units", "gross")
 SOURCE_LABEL = "Relatório Métricas do desempenho dos seus produtos (Mercado Livre)"
 
-FACTOR_LABELS = {
-    "visits": "Visitas únicas",
-    "conversion": "Conversão",
+FACTOR_LABELS = {  # nomes do glossário onde a medida existe lá
+    "visits": glossary.measure("visitas").nome,
+    "conversion": glossary.measure("conversao").nome,
     "units_per_sale": "Unidades por venda",
     "price_per_unit": "Preço médio por unidade",
-    "ticket": "Ticket médio",
+    "ticket": glossary.measure("ticket_venda").nome,
 }
 FACTOR_WORDS = {  # (efeito negativo, efeito positivo) em frase corrida
     "visits": ("menos visitas", "mais visitas"),
@@ -58,15 +59,15 @@ FACTOR_WORDS = {  # (efeito negativo, efeito positivo) em frase corrida
     "ticket": ("ticket menor", "ticket maior"),
 }
 RULES = {
-    "decomposition": ("Vendas brutas = visitas únicas × conversão × unidades por venda × preço médio por unidade. "
+    "decomposition": ("Vendas brutas = visitas × conversão × unidades por venda × preço médio por unidade. "
                       "Os efeitos (LMDI) somam a variação; separam contas, não causas."),
     "partial": ("Mês incompleto não entra em conversão nem na decomposição. Na comparação, o valor do mês "
                 "incompleto é um mínimo: a variação vira 'pelo menos' ou 'no máximo'."),
     "intent": ("A intenção de compra quebra quando há menos visitantes com intenção do que compradores, ou quando a "
                "razão intenção ÷ compradores cai abaixo de 75% da mediana dos meses anteriores e não volta."),
-    "tacos_gross": ("TACOS sobre vendas brutas = gasto de Ads ÷ vendas brutas do relatório do Mercado Livre, no mês "
+    "tacos_gross": ("TACOS bruto = gasto em Ads ÷ vendas brutas do relatório do Mercado Livre, no mês "
                     "inteiro. Vendas brutas incluem canceladas e devolvidas: não é o TACOS sobre receita líquida."),
-    "ads_share": ("Receita atribuída a Ads ÷ vendas brutas. Atribuição do Mercado Ads (inclui vendas de outros "
+    "ads_share": ("Peso dos Ads nas vendas = receita de Ads ÷ vendas brutas. Atribuição do Mercado Ads (inclui vendas de outros "
                   "produtos do anúncio clicado), não venda a mais por causa dos Ads."),
 }
 

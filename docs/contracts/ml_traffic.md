@@ -14,8 +14,17 @@ Exportação: Métricas › Desempenho dos produtos › Exportar.
 | por dia | primeira coluna `Data` (08/11/26) | um dia | `trafego\|day\|AAAA-MM-DD` |
 | por mês | primeira coluna `Mês` (Janeiro…) | um mês | `trafego\|month\|AAAA-MM-01` |
 
-O nome do arquivo não importa. O período vem escrito na terceira linha ("de 1 de janeiro de 2026 até 30 de novembro de
-2026"), e é dele que sai o ano dos meses.
+O período vem escrito na terceira linha ("de 1 de janeiro de 2026 até 30 de novembro de 2026"), e é dele que sai o
+ano dos meses. Com o título apagado (base tratada, ADR 0018), a precedência é:
+1. período informado pelo vendedor;
+2. nome do arquivo;
+3. só na forma por dia, as datas das próprias linhas (`period_source = data`, com aviso).
+
+Na forma por mês, sem nenhum deles, a prévia pede o período (`needs: ["period"]`).
+
+O cabeçalho é reconhecido sem o título: primeira coluna `Data` ou `Mês`, mais `Visitas únicas` e
+`Quantidade de vendas`. A linha de totais de uma Tabela do Excel fica fora. Uma linha "Total" digitada só é
+reconhecida na primeira coluna. Percentual com formato `%` é lido em pontos percentuais.
 
 ## Campos
 

@@ -9,6 +9,11 @@ que o Excel mostra como ``#NAME?``) e a coluna do título chama-se "Publicação
 do arquivo que o Mercado Livre gera (``Relatorio_desempenho_publicacoes_2026_11_27-2026_12_04``), com aviso para
 conferir. Essa exportação também pode trazer só os anúncios que venderam: a conversão somada fica acima da real.
 
+Base tratada como Tabela do Excel (sem título, com linha de totais, percentuais convertidos em número): o cabeçalho é
+procurado nas primeiras linhas com ou sem título, a linha de totais fica fora e o período vem, nesta ordem, do topo do
+arquivo, do que o vendedor informar ou do nome do arquivo (``report_hints``). Sem nenhum dos três, a prévia pede o
+período em vez de recusar o arquivo.
+
 Grão: anúncio × variação × período. Contrato completo em ``docs/contracts/ml_listing_performance.md``.
 
 Cuidados que o leitor trata (todos conferidos contra a exportação real de 31/10 a 30/11/2026):
@@ -16,7 +21,7 @@ Cuidados que o leitor trata (todos conferidos contra a exportação real de 31/1
 - Célula vazia é indisponível (None), nunca zero. "0" escrito no arquivo é zero de verdade.
 - "Vendas brutas" vinha em reais inteiros até nov/2026 (o ML arredondava; o aviso só aparece quando todos os valores
   são inteiros): serve para comparar e ordenar anúncios, não para
-  fechar o faturamento. O faturamento exato sai do relatório de Vendas.
+  fechar o faturamento. O valor exato, venda a venda, sai da planilha de vendas.
 - O mesmo anúncio e variação pode aparecer em mais de uma linha, repetindo as visitas e dividindo as vendas. Somar
   contaria as visitas em dobro: vale o maior valor de cada métrica, e o aviso diz quantos casos houve.
 - Visitas únicas são por anúncio. A soma dos anúncios é maior que as visitas únicas da conta (o mesmo comprador em
@@ -38,6 +43,9 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from openpyxl import load_workbook
+
+from backend.app.imports import xlsx_tables
+from backend.app.imports.report_hints import ReportHints, resolve_period
 
 SOURCE_VERSION = "ml_desempenho_anuncios/v1"
 TITLE = "metricas de desempenho dos seus anuncios"
@@ -78,7 +86,7 @@ NUMERIC_FIELDS = (*COUNT_COLUMNS.values(), *MONEY_COLUMNS.values(), *PERCENT_COL
 REQUIRED = ("id do anuncio", "visitas unicas", "quantidade de vendas")
 DETECT_HEADER = {"id do anuncio", "visitas unicas", "quantidade de vendas", "vendas brutas"}
 TITLE_COLUMNS = ("anuncio", "publicacao")
-FILE_NAME_PERIOD = re.compile(r"desempenho_publicacoes_(\d{4})_(\d{2})_(\d{2})-(\d{4})_(\d{2})_(\d{2})", re.IGNORECASE)
+REPORT_LABEL = "Desempenho das publicações"
 
 
 class MlListingPerformanceError(ValueError):
@@ -97,7 +105,8 @@ class ListingPerformanceReport:
     quarantine: list[dict[str, Any]] = field(default_factory=list)
     columns_missing: list[str] = field(default_factory=list)
     duplicates: list[dict[str, Any]] = field(default_factory=list)
-    period_source: str = "file"  # "file" (escrito no topo) | "file_name" (topo sem valor, lido do nome do arquivo)
+    # "file" (escrito no topo) | "informed" (o vendedor informou) | "file_name" (lido do nome do arquivo)
+    period_source: str = "file"
     sold_only: bool = False  # toda linha tem venda: a exportação deixou de fora os anúncios sem venda
 
 
@@ -128,6 +137,8 @@ def _decimal(value: Any, *, percent: bool = False) -> Decimal | None:
     """Número do arquivo; None se vazio ou traço; _Unreadable se há texto que não é número."""
     if value is None or isinstance(value, bool):
         return None
+    if isinstance(value, Decimal):
+        return value  # percentual convertido pela leitura da Tabela: "1.646" aqui não é separador de milhar
     if isinstance(value, (int, float)):
         return Decimal(str(value))
     text = str(value).strip().replace("R$", "").replace(" ", "").replace(" ", "")
@@ -155,49 +166,25 @@ def _text(value: Any) -> str | None:
     return text or None
 
 
-def _unresolved(value: Any) -> bool:
-    """Célula de título sem valor: vazia, erro de fórmula (#NAME?) ou o nome da variável que o ML não preencheu."""
-    if value is None:
-        return True
-    text = str(value).strip()
-    return not text or text.startswith("#") or bool(re.fullmatch(r"=?[A-Z_]+", text))
+def _find(content: bytes) -> tuple[Any, Any, int, list[Any], tuple[date, date] | None] | None:
+    """Pasta aberta, aba, linha do cabeçalho (1-based), cabeçalho e período escrito acima do cabeçalho.
 
-
-def _period_from_name(file_name: str) -> tuple[date, date] | None:
-    found = FILE_NAME_PERIOD.search(file_name or "")
-    if not found:
-        return None
-    y1, m1, d1, y2, m2, d2 = (int(x) for x in found.groups())
-    try:
-        return date(y1, m1, d1), date(y2, m2, d2)
-    except ValueError:
-        return None
-
-
-def _find(content: bytes) -> tuple[Any, Any, int, list[Any], tuple[date, date] | None, bool] | None:
-    """Pasta aberta, aba, linha do cabeçalho (1-based), cabeçalho, período escrito no topo e se o topo veio sem valor.
-
-    Aba com o título reconhecido, ou com título e subtítulo sem valor (formato de dez/2026), e o cabeçalho do relatório
-    (ID do anúncio, título "Anúncio" ou "Publicação", visitas, vendas e vendas brutas).
+    Reconhece pelo cabeçalho (ID do anúncio, título "Anúncio" ou "Publicação", visitas, vendas e vendas brutas) nas
+    primeiras linhas, com o título do Mercado Livre, com o título sem valor (``#NAME?``, dez/2026) ou sem título
+    nenhum (base tratada como Tabela).
     """
     workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
     for sheet in workbook.worksheets:
         top = list(sheet.iter_rows(max_row=15, values_only=True))
-        if not top:
-            continue
-        titled = any(_key(v) == TITLE for v in (top[0] or ()) if v is not None)
-        blank_top = all(_unresolved(row[0] if row else None) for row in (top[0], top[2] if len(top) > 2 else None))
-        if not titled and not blank_top:
-            continue
-        period = None
-        for row in top[:6]:
-            for value in row or ():
-                if isinstance(value, str) and period is None:
-                    period = _period(value)
         for index, row in enumerate(top, start=1):
             keys = {_key(v) for v in row or ()}
             if DETECT_HEADER <= keys and any(t in keys for t in TITLE_COLUMNS):
-                return workbook, sheet, index, list(row), period, not titled
+                period = None
+                for above in top[: index - 1]:
+                    for value in above or ():
+                        if isinstance(value, str) and period is None:
+                            period = _period(value)
+                return workbook, sheet, index, list(row), period
     workbook.close()
     return None
 
@@ -228,31 +215,18 @@ def _merge(kept: dict[str, Any], other: dict[str, Any]) -> None:
     kept.setdefault("duplicate_source_rows", []).append(other["source_row"])
 
 
-def parse(content: bytes, file_name: str) -> ListingPerformanceReport:
+def parse(content: bytes, file_name: str, hints: ReportHints | None = None) -> ListingPerformanceReport:
     if len(content) > MAX_BYTES:
         raise MlListingPerformanceError("Arquivo grande demais para o relatório de desempenho dos anúncios.")
     found = _find(content)
     if found is None:
         raise MlListingPerformanceError("Não é o relatório Métricas de desempenho dos seus anúncios do Mercado Livre.")
-    workbook, sheet, header_row, header, period, blank_top = found
+    workbook, sheet, header_row, header, written = found
     try:
-        period_source = "file"
-        if period is None and blank_top:
-            period = _period_from_name(file_name)
-            period_source = "file_name"
-            if period is None:
-                raise MlListingPerformanceError(
-                    "O Mercado Livre exportou o relatório sem o título e sem o período (as células do topo vêm como "
-                    "#NAME?), e o nome do arquivo não traz as datas. Exporte de novo e publique sem renomear o arquivo."
-                )
-        if period is None:
-            raise MlListingPerformanceError(
-                "O período escrito no topo do relatório (\"de ... até ...\") não foi encontrado: exporte de novo "
-                "sem editar o arquivo."
-            )
-        start, end = period
+        warnings: list[str] = []
+        (start, end), period_source = resolve_period(written, file_name, hints, warnings, report_label=REPORT_LABEL)
         if end < start or (end - start).days + 1 > MAX_PERIOD_DAYS:
-            raise MlListingPerformanceError("O período escrito no topo do relatório é inválido.")
+            raise MlListingPerformanceError("O período do relatório é inválido.")
         keys = [_key(v) for v in header]
         missing_required = [key for key in REQUIRED if key not in keys]
         if missing_required:
@@ -265,13 +239,8 @@ def parse(content: bytes, file_name: str) -> ListingPerformanceReport:
         money_cols, percent_cols = column(MONEY_COLUMNS), column(PERCENT_COLUMNS)
         report = ListingPerformanceReport(file_name=file_name, file_hash=hashlib.sha256(content).hexdigest(),
                                           sheet=sheet.title, period_start=start, period_end=end,
-                                          period_source=period_source)
-        if period_source == "file_name":
-            report.warnings.append(
-                f"O Mercado Livre exportou o arquivo sem o título e sem o período (células do topo com #NAME?). O "
-                f"período foi lido do nome do arquivo: {start.strftime('%d/%m/%Y')} a {end.strftime('%d/%m/%Y')}. "
-                "Confira antes de publicar; se o arquivo foi renomeado, exporte de novo."
-            )
+                                          period_source=period_source, warnings=warnings)
+        table = xlsx_tables.reader(content, sheet, header_row)
         every = {**TEXT_COLUMNS, **COUNT_COLUMNS, **MONEY_COLUMNS, **PERCENT_COLUMNS}
         report.columns_missing = [name for key, name in every.items() if key not in keys]
         days = (end - start).days + 1
@@ -283,9 +252,13 @@ def parse(content: bytes, file_name: str) -> ListingPerformanceReport:
 
         by_key: dict[tuple[str, str], dict[str, Any]] = {}
         read = 0
-        for number, row in enumerate(sheet.iter_rows(min_row=header_row + 1, values_only=True), start=header_row + 1):
+        total_rows = 0
+        for number, row in enumerate(table.rows(header_row + 1), start=header_row + 1):
             if not row or all(v in (None, "") or not str(v).strip() for v in row):
                 continue  # linha em branco (a exportação termina com uma)
+            if xlsx_tables.is_total_label(row[text_cols["listing_id"]] if text_cols["listing_id"] < len(row) else None):
+                total_rows += 1  # "Total" digitado abaixo dos dados: conferência, não anúncio
+                continue
             read += 1
             if read > MAX_ROWS:
                 raise MlListingPerformanceError("Linhas demais para o relatório de desempenho dos anúncios.")
@@ -333,6 +306,9 @@ def parse(content: bytes, file_name: str) -> ListingPerformanceReport:
         report.rows = list(by_key.values())
         if not report.rows:
             raise MlListingPerformanceError("Nenhuma linha de anúncio legível no relatório.")
+        report.warnings.extend(table.notes())
+        if total_rows:
+            report.warnings.append(xlsx_tables.total_rows_note(total_rows))
         report.sold_only = all(r.get("sales_count") is not None and Decimal(r["sales_count"]) > 0 for r in report.rows)
         for record in report.rows:
             record["sold_only_export"] = report.sold_only
@@ -354,7 +330,7 @@ def parse(content: bytes, file_name: str) -> ListingPerformanceReport:
         if gross_values and all(v == v.to_integral_value() for v in gross_values):
             report.warnings.append(
                 "Vendas brutas vêm arredondadas em reais inteiros pelo Mercado Livre: use para comparar anúncios; "
-                "o faturamento exato sai do relatório de Vendas."
+                "o valor exato, venda a venda, sai da planilha de vendas."
             )
         return report
     finally:

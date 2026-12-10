@@ -5,7 +5,7 @@ import { routineSchema } from '../../../frontend/contracts/analytics.schema'
 import type { RoutineCadence, RoutineLane, RoutinePayload, RoutineReading } from '../../../frontend/contracts/analytics'
 import { Button } from '../../design-system/Button'
 import { cx } from '../../design-system/cx'
-import { Callout, SegmentedControl, Skeleton, StatusPill, type Tone } from '../../design-system/primitives'
+import { Callout, SegmentedControl, Skeleton, StatusPill, Term, type Tone } from '../../design-system/primitives'
 import { api } from '../../lib/api'
 import { bandLabel, weekday } from './bandLabel'
 import { decimalSign, formatDate, formatDateTime, formatDecimal, formatMoney, formatMultiple, formatPercent, type DecimalString } from '../../lib/format'
@@ -36,8 +36,17 @@ const LANE_STATUS: Record<RoutineLane['status'], { label: string; tone: Tone }> 
 }
 
 /** Grupos de leitura, na ordem em que a pergunta da rotina é respondida: loja, Ads, os dois juntos, pedidos. */
+/** Como cada fonte detalha o número, em palavras do vendedor (o backend manda o grão técnico). */
+const GRAIN_TEXT: Record<string, string> = {
+  dia: 'um número por dia',
+  semana: 'um número por semana',
+  mês: 'um número por mês',
+  período: 'um número para o período do arquivo',
+  retrato: 'retrato de um dia',
+}
+
 const GROUPS: Array<{ lane: string; title: string; lead: string }> = [
-  { lane: 'trafego', title: 'Loja', lead: 'Desempenho dos produtos por dia: vendas brutas da conta, visitas e conversão.' },
+  { lane: 'trafego', title: 'Loja', lead: 'Desempenho dos produtos por dia: vendas brutas, visitas e conversão.' },
   { lane: 'ads_semana', title: 'Ads', lead: 'Semanas completas de segunda a domingo; campanhas encerradas entram pelo relatório por espaço.' },
   { lane: 'cruzado', title: 'Ads contra vendas brutas', lead: 'Só quando Ads e vendas brutas cobrem a mesma janela inteira.' },
   { lane: 'vendas', title: 'Planilha de vendas', lead: 'Só quando a planilha cobre a janela e confere com o total do Mercado Livre.' },
@@ -82,7 +91,7 @@ function ReadingCard({ reading, day }: { reading: RoutineReading; day: string | 
   const unavailable = reading.value == null
   return (
     <article className={cx(CARD, 'flex flex-col gap-1 px-4 py-3', unavailable && 'border-dashed bg-surface-subtle')} aria-label={reading.label}>
-      <span className="text-xs font-semibold tracking-wide text-muted uppercase">{reading.label}</span>
+      <span className="text-xs font-semibold tracking-wide text-muted uppercase"><Term name={reading.label} description={reading.description} /></span>
       <strong className={cx('text-xl font-bold tabular-nums', unavailable ? 'text-faint' : 'text-ink')}>
         {unavailable ? 'indisponível' : formatValue(reading.value, reading.unit)}
       </strong>
@@ -143,8 +152,8 @@ function Lanes({ lanes }: { lanes: RoutineLane[] }) {
         return (
           <li key={lane.id} aria-label={lane.label} className="grid gap-x-4 gap-y-2 border-t border-line-subtle py-3 first:border-t-0 md:grid-cols-[minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.8fr)]">
             <div className={field}>
-              <span className="text-sm font-semibold text-ink">{lane.label}</span>
-              <span className="text-muted">grão: {lane.grain}</span>
+              <span className="text-sm font-semibold text-ink"><Term name={lane.label} description={lane.description} /></span>
+              <span className="text-muted">{GRAIN_TEXT[lane.grain] ?? lane.grain}</span>
             </div>
             <div className={field}><span className={label}>Situação</span><span><StatusPill tone={status.tone}>{status.label}</StatusPill></span></div>
             <div className={field}><span className={label}>Janela</span><span className="text-text"><Coverage lane={lane} which="target" /></span></div>
@@ -162,7 +171,7 @@ function Checklist({ data, onNavigate }: { data: RoutinePayload; onNavigate: (vi
   if (!data.checklist.length) {
     return (
       <Callout tone="positive" title="Nada a exportar para esta janela">
-        As fontes que respondem por esta janela estão publicadas. O que aparece como “não se aplica” vem em outro grão (semana ou mês).
+        As fontes que respondem por esta janela estão publicadas. O que aparece como “não se aplica” vem por semana ou por mês.
       </Callout>
     )
   }
@@ -235,7 +244,7 @@ function Plan({ plan }: { plan: RoutinePayload['plan'] }) {
             <ul className="m-0 flex list-none flex-col gap-2 p-0">
               {step.exports.map((item) => (
                 <li key={`${item.lane}-${item.report}`} className="text-xs leading-normal">
-                  <span className="block font-semibold text-text">{item.report}</span>
+                  <span className="block font-semibold text-text"><Term name={item.report} description={item.description} /></span>
                   <span className="block text-muted">{item.menu}</span>
                   <span className="block text-faint">{item.period}</span>
                 </li>

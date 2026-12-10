@@ -43,9 +43,9 @@ describe('StoryView', () => {
     render(wrap(<StoryView onNavigate={onNavigate} />))
     expect(await screen.findByRole('heading', { level: 1, name: /R\$ 31,0 mil em vendas brutas/ })).toBeInTheDocument()
     const kpis = screen.getByRole('region', { name: 'Números do mês' })
-    expect(within(kpis).getByText('Vendas brutas (conta)')).toBeInTheDocument()
+    expect(within(kpis).getByText('Vendas brutas')).toBeInTheDocument()
     // TACOS sobre receita líquida segue indisponível; o sobre vendas brutas aparece com o nome certo e como máximo
-    expect(within(kpis).getByText('TACOS s/ vendas brutas')).toBeInTheDocument()
+    expect(within(kpis).getByText('TACOS bruto')).toBeInTheDocument()
     expect(within(kpis).getByText('≤ 2,00%')).toBeInTheDocument()
     expect(within(kpis).getByText(/agregado do ML, inclui canceladas/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Ver evolução da conta' }))

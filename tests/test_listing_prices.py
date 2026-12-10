@@ -4,7 +4,7 @@ outros canais, padrão de desconto fixo e publicação como retrato. Planilhas s
 from __future__ import annotations
 
 import io
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -15,6 +15,7 @@ from backend.app.core.local_db import LocalStore
 from backend.app.imports import ml_listing_performance_report
 from backend.app.imports import ml_listing_prices_report as prices
 from backend.app.imports import ml_reports_service as service
+from backend.app.imports.report_hints import InputNeeded, ReportHints
 
 CODES = ["FAMILY_ID", "ITEM_ID", "PRODUCT_NUMBER", "VARIATION_ID", "TITLE", "VARIATIONS", "RESALE", "PRICE", "SALE_PRICE",
          "CURRENCY_ID", "COMPETITIVE_PRICE", "TIERED_PRICING_TAX_INCLUSION_TYPE", "TIERED_PRICING_QUANTITY_1",
@@ -97,10 +98,18 @@ def test_bad_rows_go_to_quarantine_and_never_become_zero() -> None:
         "linha_repetida", "moeda_nao_suportada", "sem_preco", "valor_ilegivel"]
 
 
-def test_capture_date_falls_back_to_file_save_time_with_a_warning() -> None:
-    report = prices.parse(sheet([line("MLB6000001", "10", "8")]), "precos.xlsx")
-    assert report.captured_source == "file_modified"
-    assert any("última gravação do arquivo" in w for w in report.warnings)
+def test_capture_date_without_file_name_is_asked_never_taken_from_save_time() -> None:
+    content = sheet([line("MLB6000001", "10", "8")])
+    # A data em que o arquivo foi salvo não é a da captura (no arquivo real, 1 dia e 4 horas depois): só vira pista.
+    with pytest.raises(InputNeeded, match="Informe o dia em que você baixou") as asked:
+        prices.parse(content, "precos.xlsx")
+    assert asked.value.need == "captured_on" and "salvo pela última vez" in str(asked.value)
+    report = prices.parse(content, "precos.xlsx", ReportHints(captured_on=date(2026, 12, 2)))
+    assert report.captured_source == "informed" and report.captured_at == datetime(2026, 12, 2)
+    assert any("informado por você: 02/12/2026" in w for w in report.warnings)
+    # O informado corrige o nome do arquivo (renomeado) e o aviso mostra o que o nome dizia.
+    named = prices.parse(content, NAME, ReportHints(captured_on=date(2026, 12, 2)))
+    assert named.captured_source == "informed" and any("indicava 03/12/2026" in w for w in named.warnings)
     assert not prices.detect(b"nao", "x.xlsx")
     with pytest.raises(prices.MlListingPricesError, match="aba Anúncios"):
         prices.parse(_other(), "x.xlsx")

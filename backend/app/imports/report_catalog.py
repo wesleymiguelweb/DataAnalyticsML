@@ -14,6 +14,8 @@ from typing import Any
 
 from openpyxl import load_workbook
 
+from backend.app.semantic import glossary
+
 NOT_NEEDED = "nao_precisa"
 NOT_YET = "ainda_nao"
 
@@ -74,16 +76,11 @@ def _result(item: dict[str, Any]) -> dict[str, Any]:
     return {"id": item["id"], "label": item["label"], "status": item["status"], "message": item["message"]}
 
 
-SUPPORTED = (
-    {"label": "Vendas (Vendas › Exportar)", "kind": "ml_sales"},
-    {"label": "Anúncios patrocinados por anúncio (Mercado Ads › Relatórios)", "kind": "ml_ads"},
-    {"label": "Campanhas por espaço (Mercado Ads › Relatórios › Campanhas)", "kind": "ml_campaigns"},
-    {"label": "Relatório de campanha, com participação de impressões (Mercado Ads › Campanhas)", "kind": "ml_campaign_summary"},
-    {"label": "Desempenho dos produtos, por dia ou por mês (Métricas › Exportar)", "kind": "ml_traffic"},
-    {"label": "Desempenho dos anúncios, visitas e vendas por anúncio (Métricas › Desempenho das publicações)",
-     "kind": "ml_listing_performance"},
-    {"label": "Evolução do negócio, compradores novos × recorrentes por mês (Métricas › Evolução do negócio)",
-     "kind": "ml_business_evolution"},
-    {"label": "Preços dos anúncios, com preço em outros canais (Anúncios › Modificar em massa › Preços)",
-     "kind": "ml_listing_prices"},
-)
+def _supported() -> tuple[dict[str, str], ...]:
+    """Relatórios lidos direto, com o nome do glossário e onde exportar no Mercado Livre."""
+    return tuple({"label": f"{term.nome} ({term.onde_exportar})", "kind": term.kind or "", "name": term.nome,
+                  "export_path": term.onde_exportar or "", "description": term.descricao}
+                 for term in glossary.load().fontes.values())
+
+
+SUPPORTED = _supported()

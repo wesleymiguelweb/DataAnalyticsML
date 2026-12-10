@@ -22,6 +22,7 @@
   {
    "id": "trafego",
    "label": "Desempenho dos produtos por dia",
+   "description": "Visitas, vendas e vendas brutas da conta inteira, por dia ou por mês.",
    "grain": "dia",
    "status": "none",
    "target": {
@@ -56,7 +57,8 @@
   },
   {
    "id": "vendas",
-   "label": "Vendas (planilha de pedidos)",
+   "label": "Planilha de vendas",
+   "description": "Uma linha por venda (ou produto de um pacote), com status, tarifa, frete e total. É a fonte do faturamento exato.",
    "grain": "dia",
    "status": "none",
    "target": {
@@ -91,7 +93,8 @@
   },
   {
    "id": "ads_semana",
-   "label": "Ads por campanha, por semana",
+   "label": "Ads por semana",
+   "description": "Gasto, cliques e receita de cada campanha por semana (segunda a domingo) e por espaço onde o anúncio apareceu.",
    "grain": "semana",
    "status": "none",
    "target": {
@@ -119,7 +122,7 @@
    "last_date": null,
    "note": "Só semanas completas (segunda a domingo) inteiras dentro da janela entram; o gasto não é repartido por dia.",
    "export": {
-    "menu": "Mercado Ads › Relatórios › Campanhas (por espaço), semanas de segunda a domingo",
+    "menu": "Mercado Ads › Relatórios › Campanhas, por espaço, semanas de segunda a domingo",
     "from": "2026-11-23",
     "to": "2026-12-06"
    }
@@ -127,6 +130,7 @@
   {
    "id": "ads_anuncio",
    "label": "Ads por anúncio",
+   "description": "Gasto e receita de Ads de cada anúncio, somados no período inteiro do arquivo (não vem dia a dia).",
    "grain": "período",
    "status": "none",
    "target": {
@@ -148,6 +152,7 @@
   {
    "id": "desempenho_anuncio",
    "label": "Desempenho das publicações",
+   "description": "Visitas e vendas de cada anúncio num período. A soma das visitas dos anúncios passa das visitas da conta (a mesma pessoa em dois anúncios conta duas vezes).",
    "grain": "período",
    "status": "none",
    "target": {
@@ -173,6 +178,7 @@
   {
    "id": "precos",
    "label": "Planilha de preços",
+   "description": "Preço, promoção, atacado e preço em outros canais de cada anúncio, no dia em que a planilha foi baixada. Só leitura: o app não muda preço.",
    "grain": "retrato",
    "status": "none",
    "target": {
@@ -193,6 +199,7 @@
   {
    "id": "conta_mes",
    "label": "Desempenho dos produtos por mês",
+   "description": "Visitas, vendas e vendas brutas da conta inteira, por dia ou por mês.",
    "grain": "mês",
    "status": "not_applicable",
    "target": {
@@ -211,7 +218,9 @@
   {
    "id": "gross",
    "lane": "trafego",
-   "label": "Vendas brutas (conta)",
+   "label": "Vendas brutas",
+   "description": "Vendas brutas da conta segundo o Mercado Livre: preço × unidades, antes de tarifas, frete, impostos e cancelamentos.",
+   "metric_id": "account_gross_sales_ml",
    "unit": "money",
    "better": "up",
    "value": null,
@@ -224,7 +233,9 @@
   {
    "id": "visits",
    "lane": "trafego",
-   "label": "Visitas únicas",
+   "label": "Visitas",
+   "description": "Visitas únicas do Mercado Livre: a mesma pessoa conta uma vez por dia em cada anúncio.",
+   "metric_id": null,
    "unit": "count",
    "better": "up",
    "value": null,
@@ -237,7 +248,9 @@
   {
    "id": "sales",
    "lane": "trafego",
-   "label": "Vendas (contagem do ML)",
+   "label": "Quantidade de vendas",
+   "description": "Contagem do Mercado Livre: cada produto de um pacote conta como uma venda, por isso passa do número de pedidos.",
+   "metric_id": null,
    "unit": "count",
    "better": "up",
    "value": null,
@@ -251,6 +264,8 @@
    "id": "conversion",
    "lane": "trafego",
    "label": "Conversão",
+   "description": "Quantidade de vendas ÷ visitas, sobre as somas do período (nunca média de taxas diárias).",
+   "metric_id": "account_conversion_ml",
    "unit": "percent",
    "better": "up",
    "value": null,
@@ -263,7 +278,9 @@
   {
    "id": "ticket",
    "lane": "trafego",
-   "label": "Ticket médio",
+   "label": "Ticket por venda",
+   "description": "Vendas brutas ÷ quantidade de vendas do período, pela contagem do Mercado Livre (cada produto de um pacote é uma venda).",
+   "metric_id": null,
    "unit": "money",
    "better": "up",
    "value": null,
@@ -276,7 +293,9 @@
   {
    "id": "ads_spend",
    "lane": "ads_semana",
-   "label": "Gasto com Ads",
+   "label": "Gasto em Ads",
+   "description": "Quanto o Mercado Ads cobrou no período; no Mercado Ads a coluna se chama Investimento. Orçamento reservado não é gasto.",
+   "metric_id": "ads_spend",
    "unit": "money",
    "better": null,
    "value": null,
@@ -289,7 +308,9 @@
   {
    "id": "ads_revenue",
    "lane": "ads_semana",
-   "label": "Receita atribuída a Ads",
+   "label": "Receita de Ads",
+   "description": "Vendas que o Mercado Ads atribui a um clique no anúncio, na janela de atribuição dele. É atribuição, não prova de que a venda veio do anúncio.",
+   "metric_id": "attributed_ads_revenue",
    "unit": "money",
    "better": "up",
    "value": null,
@@ -303,6 +324,8 @@
    "id": "acos",
    "lane": "ads_semana",
    "label": "ACOS",
+   "description": "Gasto em Ads ÷ receita de Ads. Quanto menor, menos o anúncio custa para cada real vendido por ele.",
+   "metric_id": "acos",
    "unit": "percent",
    "better": "down",
    "value": null,
@@ -316,6 +339,8 @@
    "id": "roas",
    "lane": "ads_semana",
    "label": "ROAS",
+   "description": "Receita de Ads ÷ gasto em Ads: quantos reais de venda atribuída para cada real gasto.",
+   "metric_id": "roas",
    "unit": "multiple",
    "better": "up",
    "value": null,
@@ -329,6 +354,8 @@
    "id": "cpc",
    "lane": "ads_semana",
    "label": "CPC",
+   "description": "Gasto em Ads ÷ cliques: custo médio de cada clique.",
+   "metric_id": "cpc",
    "unit": "money",
    "better": "down",
    "value": null,
@@ -342,6 +369,8 @@
    "id": "ctr",
    "lane": "ads_semana",
    "label": "CTR",
+   "description": "Cliques ÷ impressões: de cada 100 vezes que o anúncio apareceu, quantas viraram clique.",
+   "metric_id": "ctr",
    "unit": "percent",
    "better": "up",
    "value": null,
@@ -354,7 +383,9 @@
   {
    "id": "sales_gross",
    "lane": "vendas",
-   "label": "Faturamento bruto (planilha de vendas)",
+   "label": "Vendas brutas da planilha",
+   "description": "Soma das linhas da planilha de vendas, antes de tarifas, frete e cancelamentos. É o mesmo conceito das vendas brutas, calculado venda a venda; quando a planilha cobre o período inteiro, os dois valores devem bater.",
+   "metric_id": "gross_item_sales",
    "unit": "money",
    "better": "up",
    "value": null,
@@ -367,7 +398,9 @@
   {
    "id": "orders",
    "lane": "vendas",
-   "label": "Pedidos (planilha de vendas)",
+   "label": "Pedidos",
+   "description": "Pedidos distintos da planilha de vendas. Um pedido com vários produtos conta uma vez.",
+   "metric_id": "order_count",
    "unit": "count",
    "better": "up",
    "value": null,
@@ -380,7 +413,9 @@
   {
    "id": "tacos_gross",
    "lane": "cruzado",
-   "label": "TACOS sobre vendas brutas",
+   "label": "TACOS bruto",
+   "description": "Gasto em Ads ÷ vendas brutas da conta no mesmo período. Usa vendas brutas porque é o que o relatório da conta traz; o TACOS do perfil usa receita líquida.",
+   "metric_id": "tacos_gross_account",
    "unit": "percent",
    "better": "down",
    "value": null,
@@ -393,7 +428,9 @@
   {
    "id": "ads_share",
    "lane": "cruzado",
-   "label": "Receita de Ads ÷ vendas brutas",
+   "label": "Peso dos Ads nas vendas",
+   "description": "Receita de Ads ÷ vendas brutas da conta: quanto das vendas o Mercado Ads atribui a anúncios.",
+   "metric_id": null,
    "unit": "percent",
    "better": null,
    "value": null,
@@ -416,7 +453,7 @@
   },
   {
    "lane": "vendas",
-   "label": "Vendas (planilha de pedidos)",
+   "label": "Planilha de vendas",
    "status": "none",
    "menu": "Vendas › Exportar, por data da venda",
    "from": "2026-11-30",
@@ -424,9 +461,9 @@
   },
   {
    "lane": "ads_semana",
-   "label": "Ads por campanha, por semana",
+   "label": "Ads por semana",
    "status": "none",
-   "menu": "Mercado Ads › Relatórios › Campanhas (por espaço), semanas de segunda a domingo",
+   "menu": "Mercado Ads › Relatórios › Campanhas, por espaço, semanas de segunda a domingo",
    "from": "2026-11-23",
    "to": "2026-12-06"
   },
@@ -457,6 +494,7 @@
      "lane": "trafego",
      "report": "Desempenho dos produtos, por dia",
      "menu": "Métricas › Desempenho dos produtos › Exportar › por dia",
+     "description": "Visitas, vendas e vendas brutas da conta inteira, por dia ou por mês.",
      "period": "Dos últimos 35 dias até ontem (a faixa usa as 4 semanas anteriores)"
     }
    ]
@@ -470,42 +508,49 @@
      "lane": "trafego",
      "report": "Desempenho dos produtos, por dia",
      "menu": "Métricas › Desempenho dos produtos › Exportar › por dia",
+     "description": "Visitas, vendas e vendas brutas da conta inteira, por dia ou por mês.",
      "period": "Dos últimos 13 semanas até domingo (refaz as semanas anteriores; a versão mais nova vale)"
     },
     {
      "lane": "ads_semana",
-     "report": "Campanhas por espaço",
-     "menu": "Mercado Ads › Relatórios › Campanhas",
+     "report": "Ads por semana",
+     "menu": "Mercado Ads › Relatórios › Campanhas, por espaço",
+     "description": "Gasto, cliques e receita de cada campanha por semana (segunda a domingo) e por espaço onde o anúncio apareceu.",
      "period": "Últimas 13 semanas, de segunda a domingo (guarda campanhas encerradas)"
     },
     {
      "lane": "ads_semana",
-     "report": "Relatório de campanha (participação de impressões)",
+     "report": "Ads por campanha",
      "menu": "Mercado Ads › Campanhas › Exportar",
+     "description": "Uma linha por campanha no período, com a participação nas impressões: quanto se perdeu por orçamento e quanto por classificação.",
      "period": "Últimas 13 semanas, por semana"
     },
     {
      "lane": "desempenho_anuncio",
      "report": "Desempenho das publicações",
      "menu": "Métricas › Desempenho das publicações",
+     "description": "Visitas e vendas de cada anúncio num período. A soma das visitas dos anúncios passa das visitas da conta (a mesma pessoa em dois anúncios conta duas vezes).",
      "period": "Segunda a domingo da semana passada, com todos os anúncios (sem filtrar só os que venderam)"
     },
     {
      "lane": "ads_anuncio",
-     "report": "Anúncios patrocinados por anúncio",
-     "menu": "Mercado Ads › Relatórios",
+     "report": "Ads por anúncio",
+     "menu": "Mercado Ads › Relatórios › Anúncios patrocinados",
+     "description": "Gasto e receita de Ads de cada anúncio, somados no período inteiro do arquivo (não vem dia a dia).",
      "period": "Do dia 1º do mês até domingo (substitui o da semana anterior do mesmo mês)"
     },
     {
      "lane": "precos",
      "report": "Planilha de preços",
      "menu": "Anúncios › Modificar em massa › Preços",
+     "description": "Preço, promoção, atacado e preço em outros canais de cada anúncio, no dia em que a planilha foi baixada. Só leitura: o app não muda preço.",
      "period": "Retrato do dia, sem filtro (guarda o histórico de preço)"
     },
     {
      "lane": "vendas",
-     "report": "Vendas",
+     "report": "Planilha de vendas",
      "menu": "Vendas › Exportar",
+     "description": "Uma linha por venda (ou produto de um pacote), com status, tarifa, frete e total. É a fonte do faturamento exato.",
      "period": "Por data da venda, de segunda a domingo (os arquivos se somam sem duplicar)"
     }
    ]
@@ -519,24 +564,28 @@
      "lane": "conta_mes",
      "report": "Desempenho dos produtos, por mês",
      "menu": "Métricas › Desempenho dos produtos › Exportar › por mês",
+     "description": "Visitas, vendas e vendas brutas da conta inteira, por dia ou por mês.",
      "period": "De 1º de janeiro até hoje (fecha o mês anterior)"
     },
     {
      "lane": "ads_anuncio",
-     "report": "Anúncios patrocinados por anúncio",
-     "menu": "Mercado Ads › Relatórios",
+     "report": "Ads por anúncio",
+     "menu": "Mercado Ads › Relatórios › Anúncios patrocinados",
+     "description": "Gasto e receita de Ads de cada anúncio, somados no período inteiro do arquivo (não vem dia a dia).",
      "period": "O mês fechado inteiro"
     },
     {
      "lane": "desempenho_anuncio",
      "report": "Desempenho das publicações",
      "menu": "Métricas › Desempenho das publicações",
+     "description": "Visitas e vendas de cada anúncio num período. A soma das visitas dos anúncios passa das visitas da conta (a mesma pessoa em dois anúncios conta duas vezes).",
      "period": "O mês fechado inteiro, todos os anúncios"
     },
     {
      "lane": "negocio",
      "report": "Evolução do negócio",
      "menu": "Métricas › Evolução do negócio",
+     "description": "Compradores novos e recorrentes, visitas e vendas por mês, com faixas de preço e tipos de comprador.",
      "period": "De 1º de janeiro até hoje"
     }
    ]

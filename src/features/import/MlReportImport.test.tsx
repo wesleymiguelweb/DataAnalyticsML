@@ -138,3 +138,62 @@ describe('MlReportImport — evolução do negócio', () => {
     expect(screen.getByRole('button', { name: 'Publicar na base' })).toBeEnabled()
   })
 })
+
+describe('MlReportImport — base tratada sem o título', () => {
+  const ASKED = {
+    detected: 'ml_listing_performance', label: 'Desempenho das publicações', file_name: 'base.xlsx', needs: ['period'],
+    message: 'Desempenho das publicações: o arquivo não traz o período. Informe o início e o fim do período exportado no Mercado Livre.',
+    warnings: [],
+  }
+  const READY = {
+    detected: 'ml_listing_performance', label: 'Desempenho dos anúncios — visitas e vendas por anúncio',
+    period: { from: '2026-10-31', to: '2026-11-30' }, period_source: 'informed',
+    rows_read: 7, rows_valid: 7, rows_quarantined: 0, listings: 7, listings_with_sales: 4,
+    visits_unique: '862', sales_count: '23', gross: '2050', conversion_pct: '2.67', warnings: [],
+  }
+
+  it('pede o período em vez de recusar, manda as datas na nova prévia e na publicação', async () => {
+    const bodies: FormData[] = []
+    const answers = [ASKED, READY, { batch_id: 'batch-1', kind: 'ml_listing_performance', idempotent: false, rows_valid: 7,
+      period: { from: '2026-10-31', to: '2026-11-30' } }]
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      bodies.push(init?.body as FormData)
+      return new Response(JSON.stringify(answers.shift()), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const user = userEvent.setup()
+    render(wrap(<MlReportImport />))
+    await user.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!, new File(['x'], 'base.xlsx'))
+
+    expect(await screen.findByText(/falta o período do relatório/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Publicar na base' })).not.toBeInTheDocument()
+    const apply = screen.getByRole('button', { name: 'Ler de novo com essas datas' })
+    expect(apply).toBeDisabled()
+    await user.type(screen.getByLabelText('Primeiro dia do período'), '2026-11-30')
+    await user.type(screen.getByLabelText('Último dia do período'), '2026-10-31')
+    expect(screen.getByRole('status')).toHaveTextContent('O último dia vem antes do primeiro.')
+    expect(apply).toBeDisabled()
+    await user.clear(screen.getByLabelText('Primeiro dia do período'))
+    await user.type(screen.getByLabelText('Primeiro dia do período'), '2026-10-31')
+    await user.clear(screen.getByLabelText('Último dia do período'))
+    await user.type(screen.getByLabelText('Último dia do período'), '2026-11-30')
+    await user.click(screen.getByRole('button', { name: 'Ler de novo com essas datas' }))
+
+    expect(await screen.findByText('(informado por você)')).toBeInTheDocument()
+    expect(bodies[1].get('period_start')).toBe('2026-10-31')
+    expect(bodies[1].get('period_end')).toBe('2026-11-30')
+    await user.click(screen.getByRole('button', { name: 'Publicar na base' }))
+    expect(await screen.findByText('Publicado')).toBeInTheDocument()
+    expect(bodies[2].get('confirm')).toBe('true')
+    expect(bodies[2].get('period_start')).toBe('2026-10-31')
+    expect(bodies[0].get('period_start')).toBeNull()  // a primeira leitura não inventa data
+  })
+
+  it('período lido do nome do arquivo pode ser corrigido antes de publicar', async () => {
+    stubServer({ ...READY, period_source: 'file_name' })
+    await pick('Relatorio_desempenho_publicacoes_2026_10_31-2026_11_30.xlsx')
+    expect(await screen.findByText('(lido do nome do arquivo)')).toBeInTheDocument()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Corrigir o período' }))
+    expect(screen.getByLabelText('Primeiro dia do período')).toHaveValue('2026-10-31')
+    expect(screen.getByLabelText('Último dia do período')).toHaveValue('2026-11-30')
+  })
+})

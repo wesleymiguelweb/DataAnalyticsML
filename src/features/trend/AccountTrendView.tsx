@@ -6,7 +6,8 @@ import { accountTrendSchema } from '../../../frontend/contracts/analytics.schema
 import type { AccountTrendChange, AccountTrendComparison, AccountTrendMonth, AccountTrendPayload } from '../../../frontend/contracts/analytics'
 import { Button } from '../../design-system/Button'
 import { cx } from '../../design-system/cx'
-import { Callout, EmptyState, Skeleton, StatusPill } from '../../design-system/primitives'
+import { Callout, EmptyState, Skeleton, StatusPill, Term } from '../../design-system/primitives'
+import { MEDIDAS } from '../../../frontend/contracts/glossary'
 import { api } from '../../lib/api'
 import { decimalSign, formatDate, formatDateTime, formatDecimal, formatMoney, formatPercent, type DecimalString } from '../../lib/format'
 
@@ -54,10 +55,10 @@ function Delta({ change, points = false }: { change: AccountTrendChange | null |
   )
 }
 
-function ChangeCard({ label, value, change, points, hint, partial }: { label: string; value: string; change: AccountTrendChange | null | undefined; points?: boolean; hint: string; partial?: boolean }) {
+function ChangeCard({ label, about, value, change, points, hint, partial }: { label: string; about?: string; value: string; change: AccountTrendChange | null | undefined; points?: boolean; hint: string; partial?: boolean }) {
   return (
     <article className={cx(CARD, 'flex flex-col gap-1 px-4 py-3', partial && 'border-dashed')}>
-      <span className="text-xs font-semibold tracking-wide text-muted uppercase">{label}</span>
+      <span className="text-xs font-semibold tracking-wide text-muted uppercase"><Term name={label} description={about} /></span>
       <strong className="text-xl font-bold text-ink tabular-nums">{value}</strong>
       <Delta change={change} points={points} />
       <small className="text-xs leading-normal text-faint">{hint}</small>
@@ -89,7 +90,7 @@ const TONE_STYLE = {
 
 function MonthTable({ months }: { months: AccountTrendMonth[] }) {
   const [open, setOpen] = useState(false)
-  const head = ['Mês', 'Situação', 'Vendas brutas', 'Vendas', 'Unidades', 'Visitas únicas', 'Conversão', 'Ticket', 'Preço/unid.', 'Unid./venda', 'Intenção ÷ compradores']
+  const head = ['Mês', 'Situação', MEDIDAS.vendas_brutas.nome, MEDIDAS.vendas_ml.nome, MEDIDAS.unidades.nome, MEDIDAS.visitas.nome, MEDIDAS.conversao.nome, MEDIDAS.ticket_venda.nome, 'Preço/unid.', 'Unid./venda', 'Intenção ÷ compradores']
   return (
     <div className="flex flex-col gap-2">
       <Button size="sm" variant="ghost" className="self-start" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
@@ -169,7 +170,7 @@ export function AccountTrendView({ onNavigate }: Props) {
           const m = months[items[0].dataIndex]
           return [
             `<b>${m.label}</b>${m.status === 'partial' ? ' · incompleto' : ''}`,
-            `Vendas brutas ${money(m.gross)}`,
+            `${MEDIDAS.vendas_brutas.nome} ${money(m.gross)}`,
             `Vendas ${count(m.sales_count)} · visitas únicas ${count(m.visits_unique)}`,
             `Conversão ${m.conversion_pct == null ? 'indisponível (mês incompleto)' : pct(m.conversion_pct)}`,
             `Ticket ${money(m.ticket)} · preço/unid. ${money(m.price_per_unit)}`,
@@ -185,7 +186,7 @@ export function AccountTrendView({ onNavigate }: Props) {
       ],
       series: [
         {
-          name: 'Vendas brutas', type: 'bar', barMaxWidth: 44, cursor: 'pointer',
+          name: MEDIDAS.vendas_brutas.nome, type: 'bar', barMaxWidth: 44, cursor: 'pointer',
           data: months.map((m) => ({
             value: m.gross == null ? null : Number(m.gross),
             itemStyle: {
@@ -259,9 +260,9 @@ export function AccountTrendView({ onNavigate }: Props) {
       xAxis: { type: 'category', data: rows.map((m) => m.label), axisLabel: axisText, axisTick: { show: false } },
       yAxis: { type: 'value', scale: true, axisLabel: axisText, splitLine: { lineStyle: { color: C.grid } } },
       series: [
-        line('Visitas únicas', 'visits', C.blue),
-        line('Conversão', 'conversion', C.orange),
-        line('Ticket', 'ticket', C.violet, true),
+        line(MEDIDAS.visitas.nome, 'visits', C.blue),
+        line(MEDIDAS.conversao.nome, 'conversion', C.orange),
+        line(MEDIDAS.ticket_venda.nome, 'ticket', C.violet, true),
         line('Preço por unidade', 'price_per_unit', C.aqua, true),
         { type: 'line', silent: true, data: [], markLine: { silent: true, symbol: 'none', lineStyle: { color: C.ink2, type: 'dotted' }, label: { show: false }, data: [{ yAxis: 100 }] } },
       ],
@@ -372,11 +373,11 @@ export function AccountTrendView({ onNavigate }: Props) {
             </Callout>
           )}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
-            <ChangeCard label="Vendas brutas" value={money(changes.gross.target)} change={changes.gross} hint={`${cmp.base_label}: ${money(changes.gross.base)}`} partial={targetMonth?.status === 'partial'} />
-            <ChangeCard label="Vendas" value={count(changes.sales_count.target)} change={changes.sales_count} hint="cada produto de um pacote conta uma venda" />
-            <ChangeCard label="Visitas únicas" value={count(changes.visits_unique.target)} change={changes.visits_unique} hint={`${cmp.base_label}: ${count(changes.visits_unique.base)}`} />
-            <ChangeCard label="Conversão" value={changes.conversion_pct ? pct(changes.conversion_pct.target) : 'Indisponível'} change={changes.conversion_pct} points hint="vendas ÷ visitas únicas" />
-            <ChangeCard label="Ticket" value={changes.ticket ? money(changes.ticket.target) : money(targetMonth?.ticket)} change={changes.ticket} hint="vendas brutas ÷ vendas" />
+            <ChangeCard label={MEDIDAS.vendas_brutas.nome} about={MEDIDAS.vendas_brutas.descricao} value={money(changes.gross.target)} change={changes.gross} hint={`${cmp.base_label}: ${money(changes.gross.base)}`} partial={targetMonth?.status === 'partial'} />
+            <ChangeCard label={MEDIDAS.vendas_ml.nome} about={MEDIDAS.vendas_ml.descricao} value={count(changes.sales_count.target)} change={changes.sales_count} hint="cada produto de um pacote conta uma venda" />
+            <ChangeCard label={MEDIDAS.visitas.nome} about={MEDIDAS.visitas.descricao} value={count(changes.visits_unique.target)} change={changes.visits_unique} hint={`${cmp.base_label}: ${count(changes.visits_unique.base)}`} />
+            <ChangeCard label={MEDIDAS.conversao.nome} about={MEDIDAS.conversao.descricao} value={changes.conversion_pct ? pct(changes.conversion_pct.target) : 'Indisponível'} change={changes.conversion_pct} points hint="quantidade de vendas ÷ visitas" />
+            <ChangeCard label={MEDIDAS.ticket_venda.nome} about={MEDIDAS.ticket_venda.descricao} value={changes.ticket ? money(changes.ticket.target) : money(targetMonth?.ticket)} change={changes.ticket} hint="vendas brutas ÷ quantidade de vendas" />
             <ChangeCard label="Preço por unidade" value={changes.price_per_unit ? money(changes.price_per_unit.target) : money(targetMonth?.price_per_unit)} change={changes.price_per_unit} hint="preço e mix de produtos juntos" />
           </div>
           <Decomposition cmp={cmp} chart={waterfall} rule={data.rules.decomposition} />
@@ -408,10 +409,10 @@ export function AccountTrendView({ onNavigate }: Props) {
                     </StatusPill>
                   </div>
                   <dl className="m-0 grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
-                    <dt className="text-muted">Gasto</dt><dd className="m-0 text-right font-semibold text-ink tabular-nums">{money(ads.spend)}</dd>
-                    <dt className="text-muted">ACOS</dt><dd className="m-0 text-right tabular-nums">{pct(ads.acos)}</dd>
-                    <dt className="text-muted">TACOS s/ vendas brutas</dt><dd className="m-0 text-right font-semibold text-ink tabular-nums">{ads.tacos_gross ? `${lead}${pct(ads.tacos_gross)}` : 'indisponível'}</dd>
-                    <dt className="text-muted">Atribuído a Ads</dt><dd className="m-0 text-right tabular-nums">{ads.ads_share_pct ? `${lead}${pct(ads.ads_share_pct, 1)}` : 'indisponível'}</dd>
+                    <dt className="text-muted"><Term name={MEDIDAS.gasto_ads.nome} description={MEDIDAS.gasto_ads.descricao} /></dt><dd className="m-0 text-right font-semibold text-ink tabular-nums">{money(ads.spend)}</dd>
+                    <dt className="text-muted"><Term name={MEDIDAS.acos.nome} description={MEDIDAS.acos.descricao} /></dt><dd className="m-0 text-right tabular-nums">{pct(ads.acos)}</dd>
+                    <dt className="text-muted"><Term name={MEDIDAS.tacos_bruto.nome} description={MEDIDAS.tacos_bruto.descricao} /></dt><dd className="m-0 text-right font-semibold text-ink tabular-nums">{ads.tacos_gross ? `${lead}${pct(ads.tacos_gross)}` : 'indisponível'}</dd>
+                    <dt className="text-muted"><Term name={MEDIDAS.peso_ads.nome} description={MEDIDAS.peso_ads.descricao} /></dt><dd className="m-0 text-right tabular-nums">{ads.ads_share_pct ? `${lead}${pct(ads.ads_share_pct, 1)}` : 'indisponível'}</dd>
                   </dl>
                   {ads.note && <p className="m-0 text-xs leading-normal text-faint">{ads.note}</p>}
                 </article>

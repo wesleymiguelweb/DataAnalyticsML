@@ -480,7 +480,7 @@ export function CockpitView({ onNavigate }: Props) {
         <MetricCard label="Receita da conta" value={money(kpis.account_revenue as DecimalString | null)} hint={data.account_revenue_source === 'manual_approved'
           ? 'Declarada e aprovada'
           : data.account_revenue_source === 'published_sales'
-            ? 'Faturamento bruto das vendas importadas (todas as vendas)'
+            ? 'Vendas brutas da planilha (todas as vendas)'
             : 'Vendas importadas não cobrem o período inteiro'} />
         <MetricCard label="Receita orgânica" value={money(kpis.organic_revenue as DecimalString | null)} hint="Residual: conta − Ads" tone="positive" />
         <MetricCard label="Participação orgânica" value={pct(kpis.organic_share_percent as DecimalString | null)} hint="Orgânica ÷ receita da conta" />

@@ -18,6 +18,7 @@ from backend.app.core.local_db import LocalStore
 from backend.app.imports import ml_listing_performance_report as report
 from backend.app.imports import ml_reports_service as service
 from backend.app.imports import ml_traffic_report
+from backend.app.imports.report_hints import InputNeeded
 from backend.app.main import app
 
 HEADER = ["ID do anúncio", "Anúncio", "Status atual", "Variação", "SKU", "Qualidade do anúncio", "Experiência de compra",
@@ -123,8 +124,10 @@ def test_missing_period_or_columns_are_refused() -> None:
     ws.append(HEADER)
     out = io.BytesIO()
     wb.save(out)
-    with pytest.raises(report.MlListingPerformanceError, match="período"):
+    # Sem período no topo nem no nome do arquivo: pede ao vendedor em vez de recusar ou adivinhar.
+    with pytest.raises(InputNeeded, match="Informe o início e o fim") as asked:
         report.parse(out.getvalue(), "e.xlsx")
+    assert asked.value.need == "period"
     assert not report.detect(b"nao e xlsx", "x.xlsx")
 
 
@@ -312,7 +315,7 @@ def test_dec_2026_export_without_title_reads_period_from_the_file_name() -> None
 
 def test_dec_2026_export_needs_the_dates_somewhere() -> None:
     content = dec_xlsx([dec_row("1", "2", "1", "44")])
-    with pytest.raises(report.MlListingPerformanceError, match="nome do arquivo não traz as datas"):
+    with pytest.raises(InputNeeded, match="nome do arquivo não tem as datas"):
         report.parse(content, "desempenho.xlsx")
     # cached #NAME? (arquivo aberto e salvo no Excel) é o mesmo caso
     cached = dec_xlsx([dec_row("1", "2", "1", "44"), dec_row("2", "9", "0", "0")], title="#NAME?")
