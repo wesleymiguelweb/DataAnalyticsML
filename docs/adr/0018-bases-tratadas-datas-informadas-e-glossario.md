@@ -164,11 +164,12 @@ publicá-lo pela tela Importar relatórios.
 
 ## Limitações conhecidas
 
-- **Lote antigo não é revertido:** corrigir uma data informada publica um lote novo, mas não reverte o anterior. Os
-  fatos com o período errado continuam até o lote antigo ser revertido. O aviso da prévia não basta: falta um "substituir
-  o lote X" explícito.
-- **Fração sem formato de percentual:** a leitura não tem como distinguir 0,0416 com formato "Geral" de um valor que é
-  mesmo 0,0416. Se o tratamento tirar o formato `%`, o percentual entra cem vezes menor sem aviso.
+- ~~**Lote antigo não é revertido.**~~ Resolvido pela ADR 0019: o mesmo arquivo publicado de novo aposenta o lote
+  anterior inteiro, e os fatos do período errado saem do banco.
+- **Fração sem formato de percentual:** em geral, a leitura não tem como distinguir 0,0416 com formato "Geral" de um
+  valor que é mesmo 0,0416. Nenhum indicador depende disso, porque taxas são recalculadas dos componentes. Nos
+  percentuais guardados do desempenho das publicações, a escala é decidida pela própria linha (ADR 0019). Se nada a
+  comprova, o valor é descartado com aviso.
 - **Excel em pt-BR:** o Excel pode converter "23.9" em data ao reabrir um CSV. Isso não afeta xlsx exportado pelo ML,
   mas afeta quem tratar a base a partir de CSV.
 - **A varredura de nomes só pega o que está listado:** um nome inventado que não esteja em `evitar` passa sem aviso.

@@ -70,7 +70,9 @@ avisa, e a decomposição cai para visitas × conversão × ticket quando só fa
   - Mês do relatório mensal completo tem precedência.
   - Sem ele, vale a soma do relatório diário, se todos os dias do mês estão completos.
   - Sem nenhum dos dois, vale a versão incompleta, marcada.
-* **Versões.** Vale a versão mais recente de cada chave, e exportar o mesmo arquivo de novo não duplica.
+* **Versões.** Vale a versão mais recente de cada chave, e exportar o mesmo arquivo de novo não duplica. A versão
+  anterior é apagada na publicação (ADR 0019). O mesmo arquivo publicado de novo, por exemplo com a data corrigida,
+  aposenta o lote anterior inteiro; a versão dele não conta como "completa" para segurar o dia da exportação.
 
 ## Testes
 

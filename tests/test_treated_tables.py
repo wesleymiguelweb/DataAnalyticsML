@@ -67,9 +67,11 @@ def _to_fraction(value: Any) -> float | None:
 
 
 def treat(content: bytes, sheet: str, header_row: int, *, drop_title: bool = True, totals: bool = True,
-          percent: bool = False, filtered: bool = False, typed_total: bool = False, table: bool = True) -> bytes:
+          percent: bool = False, filtered: bool = False, typed_total: bool = False, table: bool = True,
+          percent_format: str | None = "0.00%", percent_points: bool = False) -> bytes:
     """O que o vendedor faz no Excel: tira o título, faz da área de dados uma Tabela com totais, converte "4,16%"
     em 0,0416 com formato de percentual, filtra. Nomes repetidos viram "Nome2", como o Excel faz.
+    ``percent_format=None`` deixa o número sem formato (Geral); ``percent_points`` grava 4,16 em vez de 0,0416.
     ``typed_total`` sem Tabela: "Total" digitado à mão logo abaixo dos dados."""
     book = openpyxl.load_workbook(io.BytesIO(content))
     ws = book[sheet]
@@ -92,7 +94,8 @@ def treat(content: bytes, sheet: str, header_row: int, *, drop_title: bool = Tru
                 if isinstance(cell.value, str) and cell.value.strip().endswith("%"):
                     fraction = _to_fraction(cell.value)
                     if fraction is not None:
-                        cell.value, cell.number_format = fraction, "0.00%"
+                        cell.value = round(fraction * 100, 6) if percent_points else fraction
+                        cell.number_format = percent_format or "General"
     end = last
     if totals or typed_total:
         end = last + 1
@@ -177,6 +180,43 @@ def test_percent_as_number_is_read_in_points_never_as_thousands() -> None:
     first = next(r for r in treated.rows if r["listing_id"] == "1001")
     assert first["share_pct"] == "1.646"
     assert any("células de percentual" in w for w in treated.warnings)
+
+
+def _with_conversion(share: str = "0%") -> list[list[str]]:
+    """Amostra com a conversão do arquivo coerente com vendas ÷ visitas (5%, 1%, 0%, 1%)."""
+    rows = [r[:] for r in SAMPLE]
+    conversions = {"1001": "5,00%", "1002": "1,00%", "1003": "0,00%", "1004": "0,00%", "1007": "1,00%"}
+    for r in rows:
+        r[12] = share
+        r[13] = conversions.get(r[0], "")
+    return rows
+
+
+@pytest.mark.parametrize(("points", "expected"), [(False, "5"), (True, "5")])
+def test_percent_as_plain_number_takes_the_scale_the_row_proves(points: bool, expected: str) -> None:
+    """Base tratada com percentual em número sem formato %: 0,05 e 5 viram 5 pontos, provados por vendas ÷ visitas."""
+    raw = listing_xlsx(_with_conversion())
+    treated = listing.parse(treat(raw, "Relatório", 6, percent=True, percent_format=None, percent_points=points),
+                            LISTING_NAME)
+    first = next(r for r in treated.rows if r["listing_id"] == "1001")
+    assert first["conversion_sales_pct"] == expected
+    assert next(r for r in treated.rows if r["listing_id"] == "1002")["conversion_sales_pct"] == "1"
+    assert any("comprovada" in w for w in treated.warnings) is (not points)
+    # participação 0 não tem escala a provar: fica 0, sem aviso de descarte
+    assert {r["share_pct"] for r in treated.rows if r["share_pct"] is not None} == {"0"}
+    assert not any("descartado" in w for w in treated.warnings)
+    # nenhum indicador depende do percentual do arquivo: a conversão é recalculada das contagens
+    assert listing.summary(treated)["conversion_pct"] == listing.summary(listing.parse(raw, LISTING_NAME))["conversion_pct"]
+
+
+def test_percent_as_plain_number_without_proof_is_dropped_not_guessed() -> None:
+    """Participação 1,646% não bate com a fatia das vendas brutas em escala nenhuma: o valor sai vazio, com aviso."""
+    raw = listing_xlsx(_with_conversion(share="1,646%"))
+    treated = listing.parse(treat(raw, "Relatório", 6, percent=True, percent_format=None), LISTING_NAME)
+    assert all(r["share_pct"] is None for r in treated.rows)
+    assert any("descartado em vez de adivinhado" in w for w in treated.warnings)
+    # a conversão, que tem prova, continua lida
+    assert next(r for r in treated.rows if r["listing_id"] == "1001")["conversion_sales_pct"] == "5"
 
 
 def test_listing_period_is_asked_when_title_and_file_name_are_gone() -> None:
