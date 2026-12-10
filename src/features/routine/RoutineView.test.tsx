@@ -28,14 +28,16 @@ describe('RoutineView', () => {
     expect(apiMock).toHaveBeenCalledWith('/api/v1/management/routine?cadence=week')
     expect(screen.getByText(/Comparada com: 23\/11\/2026 a 29\/11\/2026/)).toBeInTheDocument()
 
-    const gross = screen.getByRole('article', { name: 'Vendas brutas (conta)' })
+    const gross = screen.getByRole('article', { name: 'Vendas brutas' })
     expect(within(gross).getByText('R$ 21.105,00')).toBeInTheDocument()
     expect(within(gross).getByText('+20,0%')).toHaveClass('text-positive')
     expect(within(gross).getByText('Janela anterior: R$ 17.587,50')).toBeInTheDocument()
+    // o nome vem do glossário e a explicação aparece ao passar o mouse
+    expect(within(gross).getByText('Vendas brutas')).toHaveAttribute('title', expect.stringContaining('antes de tarifas'))
     // percentual compara em pontos percentuais; TACOS caindo é bom
     const conversion = screen.getByRole('article', { name: 'Conversão' })
     expect(within(conversion).getByText('+0,23 p.p.')).toHaveClass('text-positive')
-    const tacos = screen.getByRole('article', { name: 'TACOS sobre vendas brutas' })
+    const tacos = screen.getByRole('article', { name: 'TACOS bruto' })
     expect(within(tacos).getByText('-0,05 p.p.')).toHaveClass('text-positive')
     // sem planilha de vendas: indisponível com o motivo, nunca zero
     const sales = screen.getByRole('region', { name: 'Planilha de vendas' })
@@ -45,7 +47,7 @@ describe('RoutineView', () => {
     const todo = screen.getByRole('list', { name: 'Exportações pendentes' })
     const items = within(todo).getAllByRole('listitem')
     expect(items.map((item) => item.textContent)).toEqual([
-      expect.stringContaining('Vendas (planilha de pedidos)'),
+      expect.stringContaining('Planilha de vendas'),
       expect.stringContaining('Desempenho das publicações'),
     ])
     expect(items[1]).toHaveTextContent('30/11/2026 a 06/12/2026')
@@ -73,11 +75,11 @@ describe('RoutineView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Diário' }))
     expect(await screen.findByText(/Diário: 09\/12\/2026 \(1 dia\)/)).toBeInTheDocument()
     expect(apiMock).toHaveBeenLastCalledWith('/api/v1/management/routine?cadence=day')
-    const gross = screen.getByRole('article', { name: 'Vendas brutas (conta)' })
+    const gross = screen.getByRole('article', { name: 'Vendas brutas' })
     expect(within(gross).getByText('Fora da faixa')).toBeInTheDocument()
     expect(within(gross).getByText(/Faixa nas 4 últimas quartas: R\$ 2\.512,50 a R\$ 3\.015,00 \(média R\$ 2\.638,12\)/)).toBeInTheDocument()
     // média de contagem com centavos: 26,25 vendas por dia, não 26
-    expect(within(screen.getByRole('article', { name: 'Vendas (contagem do ML)' })).getByText(/média 26,25/)).toBeInTheDocument()
+    expect(within(screen.getByRole('article', { name: 'Quantidade de vendas' })).getByText(/média 26,25/)).toBeInTheDocument()
     expect(within(screen.getByRole('region', { name: 'Ads' })).getByText('Ads vêm por semana: não respondem por um dia.')).toBeInTheDocument()
     expect(screen.getByText('Nada a exportar para esta janela')).toBeInTheDocument()
   })

@@ -20,6 +20,9 @@ A âncora nunca é hoje nem depois: o dia em curso não está completo. `align` 
 - `window`, `baseline[]`: `{from, to, days}`. `window_note` explica a escolha da janela.
 - `lanes[]`: uma por fonte (`trafego`, `vendas`, `ads_semana`, `ads_anuncio`, `desempenho_anuncio`, `precos`,
   `conta_mes`). Cada uma traz:
+  - `label` e `description`, do glossário (`metrics/glossary.yml`, seção `fontes`).
+  - `grain` (`dia`, `semana`, `mês`, `período`, `retrato`). A tela traduz para "um número por dia" etc.; não mostra
+    "grão".
   - `status`: `complete`, `partial`, `none`, `stale` ou `not_applicable`.
   - `target` e `baseline`: `{status, days, days_covered, missing[]}`.
   - `last_date`, `note`.
@@ -27,6 +30,7 @@ A âncora nunca é hoje nem depois: o dia em curso não está completo. `align` 
     (pontas de semana em dias corridos, Ads por anúncio, fontes fora do diário).
 - `readings[]`: cada leitura traz:
   - `id`, `lane`, `label`, `unit` (`money`, `count`, `percent` ou `multiple`) e `better` (`up`, `down` ou `null`).
+  - `description` e `metric_id` (ou `null`), do glossário (seção `medidas`). `label` é sempre o nome do glossário.
   - `value` e `baseline`, como texto decimal ou `null`.
   - `change`: `{kind: pct|pp, value}`.
   - `band`: `{min, max, mean, n}`, só no diário.
@@ -35,7 +39,8 @@ A âncora nunca é hoje nem depois: o dia em curso não está completo. `align` 
 - `prices`: retrato mais recente até o fim da janela. Campos: `{captured_on, age_days, rows, listings,
   with_channel_price, above_channel, median_gap_pct}`, ou `null`.
 - `checklist[]`: as `export` não nulas, com `lane`, `label` e `status`.
-- `plan[]`: a rotina fixa (diária, semanal e mensal), com relatório, menu e período de cada exportação.
+- `plan[]`: a rotina fixa (diária, semanal e mensal), com relatório, menu, período e `description` de cada
+  exportação.
 - `status`: `ok` se alguma leitura existe, senão `unavailable`. Traz também `data_as_of`, `calculated_at`,
   `currency` (BRL), `latest_complete_day` (último dia completo do relatório por dia) e `rules[]`.
 

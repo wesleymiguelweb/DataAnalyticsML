@@ -361,7 +361,7 @@ export function Overview(props: {
 
               <section className="dashboard-grid">
                 <article className="panel chart-panel">
-                  <PanelHeader title="ACOS real x break-even" subtitle="ACOS = gasto Ads / receita Ads · break-even = margem pré-Ads / preço · pontos percentuais · grão: anúncio" action="Ver análise" />
+                  <PanelHeader title="ACOS real x break-even" subtitle="ACOS = gasto Ads / receita Ads · break-even = margem pré-Ads / preço · pontos percentuais · por anúncio" action="Ver análise" />
                   <ReactECharts option={marginChart} style={{ height: 270 }} />
                 </article>
               </section>

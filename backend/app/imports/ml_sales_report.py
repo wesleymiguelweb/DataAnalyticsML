@@ -33,6 +33,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
+from backend.app.imports import xlsx_tables
 from backend.app.pipeline.mapping import ValueNormalizer
 
 MAX_BYTES = 60 * 1024 * 1024
@@ -306,6 +307,8 @@ def _parse_rows(sheet: Any, header_row: int, header: list[Any], file_name: str, 
 
     pack: dict[str, Any] | None = None
     children: list[dict[str, Any]] = []
+    table = xlsx_tables.reader(content, sheet, header_row)  # base tratada como Tabela: a linha de totais fica fora
+    typed_totals = 0
 
     def close_pack() -> None:
         nonlocal pack, children
@@ -329,12 +332,15 @@ def _parse_rows(sheet: Any, header_row: int, header: list[Any], file_name: str, 
                 report.records.append(child)
         pack, children = None, []
 
-    for number, row in enumerate(sheet.iter_rows(min_row=header_row + 1, values_only=True), start=header_row + 1):
+    for number, row in enumerate(table.rows(header_row + 1), start=header_row + 1):
         if report.rows_read >= MAX_ROWS:
             report.warnings.append(f"Leitura parada em {MAX_ROWS:,} linhas.".replace(",", "."))
             break
         order_number = _text(get(row, "order_number"))
         if not order_number:
+            continue
+        if xlsx_tables.is_total_label(order_number):
+            typed_totals += 1  # "Total" digitado abaixo das vendas: conferência, não venda
             continue
         report.rows_read += 1
         units_raw = get(row, "units")
@@ -407,6 +413,9 @@ def _parse_rows(sheet: Any, header_row: int, header: list[Any], file_name: str, 
             f"{report.packs} pacotes com vários produtos: o valor de cada pacote foi repartido entre os "
             f"{report.pack_items} produtos pelo preço × unidades (estimado por rateio)."
         )
+    report.warnings.extend(table.notes())
+    if typed_totals:
+        report.warnings.append(xlsx_tables.total_rows_note(typed_totals))
     report.warnings.append("Nome, documento, endereço e rastreio do comprador não foram lidos.")
     return report
 

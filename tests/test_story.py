@@ -158,7 +158,7 @@ def test_visits_split_orders_into_traffic_and_conversion(client: TestClient) -> 
     assert traffic["current"]["conversion_pct"] == "1.70" and traffic["previous"]["conversion_pct"] == "2.00"
     # Visitas por dia iguais (1.000), conversão caiu: o efeito é todo da conversão.
     assert traffic["visits_change_pct"] == "0.0" and traffic["driver"] == "conversao"
-    assert any(t.startswith("Visitas únicas por dia") for t in body["chapters"]["why"]["text"])
+    assert any(t.startswith("Visitas por dia") for t in body["chapters"]["why"]["text"])
     # Novembro exportado em 30/11: a confiança avisa que o último dia está incompleto.
     assert any(t["id"].startswith("trafego") for t in body["chapters"]["trust"]["items"])
 

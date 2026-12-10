@@ -30,6 +30,7 @@ from typing import Any
 
 from backend.app.analytics.ads_metrics_service import AdsMetricDuplicateError, AdsMetricsService
 from backend.app.core.local_db import LocalStore
+from backend.app.imports import xlsx_tables
 from backend.app.imports.ml_dates import parse_ml_date
 from backend.app.imports.ml_numbers import parse_ml_decimal
 
@@ -311,13 +312,22 @@ def _row_from_values(
     )
 
 
-def _read_sheet_rows(ws: Any) -> list[tuple[Any, ...]]:
+def _read_sheet_rows(reader: xlsx_tables.SheetReader) -> list[tuple[Any, ...]]:
+    """Todas as linhas da aba, com percentual convertido em número já em pontos percentuais."""
     rows: list[tuple[Any, ...]] = []
-    for index, row in enumerate(ws.iter_rows(values_only=True), start=1):
+    for index, row in enumerate(reader.rows(1), start=1):
         if index > MAX_ROWS + 50:
             raise MlAdsReportError(f"A planilha excede o limite de {MAX_ROWS:,} linhas.")
-        rows.append(tuple(row))
+        rows.append(row)
     return rows
+
+
+def _is_total_row(row: tuple[Any, ...], columns: dict[str, int]) -> bool:
+    """Linha de total digitada abaixo dos dados: sem código do anúncio e com um rótulo de total em alguma célula."""
+    ad_index = columns["ad_id"]
+    if ad_index < len(row) and _text(row[ad_index]):
+        return False
+    return any(xlsx_tables.is_total_label(cell) for cell in row)
 
 
 def parse_ml_ads_workbook(content: bytes, *, file_name: str = "") -> MlAdsReport:
@@ -339,25 +349,35 @@ def parse_ml_ads_workbook(content: bytes, *, file_name: str = "") -> MlAdsReport
         sheet_names = list(workbook.sheetnames)
         ordered = [name for name in PREFERRED_SHEETS if name in sheet_names]
         ordered.extend(name for name in sheet_names if name not in ordered)
-        selected: tuple[str, list[tuple[Any, ...]], int, dict[str, int]] | None = None
+        selected: tuple[str, list[tuple[Any, ...]], int, dict[str, int], xlsx_tables.SheetReader] | None = None
+        tables = xlsx_tables.regions(content)
         for sheet_name in ordered:
-            rows = _read_sheet_rows(workbook[sheet_name])
+            reader = xlsx_tables.SheetReader(sheet=workbook[sheet_name])
+            rows = _read_sheet_rows(reader)
             header = _find_header(rows)
             if header is not None:
                 header_index, columns = header
-                selected = (sheet_name, rows, header_index, columns)
+                # Base tratada como Tabela: os dados terminam onde a Tabela termina (a linha de totais fica fora).
+                reader.region = xlsx_tables.find(tables, sheet_name, header_index + 1)
+                if reader.region is not None:
+                    rows = rows[: reader.region.last_row]
+                selected = (sheet_name, rows, header_index, columns, reader)
                 break
         if selected is None:
             raise MlAdsReportError(
                 "Cabeçalho do relatório de anúncios patrocinados não encontrado."
             )
 
-        sheet_name, rows, header_index, columns = selected
+        sheet_name, rows, header_index, columns, reader = selected
         parsed: list[MlAdsReportRow] = []
         period_start: date | None = None
         period_end: date | None = None
+        total_rows = 0
         for offset, raw_row in enumerate(rows[header_index + 1 :], start=header_index + 2):
             if not any(cell is not None and str(cell).strip() for cell in raw_row):
+                continue
+            if _is_total_row(raw_row, columns):
+                total_rows += 1
                 continue
             if period_start is None or period_end is None:
                 # O período é lido uma única vez da primeira linha não vazia.
@@ -398,7 +418,10 @@ def parse_ml_ads_workbook(content: bytes, *, file_name: str = "") -> MlAdsReport
     notes = [
         "A janela de atribuição não é declarada no arquivo; o fato fica sem janela explícita.",
         "A moeda não é declarada no arquivo; o importador exige a moeda do perfil.",
+        *reader.notes(),
     ]
+    if total_rows:
+        notes.append(xlsx_tables.total_rows_note(total_rows))
     if zero_activity:
         notes.append(
             f"{zero_activity} linha(s) sem atividade foram lidas e podem ser ignoradas "

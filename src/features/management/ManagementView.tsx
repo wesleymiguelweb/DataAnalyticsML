@@ -1,6 +1,7 @@
 import ReactECharts from 'echarts-for-react'
 import { ArrowRight, CircleAlert, TrendingDown, TrendingUp } from 'lucide-react'
 import { Callout, EmptyState, Skeleton, StatusPill, type Tone } from '../../design-system/primitives'
+import { MEDIDAS } from '../../../frontend/contracts/glossary'
 import { decimalSign, formatDate, formatDecimal, formatMoney, formatPercent } from '../../lib/format'
 import { setPeriod } from '../../lib/period'
 import { BUDGET_STATUS } from './budgetStatus'
@@ -116,11 +117,11 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
       )}
 
       <section className="mv-tiles" aria-label="Vendas do período">
-        <KpiTile label="Faturamento bruto" kpi={k.faturamento_bruto} kind="money" partial={partial} />
-        <KpiTile label="Pedidos" kpi={k.pedidos} kind="count" partial={partial} />
-        <KpiTile label="Ticket médio" kpi={k.ticket_medio} kind="money" partial={partial} />
-        <KpiTile label="Cancelado/devolvido" kpi={k.cancelamento_pct} kind="percent" inverse partial={partial} hint="Faturamento de vendas canceladas ou devolvidas ÷ faturamento bruto." />
-        <KpiTile label="Repasse do ML" kpi={k.repasse_pct} kind="percent" partial={partial} hint="Total que o Mercado Livre informa repassar ÷ faturamento bruto (depois de tarifa, frete, cancelamentos e bônus)." />
+        <KpiTile label={MEDIDAS.faturamento_bruto.nome} kpi={k.faturamento_bruto} kind="money" partial={partial} hint={MEDIDAS.faturamento_bruto.descricao} />
+        <KpiTile label={MEDIDAS.pedidos.nome} kpi={k.pedidos} kind="count" partial={partial} hint={MEDIDAS.pedidos.descricao} />
+        <KpiTile label={MEDIDAS.ticket_pedido.nome} kpi={k.ticket_medio} kind="money" partial={partial} hint={MEDIDAS.ticket_pedido.descricao} />
+        <KpiTile label="Cancelado/devolvido" kpi={k.cancelamento_pct} kind="percent" inverse partial={partial} hint="Vendas brutas das vendas canceladas ou devolvidas ÷ vendas brutas da planilha." />
+        <KpiTile label="Repasse do ML" kpi={k.repasse_pct} kind="percent" partial={partial} hint="Total que o Mercado Livre informa repassar ÷ vendas brutas da planilha (depois de tarifa, frete, cancelamentos e bônus)." />
       </section>
 
       <section className="mv-tiles mv-tiles--ads" aria-label="Ads e margem">

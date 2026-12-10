@@ -11,10 +11,21 @@ captura, não para um período.
 **Chave natural:** `precos|<dia da captura>|<ID do anúncio>|<ID da variação>`. Nova captura no mesmo dia substitui a
 anterior por chave. Dias diferentes ficam lado a lado e formam o histórico de preço.
 
-**Data da captura:**
-- Vem do nome que o ML dá ao arquivo: `Anuncios-AAAA_MM_DD-HH_MM`.
-- Sem esse nome, vem da última gravação do xlsx (`docProps.modified`), com aviso. Abrir e salvar o arquivo muda essa
-  data: no arquivo real, ela era 04/12 20:25 para uma captura de 03/12 16:29.
+**Data da captura** (ADR 0018). A precedência é:
+1. Informada pelo vendedor na importação (`captured_on`, formato `AAAA-MM-DD`, sem data futura). O informado vence o nome
+   do arquivo, para que um arquivo renomeado possa ser corrigido. Quando os dois existem, o aviso mostra o que o nome
+   indicava. `captured_source = informed`.
+2. Nome que o ML dá ao arquivo: `Anuncios-AAAA_MM_DD-HH_MM`. `captured_source = file_name`.
+3. Sem nenhum dos dois, a prévia responde `needs: ["captured_on"]` e a tela pede o dia; o arquivo não é recusado.
+
+A data da última gravação do xlsx (`docProps.modified`) **não** é usada como captura, porque abrir e salvar o arquivo a
+muda. No arquivo real, ela era 04/12 20:25 para uma captura de 03/12 16:29. Ela aparece só como pista na mensagem.
+O dia informado entra na identidade do lote.
+
+**Planilha tratada:** os rótulos em português (linha 4) servem de cabeçalho quando o vendedor apaga as linhas de
+códigos e de ajuda. "Preço competitivo…" é reconhecido pelo começo do texto, e os cabeçalhos de atacado aceitam o
+sufixo numérico que o Excel põe em nome repetido. A quantidade mínima do atacado é gravada sem notação científica
+(`10`, não `1E+1`).
 
 **Reconhecimento:** pela aba `Anúncios` e pelos códigos da primeira linha (`ITEM_ID`, `PRICE`, `CURRENCY_ID`,
 `COMPETITIVE_PRICE`), que não mudam com o idioma. Linhas de dado são as que têm `ITEM_ID` = 3 letras + dígitos; as

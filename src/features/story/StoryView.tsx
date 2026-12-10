@@ -4,7 +4,8 @@ import ReactECharts from 'echarts-for-react'
 import { ArrowRight, BookOpen, CircleAlert, Table2 } from 'lucide-react'
 import { Button } from '../../design-system/Button'
 import { cx } from '../../design-system/cx'
-import { Callout, Skeleton } from '../../design-system/primitives'
+import { Callout, Skeleton, Term } from '../../design-system/primitives'
+import { MEDIDAS } from '../../../frontend/contracts/glossary'
 import { api } from '../../lib/api'
 import { formatDate, formatDateTime, formatDecimal, formatMoney, formatPercent } from '../../lib/format'
 import { ProfitSettings } from '../settings/ProfitSettings'
@@ -141,10 +142,10 @@ function Chapter({ id, index, title, lead, children, aside, wide = false }: { id
 }
 
 /** Indicador do topo. Sem valor por falta de dado, diz o porquê em vez de um traço. */
-function KpiCard({ label, value, delta, note, incomplete }: { label: string; value: string; delta?: ReactNode; note?: ReactNode; incomplete?: boolean }) {
+function KpiCard({ label, about, value, delta, note, incomplete }: { label: string; about?: string; value: string; delta?: ReactNode; note?: ReactNode; incomplete?: boolean }) {
   return (
     <div className={cx(CARD, 'flex flex-col gap-1 px-4 py-3', incomplete && 'border-dashed bg-surface-subtle')}>
-      <span className="text-xs font-semibold tracking-wide text-muted uppercase">{label}</span>
+      <span className="text-xs font-semibold tracking-wide text-muted uppercase"><Term name={label} description={about} /></span>
       {incomplete
         ? <strong className="text-lg font-bold text-muted">Indisponível</strong>
         : <strong className="text-xl font-bold text-ink tabular-nums">{value}</strong>}
@@ -299,7 +300,7 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
       why: d.available ? waterfallOption([
         { label: story.previous_label, value: Number(d.start), kind: 'total' },
         { label: 'Pedidos', value: Number(d.volume_effect), kind: Number(d.volume_effect) >= 0 ? 'up' : 'down' },
-        { label: 'Ticket médio', value: Number(d.ticket_effect), kind: Number(d.ticket_effect) >= 0 ? 'up' : 'down' },
+        { label: MEDIDAS.ticket_pedido.nome, value: Number(d.ticket_effect), kind: Number(d.ticket_effect) >= 0 ? 'up' : 'down' },
         { label: story.label.split(' ')[0], value: Number(d.end), kind: 'total' },
       ], 'money') : null,
       movers: story.chapters.why.gains.length + story.chapters.why.drops.length ? moversOption(story.chapters.why.gains, story.chapters.why.drops) : null,
@@ -406,26 +407,26 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
 
       <section className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-6" aria-label="Números do mês">
         {k.gross.status === 'account_report' ? (
-          <KpiCard label="Vendas brutas (conta)" value={`${k.gross.partial ? '≥ ' : ''}${formatMoney(k.gross.value)}`}
+          <KpiCard label={MEDIDAS.vendas_brutas.nome} about={MEDIDAS.vendas_brutas.descricao} value={`${k.gross.partial ? '≥ ' : ''}${formatMoney(k.gross.value)}`}
             delta={<Delta value={k.gross.change_pct} />}
             note={`${k.gross.bound === 'lower' ? 'ou mais, ' : ''}contra ${story.account?.base_label ?? story.previous_label} · agregado do ML, inclui canceladas`} />
         ) : (
-          <KpiCard label="Faturamento" value={formatMoney(k.gross.value)} incomplete={k.gross.status === 'incomplete'}
+          <KpiCard label={MEDIDAS.faturamento_bruto.nome} about={MEDIDAS.faturamento_bruto.descricao} value={formatMoney(k.gross.value)} incomplete={k.gross.status === 'incomplete'}
             delta={<Delta value={k.gross.change_pct} />} note={`${k.gross.basis === 'media_diaria' ? 'por dia, contra ' : 'contra '}${story.previous_label}`} />
         )}
-        <KpiCard label="Pedidos" value={n(k.orders.value)} incomplete={k.orders.status === 'incomplete'}
+        <KpiCard label={MEDIDAS.pedidos.nome} about={MEDIDAS.pedidos.descricao} value={n(k.orders.value)} incomplete={k.orders.status === 'incomplete'}
           delta={<Delta value={k.orders.change_pct} />} note={k.orders.basis === 'media_diaria' ? 'por dia' : undefined} />
-        <KpiCard label="Ticket médio" value={formatMoney(k.ticket.value)} incomplete={k.ticket.status === 'incomplete'} delta={<Delta value={k.ticket.change_pct} />} />
+        <KpiCard label={MEDIDAS.ticket_pedido.nome} about={MEDIDAS.ticket_pedido.descricao} value={formatMoney(k.ticket.value)} incomplete={k.ticket.status === 'incomplete'} delta={<Delta value={k.ticket.change_pct} />} />
         <KpiCard label="Chega na conta" value={pct(k.repasse_pct.value)} incomplete={k.repasse_pct.status === 'incomplete'}
           delta={<Delta value={k.repasse_pct.change_pp} unit=" p.p." />} note="do faturamento" />
         {k.tacos.value == null && story.account?.ads?.tacos_gross ? (
-          <KpiCard label="TACOS s/ vendas brutas" value={`${story.account.ads.bound === 'upper' ? '≤ ' : ''}${pct(story.account.ads.tacos_gross, 2)}`}
-            note="relatório da conta; TACOS s/ receita líquida depende das vendas completas" />
+          <KpiCard label={MEDIDAS.tacos_bruto.nome} about={MEDIDAS.tacos_bruto.descricao} value={`${story.account.ads.bound === 'upper' ? '≤ ' : ''}${pct(story.account.ads.tacos_gross, 2)}`}
+            note={`relatório da conta; ${MEDIDAS.tacos.nome} sobre receita líquida depende das vendas completas`} />
         ) : (
-          <KpiCard label="TACOS" value={pct(k.tacos.value, 2)} incomplete={!complete && k.tacos.value == null}
+          <KpiCard label={MEDIDAS.tacos.nome} about={MEDIDAS.tacos.descricao} value={pct(k.tacos.value, 2)} incomplete={!complete && k.tacos.value == null}
             note={`máx. sugerido ${pct(k.tacos.max, 2)}`} />
         )}
-        <KpiCard label="ACOS" value={pct(k.acos.value, 2)} note={`máx. ${pct(k.acos.max, 2)} (${k.acos.source ?? '—'})`} />
+        <KpiCard label={MEDIDAS.acos.nome} about={MEDIDAS.acos.descricao} value={pct(k.acos.value, 2)} note={`máx. ${pct(k.acos.max, 2)} (${k.acos.source ?? '—'})`} />
       </section>
 
       <Chapter id="story-happened" index={1} title="O que aconteceu" lead={ch.happened.text} wide={!charts?.weeks}>
@@ -445,7 +446,7 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
         {ch.why.traffic?.available && (
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2" aria-label="Visitas e conversão">
             <div className="flex flex-col gap-0.5 rounded-md border border-line-subtle bg-surface-subtle px-3 py-2.5">
-              <span className="text-xs text-muted">Visitas únicas por dia</span>
+              <span className="text-xs text-muted">{MEDIDAS.visitas.nome} por dia</span>
               <strong className="text-lg text-ink tabular-nums">{n(ch.why.traffic.current.visits_per_day)}</strong>
               <Delta value={ch.why.traffic.visits_change_pct} />
               <small className="text-xs text-muted">antes {n(ch.why.traffic.previous.visits_per_day)}</small>

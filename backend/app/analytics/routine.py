@@ -37,6 +37,7 @@ from typing import Any
 from backend.app.analytics import ads_weeks, management, sales_completeness
 from backend.app.core.local_db import LocalStore
 from backend.app.core.request_scope import Period
+from backend.app.semantic import glossary
 
 CADENCES = ("day", "week", "30", "60", "90")
 ALIGNS = ("weeks", "days")
@@ -50,63 +51,62 @@ HUNDRED = Decimal(100)
 ZERO = Decimal(0)
 CADENCE_LABELS = {"day": "Diário", "week": "Semanal", "30": "30 dias", "60": "60 dias", "90": "90 dias"}
 
+def _export(source: str, name_suffix: str = "", menu_suffix: str = "") -> dict[str, str]:
+    """Nome, caminho no Mercado Livre e explicação de cada relatório a exportar, do glossário (fonte única)."""
+    term = glossary.load().fonte(source)
+    return {"report": term.nome + name_suffix, "menu": (term.onde_exportar or "") + menu_suffix,
+            "description": term.descricao}
+
+
 PLAN = [
     {"cadence": "day", "when": "Todo dia, 5 minutos",
      "question": "Ontem ficou dentro do normal para esse dia da semana?",
      "exports": [
-         {"lane": "trafego", "report": "Desempenho dos produtos, por dia",
-          "menu": "Métricas › Desempenho dos produtos › Exportar › por dia",
+         {"lane": "trafego", **_export("desempenho_produtos", ", por dia", " › por dia"),
           "period": "Dos últimos 35 dias até ontem (a faixa usa as 4 semanas anteriores)"},
      ]},
     {"cadence": "week", "when": "Toda segunda-feira, 20 minutos",
      "question": "A semana passada foi melhor ou pior que a anterior, e por quê (tráfego, conversão, Ads, preço)?",
      "exports": [
-         {"lane": "trafego", "report": "Desempenho dos produtos, por dia",
-          "menu": "Métricas › Desempenho dos produtos › Exportar › por dia",
+         {"lane": "trafego", **_export("desempenho_produtos", ", por dia", " › por dia"),
           "period": "Dos últimos 13 semanas até domingo (refaz as semanas anteriores; a versão mais nova vale)"},
-         {"lane": "ads_semana", "report": "Campanhas por espaço",
-          "menu": "Mercado Ads › Relatórios › Campanhas",
+         {"lane": "ads_semana", **_export("ads_semana"),
           "period": "Últimas 13 semanas, de segunda a domingo (guarda campanhas encerradas)"},
-         {"lane": "ads_semana", "report": "Relatório de campanha (participação de impressões)",
-          "menu": "Mercado Ads › Campanhas › Exportar",
+         {"lane": "ads_semana", **_export("ads_campanha"),
           "period": "Últimas 13 semanas, por semana"},
-         {"lane": "desempenho_anuncio", "report": "Desempenho das publicações",
-          "menu": "Métricas › Desempenho das publicações",
+         {"lane": "desempenho_anuncio", **_export("desempenho_publicacoes"),
           "period": "Segunda a domingo da semana passada, com todos os anúncios (sem filtrar só os que venderam)"},
-         {"lane": "ads_anuncio", "report": "Anúncios patrocinados por anúncio",
-          "menu": "Mercado Ads › Relatórios",
+         {"lane": "ads_anuncio", **_export("ads_anuncio"),
           "period": "Do dia 1º do mês até domingo (substitui o da semana anterior do mesmo mês)"},
-         {"lane": "precos", "report": "Planilha de preços",
-          "menu": "Anúncios › Modificar em massa › Preços",
+         {"lane": "precos", **_export("precos"),
           "period": "Retrato do dia, sem filtro (guarda o histórico de preço)"},
-         {"lane": "vendas", "report": "Vendas",
-          "menu": "Vendas › Exportar",
+         {"lane": "vendas", **_export("vendas"),
           "period": "Por data da venda, de segunda a domingo (os arquivos se somam sem duplicar)"},
      ]},
     {"cadence": "month", "when": "Dia 1º ou 2 de cada mês, 15 minutos",
      "question": "O mês fechou melhor ou pior, e a tendência de 30/60/90 dias confirma?",
      "exports": [
-         {"lane": "conta_mes", "report": "Desempenho dos produtos, por mês",
-          "menu": "Métricas › Desempenho dos produtos › Exportar › por mês",
+         {"lane": "conta_mes", **_export("desempenho_produtos", ", por mês", " › por mês"),
           "period": "De 1º de janeiro até hoje (fecha o mês anterior)"},
-         {"lane": "ads_anuncio", "report": "Anúncios patrocinados por anúncio",
-          "menu": "Mercado Ads › Relatórios", "period": "O mês fechado inteiro"},
-         {"lane": "desempenho_anuncio", "report": "Desempenho das publicações",
-          "menu": "Métricas › Desempenho das publicações", "period": "O mês fechado inteiro, todos os anúncios"},
-         {"lane": "negocio", "report": "Evolução do negócio",
-          "menu": "Métricas › Evolução do negócio", "period": "De 1º de janeiro até hoje"},
+         {"lane": "ads_anuncio", **_export("ads_anuncio"), "period": "O mês fechado inteiro"},
+         {"lane": "desempenho_anuncio", **_export("desempenho_publicacoes"), "period": "O mês fechado inteiro, todos os anúncios"},
+         {"lane": "negocio", **_export("evolucao_negocio"), "period": "De 1º de janeiro até hoje"},
      ]},
 ]
+def _lane(source: str, grain: str, name_suffix: str = "", menu_suffix: str = "") -> tuple[str, str, str, str]:
+    term = glossary.load().fonte(source)
+    return term.nome + name_suffix, grain, (term.onde_exportar or "") + menu_suffix, term.descricao
+
+
+# Fonte de cada leitura: nome, grão, onde exportar e explicação, do glossário.
 LANES = {
-    "trafego": ("Desempenho dos produtos por dia", "dia",
-                "Métricas › Desempenho dos produtos › Exportar › por dia"),
-    "vendas": ("Vendas (planilha de pedidos)", "dia", "Vendas › Exportar, por data da venda"),
-    "ads_semana": ("Ads por campanha, por semana", "semana",
-                   "Mercado Ads › Relatórios › Campanhas (por espaço), semanas de segunda a domingo"),
-    "ads_anuncio": ("Ads por anúncio", "período", "Mercado Ads › Relatórios › Anúncios patrocinados"),
-    "desempenho_anuncio": ("Desempenho das publicações", "período", "Métricas › Desempenho das publicações"),
-    "precos": ("Planilha de preços", "retrato", "Anúncios › Modificar em massa › Preços"),
-    "conta_mes": ("Desempenho dos produtos por mês", "mês", "Métricas › Desempenho dos produtos › Exportar › por mês"),
+    "trafego": _lane("desempenho_produtos", "dia", " por dia", " › por dia"),
+    "vendas": _lane("vendas", "dia", "", ", por data da venda"),
+    "ads_semana": _lane("ads_semana", "semana", "", ", semanas de segunda a domingo"),
+    "ads_anuncio": _lane("ads_anuncio", "período"),
+    "desempenho_anuncio": _lane("desempenho_publicacoes", "período"),
+    "precos": _lane("precos", "retrato"),
+    "conta_mes": _lane("desempenho_produtos", "mês", " por mês", " › por mês"),
 }
 
 
@@ -273,24 +273,25 @@ def _sales_values(store: LocalStore, ws: str, profile: str, span: Span) -> dict[
 # ---------------------------------------------------------------------------------------------------------------------
 
 READINGS = (
-    # id, lane, rótulo, unidade, campo, melhor
-    ("gross", "trafego", "Vendas brutas (conta)", "money", "gross", "up"),
-    ("visits", "trafego", "Visitas únicas", "count", "visits", "up"),
-    ("sales", "trafego", "Vendas (contagem do ML)", "count", "sales", "up"),
-    ("conversion", "trafego", "Conversão", "percent", "conversion", "up"),
-    ("ticket", "trafego", "Ticket médio", "money", "ticket", "up"),
-    ("ads_spend", "ads_semana", "Gasto com Ads", "money", "spend", None),
-    ("ads_revenue", "ads_semana", "Receita atribuída a Ads", "money", "revenue", "up"),
-    ("acos", "ads_semana", "ACOS", "percent", "acos", "down"),
-    ("roas", "ads_semana", "ROAS", "multiple", "roas", "up"),
-    ("cpc", "ads_semana", "CPC", "money", "cpc", "down"),
-    ("ctr", "ads_semana", "CTR", "percent", "ctr", "up"),
-    ("sales_gross", "vendas", "Faturamento bruto (planilha de vendas)", "money", "gross", "up"),
-    ("orders", "vendas", "Pedidos (planilha de vendas)", "count", "orders", "up"),
+    # id, fonte (lane), medida do glossário (nome e explicação), unidade, campo, melhor. A fonte fica no título da
+    # seção da tela, não repetida no nome da medida.
+    ("gross", "trafego", "vendas_brutas", "money", "gross", "up"),
+    ("visits", "trafego", "visitas", "count", "visits", "up"),
+    ("sales", "trafego", "vendas_ml", "count", "sales", "up"),
+    ("conversion", "trafego", "conversao", "percent", "conversion", "up"),
+    ("ticket", "trafego", "ticket_venda", "money", "ticket", "up"),
+    ("ads_spend", "ads_semana", "gasto_ads", "money", "spend", None),
+    ("ads_revenue", "ads_semana", "receita_ads", "money", "revenue", "up"),
+    ("acos", "ads_semana", "acos", "percent", "acos", "down"),
+    ("roas", "ads_semana", "roas", "multiple", "roas", "up"),
+    ("cpc", "ads_semana", "cpc", "money", "cpc", "down"),
+    ("ctr", "ads_semana", "ctr", "percent", "ctr", "up"),
+    ("sales_gross", "vendas", "faturamento_bruto", "money", "gross", "up"),
+    ("orders", "vendas", "pedidos", "count", "orders", "up"),
 )
 CROSS = (
-    ("tacos_gross", "TACOS sobre vendas brutas", "spend", "down"),
-    ("ads_share", "Receita de Ads ÷ vendas brutas", "revenue", None),
+    ("tacos_gross", "tacos_bruto", "spend", "down"),
+    ("ads_share", "peso_ads", "revenue", None),
 )
 PLACES = {"money": "0.01", "count": "1", "percent": "0.01", "multiple": "0.01"}
 
@@ -305,10 +306,12 @@ def _change(value: Decimal | None, base: Decimal | None, unit: str) -> dict[str,
     return {"kind": "pct", "value": _q((value - base) * HUNDRED / base) or "0"}
 
 
-def _reading(ident: str, lane: str, label: str, unit: str, better: str | None, value: Decimal | None,
+def _reading(ident: str, lane: str, term: str, unit: str, better: str | None, value: Decimal | None,
              base_values: list[Decimal | None], *, band: bool, reason: str | None) -> dict[str, Any]:
     places = PLACES[unit]
-    item: dict[str, Any] = {"id": ident, "lane": lane, "label": label, "unit": unit, "better": better,
+    measure = glossary.measure(term)
+    item: dict[str, Any] = {"id": ident, "lane": lane, "label": measure.nome, "description": measure.descricao,
+                            "metric_id": measure.metric_id, "unit": unit, "better": better,
                             "value": _q(value, places), "baseline": None, "change": None, "band": None,
                             "status": "ok" if value is not None else "unavailable", "reason": None}
     if value is None:
@@ -358,12 +361,13 @@ def build_routine(store: LocalStore, *, workspace_id: str, profile_id: str, toda
     def lane(ident: str, target_cov: dict[str, Any], base_cov: dict[str, Any] | None, last: date | None,
              export_from: date | None = None, export_to: date | None = None, note: str | None = None,
              status: str | None = None) -> None:
-        label, grain, menu = LANES[ident]
+        label, grain, menu, about = LANES[ident]
         state = status or target_cov["status"]
         if band and ident not in DAY_LANES:
             export_from = None  # rotina diária: 5 minutos, um relatório; as outras fontes entram na semanal
         lanes[ident] = {
-            "id": ident, "label": label, "grain": grain, "status": state, "target": target_cov, "baseline": base_cov,
+            "id": ident, "label": label, "description": about, "grain": grain, "status": state, "target": target_cov,
+            "baseline": base_cov,
             "last_date": None if last is None else last.isoformat(), "note": note,
             "export": None if state in ("complete", "not_applicable") or export_from is None else {
                 "menu": menu, "from": export_from.isoformat(), "to": (export_to or target.end).isoformat()},
@@ -504,13 +508,13 @@ def build_routine(store: LocalStore, *, workspace_id: str, profile_id: str, toda
     }
     sources = {"trafego": (traffic_now, traffic_base), "ads_semana": (ads_now, ads_base), "vendas": (sales_now, sales_base)}
     readings = []
-    for ident, lane_id, label, unit, field, better in READINGS:
+    for ident, lane_id, term, unit, field, better in READINGS:
         now, bases = sources[lane_id]
         value = None if now is None else now.get(field)
-        readings.append(_reading(ident, lane_id, label, unit, better, value,
+        readings.append(_reading(ident, lane_id, term, unit, better, value,
                                  [None if b is None else b.get(field) for b in bases], band=band,
                                  reason=reasons[lane_id] if now is None else None))
-    for ident, label, field, better in CROSS:
+    for ident, term, field, better in CROSS:
         if ads_now is None or traffic_now is None:
             value = None
             why = ("Precisa de Ads e de vendas brutas cobrindo a mesma janela inteira."
@@ -520,7 +524,7 @@ def build_routine(store: LocalStore, *, workspace_id: str, profile_id: str, toda
         base_vals = []
         for ab, tb in zip(ads_base, traffic_base, strict=True):
             base_vals.append(None if ab is None or tb is None else _div(ab.get(field), tb.get("gross"), HUNDRED))
-        readings.append(_reading(ident, "cruzado", label, "percent", better, value, base_vals, band=band, reason=why))
+        readings.append(_reading(ident, "cruzado", term, "percent", better, value, base_vals, band=band, reason=why))
 
     checklist = [
         {"lane": ident, "label": item["label"], "status": item["status"], **item["export"]}

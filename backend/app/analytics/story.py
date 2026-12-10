@@ -30,6 +30,7 @@ from backend.app.analytics import brand_budget as brands_module
 from backend.app.analytics import traffic as traffic_module
 from backend.app.analytics.br_text import money, num, pct
 from backend.app.core.local_db import LocalStore
+from backend.app.semantic import glossary
 from backend.app.core.request_scope import Period
 
 ZERO = Decimal(0)
@@ -235,7 +236,7 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
         refund_pct = _div(sum((_d(x.get("refund_amount")) or ZERO for x in lines), ZERO) * HUNDRED, line_gross)
         bonus_pct = _div(sum((_d(x.get("bonus_amount")) or ZERO for x in lines), ZERO) * HUNDRED, line_gross)
         flow = [
-            {"id": "faturamento", "label": "Faturamento bruto", "value": "100.00", "kind": "total"},
+            {"id": "faturamento", "label": glossary.measure("faturamento_bruto").nome, "value": "100.00", "kind": "total"},
             {"id": "tarifa", "label": "Tarifa do Mercado Livre", "value": _s(-fee), "kind": "out"},
             {"id": "frete", "label": "Frete pago por você", "value": _s(-freight), "kind": "out"},
         ]
@@ -489,7 +490,7 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
         tn, tp = traffic["current"], traffic["previous"]
         vc, cc = Decimal(traffic["visits_change_pct"]), Decimal(traffic["conversion_change_pct"])
         why_text.append(
-            f"Visitas únicas por dia: {num(tp['visits_per_day'])} → {num(tn['visits_per_day'])} ({'+' if vc >= 0 else ''}{pct(vc)}). "
+            f"Visitas por dia: {num(tp['visits_per_day'])} → {num(tn['visits_per_day'])} ({'+' if vc >= 0 else ''}{pct(vc)}). "
             f"Conversão: {pct(tp['conversion_pct'], 2)} → {pct(tn['conversion_pct'], 2)} ({'+' if cc >= 0 else ''}{pct(cc)}), "
             "vendas ÷ visitas como o Mercado Livre calcula."
         )

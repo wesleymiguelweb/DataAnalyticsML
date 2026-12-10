@@ -4,6 +4,7 @@ import { usePagedQuery } from '../../api/usePagedQuery'
 import { DataTable, type DataColumn, type SortDirection } from '../../design-system/DataTable'
 import { QueryBoundary } from '../../design-system/QueryBoundary'
 import { Callout, EmptyState, MetricCard, SourceNote, StatusPill, type Tone } from '../../design-system/primitives'
+import { MEDIDAS } from '../../../frontend/contracts/glossary'
 import { formatDate, formatDateTime, formatDecimal, formatMoney, formatPercent } from '../../lib/format'
 import { ListingCostCell, type CostInputs } from './ListingCostCell'
 import { ListingResultCell } from './ListingResultCell'
@@ -267,10 +268,10 @@ export function ListingPerformanceView({ onNavigate }: { onNavigate?: (view: str
               </Callout>
 
               <section className="lp-kpis" aria-label="Resumo do período">
-                <MetricCard label="Visitas únicas (soma dos anúncios)" value={count(k.visits_unique)} hint={`${count(String(k.listings_with_visits))} anúncios com visita`} />
-                <MetricCard label="Vendas" value={count(k.sales_count)} hint={`${count(k.units)} unidades`} />
-                <MetricCard label="Conversão" value={formatPercent(k.conversion_pct, { decimals: 2 })} hint="vendas ÷ visitas, somadas" />
-                <MetricCard label="Vendas brutas" value={formatMoney(k.gross)} hint="arredondadas pelo ML, em reais inteiros" />
+                <MetricCard label={MEDIDAS.visitas.nome} about={MEDIDAS.visitas.descricao} value={count(k.visits_unique)} hint={`soma dos anúncios (quem viu dois anúncios conta duas vezes) · ${count(String(k.listings_with_visits))} anúncios com visita`} />
+                <MetricCard label={MEDIDAS.vendas_ml.nome} about={MEDIDAS.vendas_ml.descricao} value={count(k.sales_count)} hint={`${count(k.units)} unidades`} />
+                <MetricCard label={MEDIDAS.conversao.nome} about={MEDIDAS.conversao.descricao} value={formatPercent(k.conversion_pct, { decimals: 2 })} hint="quantidade de vendas ÷ visitas, somadas" />
+                <MetricCard label={MEDIDAS.vendas_brutas_anuncios.nome} about={MEDIDAS.vendas_brutas_anuncios.descricao} value={formatMoney(k.gross)} hint="arredondadas pelo ML, em reais inteiros" />
                 <MetricCard
                   label="Anúncios que venderam"
                   value={`${count(String(k.listings_with_sales))} de ${count(String(k.listings))}`}

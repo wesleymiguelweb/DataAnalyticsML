@@ -19,6 +19,10 @@ uma explicação de ``report_catalog``):
 
 O fluxo é sempre prévia → confirmação. A prévia não grava nada e mostra o que foi reconhecido,
 o período tirado dos dados, os totais, o que vai para quarentena e o que muda na base.
+
+Base tratada como Tabela do Excel sem o título: quando o arquivo é reconhecido mas falta o período (ou o dia da
+captura da planilha de preços), a prévia responde ``needs`` em vez de recusar, e a tela pergunta ao vendedor. O valor
+informado vai junto na publicação e fica registrado no manifesto do lote (``period_source = informed``).
 """
 
 from __future__ import annotations
@@ -47,6 +51,8 @@ from backend.app.imports.ml_ads_report import (
     import_ml_ads_report,
     parse_ml_ads_workbook,
 )
+from backend.app.imports.report_hints import HintError, InputNeeded, ReportHints
+from backend.app.semantic import glossary
 
 KINDS = ("ml_sales", "ml_ads", "ml_campaigns", "ml_campaign_summary", "ml_traffic", "ml_listing_performance",
          "ml_business_evolution", "ml_listing_prices")
@@ -66,7 +72,7 @@ READ_ERRORS: tuple[type[Exception], ...] = (
     MlReportError, ml_sales_report.MlSalesReportError, ml_campaign_report.MlCampaignReportError,
     ml_campaign_summary_report.MlCampaignSummaryError,
     ml_traffic_report.MlTrafficReportError, ml_listing_performance_report.MlListingPerformanceError, MlAdsReportError,
-    ml_business_report.MlBusinessReportError, ml_listing_prices_report.MlListingPricesError,
+    ml_business_report.MlBusinessReportError, ml_listing_prices_report.MlListingPricesError, InputNeeded, HintError,
 )
 
 
@@ -220,12 +226,30 @@ def _same_content_batch(store: LocalStore, workspace_id: str, identical: list[di
     return None
 
 
-def preview(content: bytes, file_name: str, store: LocalStore, workspace_id: str, profile_id: str) -> dict[str, Any]:
+def _hint_tag(source: str, informed: str) -> str:
+    """Valor informado entra na identidade do lote: corrigir o período e publicar de novo não vira "já publicado"."""
+    return f"|informado={informed}" if source == "informed" else ""
+
+
+def preview(content: bytes, file_name: str, store: LocalStore, workspace_id: str, profile_id: str,
+            hints: ReportHints | None = None) -> dict[str, Any]:
     kind = detect(content, file_name)
     if kind is None:
         return unrecognized(content, file_name)
+    source = glossary.load().source_for_kind(kind)
+    named = {"label": source.nome, "label_description": source.descricao, "export_path": source.onde_exportar}
+    try:
+        result = _preview(kind, content, file_name, store, workspace_id, profile_id, hints)
+    except InputNeeded as need:
+        return {"detected": kind, **named, "file_name": file_name, "needs": [need.need], "message": str(need),
+                "warnings": []}
+    return {**result, **named}  # o mesmo nome do glossário em todas as telas
+
+
+def _preview(kind: str, content: bytes, file_name: str, store: LocalStore, workspace_id: str, profile_id: str,
+             hints: ReportHints | None) -> dict[str, Any]:
     if kind == "ml_traffic":
-        traffic = ml_traffic_report.parse(content, file_name)
+        traffic = ml_traffic_report.parse(content, file_name, hints)
         result = ml_traffic_report.summary(traffic)
         check = _traffic_check(store, workspace_id, profile_id, traffic)
         result["check_against_sales"] = check
@@ -235,7 +259,7 @@ def preview(content: bytes, file_name: str, store: LocalStore, workspace_id: str
         result["changes"] = {"rule": "Cada dia (ou mês) já publicado é substituído pela versão desta exportação."}
         return result
     if kind == "ml_listing_prices":
-        prices = ml_listing_prices_report.parse(content, file_name)
+        prices = ml_listing_prices_report.parse(content, file_name, hints)
         result = ml_listing_prices_report.summary(prices)
         result["changes"] = {
             "rule": "Cada planilha é um retrato do dia da captura e fica guardada ao lado das anteriores (histórico de "
@@ -251,7 +275,7 @@ def preview(content: bytes, file_name: str, store: LocalStore, workspace_id: str
         }
         return result
     if kind == "ml_listing_performance":
-        listings = ml_listing_performance_report.parse(content, file_name)
+        listings = ml_listing_performance_report.parse(content, file_name, hints)
         result = ml_listing_performance_report.summary(listings, today=datetime.now(UTC).date())
         result["changes"] = {
             "rule": "Cada anúncio e variação do mesmo período já publicado é substituído pela versão desta exportação. "
@@ -329,19 +353,22 @@ def _batch_id(store: LocalStore, workspace_id: str, profile_id: str, kind: str, 
 
 def commit(
     store: LocalStore, content: bytes, file_name: str, *, workspace_id: str, profile_id: str, principal_id: str,
+    hints: ReportHints | None = None,
 ) -> dict[str, Any]:
     kind = detect(content, file_name)
     if kind is None:
         raise MlReportError(unrecognized(content, file_name)["message"])
     committed_at = datetime.now(UTC).isoformat()
     if kind == "ml_traffic":
-        return _commit_traffic(store, content, file_name, workspace_id, profile_id, principal_id, committed_at)
+        return _commit_traffic(store, content, file_name, workspace_id, profile_id, principal_id, committed_at, hints)
     if kind == "ml_business_evolution":
         return _commit_business(store, content, file_name, workspace_id, profile_id, principal_id, committed_at)
     if kind == "ml_listing_prices":
-        return _commit_listing_prices(store, content, file_name, workspace_id, profile_id, principal_id, committed_at)
+        return _commit_listing_prices(store, content, file_name, workspace_id, profile_id, principal_id, committed_at,
+                                      hints)
     if kind == "ml_listing_performance":
-        return _commit_listing_performance(store, content, file_name, workspace_id, profile_id, principal_id, committed_at)
+        return _commit_listing_performance(store, content, file_name, workspace_id, profile_id, principal_id,
+                                           committed_at, hints)
     if kind == "ml_sales":
         return _commit_sales(store, content, file_name, workspace_id, profile_id, principal_id, committed_at)
     if kind == "ml_campaigns":
@@ -553,10 +580,11 @@ def _commit_campaign_summary(
 
 def _commit_traffic(
     store: LocalStore, content: bytes, file_name: str, workspace_id: str, profile_id: str,
-    principal_id: str, committed_at: str,
+    principal_id: str, committed_at: str, hints: ReportHints | None = None,
 ) -> dict[str, Any]:
-    report = ml_traffic_report.parse(content, file_name)
-    batch_id, idempotent = _batch_id(store, workspace_id, profile_id, "ml_traffic", report.file_hash,
+    report = ml_traffic_report.parse(content, file_name, hints)
+    informed = _hint_tag(report.period_source, f"{report.period_start}/{report.period_end}")
+    batch_id, idempotent = _batch_id(store, workspace_id, profile_id, "ml_traffic", report.file_hash + informed,
                                      ml_traffic_report.SOURCE_VERSION)
     summary = ml_traffic_report.summary(report)
     if idempotent:
@@ -580,7 +608,7 @@ def _commit_traffic(
     manifest = {
         "kind": "ml_traffic", "source_version": ml_traffic_report.SOURCE_VERSION, "file_name": file_name,
         "file_hash": report.file_hash, "sheet_or_table": report.sheet, "grain": report.grain, "period": summary["period"],
-        "workspace_id": workspace_id, "profile_id": profile_id, "data_source_id": data_source_id,
+        "period_source": report.period_source, "workspace_id": workspace_id, "profile_id": profile_id, "data_source_id": data_source_id,
         "write_mode": "upsert_por_dia_ou_mes", "warnings": summary["warnings"], "committed_at": committed_at,
         "columns_missing": report.columns_missing,
     }
@@ -608,11 +636,12 @@ def _commit_traffic(
 
 def _commit_listing_performance(
     store: LocalStore, content: bytes, file_name: str, workspace_id: str, profile_id: str,
-    principal_id: str, committed_at: str,
+    principal_id: str, committed_at: str, hints: ReportHints | None = None,
 ) -> dict[str, Any]:
-    report = ml_listing_performance_report.parse(content, file_name)
-    batch_id, idempotent = _batch_id(store, workspace_id, profile_id, "ml_listing_performance", report.file_hash,
-                                     ml_listing_performance_report.SOURCE_VERSION)
+    report = ml_listing_performance_report.parse(content, file_name, hints)
+    informed = _hint_tag(report.period_source, f"{report.period_start}/{report.period_end}")
+    batch_id, idempotent = _batch_id(store, workspace_id, profile_id, "ml_listing_performance",
+                                     report.file_hash + informed, ml_listing_performance_report.SOURCE_VERSION)
     summary = ml_listing_performance_report.summary(report, today=datetime.now(UTC).date())
     if idempotent:
         current = store.get_import_batch(batch_id, workspace_id) or {}
@@ -622,8 +651,8 @@ def _commit_listing_performance(
     manifest = {
         "kind": "ml_listing_performance", "source_version": ml_listing_performance_report.SOURCE_VERSION,
         "file_name": file_name, "file_hash": report.file_hash, "sheet_or_table": report.sheet,
-        "period": summary["period"], "workspace_id": workspace_id, "profile_id": profile_id,
-        "data_source_id": data_source_id, "write_mode": "upsert_por_anuncio_variacao_periodo",
+        "period": summary["period"], "period_source": report.period_source, "workspace_id": workspace_id,
+        "profile_id": profile_id, "data_source_id": data_source_id, "write_mode": "upsert_por_anuncio_variacao_periodo",
         "warnings": summary["warnings"], "committed_at": committed_at, "columns_missing": report.columns_missing,
         "duplicates": summary["duplicates"],
     }
@@ -652,10 +681,11 @@ def _commit_listing_performance(
 
 def _commit_listing_prices(
     store: LocalStore, content: bytes, file_name: str, workspace_id: str, profile_id: str,
-    principal_id: str, committed_at: str,
+    principal_id: str, committed_at: str, hints: ReportHints | None = None,
 ) -> dict[str, Any]:
-    report = ml_listing_prices_report.parse(content, file_name)
-    batch_id, idempotent = _batch_id(store, workspace_id, profile_id, "ml_listing_prices", report.file_hash,
+    report = ml_listing_prices_report.parse(content, file_name, hints)
+    informed = _hint_tag(report.captured_source, report.captured_at.date().isoformat())
+    batch_id, idempotent = _batch_id(store, workspace_id, profile_id, "ml_listing_prices", report.file_hash + informed,
                                      ml_listing_prices_report.SOURCE_VERSION)
     summary = ml_listing_prices_report.summary(report)
     if idempotent:
