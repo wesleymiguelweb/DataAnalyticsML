@@ -1025,3 +1025,137 @@ export const forecastSchema = z.object({
 });
 
 export type ForecastResponse = z.infer<typeof forecastSchema>;
+
+// ---- Evolução da conta (relatório "Métricas do desempenho dos seus produtos") ----
+const accountTrendChange = z.object({
+  base: decimalString.nullable(),
+  target: decimalString.nullable(),
+  diff: decimalString.nullable(),
+  pct: decimalString.nullable(),
+  bound: z.enum(["lower", "upper"]).nullable(),
+});
+
+const accountTrendAds = z.object({
+  status: z.enum(["complete", "incomplete", "crosses_month"]),
+  days_covered: z.number().int().nullable(),
+  spend: decimalString.nullable(),
+  attributed_revenue: decimalString.nullable(),
+  acos: decimalString.nullable(),
+  tacos_gross: decimalString.nullable(),
+  ads_share_pct: decimalString.nullable(),
+  bound: z.enum(["upper"]).nullable(),
+  note: z.string().nullable(),
+});
+
+const accountTrendMonth = z.object({
+  month: z.string().regex(/^\d{4}-\d{2}$/),
+  label: z.string(),
+  source: z.enum(["mes", "dia"]),
+  status: z.enum(["complete", "partial"]),
+  partial_reason: z.string().nullable(),
+  days_in_month: z.number().int(),
+  days_covered: z.number().int(),
+  visits_unique: decimalString.nullable(),
+  visits_total: decimalString.nullable(),
+  sales_count: decimalString.nullable(),
+  buyers: decimalString.nullable(),
+  units: decimalString.nullable(),
+  gross: decimalString.nullable(),
+  conversion_pct: decimalString.nullable(),
+  ticket: decimalString.nullable(),
+  units_per_sale: decimalString.nullable(),
+  price_per_unit: decimalString.nullable(),
+  intent_pct: decimalString.nullable(),
+  intent_per_buyer: decimalString.nullable(),
+  intent_status: z.enum(["ok", "below_buyers", "series_break", "unavailable"]),
+  ads: accountTrendAds.nullable(),
+  index: z.object({
+    visits: decimalString.nullable(),
+    conversion: decimalString.nullable(),
+    ticket: decimalString.nullable(),
+    price_per_unit: decimalString.nullable(),
+    gross: decimalString.nullable(),
+  }).nullable(),
+});
+
+const accountTrendDecomposition = z.object({
+  status: z.enum(["ok", "unavailable"]),
+  reason: z.string().optional(),
+  method: z.string().optional(),
+  base_gross: decimalString.optional(),
+  target_gross: decimalString.optional(),
+  change: decimalString.optional(),
+  rounding: decimalString.optional(),
+  factors: z.array(z.object({
+    id: z.enum(["visits", "conversion", "units_per_sale", "price_per_unit", "ticket"]),
+    label: z.string(),
+    effect: decimalString,
+    change_pct: decimalString.nullable(),
+  })).optional(),
+  steps: z.array(z.object({
+    id: z.string(),
+    label: z.string(),
+    kind: z.enum(["total", "up", "down"]),
+    value: decimalString,
+    start: decimalString,
+    end: decimalString,
+  })).optional(),
+});
+
+const accountTrendComparison = z.object({
+  base: z.string(),
+  target: z.string(),
+  base_label: z.string(),
+  target_label: z.string(),
+  status: z.enum(["ok", "partial", "unavailable"]),
+  bound: z.enum(["lower", "upper"]).nullable(),
+  reasons: z.array(z.string()),
+  changes: z.object({
+    gross: accountTrendChange,
+    sales_count: accountTrendChange,
+    units: accountTrendChange,
+    visits_unique: accountTrendChange,
+    conversion_pct: accountTrendChange.nullable(),
+    ticket: accountTrendChange.nullable(),
+    price_per_unit: accountTrendChange.nullable(),
+    units_per_sale: accountTrendChange.nullable(),
+  }).nullable(),
+  decomposition: accountTrendDecomposition,
+});
+
+export const accountTrendSchema = z.object({
+  status: z.enum(["ok", "unavailable"]),
+  reason: z.string().optional(),
+  currency: z.string().length(3).optional(),
+  calculated_at: z.string(),
+  data_as_of: z.string().optional(),
+  source: z.object({ label: z.string(), note: z.string() }).optional(),
+  coverage: z.object({
+    from: z.string(),
+    to: z.string(),
+    months: z.number().int(),
+    complete: z.number().int(),
+    partial: z.array(z.string()),
+  }).optional(),
+  months: z.array(accountTrendMonth),
+  totals: z.object({
+    gross: decimalString.nullable(),
+    sales_count: decimalString.nullable(),
+    units: decimalString.nullable(),
+    includes_partial: z.boolean(),
+    conversion_pct: decimalString.nullable(),
+    ticket: decimalString.nullable(),
+    complete_months: z.number().int(),
+  }).optional(),
+  comparison: accountTrendComparison.nullable().optional(),
+  from_peak: accountTrendComparison.nullable().optional(),
+  intent: z.object({ break_from: z.string().nullable(), below_buyers: z.array(z.string()) }).optional(),
+  insights: z.array(z.object({
+    id: z.string(),
+    tone: z.enum(["neutral", "positive", "negative", "warning"]),
+    text: z.string(),
+  })).optional(),
+  rules: z.record(z.string(), z.string()),
+});
+
+export type AccountTrendResponse = z.infer<typeof accountTrendSchema>;

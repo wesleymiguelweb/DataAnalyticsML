@@ -76,6 +76,31 @@ def monthly_xlsx(year: int, months: list[tuple[int, int, int]], end: date) -> by
     return out.getvalue()
 
 
+def monthly_full_xlsx(year: int, rows: list[tuple[int, int, int, int, int, int, str]], end: date,
+                      totals: list | None = None) -> bytes:
+    """Formato atual do relatório por mês: (mês, visitas, intenção, vendas, compradores, unidades, vendas brutas)."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Produto"
+    ws.append(["Métricas do desempenho dos seus produtos"])
+    ws.append([])
+    ws.append([(f"Este relatório contém as métricas gerais do desempenho dos seus produtos mês a mês, de "
+                f"{_text(date(year, rows[0][0], 1))} até {_text(end)}.")])
+    ws.append(['Nota: este relatório inclui apenas o "total de visitas" até ontem.'])
+    ws.append([" ", "Visitas"])
+    header = list(DAILY_HEADER)
+    header[0] = "Mês"
+    ws.append(header)
+    for month, visits, intent, sales, buyers, units, gross in rows:
+        ws.append([MONTHS[month - 1].capitalize(), visits, visits + 100, 5, intent, intent, "1,00%", intent, 900,
+                   sales, buyers, units, float(gross), "3,00%"])
+    if totals is not None:
+        ws.append(["Valores totais do período", *totals])
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
 @pytest.fixture
 def store(tmp_path: Path) -> LocalStore:
     s = LocalStore(tmp_path / "trafego.db")
@@ -208,3 +233,32 @@ def test_inbox_publishes_moves_and_explains(store: LocalStore, tmp_path: Path) -
     again = inbox.sync(store, folder, workspace_id="ws_principal", profile_id="loja_oficial", principal_id="t")
     assert again["results"][0]["idempotent"]
     assert len(list((folder / inbox.DONE).rglob("visitas*.xlsx"))) == 2  # nome repetido ganha sufixo, nada sobrescrito
+
+
+def test_current_monthly_report_reads_units_and_gross_and_reconciles_totals() -> None:
+    rows = [(9, 1000, 60, 30, 27, 36, "3600.50"), (10, 1100, 20, 33, 30, 40, "3900.25")]
+    totals = [2100, 2300, 10, 80, 80, None, 80, 1800, 63, 57, 76, 7500.75]
+    report = ml_traffic_report.parse(monthly_full_xlsx(2026, rows, date(2026, 10, 31), totals), "m.xlsx")
+    assert report.columns_missing == []
+    assert [r["gross"] for r in report.rows] == ["3600.5", "3900.25"]
+    assert not any("não traz" in w for w in report.warnings)  # exportação atual traz unidades e vendas brutas
+    summary = ml_traffic_report.summary(report)
+    assert summary["reconciliation"]["ok"] and "gross" in summary["reconciliation"]["checked"]
+    # outubro: 20 visitantes com intenção para 30 compradores — a medida de intenção não é comportamento
+    assert summary["intent_below_buyers"] == ["2026-10-01"]
+    assert any("out/26" in w and "intenção" in w for w in report.warnings)
+
+
+def test_totals_row_that_does_not_match_the_rows_is_warned_not_used() -> None:
+    rows = [(9, 1000, 60, 30, 27, 36, "3600.50"), (10, 1100, 70, 33, 30, 40, "3900.25")]
+    totals = [2100, 2300, 10, 130, 130, None, 130, 1800, 63, 57, 76, 9999]
+    report = ml_traffic_report.parse(monthly_full_xlsx(2026, rows, date(2026, 10, 31), totals), "m.xlsx")
+    summary = ml_traffic_report.summary(report)
+    assert summary["reconciliation"]["mismatch"] == {"gross": {"report": "9999", "rows": "7500.75"}}
+    assert summary["gross"] == "7500.75"  # o total usado é a soma das linhas
+    assert any("Valores totais do período" in w for w in report.warnings)
+
+
+def test_old_monthly_export_without_gross_says_so() -> None:
+    report = ml_traffic_report.parse(monthly_xlsx(2026, [(9, 1000, 30)], date(2026, 9, 30)), "m.xlsx")
+    assert any("não traz unidades vendidas nem vendas brutas" in w for w in report.warnings)

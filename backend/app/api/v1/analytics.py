@@ -9,9 +9,18 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+from backend.app.analytics import sales_completeness
+from backend.app.analytics.account_health import build_account_health
+from backend.app.analytics.account_trend import build_account_trend
+from backend.app.analytics.ad_profitability import build_ad_profitability
+from backend.app.analytics.admin_overview import (
+    DECISION_IDS,
+    build_admin_overview,
+    decision_period_key,
+)
 from backend.app.analytics.analysis_engine import (
     ADDITIVE_METRICS,
     QUICK_DIMENSIONS,
@@ -24,32 +33,24 @@ from backend.app.analytics.analysis_engine import (
     run_analysis,
     run_quick_analysis,
 )
-from backend.app.analytics.visuals import METRIC_LABELS, METRIC_UNITS, ROUTINE_QUESTIONS
-from backend.app.analytics.planning_context import load_planning
+from backend.app.analytics.cockpit import build_cockpit
+from backend.app.analytics.conversion_funnel import build_campaign_tree, build_conversion_funnel
 from backend.app.analytics.deviation_analysis import build_deviation_report
+from backend.app.analytics.diagnostic_service import AnalysisRepository
+from backend.app.analytics.financial_overview import build_financial_overview
 from backend.app.analytics.forecast import ForecastError, build_forecast
 from backend.app.analytics.imported_facts import summarize_imported_facts
-from backend.app.company.profile import CompanyProfile
-from backend.app.core.request_scope import current_period
-from backend.app.core.masking import mask_payload
-from backend.app.core.security import masking_enabled
-from backend.app.core.events import publish
-from backend.app.analytics.diagnostic_service import AnalysisRepository
-from backend.app.analytics import sales_completeness
-from backend.app.analytics.period_dre import build_period_dre
-from backend.app.analytics.account_health import build_account_health
-from backend.app.analytics.ad_profitability import build_ad_profitability
-from backend.app.analytics.cockpit import build_cockpit
-from backend.app.analytics.admin_overview import (
-    DECISION_IDS,
-    build_admin_overview,
-    decision_period_key,
-)
-from backend.app.analytics.financial_overview import build_financial_overview
 from backend.app.analytics.indicator_review import build_indicator_review
-from backend.app.analytics.conversion_funnel import build_campaign_tree, build_conversion_funnel
 from backend.app.analytics.order_dre import build_order_dre, trim_for_screen
+from backend.app.analytics.period_dre import build_period_dre
+from backend.app.analytics.planning_context import load_planning
+from backend.app.analytics.visuals import METRIC_LABELS, METRIC_UNITS, ROUTINE_QUESTIONS
+from backend.app.company.profile import CompanyProfile
 from backend.app.core.auth import Principal, authorize_workspace, get_principal
+from backend.app.core.events import publish
+from backend.app.core.masking import mask_payload
+from backend.app.core.request_scope import current_period
+from backend.app.core.security import masking_enabled
 
 ORDER_DRE_TABLE_LIMIT = 300
 ORDER_DRE_SKU_LIMIT = 100
@@ -287,6 +288,24 @@ def get_period_dre(
         sales_evidence=sales_completeness.evidence(store, workspace_id, profile_id),
         granularity=granularity,
     ))
+
+
+@router.get("/account-trend")
+def get_account_trend(
+    request: Request,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    base: str | None = Query(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
+    target: str | None = Query(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Evolução da conta mês a mês (relatório de desempenho dos produtos) e decomposição da variação."""
+    authorize_workspace(request, workspace_id, principal)
+    store = getattr(request.app.state, "local_store", None)
+    if store is None:
+        raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    return _with_mask(request, build_account_trend(store, workspace_id=workspace_id, profile_id=profile_id,
+                                                   base=base, target=target))
 
 
 @router.get("/account-health")

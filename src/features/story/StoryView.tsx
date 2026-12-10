@@ -24,7 +24,9 @@ const C = {
   unknown: '#e7e9ee',
 }
 
-type Kpi = { value: string | null; change_pct?: string | null; change_pp?: string | null; max?: string | null; source?: string | null; basis?: string; status?: 'incomplete' }
+type Kpi = { value: string | null; change_pct?: string | null; change_pp?: string | null; max?: string | null; source?: string | null; basis?: string;
+  /** account_report: vendas brutas do relatório da conta (agregado do ML), quando a planilha de vendas não cobre o mês. */
+  status?: 'incomplete' | 'account_report'; bound?: 'lower' | 'upper' | null; partial?: boolean }
 type Week = { week_start: string; days: number; partial: boolean; faturamento_bruto: string | null; pedidos: string | null }
 type Mover = { listing_id: string; title: string | null; change_abs: string | null; current: string | null; previous: string | null }
 type FlowStep = { id: string; label: string; value: string | null; kind: 'total' | 'out' | 'in' | 'unknown' }
@@ -32,9 +34,13 @@ type Action = { id: string; impact: string | null; impact_label: string | null; 
 type Gap = { id: string; title: string; detail: string; blocks?: string | null; view?: string | null; action?: string | null }
 type TrafficBlock = { status: string; source: string | null; visits_per_day?: string | null; conversion_pct?: string | null; note?: string | null }
 type Source = { id: string; label: string; to: string | null; imported_at: string | null; status?: string }
+type AccountMonth = { label: string; status: 'complete' | 'partial'; gross: string | null; base_label: string | null; change_pct: string | null; bound: 'lower' | 'upper' | null; source: string;
+  ads?: { status: string; tacos_gross: string | null; bound: 'upper' | null } | null }
 type Story = {
   status: 'ok' | 'empty'
   message?: string
+  alternative?: 'account-trend' | null
+  account?: AccountMonth | null
   month: string
   data_as_of?: string | null
   imported_at?: string | null
@@ -312,7 +318,17 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
     return <div className="content"><Callout tone="negative" title="Não foi possível montar a história do mês">{(query.error as Error | null)?.message ?? 'Erro.'}</Callout></div>
   }
   if (story.status !== 'ok') {
-    return <div className="content"><Callout tone="info" title="Ainda não há o que contar">{story.message ?? 'Importe as vendas do mês em Custos e dados › Importar planilhas.'}</Callout></div>
+    return (
+      <div className="content flex flex-col gap-3">
+        <Callout tone="info" title="Ainda não há o que contar">{story.message ?? 'Importe as vendas do mês em Custos e dados › Importar planilhas.'}</Callout>
+        {onNavigate && (
+          <div className="flex flex-wrap gap-2">
+            {story.alternative === 'account-trend' && <Button variant="primary" onClick={() => onNavigate('account-trend')}>Ver a evolução da conta</Button>}
+            <Button variant={story.alternative ? 'secondary' : 'primary'} onClick={() => onNavigate('import')}>Importar vendas</Button>
+          </div>
+        )}
+      </div>
+    )
   }
   const k = story.kpis
   const ch = story.chapters
@@ -360,8 +376,14 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
                   : story.sales_scope ? ` (${story.sales_scope.days_covered} de ${story.sales_scope.days} dias nos arquivos)` : ''}
               </strong>
               <span>Exporte no Mercado Livre o relatório de vendas filtrado pela data da venda, cobrindo o mês inteiro, e importe aqui. Os números de Ads abaixo já são do relatório de Ads e continuam valendo.</span>
+              {story.account && <span>O total do mês na manchete vem do relatório de desempenho da conta do Mercado Livre; a evolução mês a mês e o porquê de cada variação estão em Evolução da conta.</span>}
             </div>
-            {onNavigate && <Button size="sm" variant="primary" onClick={() => go('import')}>Importar vendas</Button>}
+            {onNavigate && (
+              <div className="flex flex-wrap gap-2">
+                {story.account && <Button size="sm" variant="secondary" onClick={() => go('account-trend')}>Ver evolução da conta</Button>}
+                <Button size="sm" variant="primary" onClick={() => go('import')}>Importar vendas</Button>
+              </div>
+            )}
           </div>
         )}
         {story.sources && (
@@ -383,15 +405,26 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
       </nav>
 
       <section className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-6" aria-label="Números do mês">
-        <KpiCard label="Faturamento" value={formatMoney(k.gross.value)} incomplete={k.gross.status === 'incomplete'}
-          delta={<Delta value={k.gross.change_pct} />} note={`${k.gross.basis === 'media_diaria' ? 'por dia, contra ' : 'contra '}${story.previous_label}`} />
+        {k.gross.status === 'account_report' ? (
+          <KpiCard label="Vendas brutas (conta)" value={`${k.gross.partial ? '≥ ' : ''}${formatMoney(k.gross.value)}`}
+            delta={<Delta value={k.gross.change_pct} />}
+            note={`${k.gross.bound === 'lower' ? 'ou mais, ' : ''}contra ${story.account?.base_label ?? story.previous_label} · agregado do ML, inclui canceladas`} />
+        ) : (
+          <KpiCard label="Faturamento" value={formatMoney(k.gross.value)} incomplete={k.gross.status === 'incomplete'}
+            delta={<Delta value={k.gross.change_pct} />} note={`${k.gross.basis === 'media_diaria' ? 'por dia, contra ' : 'contra '}${story.previous_label}`} />
+        )}
         <KpiCard label="Pedidos" value={n(k.orders.value)} incomplete={k.orders.status === 'incomplete'}
           delta={<Delta value={k.orders.change_pct} />} note={k.orders.basis === 'media_diaria' ? 'por dia' : undefined} />
         <KpiCard label="Ticket médio" value={formatMoney(k.ticket.value)} incomplete={k.ticket.status === 'incomplete'} delta={<Delta value={k.ticket.change_pct} />} />
         <KpiCard label="Chega na conta" value={pct(k.repasse_pct.value)} incomplete={k.repasse_pct.status === 'incomplete'}
           delta={<Delta value={k.repasse_pct.change_pp} unit=" p.p." />} note="do faturamento" />
-        <KpiCard label="TACOS" value={pct(k.tacos.value, 2)} incomplete={!complete && k.tacos.value == null}
-          note={`máx. sugerido ${pct(k.tacos.max, 2)}`} />
+        {k.tacos.value == null && story.account?.ads?.tacos_gross ? (
+          <KpiCard label="TACOS s/ vendas brutas" value={`${story.account.ads.bound === 'upper' ? '≤ ' : ''}${pct(story.account.ads.tacos_gross, 2)}`}
+            note="relatório da conta; TACOS s/ receita líquida depende das vendas completas" />
+        ) : (
+          <KpiCard label="TACOS" value={pct(k.tacos.value, 2)} incomplete={!complete && k.tacos.value == null}
+            note={`máx. sugerido ${pct(k.tacos.max, 2)}`} />
+        )}
         <KpiCard label="ACOS" value={pct(k.acos.value, 2)} note={`máx. ${pct(k.acos.max, 2)} (${k.acos.source ?? '—'})`} />
       </section>
 

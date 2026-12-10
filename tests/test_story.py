@@ -106,6 +106,27 @@ def test_story_with_incomplete_sales_does_not_headline_a_partial_total(client: T
     assert "vendas_atualizadas" in {t["id"] for t in body["chapters"]["trust"]["items"]}
 
 
+def test_incomplete_sales_story_uses_the_account_report_with_its_source(client: TestClient) -> None:
+    from datetime import date
+
+    from tests.test_ml_traffic_report import monthly_full_xlsx
+
+    seed_partial_november(client)
+    rows = [(10, 9000, 700, 250, 230, 320, "27500.00"), (11, 9100, 650, 270, 250, 340, "31000.00")]
+    response = client.post("/api/v1/ml-reports/commit", files={"file": ("conta.xlsx", monthly_full_xlsx(2026, rows, date(2026, 12, 3)))},
+                           data={"confirm": "true"})
+    assert response.status_code == 201, response.text
+    body = client.get("/api/v1/management/story?month=2026-11").json()
+    assert body["sales_complete"] is False
+    # o tamanho do mês vem do relatório da conta, com a fonte na manchete; o resto continua indisponível
+    assert body["headline"]["title"] == "Novembro: R$ 31,0 mil em vendas brutas, +12,7% sobre outubro"
+    assert body["headline"]["source"] == "account_report" and "relatório de desempenho da conta" in body["headline"]["subtitle"]
+    assert body["kpis"]["gross"] == {"value": "31000.00", "change_pct": "12.7", "status": "account_report", "bound": None,
+                                     "partial": False}
+    assert body["kpis"]["orders"]["status"] == "incomplete" and body["kpis"]["tacos"]["value"] is None
+    assert body["account"]["decomposition"]["status"] == "ok" and body["chapters"]["flow"]["steps"] == []
+
+
 def test_tax_setting_enters_the_flow(client: TestClient) -> None:
     seed_sales_and_ads(client)
     saved = client.put("/api/v1/company/profile", json={"tax_regime": "simples_nacional", "effective_tax_rate_percent": "6",

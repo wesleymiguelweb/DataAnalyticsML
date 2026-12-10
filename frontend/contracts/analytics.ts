@@ -1046,3 +1046,113 @@ export interface ForecastPayload {
   query_fingerprint: string;
   workspace_id: string;
 }
+
+// ---- Evolução da conta: GET /api/v1/analytics/account-trend (schema Zod: accountTrendSchema) ----
+export type AccountTrendBound = "lower" | "upper" | null;
+
+export interface AccountTrendChange {
+  base: DecimalString | null;
+  target: DecimalString | null;
+  diff: DecimalString | null;
+  pct: DecimalString | null;
+  bound: AccountTrendBound;
+}
+
+export interface AccountTrendAds {
+  status: "complete" | "incomplete" | "crosses_month";
+  days_covered: number | null;
+  spend: DecimalString | null;
+  attributed_revenue: DecimalString | null;
+  acos: DecimalString | null;
+  /** Gasto de Ads ÷ vendas brutas do relatório da conta (não é o TACOS sobre receita líquida). */
+  tacos_gross: DecimalString | null;
+  ads_share_pct: DecimalString | null;
+  /** "upper": vendas brutas do mês incompletas, o valor é o máximo. */
+  bound: "upper" | null;
+  note: string | null;
+}
+
+export interface AccountTrendMonth {
+  month: string;
+  label: string;
+  source: "mes" | "dia";
+  status: "complete" | "partial";
+  partial_reason: string | null;
+  days_in_month: number;
+  days_covered: number;
+  visits_unique: DecimalString | null;
+  visits_total: DecimalString | null;
+  sales_count: DecimalString | null;
+  buyers: DecimalString | null;
+  units: DecimalString | null;
+  gross: DecimalString | null;
+  conversion_pct: DecimalString | null;
+  ticket: DecimalString | null;
+  units_per_sale: DecimalString | null;
+  price_per_unit: DecimalString | null;
+  intent_pct: DecimalString | null;
+  intent_per_buyer: DecimalString | null;
+  intent_status: "ok" | "below_buyers" | "series_break" | "unavailable";
+  ads: AccountTrendAds | null;
+  index: Record<"visits" | "conversion" | "ticket" | "price_per_unit" | "gross", DecimalString | null> | null;
+}
+
+export type AccountTrendFactorId = "visits" | "conversion" | "units_per_sale" | "price_per_unit" | "ticket";
+
+export interface AccountTrendDecomposition {
+  status: "ok" | "unavailable";
+  reason?: string;
+  method?: string;
+  base_gross?: DecimalString;
+  target_gross?: DecimalString;
+  change?: DecimalString;
+  rounding?: DecimalString;
+  factors?: Array<{ id: AccountTrendFactorId; label: string; effect: DecimalString; change_pct: DecimalString | null }>;
+  steps?: Array<{ id: string; label: string; kind: "total" | "up" | "down"; value: DecimalString; start: DecimalString; end: DecimalString }>;
+}
+
+export interface AccountTrendComparison {
+  base: string;
+  target: string;
+  base_label: string;
+  target_label: string;
+  status: "ok" | "partial" | "unavailable";
+  bound: AccountTrendBound;
+  reasons: string[];
+  changes: {
+    gross: AccountTrendChange;
+    sales_count: AccountTrendChange;
+    units: AccountTrendChange;
+    visits_unique: AccountTrendChange;
+    conversion_pct: AccountTrendChange | null;
+    ticket: AccountTrendChange | null;
+    price_per_unit: AccountTrendChange | null;
+    units_per_sale: AccountTrendChange | null;
+  } | null;
+  decomposition: AccountTrendDecomposition;
+}
+
+export interface AccountTrendPayload {
+  status: "ok" | "unavailable";
+  reason?: string;
+  currency?: string;
+  calculated_at: string;
+  data_as_of?: string;
+  source?: { label: string; note: string };
+  coverage?: { from: string; to: string; months: number; complete: number; partial: string[] };
+  months: AccountTrendMonth[];
+  totals?: {
+    gross: DecimalString | null;
+    sales_count: DecimalString | null;
+    units: DecimalString | null;
+    includes_partial: boolean;
+    conversion_pct: DecimalString | null;
+    ticket: DecimalString | null;
+    complete_months: number;
+  };
+  comparison?: AccountTrendComparison | null;
+  from_peak?: AccountTrendComparison | null;
+  intent?: { break_from: string | null; below_buyers: string[] };
+  insights?: Array<{ id: string; tone: "neutral" | "positive" | "negative" | "warning"; text: string }>;
+  rules: Record<string, string>;
+}

@@ -2,10 +2,13 @@
 
 1. **Intervalo dos lotes.** Cada lote de vendas cobre do primeiro ao último dia que traz. Dia do período
    fora da união desses intervalos não tem venda na base: o total do período é parcial.
-2. **Conferência com o Mercado Livre.** O relatório "Desempenho das publicações" traz o faturamento bruto
-   de cada anúncio no período dele. Se a planilha de vendas soma bem menos no mesmo intervalo, ela é um
+2. **Conferência com o Mercado Livre.** Dois relatórios do ML trazem o faturamento bruto que ele registra:
+   "Desempenho das publicações" (por anúncio, no período dele) e "Métricas do desempenho dos seus produtos"
+   (vendas brutas da conta, mês a mês). Se a planilha de vendas soma bem menos no mesmo intervalo, ela é um
    recorte (ex.: exportada por data de atualização do status), não todas as vendas. Nesse caso qualquer
    período que cruze o intervalo conferido fica sem total confiável: não há como saber que dias faltam.
+   O mês só é conferido quando a planilha de vendas tem algum dia nele (mês sem nenhum lote já fica
+   incompleto pela evidência 1).
 
 Quem usa: TACOS, participação dos Ads, resultado após Ads, comparação entre períodos e a manchete da
 História do mês. Sem vendas completas, essas leituras ficam indisponíveis em vez de exibir um total
@@ -19,6 +22,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
+from backend.app.analytics.account_trend import account_months
 from backend.app.core.local_db import LocalStore
 
 HUNDRED = Decimal(100)
@@ -38,6 +42,12 @@ def _money(value: Decimal) -> str:
     return f"{sign}R$ {int(whole.lstrip('-')):,}".replace(",", ".") + f",{frac}"
 
 
+def _ratio(part: Decimal, whole: Decimal) -> Decimal:
+    """Percentual com 1 casa; abaixo de 1%, 2 casas (0,04% não vira "0,0%")."""
+    ratio = part * HUNDRED / whole
+    return ratio.quantize(Decimal("0.01") if abs(ratio) < 1 else Decimal("0.1"))
+
+
 def _merge(spans: list[dict[str, str]]) -> list[tuple[date, date]]:
     """Une intervalos que se tocam ou se sobrepõem (dias corridos)."""
     merged: list[tuple[date, date]] = []
@@ -53,7 +63,18 @@ def _merge(spans: list[dict[str, str]]) -> list[tuple[date, date]]:
 @dataclass(frozen=True)
 class Evidence:
     spans: tuple[tuple[date, date], ...]
-    reference: dict[str, Any] | None
+    reference: dict[str, Any] | None  # desempenho das publicações (período do relatório)
+    monthly: tuple[dict[str, Any], ...] = ()  # vendas brutas mensais da conta, meses com dia na planilha
+
+    def _all_references(self) -> list[dict[str, Any]]:
+        return ([self.reference] if self.reference else []) + list(self.monthly)
+
+    def failing_reference(self, start: date, end: date) -> dict[str, Any] | None:
+        """A conferência reprovada que cruza o período (a mensal antes, por ser a mais específica)."""
+        for ref in [*self.monthly, *([self.reference] if self.reference else [])]:
+            if not ref["complete"] and date.fromisoformat(ref["from"]) <= end and start <= date.fromisoformat(ref["to"]):
+                return ref
+        return None
 
     def covered_days(self, start: date, end: date) -> int:
         days = 0
@@ -64,10 +85,7 @@ class Evidence:
         return days
 
     def reference_fails(self, start: date, end: date) -> bool:
-        ref = self.reference
-        if not ref or ref["complete"]:
-            return False
-        return date.fromisoformat(ref["from"]) <= end and start <= date.fromisoformat(ref["to"])
+        return self.failing_reference(start, end) is not None
 
     def covers(self, start: date | str | None, end: date | str | None) -> bool:
         """Vendas completas em [start, end]: todos os dias dentro dos lotes e nenhuma conferência reprovada."""
@@ -97,22 +115,23 @@ class Evidence:
                 reasons.append(f"A planilha de vendas vai até {_br(last)}.")
             if holes:
                 reasons.append("Há dias sem nenhum lote de vendas entre os arquivos importados.")
-        ref = self.reference
-        if self.reference_fails(start, end) and ref:
+        failing = self.failing_reference(start, end)
+        if failing:
             reasons.append(
-                f"O relatório de desempenho do Mercado Livre registra {_money(Decimal(ref['ml_gross']))} de vendas de "
-                f"{_br(ref['from'])} a {_br(ref['to'])}; a planilha de vendas soma {_money(Decimal(ref['file_gross']))} "
-                f"no mesmo intervalo ({str(ref['ratio_pct']).replace('.', ',')}%). Ela é um recorte, não todas as vendas."
+                f"O {failing['source_short']} do Mercado Livre registra {_money(Decimal(failing['ml_gross']))} de vendas "
+                f"de {_br(failing['from'])} a {_br(failing['to'])}; a planilha de vendas soma "
+                f"{_money(Decimal(failing['file_gross']))} no mesmo intervalo "
+                f"({str(failing['ratio_pct']).replace('.', ',')}%). Ela é um recorte, não todas as vendas."
             )
         return {
-            "complete": covered == days and not self.reference_fails(start, end),
+            "complete": covered == days and failing is None,
             "days": days,
             "days_covered": covered,
             "head_missing": head_missing,
             "tail_missing": tail_missing,
             "holes": holes,
-            "reference_failed": self.reference_fails(start, end),
-            "reference": self.reference,
+            "reference_failed": failing is not None,
+            "reference": failing or self.reference,
             "reasons": reasons,
         }
 
@@ -134,25 +153,59 @@ def _reference(store: LocalStore, workspace_id: str, profile_id: str) -> dict[st
     lines = store.list_order_lines(workspace_id, profile_id=profile_id, date_from=chosen["period_start"],
                                    date_to=chosen["period_end"])
     file_gross = sum((Decimal(str(x["line_amount"])) for x in lines if x.get("line_amount") not in (None, "")), Decimal(0))
-    ratio = (file_gross * HUNDRED / ml_gross).quantize(Decimal("0.1"))
+    ratio = _ratio(file_gross, ml_gross)
     return {
         "from": chosen["period_start"], "to": chosen["period_end"],
         "ml_gross": str(ml_gross), "file_gross": str(file_gross), "ratio_pct": str(ratio),
         "min_pct": str(MIN_REFERENCE_PCT), "complete": ratio >= MIN_REFERENCE_PCT,
         "source": "Relatório Desempenho das publicações (faturamento bruto por anúncio)",
+        "source_short": "relatório de desempenho das publicações",
     }
 
 
+def _monthly_references(store: LocalStore, workspace_id: str, profile_id: str,
+                        spans: list[tuple[date, date]]) -> tuple[dict[str, Any], ...]:
+    """Vendas brutas mensais da conta contra a planilha, nos meses inteiros do relatório em que a planilha tem dia.
+
+    Mês exportado no último dia entra: o valor do ML é um mínimo, então uma planilha completa passa com folga.
+    """
+    out = []
+    for month in account_months(store, workspace_id, profile_id):
+        gross = month.get("gross")
+        if gross is None or gross <= 0 or month["days_covered"] != month["days_in_month"]:
+            continue
+        start = date.fromisoformat(month["month"] + "-01")
+        end = start.replace(day=month["days_in_month"])
+        if not any(lo <= end and start <= hi for lo, hi in spans):
+            continue
+        lines = store.list_order_lines(workspace_id, profile_id=profile_id, date_from=start.isoformat(),
+                                       date_to=end.isoformat())
+        file_gross = sum((Decimal(str(x["line_amount"])) for x in lines if x.get("line_amount") not in (None, "")),
+                         Decimal(0))
+        ratio = _ratio(file_gross, gross)
+        out.append({
+            "from": start.isoformat(), "to": end.isoformat(), "ml_gross": str(gross), "file_gross": str(file_gross),
+            "ratio_pct": str(ratio), "min_pct": str(MIN_REFERENCE_PCT), "complete": ratio >= MIN_REFERENCE_PCT,
+            "partial_month": not month["complete"],
+            "source": "Relatório Métricas do desempenho dos seus produtos (vendas brutas da conta no mês)",
+            "source_short": "relatório de desempenho da conta",
+        })
+    return tuple(out)
+
+
 def evidence(store: LocalStore, workspace_id: str, profile_id: str) -> Evidence:
-    return Evidence(spans=tuple(_merge(store.list_order_line_spans(workspace_id, profile_id))),
-                    reference=_reference(store, workspace_id, profile_id))
+    spans = _merge(store.list_order_line_spans(workspace_id, profile_id))
+    return Evidence(spans=tuple(spans), reference=_reference(store, workspace_id, profile_id),
+                    monthly=_monthly_references(store, workspace_id, profile_id, spans))
 
 
 def summary(store: LocalStore, workspace_id: str, profile_id: str) -> dict[str, Any]:
     """Para a API: intervalos cobertos e a conferência com o Mercado Livre."""
     ev = evidence(store, workspace_id, profile_id)
+    refs = ev._all_references()
     return {
         "spans": [{"from": s.isoformat(), "to": e.isoformat()} for s, e in ev.spans],
         "reference": ev.reference,
-        "complete": bool(ev.spans) and (ev.reference is None or ev.reference["complete"]),
+        "monthly": list(ev.monthly),
+        "complete": bool(ev.spans) and all(r["complete"] for r in refs),
     }

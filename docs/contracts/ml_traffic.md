@@ -1,0 +1,68 @@
+# Contrato: Métricas do desempenho dos seus produtos (Mercado Livre)
+
+Exportação: Métricas › Desempenho dos produtos › Exportar.
+
+- Leitor: `backend/app/imports/ml_traffic_report.py` (`SOURCE_VERSION = ml_desempenho_produtos/v1`).
+- Consumidores: `backend/app/analytics/account_trend.py` (Evolução da conta, ADR 0016) e
+  `backend/app/analytics/sales_completeness.py` (referência mensal de completude, ADR 0015).
+- Só números agregados da conta. Nenhum dado de comprador.
+
+## Formas e grão
+
+| Forma | Reconhecida por | Grão | Chave natural |
+|---|---|---|---|
+| por dia | primeira coluna `Data` (08/11/26) | um dia | `trafego\|day\|AAAA-MM-DD` |
+| por mês | primeira coluna `Mês` (Janeiro…) | um mês | `trafego\|month\|AAAA-MM-01` |
+
+O nome do arquivo não importa. O período vem escrito na terceira linha ("de 1 de janeiro de 2026 até 30 de novembro de
+2026"), e é dele que sai o ano dos meses.
+
+## Campos
+
+| Coluna do arquivo | Campo | Unidade |
+|---|---|---|
+| Visitas únicas | `visits_unique` | contagem |
+| Total de visitas | `visits_total` | contagem |
+| Curtir | `likes` | contagem |
+| Visitas únicas com intenção de compra | `intent_visitors` | contagem |
+| Unidades com intenção de compra | `intent_units` | contagem |
+| Quantidade de intenções de compra | `intent_count` | contagem |
+| Valor bruto de intenção de compra | `intent_value` | BRL |
+| Quantidade de vendas | `sales_count` | contagem (cada produto de um pacote conta uma venda) |
+| Compradores únicos | `buyers` | contagem |
+| Unidades vendidas | `units` | contagem |
+| Vendas brutas | `gross` | BRL; inclui canceladas e devolvidas |
+
+Coluna ausente fica `null` (indisponível), nunca zero. Exportações mensais antigas vêm sem `units` e `gross`. O leitor
+avisa, e a decomposição cai para visitas × conversão × ticket quando só faltam unidades.
+
+## Regras
+
+* **Moeda.** "Vendas brutas" vem rotulada `(ARS)` em contas brasileiras, mas os valores são em reais. O sufixo é
+  descartado. A conferência está registrada na ADR 0016: out+nov somam R$ 455,7 mil em 4.012 vendas, coerente com o
+  relatório de desempenho das publicações, que registra R$ 522,7 mil em 4.409 vendas de 01/10 a 09/12.
+* **Dia da exportação.** O último dia do período é o dia em que o arquivo foi gerado, e os números param na hora da
+  exportação. Esse dia, ou o mês que o contém, fica `partial`:
+  - não entra em razões;
+  - em comparações, vira limite ("pelo menos" / "no máximo");
+  - não substitui uma versão completa já publicada.
+
+  Uma exportação mais nova o completa.
+* **Totais.** A linha "Valores totais do período" é controle de reconciliação e não vira dado. Cada coluna somável
+  preenchida nela é comparada com a soma das linhas, inclusive linhas fora do período. Diferença vira aviso, e o resumo
+  da prévia traz `reconciliation: {checked, mismatch, ok}`.
+* **Intenção de compra.**
+  - Mês com `intent_visitors < buyers` é avisado (`intent_below_buyers`). Todo comprador clica em comprar, então a
+    medida mudou.
+  - A Evolução da conta declara a série quebrada a partir do primeiro mês em que intenção ÷ compradores fica abaixo de
+    75% da mediana anterior e não volta.
+  - A conversão em vendas (vendas ÷ visitas únicas) não depende da intenção.
+* **Escolha mensal.**
+  - Mês do relatório mensal completo tem precedência.
+  - Sem ele, vale a soma do relatório diário, se todos os dias do mês estão completos.
+  - Sem nenhum dos dois, vale a versão incompleta, marcada.
+* **Versões.** Vale a versão mais recente de cada chave, e exportar o mesmo arquivo de novo não duplica.
+
+## Testes
+
+`tests/test_ml_traffic_report.py` e `tests/test_account_trend.py`, ambos com planilhas sintéticas.

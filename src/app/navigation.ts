@@ -21,6 +21,7 @@ export const navAreas: NavArea[] = [
     { view: 'story', label: 'História do mês', path: '/historia' },
     { view: 'month', label: 'Resumo', path: '/resumo' },
     { view: 'projection', label: 'Projeção e meta', path: '/projecao' },
+    { view: 'account-trend', label: 'Evolução da conta', path: '/conta/evolucao' },
     { view: 'overview', label: 'Painel completo', path: '/painel' },
     { view: 'indicators', label: 'Indicadores semanais', path: '/ferramentas/tendencias' },
     { view: 'skills', label: 'Estratégias', path: '/ferramentas/estrategias' },
