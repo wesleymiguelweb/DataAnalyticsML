@@ -1,5 +1,5 @@
 schema_version: "1.0.0"
-catalog_version: "1.4.0"
+catalog_version: "1.5.0"
 policy:
   money_representation: "decimal"
   database_money_type: "NUMERIC"
@@ -787,3 +787,95 @@ metrics:
     display:
       decimals: 2
       suffix: "%"
+
+  # ---- Conta inteira, relatório "Métricas do desempenho dos seus produtos" (agregado do Mercado Livre) ----
+  account_gross_sales_ml:
+    name_pt: "Vendas brutas da conta (relatório do Mercado Livre)"
+    description: "Vendas brutas do mês no relatório de desempenho dos produtos. Incluem canceladas e devolvidas e não vêm da planilha de vendas; não é receita líquida. Mês exportado no último dia é parcial (mínimo)."
+    unit: "currency"
+    aggregation: "sum"
+    source_facts: ["ml_traffic"]
+    valid_grains: ["profile_month", "profile_day"]
+    calculation:
+      method: "sum"
+      field: "gross"
+    null_policy: "unavailable_if_report_without_gross_column"
+    coverage_policy: "month_complete_only_when_not_exported_on_last_day; partial_month_is_lower_bound"
+    display:
+      decimals: 2
+      show_currency: true
+
+  account_conversion_ml:
+    name_pt: "Conversão da conta (vendas ÷ visitas únicas)"
+    description: "Quantidade de vendas dividida por visitas únicas, como o Mercado Livre calcula no relatório de desempenho dos produtos (cada produto de um pacote conta como uma venda)."
+    unit: "percent"
+    aggregation: "ratio_of_sums"
+    source_facts: ["ml_traffic"]
+    valid_grains: ["profile_month", "profile_period"]
+    calculation:
+      method: "ratio_of_sums"
+      numerator: "sales_count"
+      denominator: "visits_unique"
+      multiply_by: 100
+      zero_denominator: "unavailable"
+    null_policy: "unavailable_for_partial_month"
+    coverage_policy: "complete_months_only"
+    display:
+      decimals: 2
+      suffix: "%"
+
+  account_price_per_unit_ml:
+    name_pt: "Preço médio por unidade da conta"
+    description: "Vendas brutas ÷ unidades vendidas no relatório de desempenho dos produtos. Mistura preço e mix de produtos: não separa um do outro."
+    unit: "currency_per_unit"
+    aggregation: "ratio_of_sums"
+    source_facts: ["ml_traffic"]
+    valid_grains: ["profile_month", "profile_period"]
+    calculation:
+      method: "ratio_of_sums"
+      numerator: "account_gross_sales_ml"
+      denominator: "units"
+      zero_denominator: "unavailable"
+    null_policy: "unavailable_if_gross_or_units_missing"
+    coverage_policy: "same_month_same_report"
+    display:
+      decimals: 2
+      show_currency: true
+
+  tacos_gross_account:
+    name_pt: "TACOS sobre vendas brutas da conta"
+    description: "Gasto de Ads do mês ÷ vendas brutas do relatório de desempenho dos produtos. Não é o TACOS padrão (receita líquida da planilha de vendas): vendas brutas incluem canceladas e devolvidas. Só com o relatório de Ads cobrindo todos os dias do mês, sem cruzar a virada."
+    unit: "percent"
+    aggregation: "ratio_of_sums"
+    source_facts: ["fact_ads_daily", "ml_traffic"]
+    valid_grains: ["profile_month"]
+    scope_constraints:
+      allowed_grains: ["profile_month"]
+      forbidden_dimensions: ["campaign", "ad_group", "ad", "listing", "sku", "category"]
+    calculation:
+      method: "ratio_of_sums"
+      numerator: "ads_spend"
+      denominator: "account_gross_sales_ml"
+      multiply_by: 100
+      zero_denominator: "unavailable"
+    null_policy: "unavailable_if_ads_month_incomplete_or_gross_missing; upper_bound_if_gross_month_partial"
+    coverage_policy: "require_full_month_ads_coverage_and_same_currency"
+    display:
+      decimals: 2
+      suffix: "%"
+
+  account_gross_change_effect:
+    name_pt: "Efeito na variação das vendas brutas (decomposição)"
+    description: "Parte da variação das vendas brutas entre dois meses completos atribuída a visitas, conversão, unidades por venda e preço médio por unidade (LMDI-I, média logarítmica). Os efeitos somam a variação; separam contas, não causas."
+    unit: "currency"
+    aggregation: "non_additive"
+    source_facts: ["ml_traffic"]
+    valid_grains: ["profile_month_pair"]
+    calculation:
+      method: "lmdi_additive"
+      identity: "gross = visits_unique * (sales_count / visits_unique) * (units / sales_count) * (gross / units)"
+    null_policy: "unavailable_if_any_month_partial_or_component_missing"
+    coverage_policy: "both_months_complete"
+    display:
+      decimals: 2
+      show_currency: true

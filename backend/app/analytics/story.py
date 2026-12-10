@@ -25,9 +25,10 @@ from datetime import UTC, date, datetime
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from typing import Any
 
+from backend.app.analytics import account_trend, cpc_control, management
 from backend.app.analytics import brand_budget as brands_module
-from backend.app.analytics import cpc_control, management
 from backend.app.analytics import traffic as traffic_module
+from backend.app.analytics.br_text import money, num, pct
 from backend.app.core.local_db import LocalStore
 from backend.app.core.request_scope import Period
 
@@ -51,31 +52,6 @@ def _div(num: Decimal | None, den: Decimal | None) -> Decimal | None:
     if num is None or den is None or den == 0:
         return None
     return num / den
-
-
-def num(value: Decimal | str | None, places: int = 0) -> str:
-    """Número em formato brasileiro (1.234,5)."""
-    if value is None:
-        return "—"
-    q = Decimal(str(value)).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
-    text = f"{abs(q):,.{places}f}".replace(",", "§").replace(".", ",").replace("§", ".")
-    return f"-{text}" if q < 0 else text
-
-
-def money(value: Decimal | str | None, compact: bool = True) -> str:
-    """R$ em texto corrido: acima de R$ 10 mil vira "R$ 250,2 mil"; negativo vira "−R$ 159,87"."""
-    if value is None:
-        return "—"
-    v = Decimal(str(value))
-    sign = "−" if v < 0 else ""
-    v = abs(v)
-    if compact and v >= 10_000:
-        return f"{sign}R$ {num(v / 1000, 1)} mil"
-    return f"{sign}R$ {num(v, 2)}"
-
-
-def pct(value: Decimal | str | None, places: int = 1) -> str:
-    return "—" if value is None else f"{num(value, places)}%"
 
 
 def _month_label(month: str) -> str:
@@ -149,8 +125,12 @@ def _pareto(store: LocalStore, workspace_id: str, profile_id: str, start: date, 
 def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month: str | None,
                 company_profile: Any) -> dict[str, Any]:
     if not store.get_order_lines_date_range(workspace_id, profile_id):
-        return {"status": "empty", "month": month,
-                "message": "Nenhuma venda publicada ainda. Importe o relatório de vendas em Custos e dados › Importar planilhas."}
+        has_account = bool(account_trend.account_months(store, workspace_id, profile_id))
+        return {"status": "empty", "month": month, "alternative": "account-trend" if has_account else None,
+                "message": ("Nenhuma venda publicada ainda. Importe o relatório de vendas em Custos e dados › Importar "
+                            "planilhas." + (" Enquanto isso, a Evolução da conta mostra vendas brutas, visitas e "
+                                            "conversão mês a mês pelo relatório de desempenho do Mercado Livre."
+                                            if has_account else ""))}
     chosen = month or management.default_budget_month(store, workspace_id, profile_id)
     year, mon = int(chosen[:4]), int(chosen[5:7])
     start = date(year, mon, 1)
@@ -169,6 +149,7 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
     in_progress = end >= date.today()
     sales_ok = not (scope["reference_failed"] or scope["head_missing"] or scope["holes"]
                     or (scope["tail_missing"] and not in_progress))
+    account = None if sales_ok else _account_month(store, workspace_id, profile_id, chosen)
     sold = {str(x["listing_id"]) for x in lines if x.get("listing_id") and (_d(x.get("line_amount")) or ZERO) > 0}
     pareto = _pareto(store, workspace_id, profile_id, start, end, sold if sales_ok else None)
 
@@ -439,6 +420,18 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
                      "quando as vendas do mês inteiro forem importadas")
         headline = {"title": f"{month_name.capitalize()}: as vendas importadas não cobrem o mês",
                     "subtitle": " ".join(p if p.endswith(".") else p + "." for p in parts), "incomplete": True}
+        if account and account.get("gross"):
+            # O relatório da conta (agregado do ML) diz o tamanho do mês; a planilha de vendas continua necessária
+            # para produto, DRE e TACOS sobre receita líquida. A fonte vai na própria manchete.
+            headline = {
+                "title": f"{month_name.capitalize()}: {account['headline']}",
+                "subtitle": " ".join(p if p.endswith(".") else p + "." for p in [
+                    ("Fonte: relatório de desempenho da conta do Mercado Livre (vendas brutas incluem canceladas e "
+                     "devolvidas)"), *parts[:-1],
+                    ("Produtos, DRE, TACOS sobre receita líquida e para onde vai cada R$ 100 dependem da planilha de "
+                     "vendas do mês inteiro")]),
+                "incomplete": True, "source": "account_report",
+            }
 
     # ---------------- 2. O que aconteceu ----------------
     weeks = summary["weeks"]
@@ -603,9 +596,13 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
         "headline": headline,
         "sales_complete": sales_ok,
         "sales_scope": scope,
+        "account": account,
         "kpis": {
             "gross": ({"value": _s(gross), "change_pct": k["faturamento_bruto"].get("change_pct"), "basis": "media_diaria" if per_day else "total"}
-                      if sales_ok else {"value": None, "change_pct": None, "status": "incomplete"}),
+                      if sales_ok else
+                      {"value": account["gross"], "change_pct": account["change_pct"], "status": "account_report",
+                       "bound": account["bound"], "partial": account["status"] == "partial"}
+                      if account and account.get("gross") else {"value": None, "change_pct": None, "status": "incomplete"}),
             "orders": ({"value": k["pedidos"]["current"], "change_pct": k["pedidos"].get("change_pct"), "basis": "media_diaria" if per_day else "total"}
                        if sales_ok else {"value": None, "change_pct": None, "status": "incomplete"}),
             "ticket": ({"value": ticket_kpi.get("current"), "change_pct": ticket_kpi.get("change_pct")}
@@ -636,6 +633,39 @@ def month_story(store: LocalStore, *, workspace_id: str, profile_id: str, month:
             }},
         },
         "currency": "BRL",
+    }
+
+
+def _account_month(store: LocalStore, workspace_id: str, profile_id: str, month: str) -> dict[str, Any] | None:
+    """O mês pelo relatório de desempenho da conta, quando a planilha de vendas não cobre o mês."""
+    trend = account_trend.build_account_trend(store, workspace_id=workspace_id, profile_id=profile_id, target=month)
+    row = next((m for m in trend.get("months") or [] if m["month"] == month), None)
+    if row is None:
+        return None
+    cmp = trend.get("comparison") or {}
+    change = (cmp.get("changes") or {}).get("gross") or {}
+    bound = change.get("bound")
+    partial = row["status"] == "partial"
+    gross = row.get("gross")
+    base_name = MONTHS[int(cmp["base"][5:7]) - 1] if cmp.get("base") else cmp.get("base_label")
+    headline = None
+    if gross is not None:
+        lead = "pelo menos " if partial else ""
+        headline = f"{lead}{money(gross)} em vendas brutas"
+        if change.get("pct") is not None:
+            rate = Decimal(change["pct"])
+            signed = f"{'+' if rate >= 0 else '−'}{pct(abs(rate))}"
+            if bound == "lower" and rate < 0:
+                headline += f" até a exportação ({signed} contra {base_name})"
+            else:
+                headline += f", {signed}{' ou mais' if bound == 'lower' else ''} sobre {base_name}"
+    return {
+        "month": month, "label": row["label"], "status": row["status"], "partial_reason": row["partial_reason"],
+        "gross": gross, "sales_count": row["sales_count"], "visits_unique": row["visits_unique"],
+        "conversion_pct": row["conversion_pct"], "ticket": row["ticket"],
+        "change_pct": change.get("pct"), "bound": bound, "base_label": cmp.get("base_label"),
+        "decomposition": (cmp.get("decomposition") or {}) if cmp.get("status") == "ok" else None,
+        "ads": row.get("ads"), "headline": headline, "source": account_trend.SOURCE_LABEL,
     }
 
 

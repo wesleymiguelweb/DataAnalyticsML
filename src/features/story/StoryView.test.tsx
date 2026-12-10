@@ -32,6 +32,34 @@ describe('StoryView', () => {
     expect(onNavigate).toHaveBeenCalledWith('import')
   })
 
+  it('com vendas incompletas e relatório da conta, mostra o total do ML com a fonte e leva à evolução da conta', async () => {
+    const story = structuredClone(INCOMPLETE) as Record<string, unknown> & { kpis: Record<string, unknown>; headline: Record<string, unknown> }
+    story.headline = { ...story.headline, title: 'Novembro: R$ 31,0 mil em vendas brutas, +12,7% sobre outubro', source: 'account_report' }
+    story.kpis = { ...story.kpis, gross: { value: '31000.00', change_pct: '12.7', status: 'account_report', bound: null, partial: false } }
+    story.account = { label: 'nov/26', status: 'complete', gross: '31000.00', base_label: 'out/26', change_pct: '12.7', bound: null, source: 'Relatório',
+      ads: { status: 'complete', tacos_gross: '2.00', bound: 'upper' } }
+    apiMock.mockResolvedValue(story)
+    const onNavigate = vi.fn()
+    render(wrap(<StoryView onNavigate={onNavigate} />))
+    expect(await screen.findByRole('heading', { level: 1, name: /R\$ 31,0 mil em vendas brutas/ })).toBeInTheDocument()
+    const kpis = screen.getByRole('region', { name: 'Números do mês' })
+    expect(within(kpis).getByText('Vendas brutas (conta)')).toBeInTheDocument()
+    // TACOS sobre receita líquida segue indisponível; o sobre vendas brutas aparece com o nome certo e como máximo
+    expect(within(kpis).getByText('TACOS s/ vendas brutas')).toBeInTheDocument()
+    expect(within(kpis).getByText('≤ 2,00%')).toBeInTheDocument()
+    expect(within(kpis).getByText(/agregado do ML, inclui canceladas/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Ver evolução da conta' }))
+    expect(onNavigate).toHaveBeenCalledWith('account-trend')
+  })
+
+  it('sem vendas e com o relatório da conta, oferece a evolução da conta', async () => {
+    apiMock.mockResolvedValue({ status: 'empty', month: null, alternative: 'account-trend', message: 'Nenhuma venda publicada ainda.' })
+    const onNavigate = vi.fn()
+    render(wrap(<StoryView onNavigate={onNavigate} />))
+    fireEvent.click(await screen.findByRole('button', { name: 'Ver a evolução da conta' }))
+    expect(onNavigate).toHaveBeenCalledWith('account-trend')
+  })
+
   it('com o mês coberto, mostra os capítulos, navega entre eles e abre o gráfico como tabela', async () => {
     apiMock.mockResolvedValue(COMPLETE)
     render(wrap(<StoryView onNavigate={vi.fn()} />))

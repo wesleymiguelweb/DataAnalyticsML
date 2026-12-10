@@ -8,6 +8,7 @@ aparecia como "TACOS 6.933%" na manchete. Planilhas sintéticas.
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -91,3 +92,35 @@ def test_summary_endpoint_exposes_spans_and_reference(store: LocalStore) -> None
     body = TestClient(app).get("/api/v1/management/sales-completeness").json()
     assert body["spans"] == [{"from": "2026-11-10", "to": "2026-11-10"}]
     assert body["reference"] is None and body["complete"] is True
+
+
+def test_monthly_account_report_checks_each_month_the_sales_file_claims(store: LocalStore) -> None:
+    from tests.test_ml_traffic_report import monthly_full_xlsx
+
+    # A planilha tem venda em 01/11 e 30/11 (datas cobrem o mês) e soma R$ 300; o ML registra R$ 10.000 em novembro.
+    commit(store, sales(("1", "1 de novembro de 2026 10:00 hs.", 150.0), ("2", "30 de novembro de 2026 10:00 hs.", 150.0)),
+           "v.xlsx")
+    rows = [(10, 1000, 60, 30, 27, 36, "9000.00"), (11, 1000, 60, 30, 27, 36, "10000.00")]
+    commit(store, monthly_full_xlsx(2026, rows, date(2026, 12, 5)), "conta.xlsx")
+    ev = sales_completeness.evidence(store, WS, PROFILE)
+    # Outubro não tem nenhum dia na planilha: não é conferido (já fica incompleto pelo intervalo dos lotes).
+    assert [m["from"] for m in ev.monthly] == ["2026-11-01"]
+    assert ev.monthly[0]["complete"] is False and ev.monthly[0]["ratio_pct"] == "3.0"
+    assert ev.covers("2026-11-01", "2026-11-30") is False
+    scope = ev.period(date(2026, 11, 1), date(2026, 11, 30))
+    assert scope["reference_failed"] is True and scope["reference"]["source_short"] == "relatório de desempenho da conta"
+    assert any("desempenho da conta" in r and "R$ 10.000,00" in r for r in scope["reasons"])
+    body = TestClient(app).get("/api/v1/management/sales-completeness").json()
+    assert body["complete"] is False and body["monthly"][0]["ratio_pct"] == "3.0"
+
+
+def test_monthly_check_passes_when_sales_add_up_and_tiny_ratio_keeps_two_decimals(store: LocalStore) -> None:
+    from tests.test_ml_traffic_report import monthly_full_xlsx
+
+    commit(store, sales(("1", "1 de novembro de 2026 10:00 hs.", 5000.0), ("2", "30 de novembro de 2026 10:00 hs.", 4700.0)),
+           "v.xlsx")
+    commit(store, monthly_full_xlsx(2026, [(11, 1000, 60, 30, 27, 36, "10000.00")], date(2026, 12, 5)), "conta.xlsx")
+    ev = sales_completeness.evidence(store, WS, PROFILE)
+    assert ev.monthly[0]["complete"] is True and ev.monthly[0]["ratio_pct"] == "97.0"
+    assert ev.covers("2026-11-01", "2026-11-30") is True
+    assert sales_completeness._ratio(Decimal("103.99"), Decimal("244143.64")) == Decimal("0.04")
