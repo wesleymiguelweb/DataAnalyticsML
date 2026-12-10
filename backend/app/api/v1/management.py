@@ -19,6 +19,7 @@ from backend.app.analytics import (
     general_costs,
     management,
     projection_service,
+    routine,
     sales_completeness,
     sku_costs,
     story,
@@ -141,6 +142,22 @@ def get_campaign_diagnosis(
 def _today() -> date:
     """Dia de hoje no fuso do vendedor (o dia em curso não entra na projeção)."""
     return datetime.now(ZoneInfo("America/Sao_Paulo")).date()
+
+
+@router.get("/routine")
+def get_routine(
+    request: Request,
+    cadence: str = Query("week", pattern="^(day|week|30|60|90)$"),
+    anchor: date | None = None,
+    align: str = Query("weeks", pattern="^(weeks|days)$"),
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Rotina por janela (diário, semanal, 30/60/90 dias): cobertura por fonte, leituras comparáveis e o que exportar."""
+    authorize_workspace(request, workspace_id, principal)
+    return routine.build_routine(_store(request), workspace_id=workspace_id, profile_id=profile_id, today=_today(),
+                                 cadence=cadence, anchor=anchor, align=align)
 
 
 @router.get("/projection")

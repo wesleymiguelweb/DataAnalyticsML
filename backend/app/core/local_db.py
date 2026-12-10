@@ -1303,6 +1303,28 @@ class LocalStore:
             rows = connection.execute(query, tuple(params)).fetchall()
         return [{"period_start": row["period_start"], "period_end": row["period_end"], "rows": row["rows"]} for row in rows]
 
+    def list_listing_price_snapshots(self, workspace_id: str, profile_id: str) -> list[dict[str, Any]]:
+        """Datas de captura da planilha de preços já publicadas, da mais recente à mais antiga."""
+        inner, params = self._facts_sql(
+            workspace_id, dataset_type="ml_listing_prices", profile_id=profile_id,
+            date_from="0001-01-01", date_to="9999-12-31",  # explícito: o recorte global da tela não vale aqui
+        )
+        query = (f"SELECT fact_date AS captured_on, MAX(json_extract(payload, '$.captured_at')) AS captured_at, "
+                 f"COUNT(*) AS rows FROM ({inner}) GROUP BY fact_date ORDER BY fact_date DESC")
+        with self._connection() as connection:
+            rows = connection.execute(query, tuple(params)).fetchall()
+        return [{"captured_on": r["captured_on"], "captured_at": r["captured_at"], "rows": r["rows"]} for r in rows]
+
+    def list_listing_prices(self, workspace_id: str, profile_id: str, captured_on: str) -> list[dict[str, Any]]:
+        """Linhas anúncio × variação da planilha de preços capturada no dia (versão mais recente de cada uma)."""
+        inner, params = self._facts_sql(
+            workspace_id, dataset_type="ml_listing_prices", profile_id=profile_id,
+            date_from=captured_on, date_to=captured_on,
+        )
+        with self._connection() as connection:
+            rows = connection.execute(f"SELECT payload FROM ({inner}) ORDER BY source_row", tuple(params)).fetchall()
+        return [json.loads(row["payload"]) for row in rows]
+
     def list_listing_performance(
         self, workspace_id: str, profile_id: str, period_start: str, period_end: str,
     ) -> list[dict[str, Any]]:

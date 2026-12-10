@@ -20,6 +20,7 @@ type Weekly = {
   status: 'ok' | 'sem_dados'
   weeks: Array<{ from: string; to: string; campaigns: number }>
   excluded_partial: Array<{ from: string; to: string; days: number }>
+  filled_from_placement?: Array<{ week_from: string; whole_week: boolean; campaigns: Array<{ campaign: string; spend: string | null }> }>
   indicators: Indicator[]
   data_as_of: string | null
   calculated_at: string
@@ -96,6 +97,26 @@ export function WeeklyIndicatorsView({ onNavigate }: { onNavigate?: (view: strin
   )
 }
 
+const spent = (value: string | null): boolean => value !== null && !/^-?0+(\.0+)?$/.test(value)
+
+/** Semanas em que o relatório por espaço completou o de campanha (campanhas encerradas ou semanas antes dele). */
+function PlacementNote({ filled }: { filled: NonNullable<Weekly['filled_from_placement']> }) {
+  const whole = filled.filter((w) => w.whole_week)
+  const mixed = filled.filter((w) => !w.whole_week && w.campaigns.some((c) => spent(c.spend)))
+  if (!whole.length && !mixed.length) return null
+  return (
+    <p className="cd-period" aria-label="Campanhas completadas pelo relatório por espaço">
+      {whole.length > 0 && (
+        <>Semana(s) {whole.map((w) => formatDate(w.week_from).slice(0, 5)).join(', ')}: só o relatório Campanhas por espaço cobre; os valores vêm dele. </>
+      )}
+      {mixed.length > 0 && (
+        <>Campanhas que não estão no relatório de campanha (encerradas) e entraram pelo relatório por espaço:{' '}
+          {mixed.map((w) => `${formatDate(w.week_from).slice(0, 5)}: ${w.campaigns.filter((c) => spent(c.spend)).map((c) => `${c.campaign} ${formatMoney(c.spend)}`).join(', ')}`).join('; ')}.</>
+      )}
+    </p>
+  )
+}
+
 function Content({ data }: { data: Weekly }) {
   const [chartId, setChartId] = useState('attributed_revenue')
   const last = data.weeks.length - 1
@@ -109,6 +130,7 @@ function Content({ data }: { data: Weekly }) {
           <> Fora das contas por serem períodos curtos: {data.excluded_partial.map((p) => `${formatDate(p.from)}${p.from === p.to ? '' : ` a ${formatDate(p.to)}`} (${p.days} dia${p.days === 1 ? '' : 's'})`).join('; ')}.</>
         )}
       </p>
+      <PlacementNote filled={data.filled_from_placement ?? []} />
 
       <section className="mv-card pj-panel" aria-label="Última semana completa">
         <h3>Última semana completa: <span>{weekLabel(data.weeks[last].from, data.weeks[last].to)}</span></h3>

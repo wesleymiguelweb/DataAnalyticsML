@@ -5,7 +5,7 @@ import { CheckCircle2, FileSpreadsheet, UploadCloud } from 'lucide-react'
 import { Callout, StatusPill } from '../../design-system/primitives'
 import { formatDate, formatInteger, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
 
-type Kind = 'ml_sales' | 'ml_ads' | 'ml_campaigns' | 'ml_campaign_summary' | 'ml_traffic' | 'ml_listing_performance' | 'ml_business_evolution'
+type Kind = 'ml_sales' | 'ml_ads' | 'ml_campaigns' | 'ml_campaign_summary' | 'ml_traffic' | 'ml_listing_performance' | 'ml_business_evolution' | 'ml_listing_prices'
 
 type Preview = {
   detected: Kind | null
@@ -58,6 +58,12 @@ type Preview = {
   gross?: string | null
   conversion_pct?: string | null
   check_against_sales?: { days_compared: number; days_matching?: number; message: string } | null
+  captured_at?: string
+  with_channel_price?: number
+  above_channel?: number
+  median_gap_pct?: string | null
+  on_sale?: number
+  sold_only?: boolean
   changes?: {
     new_items?: number
     updated_items?: number
@@ -65,6 +71,7 @@ type Preview = {
     already_published_same_period?: boolean
     same_file_already_published?: boolean
     conflicting_periods?: Array<{ from: string; to: string }>
+    same_content_already_published?: boolean
   }
   blocking?: string
   warnings?: string[]
@@ -88,6 +95,7 @@ const UNIT: Record<Kind, string> = {
   ml_traffic: 'dias ou meses de visitas',
   ml_listing_performance: 'anúncios e variações',
   ml_business_evolution: 'linhas de meses, faixas de preço e tipos de comprador',
+  ml_listing_prices: 'anúncios e variações com preço',
 }
 
 const STATE_LABEL: Record<Item['state'], { text: string; tone: 'info' | 'positive' | 'warning' | 'negative' | 'neutral' }> = {
@@ -161,7 +169,8 @@ export function MlReportImport({ onOpenQueries }: { onOpenQueries?: () => void }
           <h3 id="ml-import-title">Relatórios do Mercado Livre, sem mapear colunas</h3>
           <p>
             Lidos direto: <b>Vendas</b> (Vendas → Exportar), <b>Anúncios patrocinados por anúncio</b> e <b>Campanhas</b> (Mercado Ads →
-            Relatórios) e <b>Desempenho dos produtos</b> (Métricas → Exportar, por dia ou por mês), que traz visitas e conversão.
+            Relatórios), <b>Desempenho dos produtos</b> (Métricas → Exportar, por dia ou por mês), que traz visitas e conversão,
+            <b>Desempenho das publicações</b> (visitas e vendas por anúncio) e a <b>planilha de preços</b> (Anúncios → Modificar em massa).
             Pode escolher vários de uma vez. O app reconhece cada arquivo pelo cabeçalho e mostra o que vai publicar. Dados do comprador não são lidos.
           </p>
         </div>
@@ -239,15 +248,18 @@ function SingleFile({ item, busy, onPublish, onCancel, onOpenQueries }: {
   const traffic = preview.detected === 'ml_traffic'
   const listingPerformance = preview.detected === 'ml_listing_performance'
   const business = preview.detected === 'ml_business_evolution'
+  const prices = preview.detected === 'ml_listing_prices'
   return (
     <div className="ml-import__preview">
       <div className="ml-import__title">
         <StatusPill tone="info">{preview.label}</StatusPill>
-        <span>Período nos dados: <b>{formatDate(preview.period?.from)} a {formatDate(preview.period?.to)}</b></span>
+        {prices
+          ? <span>Retrato dos preços em <b>{formatDate(preview.period?.from)}</b>{preview.captured_at ? ` às ${preview.captured_at.slice(11, 16)}` : ''}</span>
+          : <span>Período nos dados: <b>{formatDate(preview.period?.from)} a {formatDate(preview.period?.to)}</b></span>}
       </div>
       <dl className="ml-import__grid">
         <div><dt>Linhas lidas</dt><dd>{formatInteger(preview.rows_read)}</dd></div>
-        <div><dt>{sales ? 'Itens de venda válidos' : campaigns ? 'Linhas campanha × semana × espaço' : campaignSummary ? 'Linhas campanha × período' : traffic ? (preview.grain === 'day' ? 'Dias' : 'Meses') : listingPerformance ? 'Anúncios e variações' : business ? 'Meses, faixas e tipos de comprador' : 'Anúncios com atividade'}</dt><dd>{formatInteger(preview.rows_valid)}</dd></div>
+        <div><dt>{sales ? 'Itens de venda válidos' : campaigns ? 'Linhas campanha × semana × espaço' : campaignSummary ? 'Linhas campanha × período' : traffic ? (preview.grain === 'day' ? 'Dias' : 'Meses') : listingPerformance || prices ? 'Anúncios e variações' : business ? 'Meses, faixas e tipos de comprador' : 'Anúncios com atividade'}</dt><dd>{formatInteger(preview.rows_valid)}</dd></div>
         <div><dt>Em quarentena</dt><dd>{formatInteger(preview.rows_quarantined)}</dd></div>
         {sales && (
           <>
@@ -294,7 +306,15 @@ function SingleFile({ item, busy, onPublish, onCancel, onOpenQueries }: {
             <div><dt>Visitas únicas (soma)</dt><dd>{formatInteger(preview.visits_unique == null ? null : Number(preview.visits_unique))}</dd></div>
             <div><dt>Vendas (contagem do ML)</dt><dd>{formatInteger(preview.sales_count == null ? null : Number(preview.sales_count))}</dd></div>
             <div><dt>Conversão</dt><dd>{formatPercent(preview.conversion_pct ?? null, { decimals: 2 })}</dd></div>
-            <div><dt>Vendas brutas (arredondadas)</dt><dd>{formatMoney(preview.gross ?? null)}</dd></div>
+            <div><dt>Vendas brutas</dt><dd>{formatMoney(preview.gross ?? null)}</dd></div>
+          </>
+        )}
+        {prices && (
+          <>
+            <div><dt>Anúncios</dt><dd>{formatInteger(preview.listings)}</dd></div>
+            <div><dt>Acima do preço em outros canais</dt><dd>{formatInteger(preview.above_channel)} de {formatInteger(preview.with_channel_price)}</dd></div>
+            <div><dt>Diferença mediana</dt><dd>{formatPercent(preview.median_gap_pct ?? null, { decimals: 2 })}</dd></div>
+            <div><dt>Em promoção</dt><dd>{formatInteger(preview.on_sale)}</dd></div>
           </>
         )}
         {business && (
@@ -307,7 +327,7 @@ function SingleFile({ item, busy, onPublish, onCancel, onOpenQueries }: {
       </dl>
 
       {business && preview.changes && <p className="ml-import__note">{preview.changes.rule}</p>}
-      {listingPerformance && preview.changes && <p className="ml-import__note">{preview.changes.rule}</p>}
+      {(listingPerformance || prices) && preview.changes && <p className="ml-import__note">{preview.changes.rule}</p>}
       {sales && preview.changes && (
         <p className="ml-import__changes">
           <b>{formatInteger(preview.changes.new_items)}</b> itens novos e <b>{formatInteger(preview.changes.updated_items)}</b> já

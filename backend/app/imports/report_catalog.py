@@ -84,4 +84,6 @@ SUPPORTED = (
      "kind": "ml_listing_performance"},
     {"label": "Evolução do negócio, compradores novos × recorrentes por mês (Métricas › Evolução do negócio)",
      "kind": "ml_business_evolution"},
+    {"label": "Preços dos anúncios, com preço em outros canais (Anúncios › Modificar em massa › Preços)",
+     "kind": "ml_listing_prices"},
 )

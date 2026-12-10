@@ -39,6 +39,7 @@ export const screens: Record<string, ScreenLoader> = {
   month: () => import('../features/management/ManagementView').then((m) => nav(m.ManagementView)),
   projection: () => import('../features/management/ProjectionView').then((m) => nav(m.ProjectionView)),
   'account-trend': () => import('../features/trend/AccountTrendView').then((m) => navPadded(m.AccountTrendView)),
+  routine: () => import('../features/routine/RoutineView').then((m) => navPadded(m.RoutineView)),
   overview: () => import('../features/overview/OverviewScreen').then((m) => nav(m.OverviewScreen)),
   'sales-products': () => import('../features/query/QueryView').then((m) => nav(m.QueryView, { fixed: true, initialPreset: 'sku' })),
   'sales-listings': () => import('../features/listings/ListingPerformanceView').then((m) => nav(m.ListingPerformanceView)),

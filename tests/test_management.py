@@ -197,3 +197,19 @@ def test_full_months_compare_by_sum(client: TestClient) -> None:
     assert body["comparison"]["basis"] == "soma"
     assert body["kpis"]["faturamento_bruto"]["change_pct"] == "100.00"
     assert "anterior_parcial" not in {g["id"] for g in body["data_gaps"]}
+
+
+def test_same_content_ads_export_for_a_published_period_is_a_no_op(client: TestClient) -> None:
+    base = ads_row("Campanha A", "MLB1", spend="300.00", revenue="900.00", direct_revenue="900.00", indirect_revenue="0")
+    first = ads_period(date(2026, 11, 1), date(2026, 11, 30), base)
+    renamed = list(base)
+    renamed[3] = "Título editado"  # outro arquivo (outro título, outra hora de exportação), mesmos totais
+    again = ads_period(date(2026, 11, 1), date(2026, 11, 30), tuple(renamed))
+    assert publish(client, first, "ads_nov.xlsx").status_code == 201
+    preview = client.post("/api/v1/ml-reports/preview", files={"file": ("ads_nov_de_novo.xlsx", again)}).json()
+    assert "blocking" not in preview and preview["changes"]["same_content_already_published"] is True
+    assert any("Publicar não muda nada" in w for w in preview["warnings"])
+    committed = publish(client, again, "ads_nov_de_novo.xlsx")
+    assert committed.status_code == 201 and committed.json()["idempotent"] is True and committed.json()["same_content"] is True
+    budget = client.get("/api/v1/management/ads-budget?month=2026-11").json()
+    assert budget["totals"]["spend"] == "300.00"  # nada contado em dobro

@@ -1159,3 +1159,82 @@ export const accountTrendSchema = z.object({
 });
 
 export type AccountTrendResponse = z.infer<typeof accountTrendSchema>;
+
+const routineCoverage = z.object({
+  status: z.enum(["complete", "partial", "none", "not_applicable"]),
+  days: z.number().int(),
+  days_covered: z.number().int(),
+  missing: z.array(z.object({ from: z.string(), to: z.string() })),
+});
+
+const routineLane = z.object({
+  id: z.enum(["trafego", "vendas", "ads_semana", "ads_anuncio", "desempenho_anuncio", "precos", "conta_mes"]),
+  label: z.string(),
+  grain: z.string(),
+  status: z.enum(["complete", "partial", "none", "not_applicable", "stale"]),
+  target: routineCoverage,
+  baseline: routineCoverage.nullable(),
+  last_date: z.string().nullable(),
+  note: z.string().nullable(),
+  export: z.object({ menu: z.string(), from: z.string(), to: z.string() }).nullable(),
+});
+
+const routineReading = z.object({
+  id: z.string(),
+  lane: z.string(),
+  label: z.string(),
+  unit: z.enum(["money", "count", "percent", "multiple"]),
+  better: z.enum(["up", "down"]).nullable(),
+  value: decimalString.nullable(),
+  baseline: decimalString.nullable(),
+  change: z.object({ kind: z.enum(["pct", "pp"]), value: decimalString }).nullable(),
+  band: z.object({ min: decimalString, max: decimalString, mean: decimalString, n: z.number().int() }).nullable(),
+  status: z.enum(["ok", "outside_band", "unavailable"]),
+  reason: z.string().nullable(),
+});
+
+const routineSpan = z.object({ from: z.string(), to: z.string(), days: z.number().int() });
+
+export const routineSchema = z.object({
+  status: z.enum(["ok", "unavailable"]),
+  cadence: z.enum(["day", "week", "30", "60", "90"]),
+  cadence_label: z.string(),
+  align: z.enum(["weeks", "days"]).nullable(),
+  anchor: z.string(),
+  today: z.string(),
+  window: routineSpan,
+  baseline: z.array(routineSpan),
+  window_note: z.string(),
+  lanes: z.array(routineLane),
+  readings: z.array(routineReading),
+  prices: z.object({
+    captured_on: z.string(),
+    age_days: z.number().int(),
+    rows: z.number().int(),
+    listings: z.number().int(),
+    with_channel_price: z.number().int(),
+    above_channel: z.number().int(),
+    median_gap_pct: decimalString.nullable(),
+  }).nullable(),
+  checklist: z.array(z.object({
+    lane: z.string(),
+    label: z.string(),
+    status: z.string(),
+    menu: z.string(),
+    from: z.string(),
+    to: z.string(),
+  })),
+  plan: z.array(z.object({
+    cadence: z.string(),
+    when: z.string(),
+    question: z.string(),
+    exports: z.array(z.object({ lane: z.string(), report: z.string(), menu: z.string(), period: z.string() })),
+  })),
+  data_as_of: z.string().nullable(),
+  calculated_at: z.string(),
+  currency: z.string().length(3),
+  latest_complete_day: z.string().nullable(),
+  rules: z.array(z.string()),
+});
+
+export type RoutineResponse = z.infer<typeof routineSchema>;
