@@ -1156,3 +1156,74 @@ export interface AccountTrendPayload {
   insights?: Array<{ id: string; tone: "neutral" | "positive" | "negative" | "warning"; text: string }>;
   rules: Record<string, string>;
 }
+
+export type RoutineCadence = "day" | "week" | "30" | "60" | "90";
+export type RoutineLaneId = "trafego" | "vendas" | "ads_semana" | "ads_anuncio" | "desempenho_anuncio" | "precos" | "conta_mes";
+
+export interface RoutineCoverage {
+  status: "complete" | "partial" | "none" | "not_applicable";
+  days: number;
+  days_covered: number;
+  missing: Array<{ from: string; to: string }>;
+}
+
+export interface RoutineLane {
+  id: RoutineLaneId;
+  label: string;
+  grain: string;
+  status: "complete" | "partial" | "none" | "not_applicable" | "stale";
+  target: RoutineCoverage;
+  baseline: RoutineCoverage | null;
+  last_date: string | null;
+  note: string | null;
+  export: { menu: string; from: string; to: string } | null;
+}
+
+export interface RoutineReading {
+  id: string;
+  lane: string;
+  label: string;
+  unit: "money" | "count" | "percent" | "multiple";
+  better: "up" | "down" | null;
+  value: DecimalString | null;
+  baseline: DecimalString | null;
+  change: { kind: "pct" | "pp"; value: DecimalString } | null;
+  band: { min: DecimalString; max: DecimalString; mean: DecimalString; n: number } | null;
+  status: "ok" | "outside_band" | "unavailable";
+  reason: string | null;
+}
+
+export interface RoutinePayload {
+  status: "ok" | "unavailable";
+  cadence: RoutineCadence;
+  cadence_label: string;
+  align: "weeks" | "days" | null;
+  anchor: string;
+  today: string;
+  window: { from: string; to: string; days: number };
+  baseline: Array<{ from: string; to: string; days: number }>;
+  window_note: string;
+  lanes: RoutineLane[];
+  readings: RoutineReading[];
+  prices: {
+    captured_on: string;
+    age_days: number;
+    rows: number;
+    listings: number;
+    with_channel_price: number;
+    above_channel: number;
+    median_gap_pct: DecimalString | null;
+  } | null;
+  checklist: Array<{ lane: string; label: string; status: string; menu: string; from: string; to: string }>;
+  plan: Array<{
+    cadence: string;
+    when: string;
+    question: string;
+    exports: Array<{ lane: string; report: string; menu: string; period: string }>;
+  }>;
+  data_as_of: string | null;
+  calculated_at: string;
+  currency: string;
+  latest_complete_day: string | null;
+  rules: string[];
+}

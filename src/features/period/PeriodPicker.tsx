@@ -3,28 +3,8 @@ import { useEscapeKey } from '../../lib/useEscapeKey'
 import { CalendarRange, Check } from 'lucide-react'
 import { formatDate } from '../../lib/format'
 import { ALL_HISTORY, setPeriod, type AnalysisPeriod } from '../../lib/period'
+import { salesPresets } from './presets'
 import { periodText, useDataRange, usePeriod } from './usePeriod'
-
-function shift(iso: string, days: number): string {
-  const d = new Date(`${iso}T12:00:00Z`)
-  d.setUTCDate(d.getUTCDate() + days)
-  return d.toISOString().slice(0, 10)
-}
-
-function monthStart(iso: string): string {
-  return `${iso.slice(0, 7)}-01`
-}
-
-function previousMonth(iso: string): { from: string; to: string } {
-  const end = shift(monthStart(iso), -1)
-  return { from: monthStart(end), to: end }
-}
-
-const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
-
-function monthLabel(iso: string): string {
-  return `${MONTHS[Number(iso.slice(5, 7)) - 1]}/${iso.slice(0, 4)}`
-}
 
 /**
  * Seletor de período do topo. Os atalhos contam a partir da última venda publicada (não de hoje),
@@ -52,15 +32,7 @@ export function PeriodPicker() {
 
   const presets = useMemo(() => {
     const items: AnalysisPeriod[] = [ALL_HISTORY]
-    if (sales) {
-      const last = sales.to
-      items.push({ from: shift(last, -6), to: last, label: 'Últimos 7 dias' })
-      items.push({ from: shift(last, -29), to: last, label: 'Últimos 30 dias' })
-      items.push({ from: shift(last, -89), to: last, label: 'Últimos 90 dias' })
-      items.push({ from: monthStart(last), to: last, label: `Mês da última venda (${monthLabel(last)})` })
-      const prev = previousMonth(last)
-      items.push({ ...prev, label: `Mês anterior (${monthLabel(prev.from)})` })
-    }
+    if (sales) items.push(...salesPresets(sales.to))
     for (const ads of adsPeriods) {
       items.push({ from: ads.from, to: ads.to, label: `Período dos Ads (${formatDate(ads.from)} a ${formatDate(ads.to)})` })
     }

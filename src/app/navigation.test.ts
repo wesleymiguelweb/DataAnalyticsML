@@ -89,6 +89,12 @@ describe('navegação: uma fonte só para menu, rotas e telas', () => {
     expect(viewOfPath('/conta/evolucao')).toBe('account-trend')
   })
 
+  it('a rotina de análise (diário, semanal, 30/60/90) fica em "Como estou", depois da evolução da conta', () => {
+    const month = navAreas.find((area) => area.id === 'month')!
+    expect(month.tabs[4]).toMatchObject({ view: 'routine', label: 'Rotina de análise', path: '/rotina' })
+    expect(viewOfPath('/rotina')).toBe('routine')
+  })
+
   it('os indicadores semanais usam os dados importados; a tela antiga de tendências fica em "Dados"', () => {
     const month = navAreas.find((area) => area.id === 'month')!
     expect(month.tabs.find((tab) => tab.view === 'indicators')).toMatchObject({ label: 'Indicadores semanais', path: '/ferramentas/tendencias' })

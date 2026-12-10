@@ -1,15 +1,21 @@
 """Relatório "Métricas de desempenho dos seus anúncios" do Mercado Livre (visitas e vendas por anúncio).
 
-Onde exportar: Métricas › Desempenho das publicações. O arquivo é reconhecido pelo título da primeira
-linha e pelo cabeçalho (o nome do arquivo não importa). O período vem escrito na terceira linha ("de 31 de outubro
-de 2026 até 30 de novembro de 2026") e vale para o arquivo inteiro: é um retrato do período, não uma série por dia.
+Onde exportar: Métricas › Desempenho das publicações. O arquivo é reconhecido pelo cabeçalho (o nome do arquivo
+não importa para reconhecer). O período vem escrito na terceira linha ("de 31 de outubro de 2026 até 30 de novembro de
+2026") e vale para o arquivo inteiro: é um retrato do período, não uma série por dia.
+
+Formato de dez/2026: o título e a linha do período vêm como fórmulas sem valor (``=PRODUCT_PERFORMANCE_REPORT_TITLE``,
+que o Excel mostra como ``#NAME?``) e a coluna do título chama-se "Publicação". Só nesse caso o período é lido do nome
+do arquivo que o Mercado Livre gera (``Relatorio_desempenho_publicacoes_2026_11_27-2026_12_04``), com aviso para
+conferir. Essa exportação também pode trazer só os anúncios que venderam: a conversão somada fica acima da real.
 
 Grão: anúncio × variação × período. Contrato completo em ``docs/contracts/ml_listing_performance.md``.
 
 Cuidados que o leitor trata (todos conferidos contra a exportação real de 31/10 a 30/11/2026):
 - Todas as células vêm como texto, inclusive números ("1.646", "R$ 1.646", "9,9%"). O ponto é separador de milhar.
 - Célula vazia é indisponível (None), nunca zero. "0" escrito no arquivo é zero de verdade.
-- "Vendas brutas" vem em reais inteiros (o Mercado Livre arredonda): serve para comparar e ordenar anúncios, não para
+- "Vendas brutas" vinha em reais inteiros até nov/2026 (o ML arredondava; o aviso só aparece quando todos os valores
+  são inteiros): serve para comparar e ordenar anúncios, não para
   fechar o faturamento. O faturamento exato sai do relatório de Vendas.
 - O mesmo anúncio e variação pode aparecer em mais de uma linha, repetindo as visitas e dividindo as vendas. Somar
   contaria as visitas em dobro: vale o maior valor de cada métrica, e o aviso diz quantos casos houve.
@@ -46,6 +52,7 @@ MIN_VISITS_FOR_RATE = 30  # abaixo disso a conversão de um anúncio é ruído (
 TEXT_COLUMNS = {
     "id do anuncio": "listing_id",
     "anuncio": "title",
+    "publicacao": "title",  # nome da coluna na exportação de dez/2026
     "status atual": "status",
     "variacao": "variation",
     "sku": "sku",
@@ -69,7 +76,9 @@ PERCENT_COLUMNS = {
 }
 NUMERIC_FIELDS = (*COUNT_COLUMNS.values(), *MONEY_COLUMNS.values(), *PERCENT_COLUMNS.values())
 REQUIRED = ("id do anuncio", "visitas unicas", "quantidade de vendas")
-DETECT_HEADER = {"id do anuncio", "anuncio", "visitas unicas", "quantidade de vendas", "vendas brutas"}
+DETECT_HEADER = {"id do anuncio", "visitas unicas", "quantidade de vendas", "vendas brutas"}
+TITLE_COLUMNS = ("anuncio", "publicacao")
+FILE_NAME_PERIOD = re.compile(r"desempenho_publicacoes_(\d{4})_(\d{2})_(\d{2})-(\d{4})_(\d{2})_(\d{2})", re.IGNORECASE)
 
 
 class MlListingPerformanceError(ValueError):
@@ -88,6 +97,8 @@ class ListingPerformanceReport:
     quarantine: list[dict[str, Any]] = field(default_factory=list)
     columns_missing: list[str] = field(default_factory=list)
     duplicates: list[dict[str, Any]] = field(default_factory=list)
+    period_source: str = "file"  # "file" (escrito no topo) | "file_name" (topo sem valor, lido do nome do arquivo)
+    sold_only: bool = False  # toda linha tem venda: a exportação deixou de fora os anúncios sem venda
 
 
 def _key(value: Any) -> str:
@@ -144,12 +155,39 @@ def _text(value: Any) -> str | None:
     return text or None
 
 
-def _find(content: bytes) -> tuple[Any, Any, int, list[Any], tuple[date, date] | None] | None:
-    """Pasta de trabalho aberta, aba, linha do cabeçalho (1-based), cabeçalho e período escrito no topo."""
+def _unresolved(value: Any) -> bool:
+    """Célula de título sem valor: vazia, erro de fórmula (#NAME?) ou o nome da variável que o ML não preencheu."""
+    if value is None:
+        return True
+    text = str(value).strip()
+    return not text or text.startswith("#") or bool(re.fullmatch(r"=?[A-Z_]+", text))
+
+
+def _period_from_name(file_name: str) -> tuple[date, date] | None:
+    found = FILE_NAME_PERIOD.search(file_name or "")
+    if not found:
+        return None
+    y1, m1, d1, y2, m2, d2 = (int(x) for x in found.groups())
+    try:
+        return date(y1, m1, d1), date(y2, m2, d2)
+    except ValueError:
+        return None
+
+
+def _find(content: bytes) -> tuple[Any, Any, int, list[Any], tuple[date, date] | None, bool] | None:
+    """Pasta aberta, aba, linha do cabeçalho (1-based), cabeçalho, período escrito no topo e se o topo veio sem valor.
+
+    Aba com o título reconhecido, ou com título e subtítulo sem valor (formato de dez/2026), e o cabeçalho do relatório
+    (ID do anúncio, título "Anúncio" ou "Publicação", visitas, vendas e vendas brutas).
+    """
     workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
     for sheet in workbook.worksheets:
         top = list(sheet.iter_rows(max_row=15, values_only=True))
-        if not top or not any(_key(v) == TITLE for v in (top[0] or ()) if v is not None):
+        if not top:
+            continue
+        titled = any(_key(v) == TITLE for v in (top[0] or ()) if v is not None)
+        blank_top = all(_unresolved(row[0] if row else None) for row in (top[0], top[2] if len(top) > 2 else None))
+        if not titled and not blank_top:
             continue
         period = None
         for row in top[:6]:
@@ -157,8 +195,9 @@ def _find(content: bytes) -> tuple[Any, Any, int, list[Any], tuple[date, date] |
                 if isinstance(value, str) and period is None:
                     period = _period(value)
         for index, row in enumerate(top, start=1):
-            if DETECT_HEADER <= {_key(v) for v in row or ()}:
-                return workbook, sheet, index, list(row), period
+            keys = {_key(v) for v in row or ()}
+            if DETECT_HEADER <= keys and any(t in keys for t in TITLE_COLUMNS):
+                return workbook, sheet, index, list(row), period, not titled
     workbook.close()
     return None
 
@@ -195,8 +234,17 @@ def parse(content: bytes, file_name: str) -> ListingPerformanceReport:
     found = _find(content)
     if found is None:
         raise MlListingPerformanceError("Não é o relatório Métricas de desempenho dos seus anúncios do Mercado Livre.")
-    workbook, sheet, header_row, header, period = found
+    workbook, sheet, header_row, header, period, blank_top = found
     try:
+        period_source = "file"
+        if period is None and blank_top:
+            period = _period_from_name(file_name)
+            period_source = "file_name"
+            if period is None:
+                raise MlListingPerformanceError(
+                    "O Mercado Livre exportou o relatório sem o título e sem o período (as células do topo vêm como "
+                    "#NAME?), e o nome do arquivo não traz as datas. Exporte de novo e publique sem renomear o arquivo."
+                )
         if period is None:
             raise MlListingPerformanceError(
                 "O período escrito no topo do relatório (\"de ... até ...\") não foi encontrado: exporte de novo "
@@ -216,7 +264,14 @@ def parse(content: bytes, file_name: str) -> ListingPerformanceReport:
         text_cols, count_cols = column(TEXT_COLUMNS), column(COUNT_COLUMNS)
         money_cols, percent_cols = column(MONEY_COLUMNS), column(PERCENT_COLUMNS)
         report = ListingPerformanceReport(file_name=file_name, file_hash=hashlib.sha256(content).hexdigest(),
-                                          sheet=sheet.title, period_start=start, period_end=end)
+                                          sheet=sheet.title, period_start=start, period_end=end,
+                                          period_source=period_source)
+        if period_source == "file_name":
+            report.warnings.append(
+                f"O Mercado Livre exportou o arquivo sem o título e sem o período (células do topo com #NAME?). O "
+                f"período foi lido do nome do arquivo: {start.strftime('%d/%m/%Y')} a {end.strftime('%d/%m/%Y')}. "
+                "Confira antes de publicar; se o arquivo foi renomeado, exporte de novo."
+            )
         every = {**TEXT_COLUMNS, **COUNT_COLUMNS, **MONEY_COLUMNS, **PERCENT_COLUMNS}
         report.columns_missing = [name for key, name in every.items() if key not in keys]
         days = (end - start).days + 1
@@ -278,6 +333,15 @@ def parse(content: bytes, file_name: str) -> ListingPerformanceReport:
         report.rows = list(by_key.values())
         if not report.rows:
             raise MlListingPerformanceError("Nenhuma linha de anúncio legível no relatório.")
+        report.sold_only = all(r.get("sales_count") is not None and Decimal(r["sales_count"]) > 0 for r in report.rows)
+        for record in report.rows:
+            record["sold_only_export"] = report.sold_only
+        if report.sold_only:
+            report.warnings.append(
+                f"Os {len(report.rows)} anúncios do arquivo têm venda no período: esta exportação não trouxe os "
+                "anúncios sem venda. A conversão somada fica acima da real da conta (faltam as visitas que não viraram "
+                "venda) e \"visitas sem venda\" não aparece por falta de dado. Compare só anúncios entre si."
+            )
         repeated = [r for r in report.rows if r["duplicate_rows"]]
         report.duplicates = [{"listing_id": r["listing_id"], "variation": r.get("variation"),
                               "rows": r["duplicate_rows"] + 1} for r in repeated]
@@ -286,7 +350,8 @@ def parse(content: bytes, file_name: str) -> ListingPerformanceReport:
                 f"{len(repeated)} anúncio(s) apareciam em mais de uma linha com a mesma variação (as visitas se "
                 "repetem e as vendas se dividem). Valeu o maior valor de cada métrica, sem somar as visitas em dobro."
             )
-        if money_cols:
+        gross_values = [Decimal(r["gross"]) for r in report.rows if r.get("gross") is not None]
+        if gross_values and all(v == v.to_integral_value() for v in gross_values):
             report.warnings.append(
                 "Vendas brutas vêm arredondadas em reais inteiros pelo Mercado Livre: use para comparar anúncios; "
                 "o faturamento exato sai do relatório de Vendas."
@@ -323,6 +388,8 @@ def summary(report: ListingPerformanceReport, today: date | None = None) -> dict
         "sheet": report.sheet,
         "currency_code": "BRL",
         "period": {"from": report.period_start.isoformat(), "to": report.period_end.isoformat()},
+        "period_source": report.period_source,
+        "sold_only": report.sold_only,
         "rows_read": len(report.rows) + len(report.quarantine) + sum(r["duplicate_rows"] for r in report.rows),
         "rows_valid": len(report.rows),
         "rows_quarantined": len(report.quarantine),

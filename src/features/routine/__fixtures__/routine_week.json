@@ -1,0 +1,547 @@
+{
+ "status": "ok",
+ "cadence": "week",
+ "cadence_label": "Semanal",
+ "align": null,
+ "anchor": "2026-12-09",
+ "today": "2026-12-10",
+ "window": {
+  "from": "2026-11-30",
+  "to": "2026-12-06",
+  "days": 7
+ },
+ "baseline": [
+  {
+   "from": "2026-11-23",
+   "to": "2026-11-29",
+   "days": 7
+  }
+ ],
+ "window_note": "Última semana completa (segunda a domingo, a semana dos relatórios do Mercado Ads) contra a anterior.",
+ "lanes": [
+  {
+   "id": "trafego",
+   "label": "Desempenho dos produtos por dia",
+   "grain": "dia",
+   "status": "complete",
+   "target": {
+    "status": "complete",
+    "days": 7,
+    "days_covered": 7,
+    "missing": []
+   },
+   "baseline": {
+    "status": "complete",
+    "days": 7,
+    "days_covered": 7,
+    "missing": []
+   },
+   "last_date": "2026-12-09",
+   "note": null,
+   "export": null
+  },
+  {
+   "id": "vendas",
+   "label": "Vendas (planilha de pedidos)",
+   "grain": "dia",
+   "status": "none",
+   "target": {
+    "status": "none",
+    "days": 7,
+    "days_covered": 0,
+    "missing": [
+     {
+      "from": "2026-11-30",
+      "to": "2026-12-06"
+     }
+    ]
+   },
+   "baseline": {
+    "status": "none",
+    "days": 7,
+    "days_covered": 0,
+    "missing": [
+     {
+      "from": "2026-11-23",
+      "to": "2026-11-29"
+     }
+    ]
+   },
+   "last_date": null,
+   "note": "Nenhuma venda importada.",
+   "export": {
+    "menu": "Vendas › Exportar, por data da venda",
+    "from": "2026-11-30",
+    "to": "2026-12-06"
+   }
+  },
+  {
+   "id": "ads_semana",
+   "label": "Ads por campanha, por semana",
+   "grain": "semana",
+   "status": "complete",
+   "target": {
+    "status": "complete",
+    "days": 7,
+    "days_covered": 7,
+    "missing": []
+   },
+   "baseline": {
+    "status": "complete",
+    "days": 7,
+    "days_covered": 7,
+    "missing": []
+   },
+   "last_date": "2026-12-06",
+   "note": null,
+   "export": null
+  },
+  {
+   "id": "ads_anuncio",
+   "label": "Ads por anúncio",
+   "grain": "período",
+   "status": "none",
+   "target": {
+    "status": "none",
+    "days": 7,
+    "days_covered": 0,
+    "missing": [
+     {
+      "from": "2026-11-30",
+      "to": "2026-12-06"
+     }
+    ]
+   },
+   "baseline": null,
+   "last_date": null,
+   "note": "Conta só relatório com período inteiro dentro da janela. Alimenta as telas de Ads por anúncio; o gasto da rotina vem do relatório semanal (os dois nunca se somam). Exporte do dia 1º do mês até domingo: o relatório seguinte do mesmo mês substitui o anterior, e períodos que se sobrepõem são recusados.",
+   "export": null
+  },
+  {
+   "id": "desempenho_anuncio",
+   "label": "Desempenho das publicações",
+   "grain": "período",
+   "status": "none",
+   "target": {
+    "status": "none",
+    "days": 7,
+    "days_covered": 0,
+    "missing": [
+     {
+      "from": "2026-11-30",
+      "to": "2026-12-06"
+     }
+    ]
+   },
+   "baseline": null,
+   "last_date": null,
+   "note": "É um retrato do período: só serve se for exatamente esta janela.",
+   "export": {
+    "menu": "Métricas › Desempenho das publicações",
+    "from": "2026-11-30",
+    "to": "2026-12-06"
+   }
+  },
+  {
+   "id": "precos",
+   "label": "Planilha de preços",
+   "grain": "retrato",
+   "status": "complete",
+   "target": {
+    "status": "complete",
+    "days": 1,
+    "days_covered": 1,
+    "missing": []
+   },
+   "baseline": null,
+   "last_date": "2026-12-05",
+   "note": null,
+   "export": null
+  },
+  {
+   "id": "conta_mes",
+   "label": "Desempenho dos produtos por mês",
+   "grain": "mês",
+   "status": "not_applicable",
+   "target": {
+    "status": "not_applicable",
+    "days": 7,
+    "days_covered": 0,
+    "missing": []
+   },
+   "baseline": null,
+   "last_date": null,
+   "note": "Vem por mês: não recorta janelas de dias ou semanas. Serve para a Evolução da conta; para esta rotina, exporte o mesmo relatório por dia.",
+   "export": null
+  }
+ ],
+ "readings": [
+  {
+   "id": "gross",
+   "lane": "trafego",
+   "label": "Vendas brutas (conta)",
+   "unit": "money",
+   "better": "up",
+   "value": "21105.00",
+   "baseline": "17587.50",
+   "change": {
+    "kind": "pct",
+    "value": "20.00"
+   },
+   "band": null,
+   "status": "ok",
+   "reason": null
+  },
+  {
+   "id": "visits",
+   "lane": "trafego",
+   "label": "Visitas únicas",
+   "unit": "count",
+   "better": "up",
+   "value": "7700",
+   "baseline": "7000",
+   "change": {
+    "kind": "pct",
+    "value": "10.00"
+   },
+   "band": null,
+   "status": "ok",
+   "reason": null
+  },
+  {
+   "id": "sales",
+   "lane": "trafego",
+   "label": "Vendas (contagem do ML)",
+   "unit": "count",
+   "better": "up",
+   "value": "210",
+   "baseline": "175",
+   "change": {
+    "kind": "pct",
+    "value": "20.00"
+   },
+   "band": null,
+   "status": "ok",
+   "reason": null
+  },
+  {
+   "id": "conversion",
+   "lane": "trafego",
+   "label": "Conversão",
+   "unit": "percent",
+   "better": "up",
+   "value": "2.73",
+   "baseline": "2.50",
+   "change": {
+    "kind": "pp",
+    "value": "0.23"
+   },
+   "band": null,
+   "status": "ok",
+   "reason": null
+  },
+  {
+   "id": "ticket",
+   "lane": "trafego",
+   "label": "Ticket médio",
+   "unit": "money",
+   "better": "up",
+   "value": "100.50",
+   "baseline": "100.50",
+   "change": {
+    "kind": "pct",
+    "value": "0.00"
+   },
+   "band": null,
+   "status": "ok",
+   "reason": null
+  },
+  {
+   "id": "ads_spend",
+   "lane": "ads_semana",
+   "label": "Gasto com Ads",
+   "unit": "money",
+   "better": null,
+   "value": "50.00",
+   "baseline": "50.00",
+   "change": {
+    "kind": "pct",
+    "value": "0.00"
+   },
+   "band": null,
+   "status": "ok",
+   "reason": null
+  },
+  {
+   "id": "ads_revenue",
+   "lane": "ads_semana",
+   "label": "Receita atribuída a Ads",
+   "unit": "money",
+   "better": "up",
+   "value": "400.00",
+   "baseline": "400.00",
+   "change": {
+    "kind": "pct",
+    "value": "0.00"
+   },
+   "band": null,
+   "status": "ok",
+   "reason": null
+  },
+  {
+   "id": "acos",
+   "lane": "ads_semana",
+   "label": "ACOS",
+   "unit": "percent",
+   "better": "down",
+   "value": "12.50",
+   "baseline": "12.50",
+   "change": {
+    "kind": "pp",
+    "value": "0.00"
+   },
+   "band": null,
+   "status": "ok",
+   "reason": null
+  },
+  {
+   "id": "roas",
+   "lane": "ads_semana",
+   "label": "ROAS",
+   "unit": "multiple",
+   "better": "up",
+   "value": "8.00",
+   "baseline": "8.00",
+   "change": {
+    "kind": "pct",
+    "value": "0.00"
+   },
+   "band": null,
+   "status": "ok",
+   "reason": null
+  },
+  {
+   "id": "cpc",
+   "lane": "ads_semana",
+   "label": "CPC",
+   "unit": "money",
+   "better": "down",
+   "value": "0.50",
+   "baseline": "0.50",
+   "change": {
+    "kind": "pct",
+    "value": "0.00"
+   },
+   "band": null,
+   "status": "ok",
+   "reason": null
+  },
+  {
+   "id": "ctr",
+   "lane": "ads_semana",
+   "label": "CTR",
+   "unit": "percent",
+   "better": "up",
+   "value": "1.00",
+   "baseline": "1.00",
+   "change": {
+    "kind": "pp",
+    "value": "0.00"
+   },
+   "band": null,
+   "status": "ok",
+   "reason": null
+  },
+  {
+   "id": "sales_gross",
+   "lane": "vendas",
+   "label": "Faturamento bruto (planilha de vendas)",
+   "unit": "money",
+   "better": "up",
+   "value": null,
+   "baseline": null,
+   "change": null,
+   "band": null,
+   "status": "unavailable",
+   "reason": "Nenhuma venda importada."
+  },
+  {
+   "id": "orders",
+   "lane": "vendas",
+   "label": "Pedidos (planilha de vendas)",
+   "unit": "count",
+   "better": "up",
+   "value": null,
+   "baseline": null,
+   "change": null,
+   "band": null,
+   "status": "unavailable",
+   "reason": "Nenhuma venda importada."
+  },
+  {
+   "id": "tacos_gross",
+   "lane": "cruzado",
+   "label": "TACOS sobre vendas brutas",
+   "unit": "percent",
+   "better": "down",
+   "value": "0.24",
+   "baseline": "0.28",
+   "change": {
+    "kind": "pp",
+    "value": "-0.05"
+   },
+   "band": null,
+   "status": "ok",
+   "reason": null
+  },
+  {
+   "id": "ads_share",
+   "lane": "cruzado",
+   "label": "Receita de Ads ÷ vendas brutas",
+   "unit": "percent",
+   "better": null,
+   "value": "1.90",
+   "baseline": "2.27",
+   "change": {
+    "kind": "pp",
+    "value": "-0.38"
+   },
+   "band": null,
+   "status": "ok",
+   "reason": null
+  }
+ ],
+ "prices": {
+  "captured_on": "2026-12-05",
+  "age_days": 1,
+  "rows": 2,
+  "listings": 2,
+  "with_channel_price": 2,
+  "above_channel": 1,
+  "median_gap_pct": "7.96"
+ },
+ "checklist": [
+  {
+   "lane": "vendas",
+   "label": "Vendas (planilha de pedidos)",
+   "status": "none",
+   "menu": "Vendas › Exportar, por data da venda",
+   "from": "2026-11-30",
+   "to": "2026-12-06"
+  },
+  {
+   "lane": "desempenho_anuncio",
+   "label": "Desempenho das publicações",
+   "status": "none",
+   "menu": "Métricas › Desempenho das publicações",
+   "from": "2026-11-30",
+   "to": "2026-12-06"
+  }
+ ],
+ "plan": [
+  {
+   "cadence": "day",
+   "when": "Todo dia, 5 minutos",
+   "question": "Ontem ficou dentro do normal para esse dia da semana?",
+   "exports": [
+    {
+     "lane": "trafego",
+     "report": "Desempenho dos produtos, por dia",
+     "menu": "Métricas › Desempenho dos produtos › Exportar › por dia",
+     "period": "Dos últimos 35 dias até ontem (a faixa usa as 4 semanas anteriores)"
+    }
+   ]
+  },
+  {
+   "cadence": "week",
+   "when": "Toda segunda-feira, 20 minutos",
+   "question": "A semana passada foi melhor ou pior que a anterior, e por quê (tráfego, conversão, Ads, preço)?",
+   "exports": [
+    {
+     "lane": "trafego",
+     "report": "Desempenho dos produtos, por dia",
+     "menu": "Métricas › Desempenho dos produtos › Exportar › por dia",
+     "period": "Dos últimos 13 semanas até domingo (refaz as semanas anteriores; a versão mais nova vale)"
+    },
+    {
+     "lane": "ads_semana",
+     "report": "Campanhas por espaço",
+     "menu": "Mercado Ads › Relatórios › Campanhas",
+     "period": "Últimas 13 semanas, de segunda a domingo (guarda campanhas encerradas)"
+    },
+    {
+     "lane": "ads_semana",
+     "report": "Relatório de campanha (participação de impressões)",
+     "menu": "Mercado Ads › Campanhas › Exportar",
+     "period": "Últimas 13 semanas, por semana"
+    },
+    {
+     "lane": "desempenho_anuncio",
+     "report": "Desempenho das publicações",
+     "menu": "Métricas › Desempenho das publicações",
+     "period": "Segunda a domingo da semana passada, com todos os anúncios (sem filtrar só os que venderam)"
+    },
+    {
+     "lane": "ads_anuncio",
+     "report": "Anúncios patrocinados por anúncio",
+     "menu": "Mercado Ads › Relatórios",
+     "period": "Do dia 1º do mês até domingo (substitui o da semana anterior do mesmo mês)"
+    },
+    {
+     "lane": "precos",
+     "report": "Planilha de preços",
+     "menu": "Anúncios › Modificar em massa › Preços",
+     "period": "Retrato do dia, sem filtro (guarda o histórico de preço)"
+    },
+    {
+     "lane": "vendas",
+     "report": "Vendas",
+     "menu": "Vendas › Exportar",
+     "period": "Por data da venda, de segunda a domingo (os arquivos se somam sem duplicar)"
+    }
+   ]
+  },
+  {
+   "cadence": "month",
+   "when": "Dia 1º ou 2 de cada mês, 15 minutos",
+   "question": "O mês fechou melhor ou pior, e a tendência de 30/60/90 dias confirma?",
+   "exports": [
+    {
+     "lane": "conta_mes",
+     "report": "Desempenho dos produtos, por mês",
+     "menu": "Métricas › Desempenho dos produtos › Exportar › por mês",
+     "period": "De 1º de janeiro até hoje (fecha o mês anterior)"
+    },
+    {
+     "lane": "ads_anuncio",
+     "report": "Anúncios patrocinados por anúncio",
+     "menu": "Mercado Ads › Relatórios",
+     "period": "O mês fechado inteiro"
+    },
+    {
+     "lane": "desempenho_anuncio",
+     "report": "Desempenho das publicações",
+     "menu": "Métricas › Desempenho das publicações",
+     "period": "O mês fechado inteiro, todos os anúncios"
+    },
+    {
+     "lane": "negocio",
+     "report": "Evolução do negócio",
+     "menu": "Métricas › Evolução do negócio",
+     "period": "De 1º de janeiro até hoje"
+    }
+   ]
+  }
+ ],
+ "data_as_of": "2026-12-09",
+ "calculated_at": "2026-12-10T12:00:00+00:00",
+ "currency": "BRL",
+ "latest_complete_day": "2026-12-09",
+ "rules": [
+  "Leitura só com a fonte cobrindo todos os dias da janela; comparação só com a janela anterior também coberta.",
+  "Razões (conversão, ACOS, CPC, CTR, TACOS) saem das somas da janela, nunca da média de dias ou semanas.",
+  "Ads semanal = relatório de campanha + campanhas encerradas que só o relatório por espaço traz.",
+  "TACOS aqui é sobre vendas brutas do Mercado Livre (incluem canceladas); não é o TACOS sobre receita líquida.",
+  "Ausente é indisponível com motivo, nunca zero."
+ ]
+}

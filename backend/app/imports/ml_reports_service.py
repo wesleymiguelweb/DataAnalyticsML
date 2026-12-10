@@ -24,6 +24,7 @@ o período tirado dos dados, os totais, o que vai para quarentena e o que muda n
 from __future__ import annotations
 
 import hashlib
+import json
 import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -35,6 +36,7 @@ from backend.app.imports import (
     ml_campaign_report,
     ml_campaign_summary_report,
     ml_listing_performance_report,
+    ml_listing_prices_report,
     ml_sales_report,
     ml_traffic_report,
     report_catalog,
@@ -47,7 +49,7 @@ from backend.app.imports.ml_ads_report import (
 )
 
 KINDS = ("ml_sales", "ml_ads", "ml_campaigns", "ml_campaign_summary", "ml_traffic", "ml_listing_performance",
-         "ml_business_evolution")
+         "ml_business_evolution", "ml_listing_prices")
 ADS_PERIOD_NOTE = (
     "Gasto e receita atribuída vêm por anúncio e campanha, para o período inteiro do relatório. "
     "Telas com recorte menor que esse período não usam este relatório (o gasto não é repartido por dia)."
@@ -64,7 +66,7 @@ READ_ERRORS: tuple[type[Exception], ...] = (
     MlReportError, ml_sales_report.MlSalesReportError, ml_campaign_report.MlCampaignReportError,
     ml_campaign_summary_report.MlCampaignSummaryError,
     ml_traffic_report.MlTrafficReportError, ml_listing_performance_report.MlListingPerformanceError, MlAdsReportError,
-    ml_business_report.MlBusinessReportError,
+    ml_business_report.MlBusinessReportError, ml_listing_prices_report.MlListingPricesError,
 )
 
 
@@ -94,6 +96,8 @@ def detect(content: bytes, file_name: str) -> str | None:
         return "ml_listing_performance"
     if ml_business_report.detect(content, file_name):
         return "ml_business_evolution"
+    if ml_listing_prices_report.detect(content, file_name):
+        return "ml_listing_prices"
     return None
 
 
@@ -193,6 +197,29 @@ def _ads_overlap(store: LocalStore, workspace_id: str, profile_id: str, start: s
     return {"identical": same, "superseded": superseded, "overlapping": overlapping}
 
 
+AD_TOTALS = ("spend", "attributed_revenue", "impressions", "clicks", "orders")
+
+
+def _same_content_batch(store: LocalStore, workspace_id: str, identical: list[dict[str, Any]],
+                        summary: dict[str, Any]) -> str | None:
+    """Lote já publicado do mesmo período com os mesmos totais (gasto, receita, impressões, cliques, pedidos).
+
+    É o caso de exportar de novo o mesmo período e receber outro arquivo (outro formato de data, outra hora de
+    exportação) com o mesmo conteúdo: publicar não muda nada, então não há o que bloquear nem o que substituir.
+    """
+    for period in identical:
+        batch = store.get_import_batch(str(period.get("batch_id") or ""), workspace_id)
+        if not batch or batch.get("status") != "active":
+            continue
+        try:
+            totals = json.loads(batch.get("manifest") or "{}").get("totals") or {}
+        except (TypeError, ValueError):
+            continue
+        if all(str(totals.get(k)) == str(summary.get(k)) for k in AD_TOTALS):
+            return str(batch["batch_id"])
+    return None
+
+
 def preview(content: bytes, file_name: str, store: LocalStore, workspace_id: str, profile_id: str) -> dict[str, Any]:
     kind = detect(content, file_name)
     if kind is None:
@@ -206,6 +233,14 @@ def preview(content: bytes, file_name: str, store: LocalStore, workspace_id: str
             result["warnings"] = [w.replace("foram lidos como R$", "foram lidos como R$ (conferidos contra o relatório de Vendas)")
                                   for w in result["warnings"]]
         result["changes"] = {"rule": "Cada dia (ou mês) já publicado é substituído pela versão desta exportação."}
+        return result
+    if kind == "ml_listing_prices":
+        prices = ml_listing_prices_report.parse(content, file_name)
+        result = ml_listing_prices_report.summary(prices)
+        result["changes"] = {
+            "rule": "Cada planilha é um retrato do dia da captura e fica guardada ao lado das anteriores (histórico de "
+                    "preço). A mesma captura publicada de novo não duplica. O app nunca altera preço no Mercado Livre."
+        }
         return result
     if kind == "ml_business_evolution":
         business = ml_business_report.parse(content, file_name)
@@ -265,6 +300,13 @@ def preview(content: bytes, file_name: str, store: LocalStore, workspace_id: str
     }
     if same_file:
         return result  # o mesmo arquivo de novo é idempotente: nada a bloquear
+    same_content = None if overlap["overlapping"] else _same_content_batch(store, workspace_id, overlap["identical"], result)
+    result["changes"]["same_content_already_published"] = same_content is not None
+    if same_content is not None:
+        result["warnings"] = [*result.get("warnings", []),
+                              (f"Este arquivo tem o mesmo conteúdo do relatório de Ads já publicado para {start}–{end} "
+                               "(mesmo gasto, receita, impressões, cliques e pedidos). Publicar não muda nada.")]
+        return result
     if overlap["overlapping"] or overlap["identical"]:
         periods = ", ".join(f"{p['period_start']}–{p['period_end']}" for p in overlap["overlapping"] + overlap["identical"])
         result["blocking"] = (
@@ -296,6 +338,8 @@ def commit(
         return _commit_traffic(store, content, file_name, workspace_id, profile_id, principal_id, committed_at)
     if kind == "ml_business_evolution":
         return _commit_business(store, content, file_name, workspace_id, profile_id, principal_id, committed_at)
+    if kind == "ml_listing_prices":
+        return _commit_listing_prices(store, content, file_name, workspace_id, profile_id, principal_id, committed_at)
     if kind == "ml_listing_performance":
         return _commit_listing_performance(store, content, file_name, workspace_id, profile_id, principal_id, committed_at)
     if kind == "ml_sales":
@@ -374,6 +418,12 @@ def _commit_ads(
         return {"batch_id": batch_id, "kind": "ml_ads", "status": "active", "idempotent": True,
                 "rows_valid": current.get("rows_valid"), "period": {"from": start, "to": end}}
     overlap = _ads_overlap(store, workspace_id, profile_id, start, end)
+    same_content = None if overlap["overlapping"] else _same_content_batch(
+        store, workspace_id, overlap["identical"], _ads_summary(report))
+    if same_content is not None:
+        current = store.get_import_batch(same_content, workspace_id) or {}
+        return {"batch_id": same_content, "kind": "ml_ads", "status": "active", "idempotent": True,
+                "same_content": True, "rows_valid": current.get("rows_valid"), "period": {"from": start, "to": end}}
     if overlap["overlapping"] or overlap["identical"]:
         periods = ", ".join(f"{p['period_start']}–{p['period_end']}" for p in overlap["overlapping"] + overlap["identical"])
         raise MlReportError(
@@ -596,6 +646,49 @@ def _commit_listing_performance(
         audit=_audit(principal_id, batch_id, "ml_listing_performance", len(facts)),
     )
     return {"batch_id": batch_id, "kind": "ml_listing_performance", "status": "active", "idempotent": False,
+            "rows_valid": len(facts), "rows_quarantined": len(quarantine), "period": summary["period"],
+            "warnings": summary["warnings"]}
+
+
+def _commit_listing_prices(
+    store: LocalStore, content: bytes, file_name: str, workspace_id: str, profile_id: str,
+    principal_id: str, committed_at: str,
+) -> dict[str, Any]:
+    report = ml_listing_prices_report.parse(content, file_name)
+    batch_id, idempotent = _batch_id(store, workspace_id, profile_id, "ml_listing_prices", report.file_hash,
+                                     ml_listing_prices_report.SOURCE_VERSION)
+    summary = ml_listing_prices_report.summary(report)
+    if idempotent:
+        current = store.get_import_batch(batch_id, workspace_id) or {}
+        return {"batch_id": batch_id, "kind": "ml_listing_prices", "status": "active", "idempotent": True,
+                "rows_valid": current.get("rows_valid"), "period": summary["period"]}
+    data_source_id = f"src-ml-precos-{profile_id}"
+    manifest = {
+        "kind": "ml_listing_prices", "source_version": ml_listing_prices_report.SOURCE_VERSION,
+        "file_name": file_name, "file_hash": report.file_hash, "sheet_or_table": report.sheet,
+        "period": summary["period"], "captured_at": summary["captured_at"],
+        "captured_source": summary["captured_source"], "workspace_id": workspace_id, "profile_id": profile_id,
+        "data_source_id": data_source_id, "write_mode": "retrato_por_data_de_captura",
+        "warnings": summary["warnings"], "committed_at": committed_at,
+    }
+    facts = [
+        {"fact_id": str(uuid.uuid4()), "grain": "listing_variation_snapshot", "entity_id": row["listing_id"],
+         "fact_date": row["captured_at"][:10], "source_row": row["source_row"],
+         "payload": {**row, "import_batch_id": batch_id, "data_source_id": data_source_id}}
+        for row in report.rows
+    ]
+    quarantine = [
+        {"quarantine_id": str(uuid.uuid4()), "source_row": q["source_row"], "reason_code": q["reason_code"],
+         "payload": {"message": q["message"]}}
+        for q in report.quarantine
+    ]
+    store.publish_import_batch(
+        batch_id=batch_id, workspace_id=workspace_id, profile_id=profile_id, data_source_id=data_source_id,
+        dataset_type="ml_listing_prices", file_hash=report.file_hash, rows_total=summary["rows_read"],
+        rows_valid=len(facts), rows_quarantined=len(quarantine), committed_at=committed_at, manifest=manifest,
+        facts=facts, quarantine=quarantine, audit=_audit(principal_id, batch_id, "ml_listing_prices", len(facts)),
+    )
+    return {"batch_id": batch_id, "kind": "ml_listing_prices", "status": "active", "idempotent": False,
             "rows_valid": len(facts), "rows_quarantined": len(quarantine), "period": summary["period"],
             "warnings": summary["warnings"]}
 

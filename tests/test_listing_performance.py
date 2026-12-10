@@ -266,3 +266,69 @@ def test_route_validates_input_and_returns_envelope(store: LocalStore) -> None:
     assert client.get("/api/v1/listings/performance?page_size=9999").status_code == 422
     assert client.get("/api/v1/listings/performance?period=2026-11").status_code == 422
     assert client.get("/api/v1/listings/performance?q=" + "a" * 81).status_code == 422
+
+
+DEC_HEADER = ["ID do anúncio", "Publicação", "Status atual", "Variação", "SKU", "Visitas únicas", "Quantidade de vendas",
+              "Compradores únicos", "Unidades vendidas", "Vendas brutas (ARS)", "% de participação",
+              "Conversão de visitas em vendas", "Conversão de visitas em compradores"]
+DEC_NAME = "Relatorio_desempenho_publicacoes_2026_11_27-2026_12_04.xlsx"
+
+
+def dec_xlsx(rows: list[list[str]], *, title: str | None = "=PRODUCT_PERFORMANCE_REPORT_TITLE") -> bytes:
+    """Formato de dez/2026: título e período como fórmula sem valor, coluna "Publicação" e centavos."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Relatório"
+    ws.append([title])
+    ws.append([])
+    ws.append(["=PRODUCT_PERFORMANCE_REPORT_SUBTITLE" if title and title.startswith("=") else title])
+    ws.append([])
+    ws.append(["Informações do anúncio", None, None, None, None, "Visitas", "Vendas"])
+    ws.append(DEC_HEADER)
+    for line in rows:
+        ws.append(line)
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def dec_row(listing: str, visits: str, sales: str, gross: str) -> list[str]:
+    return [listing, "Kit Velas", "Ativa", "", "SKU-" + listing, visits, sales, sales, sales, gross, "1%", "", ""]
+
+
+def test_dec_2026_export_without_title_reads_period_from_the_file_name() -> None:
+    content = dec_xlsx([dec_row("5516328597", "2", "1", "44"), dec_row("6198228076", "13", "2", "86.47")])
+    assert report.detect(content, DEC_NAME) and service.detect(content, DEC_NAME) == "ml_listing_performance"
+    parsed = report.parse(content, DEC_NAME)
+    assert (parsed.period_start, parsed.period_end) == (date(2026, 11, 27), date(2026, 12, 4))
+    assert parsed.period_source == "file_name" and parsed.rows[0]["title"] == "Kit Velas"
+    assert any("lido do nome do arquivo: 27/11/2026 a 04/12/2026" in w for w in parsed.warnings)
+    assert not any("reais inteiros" in w for w in parsed.warnings)  # há centavos: não há arredondamento a avisar
+    assert parsed.sold_only and all(r["sold_only_export"] for r in parsed.rows)
+    assert any("não trouxe os anúncios sem venda" in w for w in parsed.warnings)
+    summary = report.summary(parsed)
+    assert summary["period_source"] == "file_name" and summary["sold_only"] is True
+
+
+def test_dec_2026_export_needs_the_dates_somewhere() -> None:
+    content = dec_xlsx([dec_row("1", "2", "1", "44")])
+    with pytest.raises(report.MlListingPerformanceError, match="nome do arquivo não traz as datas"):
+        report.parse(content, "desempenho.xlsx")
+    # cached #NAME? (arquivo aberto e salvo no Excel) é o mesmo caso
+    cached = dec_xlsx([dec_row("1", "2", "1", "44"), dec_row("2", "9", "0", "0")], title="#NAME?")
+    parsed = report.parse(cached, DEC_NAME)
+    assert parsed.period_source == "file_name" and parsed.sold_only is False  # há anúncio sem venda: arquivo completo
+
+
+def test_title_in_the_file_wins_over_the_file_name() -> None:
+    parsed = report.parse(xlsx(SAMPLE), DEC_NAME)
+    assert (parsed.period_start, parsed.period_end) == (date(2026, 10, 31), date(2026, 11, 30))
+    assert parsed.period_source == "file"
+
+
+def test_sold_only_export_is_flagged_on_the_funnel(store: LocalStore) -> None:
+    commit(store, dec_xlsx([dec_row("10", "20", "2", "50"), dec_row("11", "40", "1", "30.5")]), DEC_NAME)
+    answer = view(store)
+    assert answer["sold_only"] is True and answer["notes"][0].startswith("Esta exportação só traz anúncios que venderam")
+    commit(store, xlsx(SAMPLE))
+    assert view(store, period="2026-10-31_2026-11-30")["sold_only"] is False  # outro período, com anúncios sem venda

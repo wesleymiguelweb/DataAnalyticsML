@@ -12,8 +12,19 @@ uma série por dia.
 publicado por último) vale por chave; reverter o lote traz a versão anterior de volta. Períodos diferentes têm chaves
 diferentes: ficam lado a lado e **nunca são somados** (a tela mostra um período por vez).
 
-**Reconhecimento:** pelo título da primeira linha e pelo cabeçalho (`ID do anúncio`, `Anúncio`, `Visitas únicas`,
-`Quantidade de vendas`, `Vendas brutas`). O nome do arquivo não importa.
+**Reconhecimento:** pelo cabeçalho (`ID do anúncio`, `Visitas únicas`, `Quantidade de vendas`, `Vendas brutas`, e
+`Anúncio` ou `Publicação` como título) e pelo topo do arquivo: título escrito ou, no formato de dez/2026, as células
+do topo como fórmulas não resolvidas (`=PRODUCT_PERFORMANCE_REPORT_TITLE`, `#NAME?`).
+
+**Formato de dez/2026** (exportação real de 27/11 a 04/12/2026, 193 linhas):
+- O topo vem sem título e sem período. O período é lido do nome que o ML dá ao arquivo
+  (`Relatorio_desempenho_publicacoes_AAAA_MM_DD-AAAA_MM_DD`), com aviso para conferir. `period_source = file_name`.
+- Com datas no topo, elas prevalecem sobre o nome.
+- A coluna do título chama-se `Publicação`.
+- Vendas brutas trazem centavos.
+- **Só anúncios com venda:** quando todas as linhas têm venda > 0, o arquivo é marcado `sold_only` e cada linha leva
+  `sold_only_export`. Sem os anúncios com visita e sem venda, a conversão somada fica acima da real. A tela de funil e
+  a rotina avisam, e a rotina trata o período como parcial.
 
 ## Campos
 
@@ -30,7 +41,7 @@ diferentes: ficam lado a lado e **nunca são somados** (a tela mostra um períod
 | Quantidade de vendas | `sales_count` | inteiro ≥ 0 | Contagem do ML; maior que pedidos do relatório de Vendas |
 | Compradores únicos | `buyers` | inteiro ≥ 0 | Só a contagem agregada |
 | Unidades vendidas | `units` | inteiro ≥ 0 | — |
-| Vendas brutas (BRL) | `gross` | decimal ≥ 0 | **Reais inteiros**: o ML arredonda |
+| Vendas brutas (BRL) | `gross` | decimal ≥ 0 | Reais inteiros até nov/2026 (o ML arredondava); com centavos a partir de dez/2026 |
 | % de participação | `share_pct` | decimal (pontos %) | Arredondado pelo ML |
 | Conversão de visitas em vendas | `conversion_sales_pct` | decimal (pontos %) | Arredondado e pode passar de 100 |
 | Conversão de visitas em compradores | `conversion_buyers_pct` | decimal (pontos %) | Idem |
@@ -50,7 +61,8 @@ texto. Colunas de nome, documento, endereço ou rastreio de comprador **não exi
    as linhas (caso real: `152` visitas nas duas, `0` venda numa e `9` na outra). Somar contaria as visitas em dobro,
    então vale o **maior valor de cada métrica** e o aviso diz quantos casos houve. Mesmo ID com variações diferentes são
    linhas legítimas e ficam separadas.
-6. **Período obrigatório:** sem a frase "de … até …" no topo o arquivo é recusado (foi editado).
+6. **Período obrigatório:** vem da frase "de … até …" no topo ou, no formato de dez/2026, do nome do arquivo. Sem
+   nenhum dos dois, o arquivo é recusado (topo editado ou arquivo renomeado).
 
 ## Cuidados na análise (`backend/app/analytics/listing_performance.py`)
 
