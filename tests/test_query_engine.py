@@ -91,7 +91,7 @@ def test_invalid_period_and_disallowed_query_are_refused(client: TestClient) -> 
     assert query(client, {"dataset": "vendas", "metrics": ["faturamento_bruto"], "sql": "drop"}).status_code == 422
 
 
-def test_newest_export_wins_and_rollback_restores_previous_version(client: TestClient) -> None:
+def test_newest_export_wins_and_the_replaced_version_is_not_kept(client: TestClient) -> None:
     first = publish(client, workbook(default_rows()))
     assert first.status_code == 201
     updated = default_rows()
@@ -105,10 +105,19 @@ def test_newest_export_wins_and_rollback_restores_previous_version(client: TestC
     total = query(client, {"dataset": "vendas", "metrics": ["faturamento_bruto", "itens"]}).json()["totals"]
     assert total == {"faturamento_bruto": "280.00", "itens": "5"}  # sem contar 1001 duas vezes
 
+    # ADR 0019: a versão superada não fica guardada; o lote antigo fica só como registro (período coberto).
+    facts = client.get("/api/v1/datasets/facts", params={"dataset_type": "order_items"}).json()["items"]
+    assert len(facts) == 5 and {f["batch_id"] for f in facts} == {second.json()["batch_id"]}
+    batches = {b["batch_id"]: b for b in client.get("/api/v1/datasets/batches").json()["items"]}
+    old = batches[first.json()["batch_id"]]
+    assert old["status"] == "active" and old["manifest"]["facts_replaced"] == 5
+    assert old["manifest"]["replaced_by"] == second.json()["batch_id"]
+
+    # Reverter o lote novo não ressuscita a versão velha: sem dado, a consulta fica vazia (nunca o número antigo).
     rollback = client.post(f"/api/v1/datasets/batches/{second.json()['batch_id']}/rollback", data={"reason": "teste"})
     assert rollback.status_code == 200
-    rows = {r["keys"]["status"]: r["values"] for r in query(client, body).json()["rows"]}
-    assert rows["Entregue"]["itens"] == "3"
+    assert query(client, body).json()["rows"] == []
+    assert client.get("/api/v1/datasets/facts", params={"dataset_type": "order_items"}).json()["items"] == []
 
 
 def test_sales_x_ads_only_uses_ads_periods_inside_the_range(client: TestClient) -> None:

@@ -160,7 +160,7 @@ def is_percent_format(number_format: str | None) -> bool:
     return "%" in _QUOTED.sub("", number_format)
 
 
-def _plain(number: Decimal) -> Decimal:
+def plain(number: Decimal) -> Decimal:
     """Sem zeros à direita e sem notação científica: 4.1600 → 4.16, 100 → 100 (e não 1E+2)."""
     number = number.normalize()
     return number.quantize(Decimal(1)) if number.as_tuple().exponent > 0 else number  # type: ignore[operator]
@@ -181,7 +181,7 @@ class SheetReader:
             return value
         if is_percent_format(getattr(cell, "number_format", None)):
             self.percent_cells += 1
-            return _plain(Decimal(str(value)) * HUNDRED)  # 0,0416 com formato % → 4,16 pontos percentuais
+            return plain(Decimal(str(value)) * HUNDRED)  # 0,0416 com formato % → 4,16 pontos percentuais
         return value
 
     def rows(self, min_row: int, max_row: int | None = None) -> Iterator[tuple[Any, ...]]:

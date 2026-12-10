@@ -9,7 +9,8 @@ contra a exportação real de 31/10 a 30/11/2026 (5.115 linhas de dados, 18 colu
 uma série por dia.
 
 **Chave natural:** `desempenho_anuncio|<início>|<fim>|<ID do anúncio>|<variação>`. A versão mais recente (lote
-publicado por último) vale por chave; reverter o lote traz a versão anterior de volta. Períodos diferentes têm chaves
+publicado por último) vale por chave, e a anterior é apagada na publicação (ADR 0019): reverter o lote novo **não** traz
+a anterior de volta. Períodos diferentes têm chaves
 diferentes: ficam lado a lado e **nunca são somados** (a tela mostra um período por vez).
 
 **Reconhecimento:** pelo cabeçalho (`ID do anúncio`, `Visitas únicas`, `Quantidade de vendas`, `Vendas brutas`, e
@@ -47,7 +48,11 @@ do topo como fórmulas não resolvidas (`=PRODUCT_PERFORMANCE_REPORT_TITLE`, `#N
 | Conversão de visitas em compradores | `conversion_buyers_pct` | decimal (pontos %) | Idem |
 | Total de opiniões / ruins / boas | `reviews_total`, `reviews_bad`, `reviews_good` | inteiro ≥ 0 | — |
 
-Percentuais ficam em pontos percentuais (`7,2%` → `7.2`). Dinheiro e contagens são `Decimal` e vão ao payload como
+Percentuais ficam em pontos percentuais (`7,2%` → `7.2`). Número sem formato `%` numa base tratada tem a escala
+decidida pela própria linha (ADR 0019): vendas ÷ visitas, compradores ÷ visitas e vendas brutas ÷ total do arquivo,
+× 100. Fração comprovada é multiplicada por 100, com aviso. Sem comprovação, o valor vira `null`, com aviso, em vez de
+ser adivinhado. Zero fica zero. Nenhum indicador lê esses três campos: conversão e participação são recalculadas dos
+componentes. Dinheiro e contagens são `Decimal` e vão ao payload como
 texto. Colunas de nome, documento, endereço ou rastreio de comprador **não existem** neste relatório e nunca são lidas.
 
 ## Regras de leitura (todas com teste em `tests/test_listing_performance.py`)

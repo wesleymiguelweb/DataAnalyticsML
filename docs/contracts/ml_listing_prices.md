@@ -9,7 +9,7 @@ contra a exportação real de 03/12/2026: 315 linhas de 234 anúncios. Leitor:
 captura, não para um período.
 
 **Chave natural:** `precos|<dia da captura>|<ID do anúncio>|<ID da variação>`. Nova captura no mesmo dia substitui a
-anterior por chave. Dias diferentes ficam lado a lado e formam o histórico de preço.
+anterior por chave, e a anterior é apagada (ADR 0019). Dias diferentes ficam lado a lado e formam o histórico de preço.
 
 **Data da captura** (ADR 0018). A precedência é:
 1. Informada pelo vendedor na importação (`captured_on`, formato `AAAA-MM-DD`, sem data futura). O informado vence o nome

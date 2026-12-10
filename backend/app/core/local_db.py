@@ -1119,13 +1119,151 @@ class LocalStore:
             manifest = json.loads(row["manifest"])
             manifest["rollback_reason"] = reason
             manifest["rolled_back_at"] = datetime.now(timezone.utc).isoformat()
+            # Lote revertido é informação obsoleta: os dados saem, o registro (quem, quando, por quê) fica.
+            manifest["purged"] = self._purge_batch_rows(connection, batch_id)
             connection.execute(
                 "UPDATE import_batches SET status = 'rolled_back', manifest = ? WHERE batch_id = ?",
                 (json.dumps(manifest, sort_keys=True, default=str), batch_id),
             )
             # Telas em cache podem conter o lote revertido; o fingerprint só muda se ele era o último.
             connection.execute("DELETE FROM query_cache")
+        self.compact_if_worth()
+        return True
+
+    #: Chave de versão de um fato, a mesma da leitura (``_facts_sql``). Sem chave estável o fato não tem versão.
+    _FACT_VERSION_KEY = (
+        "CASE WHEN json_extract(f.payload, '$.natural_key') IS NOT NULL THEN json_extract(f.payload, '$.natural_key') "
+        "WHEN json_extract(f.payload, '$.order_item_id') IS NOT NULL "
+        "THEN json_extract(f.payload, '$.order_id') || '|' || json_extract(f.payload, '$.order_item_id') END"
+    )
+
+    @staticmethod
+    def _purge_batch_rows(connection: sqlite3.Connection, batch_id: str) -> dict[str, int]:
+        """Apaga tudo o que o lote gravou (fatos, quarentena, linhas de Ads) e devolve quantas linhas saíram."""
+        counts = {
+            "fatos": connection.execute("DELETE FROM silver_facts WHERE batch_id = ?", (batch_id,)).rowcount,
+            "quarentena": connection.execute("DELETE FROM quarantine_records WHERE batch_id = ?", (batch_id,)).rowcount,
+            "ads": connection.execute(
+                "DELETE FROM ads_metrics_daily WHERE json_extract(payload, '$.import_batch_id') = ?", (batch_id,),
+            ).rowcount,
+        }
+        for table in ("ads_daily_facts", "organic_daily_facts"):
+            exists = connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone()
+            if exists:
+                counts["ads"] += connection.execute(f"DELETE FROM {table} WHERE import_batch_id = ?", (batch_id,)).rowcount
+        return counts
+
+    def _drop_replaced_versions(self, connection: sqlite3.Connection, *, batch_id: str, workspace_id: str,
+                                profile_id: str, dataset_type: str) -> dict[str, int]:
+        """Apaga as versões que o lote novo tornou obsoletas: mesma chave, lote mais antigo.
+
+        Vale a mesma regra da leitura (``_facts_sql``): por chave, vence o lote publicado por último. Só as chaves que
+        o lote novo trouxe são olhadas, e só linhas de **outros** lotes saem: duas linhas de mesma chave dentro do mesmo
+        arquivo não são versões uma da outra (o leitor do arquivo é quem decide o que fazer com elas; ver
+        ``_duplicate_keys``). Devolve, por lote, quantas linhas saíram. O lote antigo continua registrado: o período
+        dele diz que dias foram cobertos.
+        """
+        rows = connection.execute(
+            f"""WITH keyed AS (
+                   SELECT f.fact_id, f.batch_id, {self._FACT_VERSION_KEY} AS k, b.committed_at, f.source_row
+                   FROM silver_facts f JOIN import_batches b ON b.batch_id = f.batch_id
+                   WHERE b.status = 'active' AND f.workspace_id = ? AND f.profile_id = ? AND f.dataset_type = ?
+               ), ranked AS (
+                   SELECT fact_id, batch_id, FIRST_VALUE(batch_id) OVER (
+                       PARTITION BY k ORDER BY committed_at DESC, batch_id = ? DESC, source_row DESC) AS vencedor
+                   FROM keyed
+                   WHERE k IS NOT NULL AND k IN (SELECT k FROM keyed WHERE batch_id = ?)
+               )
+               SELECT fact_id, batch_id FROM ranked WHERE batch_id <> vencedor""",
+            (workspace_id, profile_id, dataset_type, batch_id, batch_id),
+        ).fetchall()
+        if not rows:
+            return {}
+        ids = [row["fact_id"] for row in rows]
+        for start in range(0, len(ids), 500):
+            chunk = ids[start:start + 500]
+            connection.execute(f"DELETE FROM silver_facts WHERE fact_id IN ({','.join('?' * len(chunk))})", chunk)
+        per_batch: dict[str, int] = {}
+        for row in rows:
+            per_batch[row["batch_id"]] = per_batch.get(row["batch_id"], 0) + 1
+        for other, count in per_batch.items():
+            found = connection.execute("SELECT manifest FROM import_batches WHERE batch_id = ?", (other,)).fetchone()
+            if found is None:
+                continue
+            manifest = json.loads(found["manifest"])
+            manifest["facts_replaced"] = int(manifest.get("facts_replaced") or 0) + count
+            if other != batch_id:
+                manifest["replaced_by"] = batch_id
+            connection.execute("UPDATE import_batches SET manifest = ? WHERE batch_id = ?",
+                               (json.dumps(manifest, sort_keys=True, default=str), other))
+        return per_batch
+
+    @staticmethod
+    def _duplicate_keys(facts: list[dict[str, Any]]) -> int:
+        """Linhas do mesmo lote com a mesma chave de versão (regra de ``_FACT_VERSION_KEY``).
+
+        Não deveria acontecer: cada leitor junta ou recusa as repetições do arquivo. Se acontecer, a leitura mostra só
+        uma delas; o número fica no manifesto para a perda não ser silenciosa, e nenhuma das linhas é apagada.
+        """
+        seen: set[str] = set()
+        repeated = 0
+        for fact in facts:
+            payload = fact.get("payload") or {}
+            key = payload.get("natural_key")
+            if key is None and payload.get("order_item_id") is not None and payload.get("order_id") is not None:
+                key = f"{payload['order_id']}|{payload['order_item_id']}"
+            if key is None:
+                continue
+            key = str(key)
+            if key in seen:
+                repeated += 1
+            seen.add(key)
+        return repeated
+
+    def _retire_same_file(self, connection: sqlite3.Connection, *, batch_id: str, workspace_id: str,
+                          profile_id: str, dataset_type: str, file_hash: str, at: str) -> list[str]:
+        """O mesmo arquivo publicado de novo (data corrigida, leitor novo) aposenta o lote anterior inteiro."""
+        older = connection.execute(
+            "SELECT batch_id, manifest FROM import_batches WHERE workspace_id = ? AND profile_id = ? "
+            "AND dataset_type = ? AND file_hash = ? AND status = 'active' AND batch_id <> ?",
+            (workspace_id, profile_id, dataset_type, file_hash, batch_id),
+        ).fetchall()
+        retired = []
+        for row in older:
+            manifest = json.loads(row["manifest"])
+            manifest.update({
+                "superseded_by": batch_id, "superseded_at": at,
+                "superseded_reason": "O mesmo arquivo foi publicado de novo (data corrigida ou leitura nova).",
+                "purged": self._purge_batch_rows(connection, row["batch_id"]),
+            })
+            connection.execute("UPDATE import_batches SET status = 'superseded', manifest = ? WHERE batch_id = ?",
+                               (json.dumps(manifest, sort_keys=True, default=str), row["batch_id"]))
+            retired.append(str(row["batch_id"]))
+        return retired
+
+    def active_batches_for_file(self, workspace_id: str, profile_id: str, dataset_type: str, file_hash: str) -> set[str]:
+        """Lotes ativos do mesmo arquivo: serão aposentados quando ele for publicado de novo (``_retire_same_file``)."""
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT batch_id FROM import_batches WHERE workspace_id = ? AND profile_id = ? AND dataset_type = ? "
+                "AND file_hash = ? AND status = 'active'",
+                (workspace_id, profile_id, dataset_type, file_hash),
+            ).fetchall()
+        return {str(row["batch_id"]) for row in rows}
+
+    def compact_if_worth(self, *, min_free_share: float = 0.25, min_free_bytes: int = 1 << 20) -> bool:
+        """Devolve ao disco o espaço do que foi apagado quando ele passa de 25% do arquivo (e de 1 MB)."""
+        connection = self._connect()
+        try:
+            pages = connection.execute("PRAGMA page_count").fetchone()[0]
+            free = connection.execute("PRAGMA freelist_count").fetchone()[0]
+            size = connection.execute("PRAGMA page_size").fetchone()[0]
+            if not pages or free < pages * min_free_share or free * size < min_free_bytes:
+                return False
+            connection.execute("VACUUM")
             return True
+        finally:
+            connection.close()
 
     def publish_import_batch(
         self, *, batch_id: str, workspace_id: str, profile_id: str, data_source_id: str,
@@ -1134,6 +1272,9 @@ class LocalStore:
         facts: list[dict[str, Any]], quarantine: list[dict[str, Any]], audit: dict[str, Any],
     ) -> bool:
         """Publica manifesto, fatos, quarentena e auditoria em uma transação."""
+        repeated = self._duplicate_keys(facts)
+        if repeated:
+            manifest = {**manifest, "duplicate_keys_in_batch": repeated}
         with self._connection() as connection:
             existing = connection.execute(
                 "SELECT status, rows_valid, rows_quarantined FROM import_batches "
@@ -1183,7 +1324,15 @@ class LocalStore:
                 (audit["audit_id"], audit["principal"], audit["action"], audit["entity_type"],
                  audit["entity_id"], json.dumps(audit["after"], sort_keys=True), audit["reason"], committed_at),
             )
+            # Não guardar o que ficou obsoleto (ADR 0019): versão antiga da mesma chave e o mesmo arquivo já publicado.
+            retired = self._retire_same_file(connection, batch_id=batch_id, workspace_id=workspace_id,
+                                             profile_id=profile_id, dataset_type=dataset_type, file_hash=file_hash,
+                                             at=committed_at)
+            replaced = self._drop_replaced_versions(connection, batch_id=batch_id, workspace_id=workspace_id,
+                                                    profile_id=profile_id, dataset_type=dataset_type)
             connection.execute("DELETE FROM query_cache")
+        if retired or replaced:
+            self.compact_if_worth()
         return False
 
     # Limite de linhas por leitura de fatos. Acima disso a leitura é cortada e a resposta diz que foi
@@ -1203,9 +1352,10 @@ class LocalStore:
 
         Relatórios de vendas exportados em datas diferentes se sobrepõem (o de dezembro repete os
         pedidos de novembro com status atualizado). Quando o item tem chave estável
-        (``order_id`` + ``order_item_id``), vale a linha do lote publicado por último; reverter esse
-        lote faz a versão anterior voltar. Itens sem chave estável não são deduplicados (sem chave,
-        não há como saber se são o mesmo item).
+        (``order_id`` + ``order_item_id``) ou ``natural_key``, vale a linha do lote publicado por último.
+        A publicação já apaga as versões superadas (ADR 0019); a escolha aqui fica como garantia. Reverter
+        o lote novo não traz a versão anterior de volta: ela não é guardada. Itens sem chave estável não são
+        deduplicados (sem chave, não há como saber se são o mesmo item).
         """
         period = current_period()
         if date_from is None and date_to is None and period is not None:

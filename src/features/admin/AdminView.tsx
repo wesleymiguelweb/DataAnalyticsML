@@ -47,6 +47,13 @@ type AuditEntry = {
 
 type BatchRow = Record<string, unknown> & { batch_id: string; status: string; dataset_type: string; rows_valid: number }
 
+/** Status do lote em palavras. Os dados de lote revertido ou substituído já saíram do banco (ADR 0019). */
+const BATCH_STATUS: Record<string, string> = {
+  active: 'Publicado',
+  rolled_back: 'Revertido',
+  superseded: 'Substituído pelo mesmo arquivo',
+}
+
 export function AdminView() {
   const [confirm, setConfirm] = useState('')
   const [file, setFile] = useState<File | null>(null)
@@ -320,6 +327,7 @@ export function AdminView() {
         <article className="panel admin-batches">
           <div className="admin-head"><h2>Lotes importados</h2><span>{batches.query.data ? `${formatInteger(batches.query.data.total)} lote(s)` : ''}</span></div>
           <label><span>Motivo do rollback</span><input value={rollbackReason} onChange={(event) => setRollbackReason(event.target.value)} placeholder="lote incorreto" /></label>
+          <Callout tone="warning" title="Reverter apaga os dados do lote">O que ele tinha substituído já foi apagado quando ele foi publicado. Para corrigir, importe de novo o arquivo certo.</Callout>
           <QueryBoundary
             query={batches.query}
             idle={<p className="admin-empty">Entre para ver os lotes.</p>}
@@ -336,7 +344,7 @@ export function AdminView() {
                   { id: 'batch', header: 'Lote', cell: (batch) => `${batch.batch_id.slice(0, 12)}…` },
                   { id: 'dataset', header: 'Base', cell: (batch) => batch.dataset_type },
                   { id: 'rows', header: 'Linhas', align: 'right', cell: (batch) => formatInteger(batch.rows_valid) },
-                  { id: 'status', header: 'Status', cell: (batch) => batch.status },
+                  { id: 'status', header: 'Status', cell: (batch) => BATCH_STATUS[batch.status] ?? batch.status },
                   { id: 'actions', header: '', cell: (batch) => batch.status === 'active'
                     ? <button type="button" disabled={rollback.isPending} onClick={() => rollback.mutate(batch.batch_id)}>Reverter</button>
                     : null },

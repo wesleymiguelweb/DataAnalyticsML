@@ -202,6 +202,65 @@ def detect(content: bytes, file_name: str) -> bool:
     return True
 
 
+def _ratio_points(part: Any, whole: Any) -> Decimal | None:
+    if part is None or whole is None or Decimal(whole) == 0:
+        return None
+    return Decimal(part) * 100 / Decimal(whole)
+
+
+#: Percentual da linha recalculado pelas colunas da própria linha: é a prova da escala.
+_PERCENT_EVIDENCE = {
+    "conversion_sales_pct": lambda row, _total: _ratio_points(row.get("sales_count"), row.get("visits_unique")),
+    "conversion_buyers_pct": lambda row, _total: _ratio_points(row.get("buyers"), row.get("visits_unique")),
+    "share_pct": lambda row, total: _ratio_points(row.get("gross"), total),
+}
+
+
+def _close(value: Decimal, expected: Decimal) -> bool:
+    return abs(value - expected) <= max(Decimal("0.05"), abs(expected) * Decimal("0.02"))
+
+
+def _settle_percent_scale(rows: list[dict[str, Any]], plain: dict[tuple[str, str], set[str]]) -> list[str]:
+    """Percentual que a base tratada deixou como número sem formato %: 0,0416 ou 4,16?
+
+    O formato não diz; a linha diz. A conversão é vendas ÷ visitas e a participação é a fatia das vendas brutas, então a
+    escala é a que bate com o recálculo. Sem prova, ou com provas que se contradizem, o valor é descartado (fica vazio)
+    em vez de adivinhado. Nenhum indicador usa esses valores: o sistema recalcula as taxas a partir dos componentes.
+    """
+    if not plain:
+        return []
+    total = sum((Decimal(r["gross"]) for r in rows if r.get("gross") is not None), Decimal(0))
+    notes: list[str] = []
+    for name, evidence in _PERCENT_EVIDENCE.items():
+        hit = [r for r in rows if name in plain.get((r["listing_id"], r.get("variation") or ""), set())
+               and r.get(name) is not None and Decimal(r[name]) != 0]  # zero é zero em qualquer escala
+        if not hit:
+            continue
+        fraction = points = 0
+        for row in hit:
+            expected = evidence(row, total)
+            value = Decimal(row[name])
+            if expected is None or expected == 0:
+                continue
+            as_points, as_fraction = _close(value, expected), _close(value * 100, expected)
+            if as_fraction and not as_points:
+                fraction += 1
+            elif as_points and not as_fraction:
+                points += 1
+        if fraction and not points:
+            for row in hit:
+                row[name] = str(xlsx_tables.plain(Decimal(row[name]) * 100))
+            notes.append(f"A coluna de percentual {name} veio como número sem o formato % (0,0416). A escala foi "
+                         f"comprovada em {fraction} linha(s) pelas outras colunas e o valor foi lido em pontos (4,16).")
+        elif not points:
+            for row in hit:
+                row[name] = None
+            notes.append(f"A coluna de percentual {name} veio como número sem o formato % e não deu para comprovar a "
+                         "escala com as outras colunas: o valor foi descartado em vez de adivinhado. Nenhum indicador "
+                         "depende dele; as taxas são recalculadas a partir de vendas e visitas.")
+    return notes
+
+
 def _merge(kept: dict[str, Any], other: dict[str, Any]) -> None:
     """Mesma linha repetida: maior valor de cada métrica (visitas repetem, vendas se dividem), texto do primeiro."""
     for name in NUMERIC_FIELDS:
@@ -251,6 +310,7 @@ def parse(content: bytes, file_name: str, hints: ReportHints | None = None) -> L
             )
 
         by_key: dict[tuple[str, str], dict[str, Any]] = {}
+        plain_percent: dict[tuple[str, str], set[str]] = {}  # percentual que veio como número sem formato %
         read = 0
         total_rows = 0
         for number, row in enumerate(table.rows(header_row + 1), start=header_row + 1):
@@ -274,6 +334,7 @@ def parse(content: bytes, file_name: str, hints: ReportHints | None = None) -> L
             record: dict[str, Any] = {name: _text(cell(index)) for name, index in text_cols.items()}
             record["listing_id"] = listing_id
             bad_column: str | None = None
+            plain_names: set[str] = set()
             for name, index in {**count_cols, **money_cols, **percent_cols}.items():
                 try:
                     value = _decimal(cell(index), percent=name in percent_cols)
@@ -284,6 +345,9 @@ def parse(content: bytes, file_name: str, hints: ReportHints | None = None) -> L
                     bad_column = name
                     break
                 record[name] = None if value is None else str(value)
+                raw = cell(index)
+                if name in percent_cols and value is not None and isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                    plain_names.add(name)
             if bad_column is not None:
                 report.quarantine.append({"source_row": number, "reason_code": "metrica_ilegivel",
                                           "message": f"Valor inválido na coluna {bad_column}."})
@@ -291,6 +355,8 @@ def parse(content: bytes, file_name: str, hints: ReportHints | None = None) -> L
             for name in NUMERIC_FIELDS:
                 record.setdefault(name, None)
             variation = record.get("variation") or ""
+            if plain_names:
+                plain_percent.setdefault((listing_id, variation), set()).update(plain_names)
             record.update({
                 "listing_key": re.sub(r"\D", "", listing_id) or listing_id,
                 "active": None if record.get("status") is None else record["status"].lower().startswith("ativ"),
@@ -306,6 +372,7 @@ def parse(content: bytes, file_name: str, hints: ReportHints | None = None) -> L
         report.rows = list(by_key.values())
         if not report.rows:
             raise MlListingPerformanceError("Nenhuma linha de anúncio legível no relatório.")
+        report.warnings.extend(_settle_percent_scale(report.rows, plain_percent))
         report.warnings.extend(table.notes())
         if total_rows:
             report.warnings.append(xlsx_tables.total_rows_note(total_rows))

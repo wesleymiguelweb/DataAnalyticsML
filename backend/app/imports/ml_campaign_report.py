@@ -21,7 +21,10 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-SOURCE_VERSION = "ml_campanhas_por_espaco/v2"  # v2: dias cobertos pela aba Ajuda
+# v2: dias cobertos pela aba Ajuda. v3: linhas com a mesma campanha × semana × espaço são somadas (antes a última
+# linha do arquivo, quase sempre zerada, escondia a que tinha gasto).
+SOURCE_VERSION = "ml_campanhas_por_espaco/v3"
+_ADDITIVE = ("impressions", "clicks", "orders", "spend", "revenue")
 _MONTHS = {"jan": 1, "fev": 2, "mar": 3, "abr": 4, "mai": 5, "jun": 6, "jul": 7, "ago": 8, "set": 9, "out": 10,
            "nov": 11, "dez": 12}
 _DATE = re.compile(r"^(\d{1,2})-([a-zç]{3})-(\d{4})$")
@@ -86,6 +89,8 @@ class CampaignReport:
     rows: list[dict[str, Any]] = field(default_factory=list)
     quarantine: list[dict[str, Any]] = field(default_factory=list)
     coverage: tuple[date, date] | None = None
+    #: Linhas do arquivo somadas a outra de mesma chave: {linha absorvida: linha que ficou}.
+    merged: dict[int, int] = field(default_factory=dict)
 
     @property
     def weeks_span(self) -> tuple[date, date] | None:
@@ -176,6 +181,7 @@ def parse(content: bytes, file_name: str) -> CampaignReport:
                                 coverage=_coverage(workbook, sheet))
         header_row = next(i for i, row in enumerate(sheet.iter_rows(min_row=1, max_row=5, values_only=True), start=1)
                           if list(row) == header)
+        position: dict[str, int] = {}
         for number, row in enumerate(sheet.iter_rows(min_row=header_row + 1, values_only=True), start=header_row + 1):
             def get(name: str, r: tuple[Any, ...] = row) -> Any:
                 index = cols.get(name)
@@ -203,6 +209,20 @@ def parse(content: bytes, file_name: str) -> CampaignReport:
                 days_covered = week_days
             page = str(get("page") or "").strip() or None
             placement = str(get("placement") or "").strip() or None
+            natural_key = f"{campaign}|{start.isoformat()}|{end.isoformat()}|{page}|{placement}"
+            if natural_key in position:
+                # O Mercado Livre às vezes lista a mesma campanha × semana × espaço em duas linhas seguidas, uma com
+                # atividade e outra zerada, sem coluna que as diferencie. São parcelas do mesmo total: somar preserva
+                # o total do arquivo; ficar com uma delas jogava fora o gasto da outra.
+                kept = report.rows[position[natural_key]]
+                for name in _ADDITIVE:
+                    if values[name] is None:
+                        continue
+                    kept[name] = str(values[name] if kept[name] is None else Decimal(kept[name]) + values[name])
+                kept.setdefault("merged_rows", [kept["source_row"]]).append(number)
+                report.merged[number] = kept["source_row"]
+                continue
+            position[natural_key] = len(report.rows)
             report.rows.append({
                 "source_row": number,
                 "campaign_name": campaign,
@@ -218,12 +238,17 @@ def parse(content: bytes, file_name: str) -> CampaignReport:
                 "days_covered": days_covered,
                 "week_days": week_days,
                 "partial_week": days_covered < week_days,
-                "natural_key": f"{campaign}|{start.isoformat()}|{end.isoformat()}|{page}|{placement}",
+                "natural_key": natural_key,
                 "source_version": SOURCE_VERSION,
             })
         return report
     finally:
         workbook.close()
+
+
+def _brl(value: Decimal) -> str:
+    """1234.5 → "1.234,50" (texto de aviso; o valor numérico segue em Decimal no resto do resumo)."""
+    return f"{value.quantize(Decimal('0.01')):,}".replace(",", "_").replace(".", ",").replace("_", ".")
 
 
 def summary(report: CampaignReport) -> dict[str, Any]:
@@ -240,6 +265,16 @@ def summary(report: CampaignReport) -> dict[str, Any]:
         "Orçamento diário, ROAS objetivo e status são os da data da exportação e valem para a campanha inteira.",
         "Semanas que cruzam a virada do mês não entram em telas de um mês só.",
     ]
+    if report.merged:
+        kept = sorted(set(report.merged.values()))
+        sample = ", ".join(f"{k}+{'+'.join(str(n) for n, into in sorted(report.merged.items()) if into == k)}"
+                           for k in kept[:5])
+        merged_spend = sum((Decimal(r["spend"]) for r in report.rows if r.get("merged_rows")), Decimal(0))
+        warnings.append(
+            f"{len(kept)} campanha(s) × semana × espaço apareceram em mais de uma linha do arquivo (linhas {sample}"
+            f"{'…' if len(kept) > 5 else ''}). As linhas foram somadas: nada do investimento se perde "
+            f"(R$ {_brl(merged_spend)} nessas combinações)."
+        )
     for week_from, week_to, days in partial:
         label = f"Semana de {week_from[8:10]}/{week_from[5:7]} a {week_to[8:10]}/{week_to[5:7]}: {days} de 7 dias no relatório"
         at_end = report.coverage is not None and report.coverage[1].isoformat() < week_to
@@ -251,7 +286,8 @@ def summary(report: CampaignReport) -> dict[str, Any]:
         "file_name": report.file_name,
         "file_hash": report.file_hash,
         "period": {"from": period[0].isoformat(), "to": period[1].isoformat()} if period else None,
-        "rows_read": len(report.rows) + len(report.quarantine),
+        "rows_read": len(report.rows) + len(report.quarantine) + len(report.merged),
+        "rows_merged": len(report.merged),
         "rows_valid": len(report.rows),
         "rows_quarantined": len(report.quarantine),
         "campaigns": len(campaigns),

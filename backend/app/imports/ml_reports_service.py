@@ -592,12 +592,15 @@ def _commit_traffic(
         return {"batch_id": batch_id, "kind": "ml_traffic", "status": "active", "idempotent": True,
                 "rows_valid": current.get("rows_valid"), "period": summary["period"]}
     data_source_id = f"src-ml-desempenho-{profile_id}"
-    # Dia (ou mês) incompleto do dia da exportação não substitui uma versão completa já publicada.
+    # Dia (ou mês) incompleto do dia da exportação não substitui uma versão completa já publicada. A versão do
+    # mesmo arquivo publicado antes não conta: ela sai na publicação (ADR 0019), e com a data corrigida o dia da
+    # exportação pode ser outro.
+    same_file = store.active_batches_for_file(workspace_id, profile_id, "ml_traffic", report.file_hash)
     complete = {
         row["period_date"]
         for row in store.list_traffic(workspace_id, profile_id, report.grain,
                                       report.period_start.isoformat(), report.period_end.isoformat())
-        if not row.get("partial")
+        if not row.get("partial") and row.get("import_batch_id") not in same_file
     }
     kept_back = [row for row in report.rows if row["partial"] and row["period_date"] in complete]
     rows = [row for row in report.rows if row not in kept_back]
@@ -736,8 +739,11 @@ def _commit_business(
         return {"batch_id": batch_id, "kind": "ml_business_evolution", "status": "active", "idempotent": True,
                 "rows_valid": current.get("rows_valid"), "period": summary["period"]}
     data_source_id = f"src-ml-negocio-{profile_id}"
-    # Mês incompleto não substitui uma versão completa já publicada do mesmo mês.
-    complete = {row["period_date"] for row in store.list_business(workspace_id, profile_id, "month") if not row.get("partial")}
+    # Mês incompleto não substitui uma versão completa já publicada do mesmo mês (a do mesmo arquivo não conta: sai
+    # na publicação, ADR 0019).
+    same_file = store.active_batches_for_file(workspace_id, profile_id, "ml_business", report.file_hash)
+    complete = {row["period_date"] for row in store.list_business(workspace_id, profile_id, "month")
+                if not row.get("partial") and row.get("import_batch_id") not in same_file}
     kept_back = [r for r in report.rows if r["grain"] == "month" and r["partial"] and r["period_date"] in complete]
     rows = [r for r in report.rows if r not in kept_back]
     if kept_back:
