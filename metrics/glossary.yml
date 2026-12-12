@@ -34,6 +34,11 @@ fontes:
     nome: "Ads por campanha"
     onde_exportar: "Mercado Ads › Campanhas › Exportar"
     descricao: "Uma linha por campanha no período, com a participação nas impressões: quanto se perdeu por orçamento e quanto por classificação."
+  vendas_publicidade:
+    kind: ml_ads_sales
+    nome: "Vendas por publicidade"
+    onde_exportar: "Mercado Ads › Relatórios › Vendas por publicidade"
+    descricao: "Para cada campanha, o anúncio patrocinado e o anúncio que vendeu: mostra se a receita de Ads veio do próprio anúncio ou de outro produto da loja. Vale para o período inteiro do arquivo."
   desempenho_produtos:
     kind: ml_traffic
     nome: "Desempenho dos produtos"
@@ -193,6 +198,14 @@ medidas:
     nome: "Cliques"
     unidade: count
     descricao: "Cliques no anúncio de Ads."
+  conversao_clique:
+    nome: "Conversão do clique"
+    unidade: percent
+    descricao: "Pedidos atribuídos ao Ads ÷ cliques nos anúncios. Diferente da conversão da conta, que divide as vendas pelas visitas."
+  ticket_ads:
+    nome: "Ticket de Ads"
+    unidade: money
+    descricao: "Receita de Ads ÷ pedidos atribuídos ao Ads. Só existe quando o relatório traz os pedidos."
   tacos:
     nome: "TACOS"
     unidade: percent

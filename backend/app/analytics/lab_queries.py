@@ -192,6 +192,37 @@ ORDER BY a.gasto DESC
 LIMIT 50""",
     },
     {
+        "id": "ads_receita_propria_vs_outros", "group": "Ads", "grain": "campanha",
+        "title": "De onde vem a receita de Ads: do próprio anúncio ou de outros da loja",
+        "question": "Quanto da receita atribuída de cada campanha vem do anúncio patrocinado e quanto de outros produtos da loja?",
+        "note": "Soma o período inteiro do relatório; com mais de um período importado, filtre por periodo_fim. A soma "
+                "bate com a receita do relatório de campanha. Receita atribuída é bruta, não é lucro.",
+        "sql": """SELECT campanha,
+       sum(receita)                                                AS receita_atribuida,
+       sum(receita) FILTER (WHERE mesmo_anuncio)                   AS receita_do_proprio_anuncio,
+       sum(receita) FILTER (WHERE NOT mesmo_anuncio)               AS receita_de_outros_anuncios,
+       round(100 * sum(receita) FILTER (WHERE NOT mesmo_anuncio) / nullif(sum(receita), 0), 1) AS pct_de_outros_anuncios
+FROM ads_vendas_publicidade
+GROUP BY campanha
+ORDER BY receita_atribuida DESC""",
+    },
+    {
+        "id": "ads_anuncios_que_vendem_outros", "group": "Ads", "grain": "anúncio",
+        "title": "Anúncios patrocinados que mais vendem outros produtos da loja",
+        "question": "Quais anúncios patrocinados trazem comprador para outro anúncio da loja?",
+        "note": "Venda de outro anúncio depois do clique no patrocinado: pausar o patrocinado também corta essa receita. "
+                "Confira o período antes de decidir.",
+        "sql": """SELECT anuncio_patrocinado, any_value(titulo_patrocinado) AS titulo,
+       count(DISTINCT anuncio_vendido_num) FILTER (WHERE NOT mesmo_anuncio) AS outros_anuncios_vendidos,
+       sum(receita) FILTER (WHERE NOT mesmo_anuncio)                        AS receita_de_outros,
+       sum(receita)                                                         AS receita_total
+FROM ads_vendas_publicidade
+GROUP BY anuncio_patrocinado
+HAVING sum(receita) FILTER (WHERE NOT mesmo_anuncio) > 0
+ORDER BY receita_de_outros DESC
+LIMIT 20""",
+    },
+    {
         "id": "conta_semana", "group": "Negócio", "grain": "semana",
         "title": "Visitas, vendas e conversão da conta por semana",
         "question": "O tráfego e a conversão da conta estão estáveis?",

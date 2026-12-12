@@ -1489,6 +1489,36 @@ class LocalStore:
             rows = connection.execute(query, tuple(params)).fetchall()
         return [json.loads(row["payload"]) for row in rows]
 
+    def list_fact_periods(self, workspace_id: str, profile_id: str, dataset_type: str) -> list[dict[str, Any]]:
+        """Períodos (início e fim) dos fatos publicados de um tipo de relatório de período único.
+
+        Cada linha: ``period_start``, ``period_end``, ``facts`` (versão mais recente de cada chave), ``batch_id`` (um
+        deles), ``batch_ids`` (todos os lotes ativos com fatos naquele período, separados por vírgula) e
+        ``data_source_id``. Serve para impedir que dois relatórios de períodos que se sobrepõem somem o mesmo valor
+        duas vezes e para saber que lotes uma nova versão do mesmo período substitui.
+        """
+        inner, params = self._facts_sql(
+            workspace_id, dataset_type=dataset_type, profile_id=profile_id,
+            date_from="0001-01-01", date_to="9999-12-31",  # explícito: o recorte global da tela não vale aqui
+        )
+        query = ("SELECT json_extract(payload, '$.period_start') AS period_start, fact_date AS period_end, "
+                 "COUNT(*) AS facts, MAX(batch_id) AS batch_id, GROUP_CONCAT(DISTINCT batch_id) AS batch_ids, "
+                 f"MAX(data_source_id) AS data_source_id FROM ({inner}) GROUP BY 1, 2 ORDER BY 1, 2")
+        with self._connection() as connection:
+            rows = connection.execute(query, tuple(params)).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_ads_sales(self, workspace_id: str, profile_id: str) -> list[dict[str, Any]]:
+        """Vendas por publicidade (anúncio patrocinado × anúncio vendido), versão mais recente de cada combinação."""
+        inner, params = self._facts_sql(
+            workspace_id, dataset_type="ml_ads_sales", profile_id=profile_id,
+            date_from="0001-01-01", date_to="9999-12-31",  # explícito: o recorte global da tela não vale aqui
+        )
+        query = f"SELECT payload FROM ({inner}) ORDER BY fact_date, source_row"
+        with self._connection() as connection:
+            rows = connection.execute(query, tuple(params)).fetchall()
+        return self._with_campaign_names([json.loads(row["payload"]) for row in rows])
+
     def list_campaign_weeks(
         self, workspace_id: str, profile_id: str, date_from: str | None = None, date_to: str | None = None,
     ) -> list[dict[str, Any]]:

@@ -241,3 +241,35 @@ def test_result_tells_how_to_read_it_and_that_it_is_not_profit_or_cause() -> Non
 def test_diagnosis_is_deterministic() -> None:
     rows = [row("A", 0), row("A", 1), row("B", 0), row("B", 1, lost_budget=30, lost_rank=10)]
     assert diagnose(rows) == diagnose(list(reversed(rows)))
+
+
+# --------------------------------------------------------------------------- evidência em dias (exportação de período único)
+
+def _single_period(days: int, **kwargs: Any) -> dict[str, Any]:
+    """Uma linha por campanha cobrindo o período inteiro, como o relatório de campanha do Mercado Ads exportado de uma vez."""
+    start = date(2026, 12, 10) - timedelta(days=days - 1)
+    return row(start=start.isoformat(), days=days, **kwargs)
+
+
+def test_one_long_period_is_enough_evidence_and_is_described_in_days() -> None:
+    """91 dias numa linha só valem 13 semanas de dado, não "1 semana": o veredito sai da evidência, não de 'poucos dados'."""
+    result = diagnose([_single_period(91, campaign="A", revenue="1200.00", lost_budget=30, lost_rank=10, target="10")])
+    c = campaign(result)
+    assert (result["weeks_used"], result["days_used"], c["weeks"], c["days"]) == (1, 91, 1, 91)
+    assert c["verdict"] == "candidata_a_verba"
+    assert c["evidence"][0] == "91 dias de dados analisados (13.0 semanas), em 1 período(s)."
+    assert result["method"]["min_days_per_campaign"] == 14
+
+
+def test_a_period_shorter_than_two_weeks_is_still_too_little_data() -> None:
+    result = diagnose([_single_period(10, campaign="A", revenue="1200.00")])
+    c = campaign(result)
+    assert c["verdict"] == "poucos_dados" and c["days"] == 10
+    assert "14 dias" in c["action"]
+
+
+def test_two_complete_weeks_keep_the_week_wording() -> None:
+    result = diagnose(_two_weeks(campaign="A"))
+    c = campaign(result)
+    assert (result["days_used"], c["days"]) == (14, 14)
+    assert c["evidence"][0] == "2 semana(s) completa(s) analisada(s)."

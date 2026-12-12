@@ -112,6 +112,7 @@ class AdsMetricsService:
         observation_grain: str = "day",
         campaign_name: str | None = None,
         listing_title: str | None = None,
+        ad_status: str | None = None,
     ) -> AdMetricsDaily:
         fact = AdMetricsDaily(
             id=str(uuid.uuid4()),
@@ -151,6 +152,7 @@ class AdsMetricsService:
             observation_grain=observation_grain,
             campaign_name=campaign_name,
             listing_title=listing_title,
+            ad_status=ad_status,
         )
         return self.record_daily(fact)
 

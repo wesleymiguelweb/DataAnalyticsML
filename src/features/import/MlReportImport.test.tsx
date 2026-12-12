@@ -197,3 +197,49 @@ describe('MlReportImport — base tratada sem o título', () => {
     expect(screen.getByLabelText('Último dia do período')).toHaveValue('2026-11-30')
   })
 })
+
+const ADS_SALES_PREVIEW = {
+  detected: 'ml_ads_sales',
+  label: 'Vendas por publicidade',
+  export_path: 'Mercado Ads › Relatórios › Vendas por publicidade',
+  period: { from: '2026-09-11', to: '2026-12-10' },
+  rows_read: 842, rows_valid: 842, rows_quarantined: 0,
+  campaigns: 11, sponsored_ads: 454, sold_ads: 559, orders: 2060,
+  attributed_revenue: '294875.54', same_listing_revenue: '178039.98', other_listing_revenue: '116835.56', same_listing_share_pct: '60.4',
+  check_against_campaigns: {
+    status: 'confere', campaigns_compared: 11, campaigns_matching: 11,
+    message: 'A receita por campanha confere com o relatório de campanha do mesmo período: 11 de 11 campanhas iguais.',
+  },
+  changes: { replaces_periods: [], conflicting_periods: [], rule: 'O relatório do mesmo período vale pela versão desta exportação.' },
+  warnings: ['Receita e vendas são as atribuídas pelo Mercado Ads.'],
+}
+
+describe('MlReportImport — vendas por publicidade', () => {
+  it('mostra de onde vem a receita e que ela confere com o relatório de campanha', async () => {
+    stubServer(ADS_SALES_PREVIEW)
+    await pick('vendas-publicidade.xlsx')
+    expect(await screen.findByText('Combinações patrocinado × vendido')).toBeInTheDocument()
+    expect(screen.getByText(/11 · 454/)).toBeInTheDocument()                    // campanhas · anúncios patrocinados
+    expect(screen.getByText('60,4%')).toBeInTheDocument()                        // receita do próprio anúncio
+    expect(screen.getByText(/✓ A receita por campanha confere/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Publicar na base' })).toBeEnabled()
+  })
+
+  it('avisa quando a receita não bate e diz quando vai substituir uma versão já publicada', async () => {
+    stubServer({
+      ...ADS_SALES_PREVIEW,
+      check_against_campaigns: { status: 'diverge', campaigns_compared: 11, campaigns_matching: 9, message: '9 de 11 campanhas conferem com o relatório de campanha.' },
+      changes: { replaces_periods: [{ from: '2026-09-11', to: '2026-12-10' }], conflicting_periods: [], rule: 'O relatório do mesmo período vale pela versão desta exportação.' },
+    })
+    await pick('vendas-publicidade.xlsx')
+    expect(await screen.findByText(/⚠ 9 de 11 campanhas conferem/)).toBeInTheDocument()
+    expect(screen.getByText(/Substitui o que já está publicado de 11\/09\/2026 a 10\/12\/2026/)).toBeInTheDocument()
+  })
+
+  it('bloqueia a publicação quando o período se sobrepõe a outro já publicado', async () => {
+    stubServer({ ...ADS_SALES_PREVIEW, blocking: 'Já há vendas por publicidade em 2026-09-01–2026-09-30. Publicar contaria a receita em dobro.' })
+    await pick('vendas-publicidade.xlsx')
+    expect(await screen.findByText(/contaria a receita em dobro/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Publicar na base' })).toBeDisabled()
+  })
+})

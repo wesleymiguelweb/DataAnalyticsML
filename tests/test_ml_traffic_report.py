@@ -186,10 +186,11 @@ def _known(headers: list[str], sheet: str = "Relatório") -> bytes:
 
 def test_known_unsupported_reports_get_specific_message(store: LocalStore) -> None:
     promotions = _known(["Anúncio", "Preço atual", "Preço sugerido"], "Promoções com base")
-    not_yet = _known(["Título do anúncio patrocinado", "Título do anúncio vendido", "Vendas diretas", "Vendas indiretas"])
     answer = service.unrecognized(promotions, "e.xlsx")
     assert answer["recognized_status"] == report_catalog.NOT_YET and "Recomendações proativas" in answer["recognized_as"]
-    assert service.unrecognized(not_yet, "p.xlsx")["recognized_status"] == report_catalog.NOT_YET
+    # O relatório de vendas por publicidade deixou de ser "reconhecido mas não lido": agora é importado (ml_ads_sales)
+    # e aparece entre os relatórios lidos direto.
+    assert any("Vendas por publicidade" in label for label in answer["supported"])
     unknown = service.unrecognized(_known(["a", "b", "c", "d"]), "u.xlsx")
     assert unknown["recognized_as"] is None and "Desempenho dos produtos" in unknown["message"]
     assert "Evolução do negócio" in unknown["message"]  # agora é um dos relatórios lidos direto
