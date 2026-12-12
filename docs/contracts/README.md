@@ -1,14 +1,32 @@
-# Contratos de datasets
+# Contratos de datasets e análises
 
-Esta pasta registra, por dataset, grão, chave, aliases, nulos e reconciliação. O agente (OpenCode) deve ler o contrato correspondente antes de implementar parsers ou cálculos.
+Esta pasta registra, por dataset e por análise, grão, chave, aliases, nulos, regras e reconciliação. O agente (OpenCode) deve ler o contrato correspondente antes de implementar parsers ou cálculos.
+
+## Datasets (planilhas importadas)
 
 - `order_items.md` — Relatório de Vendas do Mercado Livre (itens de pedido) e DRE por pedido/SKU.
-- `product_ads.md` — Relatório de Product Ads e hierarquia campanha → grupo → anúncio.
-- `ml_traffic.md` — Métricas do desempenho dos seus produtos (visitas, intenção e vendas brutas da conta, por dia ou mês).
+- `product_ads.md` — Relatório de Product Ads (anúncios patrocinados por anúncio) e hierarquia campanha → grupo → anúncio.
+- `ml_campaign_summary.md` — Relatório de campanha (Mercado Ads › Campanhas): participação de impressões, perdida por orçamento × por classificação.
 - `ml_campaign_placement.md` — Campanhas por espaço de publicidade (Mercado Ads): campanha × semana × espaço, linhas repetidas somadas.
+- `ml_ads_sales.md` — Vendas por publicidade (Mercado Ads): campanha × anúncio patrocinado × anúncio vendido, período fechado que se substitui por versão.
+- `ml_traffic.md` — Métricas do desempenho dos seus produtos (visitas, intenção e vendas brutas da conta, por dia ou mês).
+- `ml_listing_performance.md` — Desempenho das publicações (visitas e vendas por anúncio, num período).
+- `ml_business_evolution.md` — Evolução do negócio (compradores novos × recorrentes, visitas e vendas por mês).
 - `ml_listing_prices.md` — Planilha de preços dos anúncios (Modificar em massa › Preços): retrato por data de captura, preço em outros canais.
-- `base_profile.md` — Raio-X de cada base anexada (o `info()`/`describe()` sobre as linhas já tratadas): colunas lidas e não usadas, preenchimento, estatísticas exatas e checagens. Vai na prévia e no manifesto do lote.
+
+## Análises e telas
+
+- `ads_intelligence.md` — Anúncios de Ads: achados, evidência por anúncio (binomial com correção de múltiplos testes), regra de parada, decomposição do ROAS, perfis e termos dos títulos.
+- `campaign_diagnosis.md` — Diagnóstico de campanhas: retorno contra o ROAS objetivo e a causa da perda de impressões.
+- `projection.md` — Projeção e meta do mês.
+- `weekly_indicators.md` — Indicadores por semana.
 - `routine.md` — Rotina de análise por janela (diário, semanal, 30/60/90 dias): cobertura por fonte, leituras e o que exportar.
+- `lab.md` — Laboratório SQL somente leitura, perfil dos dados (EDA), modelo dimensional e consultas prontas.
+
+## Transversais
+
+- `base_profile.md` — Raio-X de cada base anexada (o `info()`/`describe()` sobre as linhas já tratadas): colunas lidas e não usadas, preenchimento, estatísticas exatas e checagens. Vai na prévia e no manifesto do lote.
 - `glossary.md` — Glossário: nome curto e explicação de cada fonte, dimensão e medida mostrada na tela; regras e dívida de nomes antigos.
 - Bases tratadas como Tabela do Excel e datas informadas na importação: regras comuns em `docs/adr/0018-bases-tratadas-datas-informadas-e-glossario.md`.
 - Dados obsoletos (versão substituída, lote revertido, mesmo arquivo republicado) saem do banco: `docs/adr/0019-nao-guardar-informacao-obsoleta.md`.
+- Estatística de anúncios (comparação dentro da campanha, correção de múltiplos testes, o que a tela não afirma): `docs/adr/0020-inteligencia-de-anuncios-de-ads.md`.

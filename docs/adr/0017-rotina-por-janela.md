@@ -114,5 +114,5 @@ Fatos encontrados nos arquivos reais (somente agregados):
 - Testes:
   - Backend: `tests/test_routine.py`, `tests/test_listing_prices.py`, `tests/test_listing_performance.py`,
     `tests/test_weekly_indicators.py` e `tests/test_management.py` (Ads com mesmo conteúdo).
-  - Frontend: `src/features/routine/RoutineView.test.tsx`, `src/features/period/PeriodPicker.test.ts` e
+  - Frontend: `src/features/routine/RoutineView.test.tsx`, `src/features/period/presets.test.ts` e
     `src/app/navigation.test.ts`.

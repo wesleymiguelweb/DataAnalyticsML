@@ -18,11 +18,11 @@ A arquitetura foi inspirada em agentes pessoais modernos (memória persistente, 
 
 | Conceito da arquitetura de agentes | Implementação neste projeto |
 |---|---|
-| Memória em Markdown/JSON | `intelligence/memory.py`: `events.jsonl` + uma nota `runs/<run_id>.md` por execução |
-| Raciocínio ReAct | `intelligence/react.py`: plano → ferramenta → observação → resposta; traço visível |
-| Ferramentas | `intelligence/tools.py`: cockpit, rentabilidade de Ads, previsão, catálogo e busca lexical |
-| Skills | `intelligence/skills/*.md`: playbooks por papel, carregados sob demanda |
-| Subagentes | `intelligence/agents.py`: `analista`, `diagnostico_ads`, `qualidade_dados`, `previsao` |
+| Memória em Markdown/JSON | `backend/app/intelligence/memory.py`: `events.jsonl` + uma nota `runs/<run_id>.md` por execução |
+| Raciocínio ReAct | `backend/app/intelligence/react.py`: plano → ferramenta → observação → resposta; traço visível |
+| Ferramentas | `backend/app/intelligence/tools.py`: cockpit, rentabilidade de Ads, previsão, catálogo e busca lexical |
+| Skills | `backend/app/intelligence/skills/*.md`: playbooks por papel, carregados sob demanda |
+| Subagentes | `backend/app/intelligence/agents.py`: `analista`, `diagnostico_ads`, `qualidade_dados`, `previsao` |
 | Modelo/LLM | Ausente na v0; o raciocinador determinístico é o padrão. Um adaptador futuro continua obrigado a chamar ferramentas e citar evidências |
 | Execução isolada | Mesmo `LocalStore`/workspace da aplicação; nenhuma credencial nova |
 
