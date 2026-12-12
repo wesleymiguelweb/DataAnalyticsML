@@ -26,6 +26,9 @@ export type SkillResult = {
   source: string
 }
 
+// Só rotinas que calculam a partir de base importada entram na tela. As que dependem de fonte
+// fora das planilhas (concorrência/preço de mercado, termos de busca, snapshot de estoque,
+// co-compra, cupons/afiliados) estão no roadmap em docs/PRODUCT_VALUE_PLAN.md.
 export const SKILLS: Skill[] = [
   {
     id: 'sales-drop',
@@ -35,51 +38,6 @@ export const SKILLS: Skill[] = [
     available: true,
     endpoint: '/api/v1/analytics/deviations?dimension=sku',
     source: 'vendas publicadas · fatos de Ads',
-  },
-  {
-    id: 'market',
-    name: 'Concorrência e preços de mercado',
-    category: 'Pesquisa',
-    description: 'Avalia nichos, concorrentes e preços para orientar onde vender mais.',
-    available: false,
-    reason: 'as planilhas não trazem concorrência, Buy Box nem preço de mercado.',
-    source: 'sem fonte',
-  },
-  {
-    id: 'seo',
-    name: 'Revisão de títulos, fichas e descrições',
-    category: 'Pesquisa',
-    description: 'Revisa título, ficha e descrição com foco em busca.',
-    available: false,
-    reason: 'termos de busca e texto dos anúncios não foram importados; não dá para afirmar ganho de busca.',
-    source: 'sem fonte',
-  },
-  {
-    id: 'full-stock',
-    name: 'Full e reposição de estoque',
-    category: 'Operação',
-    description: 'Planeja reposição no Full com base em cobertura e ritmo de vendas.',
-    available: false,
-    reason: 'nenhuma foto de estoque foi importada, então a cobertura em dias não pode ser calculada.',
-    source: 'sem fonte',
-  },
-  {
-    id: 'bundles',
-    name: 'Oportunidades de kits e combos',
-    category: 'Operação',
-    description: 'Identifica anúncios que podem virar kit ou combo com base nas vendas.',
-    available: false,
-    reason: 'não há histórico de produtos comprados juntos no mesmo pedido com chave estável.',
-    source: 'sem fonte',
-  },
-  {
-    id: 'coupons',
-    name: 'Cupons e afiliados',
-    category: 'Operação',
-    description: 'Avalia quais ofertas e afiliados merecem prioridade.',
-    available: false,
-    reason: 'nenhuma base de cupons e comissões foi importada.',
-    source: 'sem fonte',
   },
   {
     id: 'growth',

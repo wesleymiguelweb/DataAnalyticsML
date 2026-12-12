@@ -1,28 +1,18 @@
-import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
 import { api } from '../../lib/api'
 import { Button } from '../../design-system/Button'
 import { cx } from '../../design-system/cx'
 import { Skeleton, StatusPill } from '../../design-system/primitives'
-import { SKILLS, summarize, type Category, type ResultStatus, type Skill } from './skills'
-
-const CATEGORIES = ['Todas', 'Diagnóstico', 'Operação', 'Pesquisa'] as const
+import { SKILLS, summarize, type ResultStatus, type Skill } from './skills'
 
 /**
- * Estratégias: cada rotina disponível já abre com a leitura apurada (consulta somente leitura,
- * cacheada pelo TanStack Query). As rotinas sem fonte nas planilhas dizem o que falta, sem número.
+ * Estratégias: cada rotina abre com a leitura apurada (consulta somente leitura, cacheada pelo
+ * TanStack Query). Só entram rotinas que calculam a partir de base importada; as que dependem de
+ * fonte fora das planilhas ficam no roadmap (docs/PRODUCT_VALUE_PLAN.md), fora da tela.
  */
 export function SkillsView() {
-  const [category, setCategory] = useState<'Todas' | Category>('Todas')
-  const [showUnavailable, setShowUnavailable] = useState(false)
-
-  // Leituras calculadas primeiro; as sem dados vêm depois, só quando pedidas.
-  const visible = SKILLS.filter(
-    (skill) => (category === 'Todas' || skill.category === category) && (skill.available || showUnavailable),
-  ).sort((a, b) => Number(b.available) - Number(a.available))
-  const available = SKILLS.filter((skill) => skill.available).length
-  const unavailable = SKILLS.length - available
+  const visible = SKILLS.filter((skill) => skill.available)
 
   return (
     <div className="content flex flex-col gap-6 font-sans">
@@ -30,43 +20,21 @@ export function SkillsView() {
         <div className="max-w-2xl">
           <h2 className="m-0 text-xl font-bold text-ink">Estratégias</h2>
           <p className="m-0 mt-1 text-sm text-muted">
-            {available} leituras calculadas com as vendas e os Ads importados.{' '}
-            {unavailable} dependem de dados que as planilhas não trazem e aparecem só com o motivo, nunca com número.
+            {visible.length} leituras calculadas com as vendas e os Ads importados.
           </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div role="group" aria-label="Categoria" className="flex gap-1 rounded-full border border-line bg-surface p-1">
-            {CATEGORIES.map((item) => (
-              <button
-                key={item}
-                type="button"
-                aria-pressed={category === item}
-                onClick={() => setCategory(item)}
-                className={cx(
-                  'h-8 cursor-pointer rounded-full border-0 px-3 font-sans text-xs font-semibold transition-colors',
-                  category === item ? 'bg-ink text-white' : 'bg-transparent text-muted hover:text-ink',
-                )}
-              >
-                {item}
-              </button>
-            ))}
-          </div>
-          <Button size="sm" variant="ghost" aria-pressed={showUnavailable} onClick={() => setShowUnavailable((value) => !value)}>
-            {showUnavailable ? `Ocultar ${unavailable} sem dados` : `Ver ${unavailable} sem dados`}
-          </Button>
         </div>
       </header>
 
       {visible.length === 0 ? (
         <div className="rounded-lg border border-dashed border-line-strong bg-surface p-8 text-center">
-          <p className="m-0 text-base font-semibold text-ink">Nenhuma rotina nesta categoria</p>
+          <p className="m-0 text-base font-semibold text-ink">Nenhuma rotina disponível</p>
           <p className="m-0 mt-1 text-sm text-muted">
-            {showUnavailable ? 'Escolha outra categoria.' : 'As desta categoria precisam de dados que ainda não existem. Clique em “Ver sem dados”.'}
+            Importe as planilhas de vendas e de Ads para liberar as leituras.
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 2xl:grid-cols-3">
-          {visible.map((skill) => (skill.available ? <SkillCard key={skill.id} skill={skill} /> : <MissingSkillCard key={skill.id} skill={skill} />))}
+          {visible.map((skill) => <SkillCard key={skill.id} skill={skill} />)}
         </div>
       )}
 
@@ -161,18 +129,6 @@ function SkillCard({ skill }: { skill: Skill }) {
           {query.isFetching ? 'Calculando…' : 'Recalcular'}
         </Button>
       </footer>
-    </article>
-  )
-}
-
-function MissingSkillCard({ skill }: { skill: Skill }) {
-  return (
-    <article className="flex flex-col gap-3 rounded-lg border border-dashed border-line-strong bg-surface-subtle p-5">
-      <CardHeader skill={skill} />
-      <p className="m-0 text-sm text-muted">{skill.description}</p>
-      <p className="m-0 rounded-md bg-warning-soft px-3 py-2 text-sm text-warning">
-        <strong>Falta:</strong> {skill.reason}
-      </p>
     </article>
   )
 }
