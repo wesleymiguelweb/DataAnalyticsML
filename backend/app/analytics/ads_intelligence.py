@@ -49,7 +49,7 @@ Z95 = 1.959964
 BOOTSTRAP = 1000
 MIN_CLICKS_HIGHLIGHT = 30
 MIN_ORDERS_HIGHLIGHT = 2
-HIGHLIGHT_LIFT = 1.25        # retorno encolhido pelo menos 25% acima do da campanha
+HIGHLIGHT_LIFT = 1.25        # ROAS ajustado pelo menos 25% acima do da campanha
 PRACTICAL_GAP = 0.05         # diferença menor que 5% contra a conta não conta como acima ou abaixo, mesmo "significativa"
 MIN_ROWS_PROFILES = 60
 MAX_SILHOUETTE_POINTS = 1500
@@ -98,7 +98,7 @@ HOW_TO_READ = [
 STOPWORDS = frozenset(
     "de da do das dos para com sem em e a o as os um uma uns umas por no na nos nas ao aos que se ou kit pcs pc un und "  # noqa: SIM905
     "unidade unidades cm mm ml kg lt litro litros mt metro metros original novo nova promocao oferta frete gratis "
-    "pronta entrega peca pecas jogo conjunto".split()
+    "pronta entrega peca pecas jogo conjunto cor cores".split()
 )
 
 
@@ -395,7 +395,7 @@ def _factors(campaign: dict[str, Any], account: dict[str, Any]) -> dict[str, Any
 
 # ------------------------------------------------------------------------------------------------ anúncios
 def _row_table(rows: Sequence[AdRow]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Linha a linha: esperado × observado, evidência, regra de parada e retorno encolhido. Devolve também a síntese."""
+    """Linha a linha: esperado × observado, evidência, regra de parada e ROAS ajustado. Devolve também a síntese."""
     n = len(rows)
     campaigns: dict[str, list[int]] = defaultdict(list)
     for i, row in enumerate(rows):
@@ -452,6 +452,12 @@ def _row_table(rows: Sequence[AdRow]) -> tuple[list[dict[str, Any]], dict[str, A
     for i, r in enumerate(rows):
         group = status_group(r.status)
         verdict, action, evidence = _verdict(r, group, testable[i], sig_low[i], sig_high[i], p_low[i], p_base[i], expected[i])
+        own_roas, campaign_roas_here = (r.revenue / r.spend if r.spend > 0 else None), campaign_roas[r.campaign]
+        if verdict == "abaixo_do_esperado" and own_roas is not None and campaign_roas_here > 0 and own_roas >= campaign_roas_here:
+            # A leitura é por pedidos por clique. Com ticket maior, o retorno pode estar acima do da campanha: dizer isso.
+            evidence += (f" Mas o ROAS dele ({_num(float(own_roas), 2)}x) está acima do da campanha "
+                         f"({_num(float(campaign_roas_here), 2)}x): o ticket maior compensa a conversão menor.")
+            action += " O retorno (ROAS) dele está acima do da campanha: confira se o ticket alto sustenta."
         n_star = None
         missing = None
         stop_loss = None
@@ -558,6 +564,78 @@ def _waste(rows: Sequence[AdRow], table: Sequence[dict[str, Any]], aux: dict[str
     }
 
 
+RECONCILE_ABS = Decimal("0.05")     # diferença de até R$ 0,05 por campanha (ou 0,01% do valor dela, o que for maior) é arredondamento
+RECONCILE_REL = Decimal("0.0001")
+RECONCILE_TOP = 5
+
+
+def _gap_text(gap_pct: str | None) -> str:
+    if gap_pct is None:
+        return "sem base para comparar"
+    value = Decimal(gap_pct)
+    if value == 0:
+        return "o mesmo valor"
+    return f"{_pt(abs(value))} a {'mais' if value > 0 else 'menos'}"
+
+
+def reconcile(rows: Sequence[AdRow], reference: Mapping[str, tuple[Decimal, Decimal]] | None,
+              period: tuple[str | None, str | None]) -> dict[str, Any]:
+    """Totais do relatório por anúncio contra os do relatório de campanha do **mesmo período exato**.
+
+    ``reference`` é campanha → (gasto, receita) do relatório de campanha; ``None`` quando não há relatório publicado para
+    esse período. A diferença não é erro de leitura: o relatório por anúncio pode não trazer todos os anúncios que a
+    campanha gastou (os arquivos não dizem por quê). A tela mostra o tamanho da diferença para que ninguém compare este
+    painel com o do Mercado Ads sem saber que os totais podem não bater.
+    """
+    start, end = period
+    mine: dict[str, list[Decimal]] = defaultdict(lambda: [Decimal(0), Decimal(0)])
+    for row in rows:
+        mine[row.campaign][0] += row.spend
+        mine[row.campaign][1] += row.revenue
+    if not reference:
+        return {"status": "sem_base", "campaigns_compared": 0, "campaigns_matching": 0,
+                "message": (f"Ainda não há relatório de campanha de {start} a {end} publicado: sem ele não dá para conferir se "
+                            "este relatório traz todo o gasto e toda a receita das campanhas. Publique-o em Importar planilhas.")}
+    compared = sorted(set(mine) & set(reference))
+    only_ads, only_reference = sorted(set(mine) - set(reference)), sorted(set(reference) - set(mine))
+
+    def within(a: Decimal, b: Decimal) -> bool:
+        return abs(a - b) <= max(RECONCILE_ABS, abs(b) * RECONCILE_REL)
+
+    gaps = {name: (mine[name][0] - reference[name][0], mine[name][1] - reference[name][1]) for name in compared}
+    matching = [name for name in compared if within(mine[name][0], reference[name][0]) and within(mine[name][1], reference[name][1])]
+    spend_ads = sum((v[0] for v in mine.values()), Decimal(0))
+    revenue_ads = sum((v[1] for v in mine.values()), Decimal(0))
+    spend_ref = sum((v[0] for v in reference.values()), Decimal(0))
+    revenue_ref = sum((v[1] for v in reference.values()), Decimal(0))
+    spend_pct, revenue_pct = _pct(spend_ads - spend_ref, spend_ref), _pct(revenue_ads - revenue_ref, revenue_ref)
+    ok = len(matching) == len(compared) and not only_ads and not only_reference
+    largest = sorted(((n, g) for n, g in gaps.items() if n not in matching), key=lambda item: (-abs(item[1][1]), item[0]))[:RECONCILE_TOP]
+    if ok:
+        message = f"Os totais conferem com o relatório de campanha do mesmo período: {len(matching)} de {len(compared)} campanhas iguais."
+    else:
+        same_totals = spend_pct is not None and revenue_pct is not None and Decimal(spend_pct) == 0 and Decimal(revenue_pct) == 0
+        message = ("Os totais de gasto e de receita são iguais aos do relatório de campanha do mesmo período"
+                   if same_totals else
+                   f"Este relatório soma {_gap_text(spend_pct)} de gasto e {_gap_text(revenue_pct)} de receita do que o relatório de "
+                   "campanha do mesmo período")
+        if only_reference:
+            message += f"; {_count(len(only_reference), 'campanha do relatório de campanha não aparece', 'campanhas do relatório de campanha não aparecem')} aqui"
+        if only_ads:
+            message += f"; {_count(len(only_ads), 'campanha daqui não está', 'campanhas daqui não estão')} no relatório de campanha"
+        message += ". Os arquivos não dizem o motivo: esta tela analisa só o que o relatório por anúncio traz."
+    return {
+        "status": "confere" if ok else "diverge", "message": message,
+        "campaigns_compared": len(compared), "campaigns_matching": len(matching),
+        "spend": {"ads": _money(spend_ads), "campaigns": _money(spend_ref), "gap": _money(spend_ads - spend_ref), "gap_pct": spend_pct},
+        "revenue": {"ads": _money(revenue_ads), "campaigns": _money(revenue_ref), "gap": _money(revenue_ads - revenue_ref),
+                    "gap_pct": revenue_pct},
+        "campaigns_only_in_ads": only_ads, "campaigns_only_in_campaign_report": only_reference,
+        "largest_gaps": [{"campaign": name, "spend_gap": _money(g[0]), "revenue_gap": _money(g[1]),
+                          "revenue_gap_pct": _pct(g[1], reference[name][1])} for name, g in largest],
+    }
+
+
 def _verdicts(rows: Sequence[AdRow], table: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     """Quantos anúncios e quanto gasto em cada leitura (veredito), na ordem em que a tela os mostra. Cada anúncio cai em uma só."""
     spend_total = sum((r.spend for r in rows), Decimal(0))
@@ -576,6 +654,16 @@ def _pt(value: str | Decimal | None, places: int = 1) -> str:
     if value is None:
         return "—"
     return str(Decimal(value).quantize(Decimal(1).scaleb(-places))).replace(".", ",") + "%"
+
+
+def _thousands(value: int) -> str:
+    """Inteiro com ponto de milhar (``2.156``)."""
+    return f"{value:,}".replace(",", ".")
+
+
+def _count(n: int, one: str, many: str) -> str:
+    """``1 anúncio`` / ``12 anúncios``: o texto concorda com o número em vez de usar ``anúncio(s)``."""
+    return f"{_thousands(n)} {one if n == 1 else many}"
 
 
 def _names(campaigns: Sequence[dict[str, Any]], limit: int = 3) -> str:
@@ -605,9 +693,11 @@ def _story(account: dict[str, Any], conc: dict[str, Any], waste: dict[str, Any],
         add("desperdicio", "negative" if evidence else "warning", "Gasto em anúncios que não venderam", waste["text"],
             "anuncios", "stop" if evidence else "waste")
     if highlights["rows"]:
+        n = highlights["rows"]
         add("destaques", "positive", "Anúncios que merecem mais espaço",
-            f"{highlights['rows']} anúncio(s) no ar têm retorno ajustado bem acima da campanha, com {MIN_CLICKS_HIGHLIGHT}+ cliques "
-            f"e {MIN_ORDERS_HIGHLIGHT}+ pedidos ({_brl(Decimal(highlights['spend']))} de gasto). É hipótese a testar, não efeito medido.",
+            f"{_count(n, 'anúncio no ar tem', 'anúncios no ar têm')} retorno ajustado bem acima da campanha, com "
+            f"{MIN_CLICKS_HIGHLIGHT}+ cliques e {MIN_ORDERS_HIGHLIGHT}+ pedidos ({_brl(Decimal(highlights['spend']))} de gasto). "
+            "É hipótese a testar, não efeito medido.",
             "anuncios", "highlight")
     below = [c for c in campaigns if c["roas_vs_account"] == "abaixo"]
     above = [c for c in campaigns if c["roas_vs_account"] == "acima"]
@@ -625,8 +715,10 @@ def _story(account: dict[str, Any], conc: dict[str, Any], waste: dict[str, Any],
             "as diferenças entre elas podem ser acaso.", "campanhas")
     if conc["status"] == "ok" and conc.get("ads_for_80_percent_revenue"):
         add("concentracao", "info", "Poucos anúncios sustentam a receita",
-            f"{conc['ads_for_80_percent_revenue']} anúncios ({_pt(conc['ads_for_80_percent_revenue_share_pct'])} dos {conc['ads']}) "
-            f"trazem 80% da receita de Ads; os 10 maiores, {_pt(conc['top10_revenue_share_pct'])}.", "concentracao")
+            f"{_count(conc['ads_for_80_percent_revenue'], 'anúncio', 'anúncios')} "
+            f"({_pt(conc['ads_for_80_percent_revenue_share_pct'])} dos {_thousands(conc['ads'])}) "
+            f"{'traz' if conc['ads_for_80_percent_revenue'] == 1 else 'trazem'} 80% da receita de Ads; "
+            f"os 10 maiores, {_pt(conc['top10_revenue_share_pct'])}.", "concentracao")
     gone = sum((Decimal(s["spend"]) for s in statuses if s["status"] in OUT_OF_AIR), Decimal(0))
     total = Decimal(account["spend"])
     if total > 0 and gone > 0:
@@ -646,13 +738,14 @@ def _waste_text(zero: Decimal, total: Decimal, evidence: Decimal, evidence_rows:
     share = (zero * 100 / total).quantize(Decimal("0.1")) if total > 0 else Decimal(0)
     base = f"{_brl(zero)} ({str(share).replace('.', ',')}% do gasto) foram para anúncios que não venderam."
     if evidence_rows:
-        base += (f" Só {_brl(evidence)} em {evidence_rows} anúncio(s) ainda ativo(s) tem evidência de que a falta de venda "
-                 "não é acaso.")
+        who = _count(evidence_rows, "anúncio ainda ativo", "anúncios ainda ativos")
+        base += (f" Só {who}, com {_brl(evidence)} de gasto, {'tem' if evidence_rows == 1 else 'têm'} evidência de que a falta "
+                 "de venda não é acaso.")
     else:
         base += " Nenhum anúncio ainda ativo tem evidência suficiente de que a falta de venda não é acaso."
     if waiting:
-        base += (f" O restante é inconclusivo: faltam cliques para decidir ({waiting} anúncio(s), cerca de {_brl(cost)} "
-                 "de gasto para tirar a dúvida).")
+        base += (f" O restante é inconclusivo: faltam cliques para decidir em {_count(waiting, 'anúncio', 'anúncios')} "
+                 f"(cerca de {_brl(cost)} de gasto para tirar a dúvida).")
         if cost > total > 0:
             base += (" Decidir anúncio por anúncio custaria mais do que todo o gasto do período: decida por grupo "
                      "(campanha, perfil ou termo) e use a regra de parada nos anúncios novos.")
@@ -779,8 +872,10 @@ def _profiles(rows: Sequence[AdRow], table: list[dict[str, Any]], account: dict[
         "structure": "fraca" if weak else "clara", "selection": scores, "groups": sorted(groups, key=lambda g: g["cluster"]),
         "points": points, "sampled": step > 1,
         "note": ("A separação entre os grupos é fraca (silhueta abaixo de 0,20): leia como uma divisão por faixas, "
-                 "não como tipos distintos de anúncio." if weak else
-                 "Grupos com comportamento parecido em gasto, custo por clique, conversão e retorno. Os nomes são descritivos."),
+                 "não como tipos distintos de anúncio. " if weak else
+                 "Grupos com comportamento parecido em gasto, custo por clique, conversão e retorno. ")
+                + "Os nomes são descritivos: grande é gasto mediano do grupo igual ou acima do gasto mediano dos anúncios, "
+                  "e o retorno é o ROAS do grupo contra o da conta.",
     }
 
 
@@ -863,9 +958,20 @@ def coverage(*, rows: int, periods: int, history_weeks: int, has_text: bool, has
 
 
 # ------------------------------------------------------------------------------------------------ painel
+def chosen_period(items: Sequence[tuple[AdRow, str | None, str | None]],
+                  period: tuple[str | None, str | None] | None = None) -> tuple[str | None, str | None] | None:
+    """O período que ``build`` vai usar: o pedido, ou o mais recente. ``None`` sem nenhum dado."""
+    periods = periods_of(items)
+    return period or ((periods[-1]["from"], periods[-1]["to"]) if periods else None)
+
+
 def build(items: Sequence[tuple[AdRow, str | None, str | None]], *, period: tuple[str | None, str | None] | None = None,
-          history_weeks: int = 0, seed: int = SEED) -> dict[str, Any]:
-    """Painel completo de um período. ``items`` vem de ``rows_from_facts``; sem ``period`` vale o período mais recente."""
+          history_weeks: int = 0, seed: int = SEED,
+          reference: Mapping[str, tuple[Decimal, Decimal]] | None = None) -> dict[str, Any]:
+    """Painel completo de um período. ``items`` vem de ``rows_from_facts``; sem ``period`` vale o período mais recente.
+
+    ``reference`` (campanha → gasto e receita do relatório de campanha do mesmo período) alimenta a conferência dos totais.
+    """
     periods = periods_of(items)
     if not items:
         return {"status": "sem_dados", "version": VERSION, "periods": [], "ads": [], "coverage": coverage(
@@ -888,12 +994,12 @@ def build(items: Sequence[tuple[AdRow, str | None, str | None]], *, period: tupl
     has_status = any(status_group(r.status) != UNKNOWN for r in rows)
     conc, statuses, campaign_table = concentration(rows), by_status(rows), _campaign_table(rows, account, rng)
     highlight_summary = {"rows": len(highlights), "spend": _money(sum((Decimal(t["spend"]) for t in highlights), Decimal(0))),
-                         "top": highlights[:10], "rule": (f"Retorno encolhido pelo menos {int((HIGHLIGHT_LIFT - 1) * 100)}% acima do da "
+                         "top": highlights[:10], "rule": (f"ROAS ajustado pelo menos {int((HIGHLIGHT_LIFT - 1) * 100)}% acima do da "
                                                            f"campanha, com {MIN_CLICKS_HIGHLIGHT}+ cliques, {MIN_ORDERS_HIGHLIGHT}+ vendas e anúncio no ar.")}
     return {
         "status": "ok", "version": VERSION, "seed": seed,
         "period": {"from": chosen[0], "to": chosen[1], "days": days}, "periods": periods,
-        "totals": account, "concentration": conc, "by_status": statuses,
+        "totals": account, "reconciliation": reconcile(rows, reference, chosen), "concentration": conc, "by_status": statuses,
         "story": _story(account, conc, waste, highlight_summary, campaign_table, statuses),
         "campaigns": campaign_table, "waste": waste, "verdicts": _verdicts(rows, table),
         "highlights": highlight_summary,

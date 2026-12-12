@@ -8,88 +8,8 @@ import { QueryBoundary } from '../../design-system/QueryBoundary'
 import { StatusPill, type Tone } from '../../design-system/primitives'
 import { MEDIDAS } from '../../../frontend/contracts/glossary'
 import { formatDecimal, formatInteger, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
+import { CUT_ORDER, CUTS, cutOf, type Cut, type CutId, type SortId } from './cuts'
 import { adsPageSchema, parseWith, VERDICT_TONE, type AdRow, type AdsPage, type Panel } from './schema'
-
-export type SortId =
-  | 'spend' | 'revenue' | 'roas' | 'roas_shrunk' | 'clicks' | 'orders' | 'cvr_percent' | 'cpc' | 'expected_orders'
-  | 'p_value_low' | 'clicks_missing' | 'stop_loss_spend' | 'campaign' | 'title'
-
-export type CutId = 'all' | 'waste' | 'stop' | 'wait' | 'below' | 'highlight' | 'gone' | `verdict:${string}`
-
-export type Cut = {
-  id: CutId
-  label: string
-  /** O que este recorte mostra e o que ele não prova. */
-  hint: string
-  /** Filtros que o servidor entende (ads_intelligence_service.ads_page). */
-  params: Record<string, string>
-  sort: { id: SortId; direction: SortDirection }
-  /** Quantos anúncios o painel diz que existem neste recorte: a tabela filtrada tem que dar o mesmo número. */
-  count: (panel: Panel) => number
-}
-
-const OUT_OF_AIR = ['pausado', 'desativado', 'movido']
-
-/** Os recortes fixos, na ordem em que uma rotina de revisão os percorre: do que mais pede decisão para o que só se confere. */
-export const CUTS: Record<Exclude<CutId, `verdict:${string}`>, Cut> = {
-  all: {
-    id: 'all', label: 'Todos', hint: 'Todos os anúncios do relatório, do maior gasto para o menor.',
-    params: {}, sort: { id: 'spend', direction: 'desc' }, count: (panel) => panel.ads_total ?? panel.totals.rows,
-  },
-  waste: {
-    id: 'waste', label: 'Gastaram e não venderam',
-    hint: 'Gasto e nenhum pedido no período, com ou sem evidência. Poucos cliques sem venda é compatível com acaso: a coluna Leitura diz o quanto.',
-    params: { verdict: 'waste' }, sort: { id: 'spend', direction: 'desc' }, count: (panel) => panel.waste.zero_order_rows,
-  },
-  stop: {
-    id: 'stop', label: 'Sem venda, com evidência',
-    hint: 'No ar, sem venda, e a chance de ser acaso é pequena mesmo corrigindo pelos muitos anúncios testados. São hipóteses a revisar: nada é pausado por aqui.',
-    params: { verdict: 'evidence', status_group: 'no_ar' }, sort: { id: 'spend', direction: 'desc' },
-    count: (panel) => panel.waste.running_with_evidence.rows,
-  },
-  wait: {
-    id: 'wait', label: 'Faltam cliques para decidir',
-    hint: 'No ar e sem venda, mas com poucos cliques para concluir. Do mais perto de decidir para o mais longe; o limite de gasto sem venda vale como regra de parada.',
-    params: { verdict: 'sem_venda_aguardar', status_group: 'no_ar' }, sort: { id: 'clicks_missing', direction: 'asc' },
-    count: (panel) => panel.waste.still_inconclusive.rows,
-  },
-  below: {
-    id: 'below', label: 'Vendem abaixo da campanha',
-    hint: 'Vendem, mas bem menos que os outros anúncios da mesma campanha, mesmo corrigindo pelos muitos testes. Hipótese a revisar: título, foto, preço, ficha.',
-    params: { verdict: 'abaixo_do_esperado', status_group: 'no_ar' }, sort: { id: 'spend', direction: 'desc' },
-    count: (panel) => panel.verdicts.find((v) => v.code === 'abaixo_do_esperado')?.rows_still_running ?? 0,
-  },
-  highlight: {
-    id: 'highlight', label: 'Candidatos a mais espaço',
-    hint: 'Retorno ajustado bem acima da campanha, com volume de cliques e pedidos, e anúncio no ar. Retorno alto com poucos pedidos pode ser ticket alto: confira antes de aumentar verba.',
-    params: { highlight: 'true' }, sort: { id: 'roas_shrunk', direction: 'desc' }, count: (panel) => panel.highlights.rows,
-  },
-  gone: {
-    id: 'gone', label: 'Já fora do ar',
-    hint: 'Linhas pausadas, desativadas ou movidas para outra campanha. O gasto delas já passou: serve de lição, não de economia.',
-    params: { status_group: 'fora' }, sort: { id: 'spend', direction: 'desc' },
-    count: (panel) => panel.by_status.filter((s) => OUT_OF_AIR.includes(s.status)).reduce((sum, s) => sum + s.rows, 0),
-  },
-}
-const CUT_ORDER = Object.keys(CUTS) as Array<keyof typeof CUTS>
-
-/** Recorte pelo código de uma leitura (veredito): vem da tabela de leituras do painel. */
-export function cutOf(id: CutId, panel: Panel): Cut {
-  if (id.startsWith('verdict:')) {
-    const code = id.slice('verdict:'.length)
-    const verdict = panel.verdicts.find((v) => v.code === code)
-    return {
-      id, label: verdict?.label ?? code, hint: verdict?.meaning ?? '', params: { verdict: code },
-      sort: { id: 'spend', direction: 'desc' }, count: () => verdict?.rows ?? 0,
-    }
-  }
-  return CUTS[id as keyof typeof CUTS] ?? CUTS.all
-}
-
-export function isCutId(value: string | null | undefined): value is CutId {
-  if (!value) return false
-  return value in CUTS || value.startsWith('verdict:')
-}
 
 /** O que a rota devolve além do envelope de paginação (que já está em `Page`). */
 type PageExtra = Pick<AdsPage, 'period' | 'data_as_of' | 'calculated_at' | 'source' | 'status'>
@@ -100,6 +20,8 @@ const STATUS_LABEL: Record<string, string> = {
 }
 
 const count = (value: number | null | undefined) => formatInteger(value)
+/** Valor em R$ ou razão numa célula: nunca quebra no meio ("R$" numa linha e o número na outra). */
+const nowrap = (value: ReactNode) => <span className="whitespace-nowrap">{value}</span>
 const ratio = (value: number | null | undefined) => (value == null ? '—' : formatMultiple(value.toFixed(2)))
 
 function buildPath(state: { cut: Cut; campaign: string | null; q: string; report: string | null; sort: SortId; direction: SortDirection }): string {
@@ -241,11 +163,15 @@ export function AdsTable({ panel, report, cut, campaign, onCutChange, onCampaign
         </div>
       ),
     },
+    {
+      id: 'verdict', header: 'Leitura',
+      cell: (ad) => <StatusPill tone={VERDICT_TONE[ad.verdict] ?? 'neutral'} title={ad.action}>{ad.verdict_label}</StatusPill>,
+    },
     { id: 'status', header: 'Situação', cell: (ad) => <StatusPill tone={STATUS_TONE[ad.status_group] ?? 'neutral'} title={ad.status ?? undefined}>{STATUS_LABEL[ad.status_group] ?? ad.status_group}</StatusPill> },
-    { id: 'spend', header: MEDIDAS.gasto_ads.nome, align: 'right', sortable: true, cell: (ad) => formatMoney(ad.spend) },
-    { id: 'revenue', header: MEDIDAS.receita_ads.nome, align: 'right', sortable: true, cell: (ad) => formatMoney(ad.revenue) },
-    { id: 'roas', header: MEDIDAS.roas.nome, align: 'right', sortable: true, cell: (ad) => formatMultiple(ad.roas) },
-    { id: 'roas_shrunk', header: 'ROAS ajustado', align: 'right', sortable: true, cell: (ad) => ratio(ad.roas_shrunk) },
+    { id: 'spend', header: MEDIDAS.gasto_ads.nome, align: 'right', sortable: true, cell: (ad) => nowrap(formatMoney(ad.spend)) },
+    { id: 'revenue', header: MEDIDAS.receita_ads.nome, align: 'right', sortable: true, cell: (ad) => nowrap(formatMoney(ad.revenue)) },
+    { id: 'roas', header: MEDIDAS.roas.nome, align: 'right', sortable: true, cell: (ad) => nowrap(formatMultiple(ad.roas)) },
+    { id: 'roas_shrunk', header: 'ROAS ajustado', align: 'right', sortable: true, cell: (ad) => nowrap(ratio(ad.roas_shrunk)) },
     { id: 'clicks', header: MEDIDAS.cliques.nome, align: 'right', sortable: true, cell: (ad) => count(ad.clicks) },
     {
       id: 'orders', header: 'Pedidos', align: 'right', sortable: true,
@@ -253,12 +179,8 @@ export function AdsTable({ panel, report, cut, campaign, onCutChange, onCampaign
     },
     ...(showStopColumns ? [
       { id: 'clicks_missing', header: 'Cliques que faltam', align: 'right' as const, sortable: true, cell: (ad: AdRow) => (ad.clicks_missing == null ? '—' : count(ad.clicks_missing)) },
-      { id: 'stop_loss_spend', header: 'Limite de gasto sem venda', align: 'right' as const, sortable: true, cell: (ad: AdRow) => formatMoney(ad.stop_loss_spend) },
+      { id: 'stop_loss_spend', header: 'Limite de gasto sem venda', align: 'right' as const, sortable: true, cell: (ad: AdRow) => nowrap(formatMoney(ad.stop_loss_spend)) },
     ] : []),
-    {
-      id: 'verdict', header: 'Leitura',
-      cell: (ad) => <StatusPill tone={VERDICT_TONE[ad.verdict] ?? 'neutral'} title={ad.action}>{ad.verdict_label}</StatusPill>,
-    },
   ]
 
   return (
@@ -279,6 +201,12 @@ export function AdsTable({ panel, report, cut, campaign, onCutChange, onCampaign
         )}
       </div>
       <p className="m-0 text-sm text-muted">{active.hint}</p>
+      {panel.totals.rows !== panel.totals.ads && (
+        <p className="m-0 text-xs text-muted">
+          Cada linha é um anúncio dentro de uma campanha: o mesmo anúncio em duas campanhas aparece duas vezes
+          ({count(panel.totals.rows)} linhas para {count(panel.totals.ads)} anúncios).
+        </p>
+      )}
 
       <div className="flex flex-wrap items-center gap-3">
         <form onSubmit={submitSearch} role="search" className="flex h-9 items-center gap-2 rounded-sm border border-line-strong bg-surface px-3">
@@ -306,7 +234,7 @@ export function AdsTable({ panel, report, cut, campaign, onCutChange, onCampaign
           </select>
         </label>
         <QueryBoundary query={paged.query} lines={1}>
-          {(data) => <span className="text-xs text-muted">{count(data.filtered_total)} de {count(data.total)} anúncios</span>}
+          {(data) => <span className="text-xs text-muted">{count(data.filtered_total)} de {count(data.total)} {panel.totals.rows !== panel.totals.ads ? 'linhas' : 'anúncios'}</span>}
         </QueryBoundary>
       </div>
 

@@ -18,6 +18,8 @@ from backend.app.analytics import ads_intelligence_service
 from backend.app.core.local_db import LocalStore
 from backend.app.main import app
 from tests.test_ml_ads_report import _row, _workbook
+from tests.test_ml_campaign_summary_report import _row as summary_row
+from tests.test_ml_campaign_summary_report import _workbook as summary_workbook
 
 BASE = "/api/v1/management/ads-intelligence"
 
@@ -108,9 +110,11 @@ def test_the_response_keeps_the_keys_the_screen_contract_reads(client: TestClien
     ``UPDATE_GOLDEN=1 python -m pytest tests/test_ads_intelligence_api.py -k keeps_the_keys``.
     """
     publish(client, golden_rows())
+    publish_campaign_report(client, spend="500.00", revenue="5000.00")        # diverge de propósito: o fixture cobre todos os campos
     live = {"panel": client.get(BASE).json(), "page": client.get(f"{BASE}/ads", params={"page_size": 6}).json(),
             "highlights_page": client.get(f"{BASE}/ads", params={"highlight": "true", "sort": "roas_shrunk", "page_size": 3}).json()}
     assert live["panel"]["status"] == "ok" and live["panel"]["profiles"]["status"] == "ok" and live["panel"]["terms"]["status"] == "ok"
+    assert live["panel"]["reconciliation"]["status"] == "diverge" and live["panel"]["reconciliation"]["campaigns_only_in_ads"] == ["C"]
     if os.environ.get("UPDATE_GOLDEN") == "1":
         FIXTURE.parent.mkdir(parents=True, exist_ok=True)
         FIXTURE.write_text(json.dumps(live, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
@@ -243,6 +247,46 @@ def test_other_profiles_and_workspaces_do_not_see_the_data(client: TestClient) -
     assert client.get(f"{BASE}/ads", params={"profile_id": "outra_loja"}).json()["total"] == 0
     assert client.get(BASE, params={"workspace_id": "ws_de_outro"}).status_code == 403
     assert client.get(f"{BASE}/ads", params={"workspace_id": "ws_de_outro"}).status_code == 403
+
+
+def publish_campaign_report(client: TestClient, *, spend: str, revenue: str, start: str = "2026-11-01", end: str = "2026-11-30") -> None:
+    """Relatório de campanha com duas campanhas (A e B) para o mesmo período do relatório de anúncios."""
+    rows = [summary_row("A", start, end, spend=spend, revenue=revenue, drev=revenue, irev="0.00"),
+            summary_row("B", start, end, spend="40.00", revenue="160.00", drev="160.00", irev="0.00")]
+    response = client.post("/api/v1/ml-reports/commit", files={"file": ("campanha.xlsx", summary_workbook(rows))}, data={"confirm": "true"})
+    assert response.status_code == 201, response.text
+    assert response.json()["rows_valid"] == 2                                                       # nenhuma linha foi para a quarentena
+
+
+def test_the_panel_checks_its_totals_against_the_published_campaign_report(client: TestClient) -> None:
+    """Cenário: campanha A soma R$ 373,00 e R$ 3.900,00 no relatório por anúncio; B soma R$ 40,00 e R$ 160,00."""
+    publish(client, november_rows())
+    panel = client.get(BASE).json()
+    assert panel["reconciliation"]["status"] == "sem_base"                                          # ainda não há relatório de campanha
+    assert (panel["totals"]["spend"], panel["totals"]["revenue"]) == ("413.00", "4060.00")
+
+    publish_campaign_report(client, spend="400.00", revenue="4200.00")                              # publicar muda a versão: recalcula
+    check = client.get(BASE).json()["reconciliation"]
+    assert (check["status"], check["campaigns_compared"], check["campaigns_matching"]) == ("diverge", 2, 1)       # só B confere
+    assert check["spend"] == {"ads": "413.00", "campaigns": "440.00", "gap": "-27.00", "gap_pct": "-6.14"}
+    assert check["revenue"] == {"ads": "4060.00", "campaigns": "4360.00", "gap": "-300.00", "gap_pct": "-6.88"}
+    assert check["largest_gaps"] == [{"campaign": "A", "spend_gap": "-27.00", "revenue_gap": "-300.00", "revenue_gap_pct": "-7.14"}]
+    assert check["campaigns_only_in_ads"] == [] and check["campaigns_only_in_campaign_report"] == []
+    assert "6,1% a menos de gasto e 6,9% a menos de receita" in check["message"]
+
+
+def test_when_the_campaign_report_matches_the_check_says_so(client: TestClient) -> None:
+    publish(client, november_rows())
+    publish_campaign_report(client, spend="373.00", revenue="3900.00")
+    check = client.get(BASE).json()["reconciliation"]
+    assert (check["status"], check["campaigns_matching"], check["largest_gaps"]) == ("confere", 2, [])
+    assert "conferem" in check["message"]
+
+
+def test_a_campaign_report_of_another_period_is_not_used_for_the_check(client: TestClient) -> None:
+    publish(client, november_rows())
+    publish_campaign_report(client, spend="100.00", revenue="500.00", start="2026-10-01", end="2026-10-31")
+    assert client.get(BASE).json()["reconciliation"]["status"] == "sem_base"
 
 
 def test_the_panel_is_the_same_every_time_it_is_asked(client: TestClient) -> None:

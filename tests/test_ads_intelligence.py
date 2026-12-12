@@ -196,6 +196,19 @@ def test_an_ad_that_sells_much_more_or_less_than_its_siblings_is_flagged_after_c
     assert ads["A::MLB0000000001"]["verdict"] == "dentro_do_esperado"
 
 
+def test_a_below_expected_ad_with_a_return_above_its_campaign_says_the_ticket_makes_up_for_it() -> None:
+    """A leitura é por pedidos por clique: com ticket muito maior o anúncio pode render mais que a campanha, e o texto diz."""
+    base = [ad("A", n, clicks=100, orders=4, spend="10.00", revenue="100.00") for n in range(1, 41)]
+    big_ticket = ad("A", 101, clicks=400, orders=1, spend="40.00", revenue="3000.00")     # converte 0,25% contra 4%, mas ROAS 75x
+    poor = ad("A", 102, clicks=400, orders=1, spend="40.00", revenue="40.00")              # converte igual e rende menos que a campanha
+    by = by_key(ai.build(items(base + [big_ticket, poor])))
+    rich, weak = by["A::MLB0000000101"], by["A::MLB0000000102"]
+    assert rich["verdict"] == weak["verdict"] == "abaixo_do_esperado"
+    assert "o ticket maior compensa a conversão menor" in rich["evidence"] and "ROAS dele (75,00x)" in rich["evidence"]
+    assert "ROAS) dele está acima do da campanha" in rich["action"]
+    assert "ticket maior compensa" not in weak["evidence"] and "acima do da campanha" not in weak["action"]
+
+
 def test_shrunk_roas_pulls_a_tiny_sample_toward_its_campaign() -> None:
     rows = [ad("A", n, spend="10.00", revenue="100.00") for n in range(1, 21)] + [ad("A", 99, spend="1.00", revenue="100.00", clicks=5, orders=1)]
     tiny = by_key(ai.build(items(rows)))["A::MLB0000000099"]
@@ -268,7 +281,7 @@ def test_story_tells_the_findings_in_reading_order_with_numbers_taken_from_the_p
     waste = story["desperdicio"]
     assert waste["text"] == result["waste"]["text"] and waste["tone"] == "negative" and waste["cut"] == "stop" and waste["section"] == "anuncios"
     assert story["destaques"]["tone"] == "positive" and story["destaques"]["cut"] == "highlight"
-    assert f"{result['highlights']['rows']} anúncio(s) no ar" in story["destaques"]["text"] and "hipótese" in story["destaques"]["text"]
+    assert f"{result['highlights']['rows']} anúncio no ar tem retorno ajustado" in story["destaques"]["text"] and "hipótese" in story["destaques"]["text"]
     campaigns = story["campanhas"]["text"]
     flags = {c["campaign"]: c["roas_vs_account"] for c in result["campaigns"]}
     assert flags["Baixa"] == "abaixo" and story["campanhas"]["tone"] == "warning" and "abaixo da conta: Baixa" in campaigns
@@ -295,6 +308,48 @@ def test_story_stays_quiet_about_what_the_data_does_not_show() -> None:
     assert set(story) == {"campanhas", "concentracao"}
     assert story["campanhas"]["tone"] == "neutral" and "podem ser acaso" in story["campanhas"]["text"]
     assert "campanhas" not in {s["id"] for s in ai.build(items([ad("A", 1)]))["story"]}      # uma campanha só: nada a comparar
+
+
+def test_totals_are_checked_against_the_campaign_report_and_the_size_of_the_gap_is_said() -> None:
+    rows = [ad("A", 1, spend="60.00", revenue="600.00"), ad("A", 2, spend="40.00", revenue="400.00"), ad("B", 3, spend="10.00", revenue="50.00")]
+    same = {"A": (Decimal("100.00"), Decimal("1000.00")), "B": (Decimal("10.00"), Decimal("50.00"))}
+    ok = ai.build(items(rows), reference=same)["reconciliation"]
+    assert ok["status"] == "confere" and (ok["campaigns_compared"], ok["campaigns_matching"]) == (2, 2) and ok["largest_gaps"] == []
+    assert ok["spend"] == {"ads": "110.00", "campaigns": "110.00", "gap": "0.00", "gap_pct": "0.00"}
+
+    off = {"A": (Decimal("110.00"), Decimal("1100.00")), "B": (Decimal("10.00"), Decimal("50.00")), "C": (Decimal("5.00"), Decimal("20.00"))}
+    result = ai.build(items(rows), reference=off)["reconciliation"]
+    assert result["status"] == "diverge" and result["campaigns_only_in_campaign_report"] == ["C"] and result["campaigns_only_in_ads"] == []
+    assert result["revenue"]["gap"] == "-120.00" and result["revenue"]["gap_pct"] == "-10.26"           # 1.050 contra 1.170: −120 ÷ 1.170
+    assert result["largest_gaps"] == [{"campaign": "A", "spend_gap": "-10.00", "revenue_gap": "-100.00", "revenue_gap_pct": "-9.09"}]
+    assert "a menos" in result["message"] and "1 campanha do relatório de campanha não aparece aqui" in result["message"]
+    assert "Os arquivos não dizem o motivo" in result["message"]                                           # sem inventar causa
+
+    extra = ai.build(items(rows), reference={"A": (Decimal("100.00"), Decimal("1000.00"))})["reconciliation"]
+    assert extra["campaigns_only_in_ads"] == ["B"] and "1 campanha daqui não está no relatório de campanha" in extra["message"]
+    assert "são iguais aos do relatório" not in extra["message"]                                          # B tem gasto: os totais diferem
+
+    cents = ai.build(items(rows), reference={"A": (Decimal("100.04"), Decimal("1000.00")), "B": (Decimal("10.00"), Decimal("50.00"))})["reconciliation"]
+    assert cents["status"] == "confere"                                                                    # R$ 0,04: arredondamento, não divergência
+
+
+def test_without_a_campaign_report_for_the_same_period_the_check_says_it_cannot_be_done() -> None:
+    rows = [ad("A", 1)]
+    assert ai.build(items(rows))["reconciliation"]["status"] == "sem_base"
+    shown = ai.build(items(rows), reference={})["reconciliation"]
+    assert shown["status"] == "sem_base" and "2026-09-11 a 2026-12-10" in shown["message"] and "spend" not in shown
+
+
+def test_texts_agree_with_the_numbers_instead_of_using_parenthesised_plurals() -> None:
+    one = ai._waste_text(Decimal(10), Decimal(100), Decimal(4), 1, Decimal(5), 1)
+    many = ai._waste_text(Decimal(10), Decimal(100), Decimal(4), 12, Decimal(5), 925)
+    assert "Só 1 anúncio ainda ativo, com R$ 4,00 de gasto, tem evidência" in one and "decidir em 1 anúncio (" in one
+    assert "Só 12 anúncios ainda ativos, com R$ 4,00 de gasto, têm evidência" in many and "decidir em 925 anúncios (" in many
+    assert "(s)" not in one + many
+    assert ai._thousands(2156) == "2.156" and ai._thousands(7) == "7" and ai._count(1, "anúncio", "anúncios") == "1 anúncio"
+    rows = [ad("A", n, spend="10.00", revenue=str(1000 if n == 1 else 1)) for n in range(1, 41)]
+    concentration = {s["id"]: s for s in ai.build(items(rows))["story"]}["concentracao"]["text"]
+    assert concentration.startswith("1 anúncio (2,5% dos 40) traz 80% da receita")                   # singular e verbo concordam
 
 
 def test_every_ad_falls_in_exactly_one_reading_and_the_spend_adds_up() -> None:

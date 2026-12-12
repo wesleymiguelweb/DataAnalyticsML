@@ -32,6 +32,42 @@
    "ticket": "32.20",
    "orders_known": true
   },
+  "reconciliation": {
+   "status": "diverge",
+   "message": "Este relatório soma 81,7% a mais de gasto e 36,0% a mais de receita do que o relatório de campanha do mesmo período; 1 campanha daqui não está no relatório de campanha. Os arquivos não dizem o motivo: esta tela analisa só o que o relatório por anúncio traz.",
+   "campaigns_compared": 2,
+   "campaigns_matching": 0,
+   "spend": {
+    "ads": "981.00",
+    "campaigns": "540.00",
+    "gap": "441.00",
+    "gap_pct": "81.67"
+   },
+   "revenue": {
+    "ads": "7020.00",
+    "campaigns": "5160.00",
+    "gap": "1860.00",
+    "gap_pct": "36.05"
+   },
+   "campaigns_only_in_ads": [
+    "C"
+   ],
+   "campaigns_only_in_campaign_report": [],
+   "largest_gaps": [
+    {
+     "campaign": "B",
+     "spend_gap": "441.00",
+     "revenue_gap": "1840.00",
+     "revenue_gap_pct": "1150.00"
+    },
+    {
+     "campaign": "A",
+     "spend_gap": "-30.00",
+     "revenue_gap": "-100.00",
+     "revenue_gap_pct": "-2.00"
+    }
+   ]
+  },
   "concentration": {
    "status": "ok",
    "ads": 104,
@@ -344,7 +380,7 @@
     "id": "desperdicio",
     "tone": "negative",
     "title": "Gasto em anúncios que não venderam",
-    "text": "R$ 82,00 (8,4% do gasto) foram para anúncios que não venderam. Só R$ 30,00 em 1 anúncio(s) ainda ativo(s) tem evidência de que a falta de venda não é acaso. O restante é inconclusivo: faltam cliques para decidir (14 anúncio(s), cerca de R$ 176,40 de gasto para tirar a dúvida).",
+    "text": "R$ 82,00 (8,4% do gasto) foram para anúncios que não venderam. Só 1 anúncio ainda ativo, com R$ 30,00 de gasto, tem evidência de que a falta de venda não é acaso. O restante é inconclusivo: faltam cliques para decidir em 14 anúncios (cerca de R$ 176,40 de gasto para tirar a dúvida).",
     "section": "anuncios",
     "cut": "stop"
    },
@@ -352,7 +388,7 @@
     "id": "destaques",
     "tone": "positive",
     "title": "Anúncios que merecem mais espaço",
-    "text": "1 anúncio(s) no ar têm retorno ajustado bem acima da campanha, com 30+ cliques e 2+ pedidos (R$ 10,00 de gasto). É hipótese a testar, não efeito medido.",
+    "text": "1 anúncio no ar tem retorno ajustado bem acima da campanha, com 30+ cliques e 2+ pedidos (R$ 10,00 de gasto). É hipótese a testar, não efeito medido.",
     "section": "anuncios",
     "cut": "highlight"
    },
@@ -445,7 +481,7 @@
     "revenue_share_pct": "69.80",
     "roas_ci": [
      7.65,
-     14.67
+     15.53
     ],
     "cvr_ci_percent": [
      3.16,
@@ -568,7 +604,7 @@
     "spend": "1.00"
    },
    "tested_rows": 103,
-   "text": "R$ 82,00 (8,4% do gasto) foram para anúncios que não venderam. Só R$ 30,00 em 1 anúncio(s) ainda ativo(s) tem evidência de que a falta de venda não é acaso. O restante é inconclusivo: faltam cliques para decidir (14 anúncio(s), cerca de R$ 176,40 de gasto para tirar a dúvida)."
+   "text": "R$ 82,00 (8,4% do gasto) foram para anúncios que não venderam. Só 1 anúncio ainda ativo, com R$ 30,00 de gasto, tem evidência de que a falta de venda não é acaso. O restante é inconclusivo: faltam cliques para decidir em 14 anúncios (cerca de R$ 176,40 de gasto para tirar a dúvida)."
   },
   "verdicts": [
    {
@@ -779,510 +815,10 @@
    ],
    "points": [
     {
-     "key": "A::MLB0000000023",
-     "ad_id": "MLB0000000023",
-     "campaign": "A",
-     "title": "Fita Premium 23",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "A::MLB0000000037",
-     "ad_id": "MLB0000000037",
-     "campaign": "A",
-     "title": "Fita Premium 37",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "B::MLB0000000201",
-     "ad_id": "MLB0000000201",
-     "campaign": "B",
-     "title": "Fita Premium 201",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "A::MLB0000000010",
-     "ad_id": "MLB0000000010",
-     "campaign": "A",
-     "title": "Organizador Básico 10",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "A::MLB0000000026",
-     "ad_id": "MLB0000000026",
-     "campaign": "A",
-     "title": "Organizador Básico 26",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "A::MLB0000000038",
-     "ad_id": "MLB0000000038",
-     "campaign": "A",
-     "title": "Organizador Básico 38",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "B::MLB0000000234",
-     "ad_id": "MLB0000000234",
-     "campaign": "B",
-     "title": "Organizador Básico 234",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "B::MLB0000000229",
-     "ad_id": "MLB0000000229",
-     "campaign": "B",
-     "title": "Fita Premium 229",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "B::MLB0000000225",
-     "ad_id": "MLB0000000225",
-     "campaign": "B",
-     "title": "Fita Premium 225",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "A::MLB0000000017",
-     "ad_id": "MLB0000000017",
-     "campaign": "A",
-     "title": "Fita Premium 17",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "C::MLB0000000407",
-     "ad_id": "MLB0000000407",
+     "key": "C::MLB0000000409",
+     "ad_id": "MLB0000000409",
      "campaign": "C",
-     "title": "Fita Premium 407",
-     "spend": 1.5,
-     "roas": 2.0,
-     "clicks": 15,
-     "cluster": 3
-    },
-    {
-     "key": "A::MLB0000000016",
-     "ad_id": "MLB0000000016",
-     "campaign": "A",
-     "title": "Organizador Básico 16",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "B::MLB0000000206",
-     "ad_id": "MLB0000000206",
-     "campaign": "B",
-     "title": "Organizador Básico 206",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "C::MLB0000000408",
-     "ad_id": "MLB0000000408",
-     "campaign": "C",
-     "title": "Organizador Básico 408",
-     "spend": 1.5,
-     "roas": 2.0,
-     "clicks": 15,
-     "cluster": 3
-    },
-    {
-     "key": "B::MLB0000000213",
-     "ad_id": "MLB0000000213",
-     "campaign": "B",
-     "title": "Fita Premium 213",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "C::MLB0000000414",
-     "ad_id": "MLB0000000414",
-     "campaign": "C",
-     "title": "Organizador Básico 414",
-     "spend": 1.5,
-     "roas": 2.0,
-     "clicks": 15,
-     "cluster": 3
-    },
-    {
-     "key": "C::MLB0000000402",
-     "ad_id": "MLB0000000402",
-     "campaign": "C",
-     "title": "Organizador Básico 402",
-     "spend": 1.5,
-     "roas": 2.0,
-     "clicks": 15,
-     "cluster": 3
-    },
-    {
-     "key": "B::MLB0000000216",
-     "ad_id": "MLB0000000216",
-     "campaign": "B",
-     "title": "Organizador Básico 216",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "B::MLB0000000228",
-     "ad_id": "MLB0000000228",
-     "campaign": "B",
-     "title": "Organizador Básico 228",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "C::MLB0000000417",
-     "ad_id": "MLB0000000417",
-     "campaign": "C",
-     "title": "Fita Premium 417",
-     "spend": 1.5,
-     "roas": 2.0,
-     "clicks": 15,
-     "cluster": 3
-    },
-    {
-     "key": "C::MLB0000000420",
-     "ad_id": "MLB0000000420",
-     "campaign": "C",
-     "title": "Organizador Básico 420",
-     "spend": 1.5,
-     "roas": 2.0,
-     "clicks": 15,
-     "cluster": 3
-    },
-    {
-     "key": "A::MLB0000000030",
-     "ad_id": "MLB0000000030",
-     "campaign": "A",
-     "title": "Organizador Básico 30",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "C::MLB0000000413",
-     "ad_id": "MLB0000000413",
-     "campaign": "C",
-     "title": "Fita Premium 413",
-     "spend": 1.5,
-     "roas": 2.0,
-     "clicks": 15,
-     "cluster": 3
-    },
-    {
-     "key": "A::MLB0000000003",
-     "ad_id": "MLB0000000003",
-     "campaign": "A",
-     "title": "Fita Premium 3",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "A::MLB0000000007",
-     "ad_id": "MLB0000000007",
-     "campaign": "A",
-     "title": "Fita Premium 7",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "B::MLB0000000209",
-     "ad_id": "MLB0000000209",
-     "campaign": "B",
-     "title": "Fita Premium 209",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "B::MLB0000000233",
-     "ad_id": "MLB0000000233",
-     "campaign": "B",
-     "title": "Fita Premium 233",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "A::MLB0000000902",
-     "ad_id": "MLB0000000902",
-     "campaign": "A",
-     "title": "Organizador Básico 902",
-     "spend": 30.0,
-     "roas": 2.61,
-     "clicks": 300,
-     "cluster": 2
-    },
-    {
-     "key": "A::MLB0000000009",
-     "ad_id": "MLB0000000009",
-     "campaign": "A",
-     "title": "Fita Premium 9",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "B::MLB0000000230",
-     "ad_id": "MLB0000000230",
-     "campaign": "B",
-     "title": "Organizador Básico 230",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "B::MLB0000000220",
-     "ad_id": "MLB0000000220",
-     "campaign": "B",
-     "title": "Organizador Básico 220",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "A::MLB0000000028",
-     "ad_id": "MLB0000000028",
-     "campaign": "A",
-     "title": "Organizador Básico 28",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "C::MLB0000000415",
-     "ad_id": "MLB0000000415",
-     "campaign": "C",
-     "title": "Fita Premium 415",
-     "spend": 1.5,
-     "roas": 8.67,
-     "clicks": 15,
-     "cluster": 4
-    },
-    {
-     "key": "A::MLB0000000903",
-     "ad_id": "MLB0000000903",
-     "campaign": "A",
-     "title": "Fita Premium 903",
-     "spend": 10.0,
-     "roas": 50.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "A::MLB0000000035",
-     "ad_id": "MLB0000000035",
-     "campaign": "A",
-     "title": "Fita Premium 35",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "A::MLB0000000002",
-     "ad_id": "MLB0000000002",
-     "campaign": "A",
-     "title": "Organizador Básico 2",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "C::MLB0000000406",
-     "ad_id": "MLB0000000406",
-     "campaign": "C",
-     "title": "Organizador Básico 406",
-     "spend": 1.5,
-     "roas": 8.67,
-     "clicks": 15,
-     "cluster": 4
-    },
-    {
-     "key": "A::MLB0000000022",
-     "ad_id": "MLB0000000022",
-     "campaign": "A",
-     "title": "Organizador Básico 22",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "C::MLB0000000411",
-     "ad_id": "MLB0000000411",
-     "campaign": "C",
-     "title": "Fita Premium 411",
-     "spend": 1.5,
-     "roas": 2.0,
-     "clicks": 15,
-     "cluster": 3
-    },
-    {
-     "key": "C::MLB0000000412",
-     "ad_id": "MLB0000000412",
-     "campaign": "C",
-     "title": "Organizador Básico 412",
-     "spend": 1.5,
-     "roas": 8.67,
-     "clicks": 15,
-     "cluster": 4
-    },
-    {
-     "key": "B::MLB0000000207",
-     "ad_id": "MLB0000000207",
-     "campaign": "B",
-     "title": "Fita Premium 207",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "A::MLB0000000024",
-     "ad_id": "MLB0000000024",
-     "campaign": "A",
-     "title": "Organizador Básico 24",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "B::MLB0000000219",
-     "ad_id": "MLB0000000219",
-     "campaign": "B",
-     "title": "Fita Premium 219",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "C::MLB0000000401",
-     "ad_id": "MLB0000000401",
-     "campaign": "C",
-     "title": "Fita Premium 401",
-     "spend": 1.5,
-     "roas": 2.0,
-     "clicks": 15,
-     "cluster": 3
-    },
-    {
-     "key": "B::MLB0000000208",
-     "ad_id": "MLB0000000208",
-     "campaign": "B",
-     "title": "Organizador Básico 208",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "B::MLB0000000236",
-     "ad_id": "MLB0000000236",
-     "campaign": "B",
-     "title": "Organizador Básico 236",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "A::MLB0000000012",
-     "ad_id": "MLB0000000012",
-     "campaign": "A",
-     "title": "Organizador Básico 12",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "A::MLB0000000015",
-     "ad_id": "MLB0000000015",
-     "campaign": "A",
-     "title": "Fita Premium 15",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "A::MLB0000000025",
-     "ad_id": "MLB0000000025",
-     "campaign": "A",
-     "title": "Fita Premium 25",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "A::MLB0000000034",
-     "ad_id": "MLB0000000034",
-     "campaign": "A",
-     "title": "Organizador Básico 34",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "C::MLB0000000403",
-     "ad_id": "MLB0000000403",
-     "campaign": "C",
-     "title": "Fita Premium 403",
+     "title": "Fita Premium 409",
      "spend": 1.5,
      "roas": 8.67,
      "clicks": 15,
@@ -1299,30 +835,10 @@
      "cluster": 0
     },
     {
-     "key": "A::MLB0000000004",
-     "ad_id": "MLB0000000004",
+     "key": "A::MLB0000000014",
+     "ad_id": "MLB0000000014",
      "campaign": "A",
-     "title": "Organizador Básico 4",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "B::MLB0000000217",
-     "ad_id": "MLB0000000217",
-     "campaign": "B",
-     "title": "Fita Premium 217",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "A::MLB0000000036",
-     "ad_id": "MLB0000000036",
-     "campaign": "A",
-     "title": "Organizador Básico 36",
+     "title": "Organizador Básico 14",
      "spend": 10.0,
      "roas": 10.21,
      "clicks": 100,
@@ -1339,240 +855,10 @@
      "cluster": 3
     },
     {
-     "key": "A::MLB0000000019",
-     "ad_id": "MLB0000000019",
+     "key": "A::MLB0000000024",
+     "ad_id": "MLB0000000024",
      "campaign": "A",
-     "title": "Fita Premium 19",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "A::MLB0000000033",
-     "ad_id": "MLB0000000033",
-     "campaign": "A",
-     "title": "Fita Premium 33",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "C::MLB0000000405",
-     "ad_id": "MLB0000000405",
-     "campaign": "C",
-     "title": "Fita Premium 405",
-     "spend": 1.5,
-     "roas": 2.0,
-     "clicks": 15,
-     "cluster": 3
-    },
-    {
-     "key": "B::MLB0000000237",
-     "ad_id": "MLB0000000237",
-     "campaign": "B",
-     "title": "Fita Premium 237",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "B::MLB0000000227",
-     "ad_id": "MLB0000000227",
-     "campaign": "B",
-     "title": "Fita Premium 227",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "B::MLB0000000211",
-     "ad_id": "MLB0000000211",
-     "campaign": "B",
-     "title": "Fita Premium 211",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "C::MLB0000000404",
-     "ad_id": "MLB0000000404",
-     "campaign": "C",
-     "title": "Organizador Básico 404",
-     "spend": 1.5,
-     "roas": 2.0,
-     "clicks": 15,
-     "cluster": 3
-    },
-    {
-     "key": "C::MLB0000000410",
-     "ad_id": "MLB0000000410",
-     "campaign": "C",
-     "title": "Organizador Básico 410",
-     "spend": 1.5,
-     "roas": 2.0,
-     "clicks": 15,
-     "cluster": 3
-    },
-    {
-     "key": "A::MLB0000000032",
-     "ad_id": "MLB0000000032",
-     "campaign": "A",
-     "title": "Organizador Básico 32",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "B::MLB0000000232",
-     "ad_id": "MLB0000000232",
-     "campaign": "B",
-     "title": "Organizador Básico 232",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "B::MLB0000000205",
-     "ad_id": "MLB0000000205",
-     "campaign": "B",
-     "title": "Fita Premium 205",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "B::MLB0000000223",
-     "ad_id": "MLB0000000223",
-     "campaign": "B",
-     "title": "Fita Premium 223",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "A::MLB0000000031",
-     "ad_id": "MLB0000000031",
-     "campaign": "A",
-     "title": "Fita Premium 31",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "C::MLB0000000419",
-     "ad_id": "MLB0000000419",
-     "campaign": "C",
-     "title": "Fita Premium 419",
-     "spend": 1.5,
-     "roas": 2.0,
-     "clicks": 15,
-     "cluster": 3
-    },
-    {
-     "key": "B::MLB0000000221",
-     "ad_id": "MLB0000000221",
-     "campaign": "B",
-     "title": "Fita Premium 221",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "B::MLB0000000235",
-     "ad_id": "MLB0000000235",
-     "campaign": "B",
-     "title": "Fita Premium 235",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "A::MLB0000000014",
-     "ad_id": "MLB0000000014",
-     "campaign": "A",
-     "title": "Organizador Básico 14",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "B::MLB0000000239",
-     "ad_id": "MLB0000000239",
-     "campaign": "B",
-     "title": "Fita Premium 239",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "A::MLB0000000029",
-     "ad_id": "MLB0000000029",
-     "campaign": "A",
-     "title": "Fita Premium 29",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "B::MLB0000000212",
-     "ad_id": "MLB0000000212",
-     "campaign": "B",
-     "title": "Organizador Básico 212",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "A::MLB0000000020",
-     "ad_id": "MLB0000000020",
-     "campaign": "A",
-     "title": "Organizador Básico 20",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "A::MLB0000000006",
-     "ad_id": "MLB0000000006",
-     "campaign": "A",
-     "title": "Organizador Básico 6",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "A::MLB0000000901",
-     "ad_id": "MLB0000000901",
-     "campaign": "A",
-     "title": "Fita Premium 901",
-     "spend": 30.0,
-     "roas": 2.61,
-     "clicks": 300,
-     "cluster": 2
-    },
-    {
-     "key": "A::MLB0000000013",
-     "ad_id": "MLB0000000013",
-     "campaign": "A",
-     "title": "Fita Premium 13",
+     "title": "Organizador Básico 24",
      "spend": 10.0,
      "roas": 10.21,
      "clicks": 100,
@@ -1589,44 +875,14 @@
      "cluster": 1
     },
     {
-     "key": "A::MLB0000000021",
-     "ad_id": "MLB0000000021",
+     "key": "A::MLB0000000029",
+     "ad_id": "MLB0000000029",
      "campaign": "A",
-     "title": "Fita Premium 21",
+     "title": "Fita Premium 29",
      "spend": 10.0,
      "roas": 10.21,
      "clicks": 100,
      "cluster": 1
-    },
-    {
-     "key": "B::MLB0000000240",
-     "ad_id": "MLB0000000240",
-     "campaign": "B",
-     "title": "Organizador Básico 240",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "C::MLB0000000418",
-     "ad_id": "MLB0000000418",
-     "campaign": "C",
-     "title": "Organizador Básico 418",
-     "spend": 1.5,
-     "roas": 8.67,
-     "clicks": 15,
-     "cluster": 4
-    },
-    {
-     "key": "B::MLB0000000231",
-     "ad_id": "MLB0000000231",
-     "campaign": "B",
-     "title": "Fita Premium 231",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
     },
     {
      "key": "A::MLB0000000008",
@@ -1639,44 +895,44 @@
      "cluster": 1
     },
     {
-     "key": "B::MLB0000000222",
-     "ad_id": "MLB0000000222",
-     "campaign": "B",
-     "title": "Organizador Básico 222",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "A::MLB0000000001",
-     "ad_id": "MLB0000000001",
-     "campaign": "A",
-     "title": "Fita Premium 1",
-     "spend": 10.0,
-     "roas": 10.21,
-     "clicks": 100,
-     "cluster": 1
-    },
-    {
-     "key": "B::MLB0000000210",
-     "ad_id": "MLB0000000210",
-     "campaign": "B",
-     "title": "Organizador Básico 210",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "C::MLB0000000409",
-     "ad_id": "MLB0000000409",
+     "key": "C::MLB0000000420",
+     "ad_id": "MLB0000000420",
      "campaign": "C",
-     "title": "Fita Premium 409",
+     "title": "Organizador Básico 420",
      "spend": 1.5,
-     "roas": 8.67,
+     "roas": 2.0,
      "clicks": 15,
-     "cluster": 4
+     "cluster": 3
+    },
+    {
+     "key": "B::MLB0000000236",
+     "ad_id": "MLB0000000236",
+     "campaign": "B",
+     "title": "Organizador Básico 236",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000202",
+     "ad_id": "MLB0000000202",
+     "campaign": "B",
+     "title": "Organizador Básico 202",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000208",
+     "ad_id": "MLB0000000208",
+     "campaign": "B",
+     "title": "Organizador Básico 208",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
     },
     {
      "key": "B::MLB0000000238",
@@ -1689,70 +945,170 @@
      "cluster": 0
     },
     {
-     "key": "B::MLB0000000215",
-     "ad_id": "MLB0000000215",
-     "campaign": "B",
-     "title": "Fita Premium 215",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "A::MLB0000000027",
-     "ad_id": "MLB0000000027",
+     "key": "A::MLB0000000021",
+     "ad_id": "MLB0000000021",
      "campaign": "A",
-     "title": "Fita Premium 27",
+     "title": "Fita Premium 21",
      "spend": 10.0,
      "roas": 10.21,
      "clicks": 100,
      "cluster": 1
     },
     {
-     "key": "B::MLB0000000218",
-     "ad_id": "MLB0000000218",
-     "campaign": "B",
-     "title": "Organizador Básico 218",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
+     "key": "C::MLB0000000415",
+     "ad_id": "MLB0000000415",
+     "campaign": "C",
+     "title": "Fita Premium 415",
+     "spend": 1.5,
+     "roas": 8.67,
+     "clicks": 15,
+     "cluster": 4
     },
     {
-     "key": "B::MLB0000000214",
-     "ad_id": "MLB0000000214",
-     "campaign": "B",
-     "title": "Organizador Básico 214",
-     "spend": 12.0,
-     "roas": 4.16,
-     "clicks": 60,
-     "cluster": 0
-    },
-    {
-     "key": "A::MLB0000000011",
-     "ad_id": "MLB0000000011",
+     "key": "A::MLB0000000013",
+     "ad_id": "MLB0000000013",
      "campaign": "A",
-     "title": "Fita Premium 11",
+     "title": "Fita Premium 13",
      "spend": 10.0,
      "roas": 10.21,
      "clicks": 100,
      "cluster": 1
     },
     {
-     "key": "A::MLB0000000040",
-     "ad_id": "MLB0000000040",
+     "key": "A::MLB0000000017",
+     "ad_id": "MLB0000000017",
      "campaign": "A",
-     "title": "Organizador Básico 40",
+     "title": "Fita Premium 17",
      "spend": 10.0,
      "roas": 10.21,
      "clicks": 100,
      "cluster": 1
     },
     {
-     "key": "A::MLB0000000018",
-     "ad_id": "MLB0000000018",
+     "key": "B::MLB0000000229",
+     "ad_id": "MLB0000000229",
+     "campaign": "B",
+     "title": "Fita Premium 229",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000038",
+     "ad_id": "MLB0000000038",
      "campaign": "A",
-     "title": "Organizador Básico 18",
+     "title": "Organizador Básico 38",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000237",
+     "ad_id": "MLB0000000237",
+     "campaign": "B",
+     "title": "Fita Premium 237",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000012",
+     "ad_id": "MLB0000000012",
+     "campaign": "A",
+     "title": "Organizador Básico 12",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000031",
+     "ad_id": "MLB0000000031",
+     "campaign": "A",
+     "title": "Fita Premium 31",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "C::MLB0000000411",
+     "ad_id": "MLB0000000411",
+     "campaign": "C",
+     "title": "Fita Premium 411",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "A::MLB0000000026",
+     "ad_id": "MLB0000000026",
+     "campaign": "A",
+     "title": "Organizador Básico 26",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000234",
+     "ad_id": "MLB0000000234",
+     "campaign": "B",
+     "title": "Organizador Básico 234",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000902",
+     "ad_id": "MLB0000000902",
+     "campaign": "A",
+     "title": "Organizador Básico 902",
+     "spend": 30.0,
+     "roas": 2.61,
+     "clicks": 300,
+     "cluster": 2
+    },
+    {
+     "key": "A::MLB0000000903",
+     "ad_id": "MLB0000000903",
+     "campaign": "A",
+     "title": "Fita Premium 903",
+     "spend": 10.0,
+     "roas": 50.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "C::MLB0000000408",
+     "ad_id": "MLB0000000408",
+     "campaign": "C",
+     "title": "Organizador Básico 408",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "A::MLB0000000006",
+     "ad_id": "MLB0000000006",
+     "campaign": "A",
+     "title": "Organizador Básico 6",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000025",
+     "ad_id": "MLB0000000025",
+     "campaign": "A",
+     "title": "Fita Premium 25",
      "spend": 10.0,
      "roas": 10.21,
      "clicks": 100,
@@ -1769,10 +1125,210 @@
      "cluster": 1
     },
     {
-     "key": "B::MLB0000000204",
-     "ad_id": "MLB0000000204",
+     "key": "A::MLB0000000033",
+     "ad_id": "MLB0000000033",
+     "campaign": "A",
+     "title": "Fita Premium 33",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000207",
+     "ad_id": "MLB0000000207",
      "campaign": "B",
-     "title": "Organizador Básico 204",
+     "title": "Fita Premium 207",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000022",
+     "ad_id": "MLB0000000022",
+     "campaign": "A",
+     "title": "Organizador Básico 22",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000210",
+     "ad_id": "MLB0000000210",
+     "campaign": "B",
+     "title": "Organizador Básico 210",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000219",
+     "ad_id": "MLB0000000219",
+     "campaign": "B",
+     "title": "Fita Premium 219",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000218",
+     "ad_id": "MLB0000000218",
+     "campaign": "B",
+     "title": "Organizador Básico 218",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000010",
+     "ad_id": "MLB0000000010",
+     "campaign": "A",
+     "title": "Organizador Básico 10",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "C::MLB0000000403",
+     "ad_id": "MLB0000000403",
+     "campaign": "C",
+     "title": "Fita Premium 403",
+     "spend": 1.5,
+     "roas": 8.67,
+     "clicks": 15,
+     "cluster": 4
+    },
+    {
+     "key": "C::MLB0000000414",
+     "ad_id": "MLB0000000414",
+     "campaign": "C",
+     "title": "Organizador Básico 414",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "B::MLB0000000233",
+     "ad_id": "MLB0000000233",
+     "campaign": "B",
+     "title": "Fita Premium 233",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000225",
+     "ad_id": "MLB0000000225",
+     "campaign": "B",
+     "title": "Fita Premium 225",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000220",
+     "ad_id": "MLB0000000220",
+     "campaign": "B",
+     "title": "Organizador Básico 220",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "C::MLB0000000417",
+     "ad_id": "MLB0000000417",
+     "campaign": "C",
+     "title": "Fita Premium 417",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "B::MLB0000000213",
+     "ad_id": "MLB0000000213",
+     "campaign": "B",
+     "title": "Fita Premium 213",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000214",
+     "ad_id": "MLB0000000214",
+     "campaign": "B",
+     "title": "Organizador Básico 214",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000227",
+     "ad_id": "MLB0000000227",
+     "campaign": "B",
+     "title": "Fita Premium 227",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000228",
+     "ad_id": "MLB0000000228",
+     "campaign": "B",
+     "title": "Organizador Básico 228",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "C::MLB0000000419",
+     "ad_id": "MLB0000000419",
+     "campaign": "C",
+     "title": "Fita Premium 419",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "A::MLB0000000002",
+     "ad_id": "MLB0000000002",
+     "campaign": "A",
+     "title": "Organizador Básico 2",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000023",
+     "ad_id": "MLB0000000023",
+     "campaign": "A",
+     "title": "Fita Premium 23",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000239",
+     "ad_id": "MLB0000000239",
+     "campaign": "B",
+     "title": "Fita Premium 239",
      "spend": 12.0,
      "roas": 4.16,
      "clicks": 60,
@@ -1789,6 +1345,486 @@
      "cluster": 0
     },
     {
+     "key": "B::MLB0000000222",
+     "ad_id": "MLB0000000222",
+     "campaign": "B",
+     "title": "Organizador Básico 222",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000036",
+     "ad_id": "MLB0000000036",
+     "campaign": "A",
+     "title": "Organizador Básico 36",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "C::MLB0000000401",
+     "ad_id": "MLB0000000401",
+     "campaign": "C",
+     "title": "Fita Premium 401",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "C::MLB0000000418",
+     "ad_id": "MLB0000000418",
+     "campaign": "C",
+     "title": "Organizador Básico 418",
+     "spend": 1.5,
+     "roas": 8.67,
+     "clicks": 15,
+     "cluster": 4
+    },
+    {
+     "key": "A::MLB0000000009",
+     "ad_id": "MLB0000000009",
+     "campaign": "A",
+     "title": "Fita Premium 9",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "C::MLB0000000410",
+     "ad_id": "MLB0000000410",
+     "campaign": "C",
+     "title": "Organizador Básico 410",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "A::MLB0000000034",
+     "ad_id": "MLB0000000034",
+     "campaign": "A",
+     "title": "Organizador Básico 34",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "C::MLB0000000402",
+     "ad_id": "MLB0000000402",
+     "campaign": "C",
+     "title": "Organizador Básico 402",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "B::MLB0000000204",
+     "ad_id": "MLB0000000204",
+     "campaign": "B",
+     "title": "Organizador Básico 204",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000001",
+     "ad_id": "MLB0000000001",
+     "campaign": "A",
+     "title": "Fita Premium 1",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000206",
+     "ad_id": "MLB0000000206",
+     "campaign": "B",
+     "title": "Organizador Básico 206",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "C::MLB0000000407",
+     "ad_id": "MLB0000000407",
+     "campaign": "C",
+     "title": "Fita Premium 407",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "B::MLB0000000215",
+     "ad_id": "MLB0000000215",
+     "campaign": "B",
+     "title": "Fita Premium 215",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000230",
+     "ad_id": "MLB0000000230",
+     "campaign": "B",
+     "title": "Organizador Básico 230",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000212",
+     "ad_id": "MLB0000000212",
+     "campaign": "B",
+     "title": "Organizador Básico 212",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000032",
+     "ad_id": "MLB0000000032",
+     "campaign": "A",
+     "title": "Organizador Básico 32",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000221",
+     "ad_id": "MLB0000000221",
+     "campaign": "B",
+     "title": "Fita Premium 221",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000028",
+     "ad_id": "MLB0000000028",
+     "campaign": "A",
+     "title": "Organizador Básico 28",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000018",
+     "ad_id": "MLB0000000018",
+     "campaign": "A",
+     "title": "Organizador Básico 18",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000240",
+     "ad_id": "MLB0000000240",
+     "campaign": "B",
+     "title": "Organizador Básico 240",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "C::MLB0000000406",
+     "ad_id": "MLB0000000406",
+     "campaign": "C",
+     "title": "Organizador Básico 406",
+     "spend": 1.5,
+     "roas": 8.67,
+     "clicks": 15,
+     "cluster": 4
+    },
+    {
+     "key": "A::MLB0000000003",
+     "ad_id": "MLB0000000003",
+     "campaign": "A",
+     "title": "Fita Premium 3",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000030",
+     "ad_id": "MLB0000000030",
+     "campaign": "A",
+     "title": "Organizador Básico 30",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000007",
+     "ad_id": "MLB0000000007",
+     "campaign": "A",
+     "title": "Fita Premium 7",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000015",
+     "ad_id": "MLB0000000015",
+     "campaign": "A",
+     "title": "Fita Premium 15",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "C::MLB0000000405",
+     "ad_id": "MLB0000000405",
+     "campaign": "C",
+     "title": "Fita Premium 405",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "A::MLB0000000040",
+     "ad_id": "MLB0000000040",
+     "campaign": "A",
+     "title": "Organizador Básico 40",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000223",
+     "ad_id": "MLB0000000223",
+     "campaign": "B",
+     "title": "Fita Premium 223",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000027",
+     "ad_id": "MLB0000000027",
+     "campaign": "A",
+     "title": "Fita Premium 27",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "C::MLB0000000404",
+     "ad_id": "MLB0000000404",
+     "campaign": "C",
+     "title": "Organizador Básico 404",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "B::MLB0000000216",
+     "ad_id": "MLB0000000216",
+     "campaign": "B",
+     "title": "Organizador Básico 216",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000020",
+     "ad_id": "MLB0000000020",
+     "campaign": "A",
+     "title": "Organizador Básico 20",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000037",
+     "ad_id": "MLB0000000037",
+     "campaign": "A",
+     "title": "Fita Premium 37",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000235",
+     "ad_id": "MLB0000000235",
+     "campaign": "B",
+     "title": "Fita Premium 235",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000201",
+     "ad_id": "MLB0000000201",
+     "campaign": "B",
+     "title": "Fita Premium 201",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000901",
+     "ad_id": "MLB0000000901",
+     "campaign": "A",
+     "title": "Fita Premium 901",
+     "spend": 30.0,
+     "roas": 2.61,
+     "clicks": 300,
+     "cluster": 2
+    },
+    {
+     "key": "A::MLB0000000019",
+     "ad_id": "MLB0000000019",
+     "campaign": "A",
+     "title": "Fita Premium 19",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000011",
+     "ad_id": "MLB0000000011",
+     "campaign": "A",
+     "title": "Fita Premium 11",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000205",
+     "ad_id": "MLB0000000205",
+     "campaign": "B",
+     "title": "Fita Premium 205",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "C::MLB0000000413",
+     "ad_id": "MLB0000000413",
+     "campaign": "C",
+     "title": "Fita Premium 413",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "A::MLB0000000016",
+     "ad_id": "MLB0000000016",
+     "campaign": "A",
+     "title": "Organizador Básico 16",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000035",
+     "ad_id": "MLB0000000035",
+     "campaign": "A",
+     "title": "Fita Premium 35",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000217",
+     "ad_id": "MLB0000000217",
+     "campaign": "B",
+     "title": "Fita Premium 217",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000232",
+     "ad_id": "MLB0000000232",
+     "campaign": "B",
+     "title": "Organizador Básico 232",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "C::MLB0000000412",
+     "ad_id": "MLB0000000412",
+     "campaign": "C",
+     "title": "Organizador Básico 412",
+     "spend": 1.5,
+     "roas": 8.67,
+     "clicks": 15,
+     "cluster": 4
+    },
+    {
+     "key": "A::MLB0000000004",
+     "ad_id": "MLB0000000004",
+     "campaign": "A",
+     "title": "Organizador Básico 4",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000211",
+     "ad_id": "MLB0000000211",
+     "campaign": "B",
+     "title": "Fita Premium 211",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000231",
+     "ad_id": "MLB0000000231",
+     "campaign": "B",
+     "title": "Fita Premium 231",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
      "key": "B::MLB0000000226",
      "ad_id": "MLB0000000226",
      "campaign": "B",
@@ -1799,10 +1835,10 @@
      "cluster": 0
     },
     {
-     "key": "B::MLB0000000202",
-     "ad_id": "MLB0000000202",
+     "key": "B::MLB0000000209",
+     "ad_id": "MLB0000000209",
      "campaign": "B",
-     "title": "Organizador Básico 202",
+     "title": "Fita Premium 209",
      "spend": 12.0,
      "roas": 4.16,
      "clicks": 60,
@@ -1810,7 +1846,7 @@
     }
    ],
    "sampled": false,
-   "note": "Grupos com comportamento parecido em gasto, custo por clique, conversão e retorno. Os nomes são descritivos."
+   "note": "Grupos com comportamento parecido em gasto, custo por clique, conversão e retorno. Os nomes são descritivos: grande é gasto mediano do grupo igual ou acima do gasto mediano dos anúncios, e o retorno é o ROAS do grupo contra o da conta."
   },
   "terms": {
    "status": "ok",
@@ -1822,8 +1858,8 @@
      "revenue": "3960.00",
      "roas": "8.00",
      "roas_ci": [
-      5.5,
-      12.23
+      5.45,
+      12.24
      ],
      "signal": "indistinguivel"
     },
@@ -1835,7 +1871,7 @@
      "roas": "8.00",
      "roas_ci": [
       5.43,
-      12.57
+      12.25
      ],
      "signal": "indistinguivel"
     },
@@ -1847,7 +1883,7 @@
      "roas": "8.00",
      "roas_ci": [
       5.51,
-      12.74
+      12.32
      ],
      "signal": "indistinguivel"
     },
@@ -1858,8 +1894,8 @@
      "revenue": "3060.00",
      "roas": "6.30",
      "roas_ci": [
-      5.14,
-      7.45
+      5.17,
+      7.43
      ],
      "signal": "indistinguivel"
     },
@@ -1870,8 +1906,8 @@
      "revenue": "3060.00",
      "roas": "6.30",
      "roas_ci": [
-      5.19,
-      7.36
+      5.23,
+      7.35
      ],
      "signal": "indistinguivel"
     },
@@ -1882,8 +1918,8 @@
      "revenue": "3060.00",
      "roas": "6.30",
      "roas_ci": [
-      5.19,
-      7.27
+      5.14,
+      7.39
      ],
      "signal": "indistinguivel"
     }
@@ -1940,7 +1976,7 @@
     "label": "Preditiva",
     "status": "indisponivel",
     "where": "Projeção e meta (vendas por dia)",
-    "note": "Ads vem como um período só, sem série por dia ou semana: não há histórico para prever. Há 0 semana(s) de Ads por campanha; a previsão exige pelo menos 8."
+    "note": "Ads vem como um período só, sem série por dia ou semana: não há histórico para prever. Há 1 semana(s) de Ads por campanha; a previsão exige pelo menos 8."
    },
    {
     "type": "coorte",
@@ -1977,7 +2013,7 @@
   "workspace_id": "ws_principal",
   "profile_id": "loja_oficial",
   "data_as_of": "2026-11-30",
-  "calculated_at": "2026-12-12T13:29:22.111079+00:00",
+  "calculated_at": "2026-12-12T13:53:52.862352+00:00",
   "source": "Relatório de Anúncios patrocinados (Mercado Ads › Relatórios), importado das planilhas",
   "ads_total": 104
  },
@@ -2183,7 +2219,7 @@
    "days": 30
   },
   "data_as_of": "2026-11-30",
-  "calculated_at": "2026-12-12T13:29:22.111079+00:00",
+  "calculated_at": "2026-12-12T13:53:52.862352+00:00",
   "source": "Relatório de Anúncios patrocinados (Mercado Ads › Relatórios), importado das planilhas",
   "status": "ok"
  },
@@ -2234,7 +2270,7 @@
    "days": 30
   },
   "data_as_of": "2026-11-30",
-  "calculated_at": "2026-12-12T13:29:22.111079+00:00",
+  "calculated_at": "2026-12-12T13:53:52.862352+00:00",
   "source": "Relatório de Anúncios patrocinados (Mercado Ads › Relatórios), importado das planilhas",
   "status": "ok"
  }

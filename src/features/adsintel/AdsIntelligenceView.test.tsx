@@ -141,6 +141,53 @@ describe('AdsIntelligenceView', () => {
     expect(screen.queryByRole('article', { name: /Detalhe do anúncio/ })).not.toBeInTheDocument()
   })
 
+  it('totais que não batem com o relatório de campanha aparecem com o tamanho da diferença e sem inventar o motivo', async () => {
+    await open()
+    const check = PANEL.reconciliation
+    const note = within(screen.getByText('Os totais não batem com o relatório de campanha').closest('.ds-callout') as HTMLElement)
+    expect(note.getByText(check.message)).toBeInTheDocument()
+    expect(note.getByText('R$ 981,00')).toBeInTheDocument()                                  // gasto neste relatório
+    expect(note.getByText(/R\$ 540,00 no de campanha/)).toBeInTheDocument()                  // gasto no relatório de campanha
+    expect(note.getByText(/\+81,7%/)).toBeInTheDocument()                                    // gap_pct 81.67, uma casa na tela
+    await userEvent.click(note.getByText('Ver onde está a diferença'))
+    expect(note.getByText(/Só neste relatório: C/)).toBeInTheDocument()
+    for (const gap of check.largest_gaps) expect(note.getByText(gap.campaign)).toBeInTheDocument()
+  })
+
+  it('totais que conferem aparecem como uma linha discreta, não como alerta', async () => {
+    const matching = { status: 'confere', message: 'Os totais conferem com o relatório de campanha do mesmo período: 3 de 3 campanhas iguais.', campaigns_compared: 3, campaigns_matching: 3 }
+    server({ panel: { ...PANEL, reconciliation: matching } })
+    render(wrap(<AdsIntelligenceView />))
+    expect(await screen.findByText(matching.message)).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Confere')
+    expect(screen.queryByText('Os totais não batem com o relatório de campanha')).not.toBeInTheDocument()
+  })
+
+  it('sem relatório de campanha do período, a tela diz que não conferiu e leva à importação', async () => {
+    const none = { status: 'sem_base', message: 'Ainda não há relatório de campanha de 2026-11-01 a 2026-11-30 publicado.', campaigns_compared: 0, campaigns_matching: 0 }
+    server({ panel: { ...PANEL, reconciliation: none } })
+    const onNavigate = vi.fn()
+    render(wrap(<AdsIntelligenceView onNavigate={onNavigate} />))
+    expect(await screen.findByText('Totais ainda não conferidos')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Importar planilhas' }))
+    expect(onNavigate).toHaveBeenCalledWith('import')
+  })
+
+  it('quando o mesmo anúncio está em duas campanhas, a tela explica a diferença entre linhas e anúncios', async () => {
+    server({ panel: { ...PANEL, totals: { ...PANEL.totals, rows: PANEL.totals.ads + 16 } } })
+    render(wrap(<AdsIntelligenceView />))
+    await screen.findByRole('table', { name: 'Anúncios de Ads do relatório' })
+    expect(screen.getByText(/Cada linha é um anúncio dentro de uma campanha/)).toBeInTheDocument()
+    expect(screen.getByText(/120 linhas para 104 anúncios/)).toBeInTheDocument()
+    expect(await screen.findByText(/104 de 104 linhas/)).toBeInTheDocument()
+  })
+
+  it('sem anúncio repetido entre campanhas não há nota e a contagem fala em anúncios', async () => {
+    await open()
+    expect(screen.queryByText(/Cada linha é um anúncio dentro de uma campanha/)).not.toBeInTheDocument()
+    expect(screen.getByText(/104 de 104 anúncios/)).toBeInTheDocument()
+  })
+
   it('"Ver os anúncios" de uma campanha filtra a tabela por ela', async () => {
     const { pageCalls } = await open()
     await userEvent.click(screen.getByRole('button', { name: 'Ver os anúncios da campanha A' }))

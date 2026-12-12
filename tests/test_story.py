@@ -172,7 +172,9 @@ def test_backup_waits_for_interval_instead_of_running_on_every_start(tmp_path: P
     assert _first_wait(tmp_path, 3600) == 0.0  # sem backup ainda: grava já
     recent = tmp_path / f"{PREFIX}20261208-100000{SUFFIX}"
     recent.write_bytes(b"x")
-    assert 3500 < _first_wait(tmp_path, 3600) <= 3600
+    # A hora do arquivo pode vir uma fração de segundo à frente de `time.time()` (resolução do sistema de arquivos):
+    # a espera passa de 3600 por menos de um segundo, sem mudar o que o backup faz.
+    assert 3500 < _first_wait(tmp_path, 3600) <= 3601
     old = time.time() - 7200
     os.utime(recent, (old, old))
     assert _first_wait(tmp_path, 3600) == 0.0

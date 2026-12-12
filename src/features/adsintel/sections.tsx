@@ -6,7 +6,7 @@ import { DataTable, type DataColumn } from '../../design-system/DataTable'
 import { Callout, EmptyState, MetricCard, StatusPill, type Tone } from '../../design-system/primitives'
 import { MEDIDAS } from '../../../frontend/contracts/glossary'
 import { decimalRatioPercent, formatInteger, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
-import { cutOf, isCutId, type CutId } from './AdsTable'
+import { cutOf, isCutId, type CutId } from './cuts'
 import { factorsOption, paretoOption, profilesOption, termsOption } from './charts'
 import { SIGNAL_LABEL, type Panel, type Signal } from './schema'
 
@@ -64,7 +64,7 @@ export function Section({ id, step, title, question, aside, children }: {
 export function Kpis({ panel }: { panel: Panel }) {
   const t = panel.totals
   return (
-    <section aria-label="Resumo do período" className="grid grid-cols-2 gap-3 md:grid-cols-4">
+    <section aria-label="Resumo do período" className="grid grid-cols-[repeat(auto-fit,minmax(250px,1fr))] gap-3">
       <MetricCard
         label={MEDIDAS.gasto_ads.nome} about={MEDIDAS.gasto_ads.descricao} value={formatMoney(t.spend)}
         hint={`${formatInteger(t.ads)} anúncios em ${formatInteger(t.campaigns)} campanhas`}
@@ -84,6 +84,63 @@ export function Kpis({ panel }: { panel: Panel }) {
       />
       <MetricCard label={MEDIDAS.ctr.nome} about={MEDIDAS.ctr.descricao} value={formatPercent(t.ctr_percent, { decimals: 2 })} hint={`${formatInteger(t.impressions)} impressões`} />
     </section>
+  )
+}
+
+/**
+ * Os totais deste relatório contra os do relatório de campanha do mesmo período. Sem isso, quem comparar a tela com o
+ * painel do Mercado Ads estranha o número: o relatório por anúncio pode não trazer tudo que a campanha gastou.
+ */
+export function ReconciliationNote({ panel, onNavigate }: { panel: Panel; onNavigate?: (view: string) => void }) {
+  const check = panel.reconciliation
+  if (check.status === 'confere') {
+    return (
+      <p className="m-0 flex flex-wrap items-center gap-2 text-xs text-muted" role="status">
+        <StatusPill tone="positive">Confere</StatusPill> {check.message}
+      </p>
+    )
+  }
+  if (check.status === 'sem_base') {
+    return (
+      <Callout tone="info" title="Totais ainda não conferidos">
+        <p className="m-0 text-sm text-text">{check.message}</p>
+        {onNavigate && <div className="mt-2"><Button size="sm" onClick={() => onNavigate('import')}>Importar planilhas</Button></div>}
+      </Callout>
+    )
+  }
+  const lines: Array<[string, NonNullable<typeof check.spend>]> = []
+  if (check.spend) lines.push([MEDIDAS.gasto_ads.nome, check.spend])
+  if (check.revenue) lines.push([MEDIDAS.receita_ads.nome, check.revenue])
+  return (
+    <Callout tone="warning" title="Os totais não batem com o relatório de campanha">
+      <p className="m-0 text-sm text-text">{check.message}</p>
+      <dl className="m-0 mt-2 grid grid-cols-1 gap-2 md:grid-cols-2">
+        {lines.map(([label, v]) => (
+          <div key={label} className="rounded-md bg-surface px-3 py-2">
+            <dt className="text-xs text-muted">{label}</dt>
+            <dd className="m-0 text-sm text-ink">
+              <strong>{formatMoney(v.ads)}</strong> neste relatório · {formatMoney(v.campaigns)} no de campanha
+              <span className="text-muted"> (<span className="whitespace-nowrap">{v.gap_pct == null ? '—' : formatPercent(v.gap_pct, { signed: true })}</span>, <span className="whitespace-nowrap">{formatMoney(v.gap)}</span>)</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {((check.largest_gaps?.length ?? 0) > 0 || (check.campaigns_only_in_ads?.length ?? 0) > 0 || (check.campaigns_only_in_campaign_report?.length ?? 0) > 0) && (
+        <details className="mt-2">
+          <summary className="cursor-pointer text-sm font-semibold text-ink">Ver onde está a diferença</summary>
+          <ul className="m-0 mt-2 flex list-disc flex-col gap-1 pl-5 text-sm text-text">
+            {check.largest_gaps?.map((gap) => (
+              <li key={gap.campaign}>
+                <strong>{gap.campaign}</strong>: gasto {formatMoney(gap.spend_gap)} e receita {formatMoney(gap.revenue_gap)}
+                {gap.revenue_gap_pct != null && ` (${formatPercent(gap.revenue_gap_pct, { signed: true })} da receita da campanha)`}
+              </li>
+            ))}
+            {(check.campaigns_only_in_ads?.length ?? 0) > 0 && <li>Só neste relatório: {check.campaigns_only_in_ads?.join(', ')}</li>}
+            {(check.campaigns_only_in_campaign_report?.length ?? 0) > 0 && <li>Só no relatório de campanha: {check.campaigns_only_in_campaign_report?.join(', ')}</li>}
+          </ul>
+        </details>
+      )}
+    </Callout>
   )
 }
 
@@ -211,12 +268,15 @@ export function CampaignsSection({ panel, onOpenCampaign }: { panel: Panel; onOp
     { id: 'campaign', header: 'Campanha', sortValue: (c) => c.campaign, cell: (c) => <strong className="text-ink">{c.campaign}</strong> },
     {
       id: 'spend', header: MEDIDAS.gasto_ads.nome, align: 'right', sortValue: (c) => Number(c.spend),
-      cell: (c) => (<>{formatMoney(c.spend)}<small className="block text-xs text-muted">{formatPercent(c.spend_share_pct)} do total</small></>),
+      cell: (c) => (<span className="whitespace-nowrap">{formatMoney(c.spend)}<small className="block text-xs text-muted">{formatPercent(c.spend_share_pct)} do total</small></span>),
     },
-    { id: 'revenue', header: MEDIDAS.receita_ads.nome, align: 'right', sortValue: (c) => Number(c.revenue), cell: (c) => formatMoney(c.revenue) },
+    {
+      id: 'revenue', header: MEDIDAS.receita_ads.nome, align: 'right', sortValue: (c) => Number(c.revenue),
+      cell: (c) => <span className="whitespace-nowrap">{formatMoney(c.revenue)}</span>,
+    },
     {
       id: 'roas', header: MEDIDAS.roas.nome, align: 'right', sortValue: (c) => (c.roas == null ? null : Number(c.roas)),
-      cell: (c) => (<>{formatMultiple(c.roas)}<small className="block text-xs text-muted" title="Intervalo de 95% (bootstrap por anúncio)">{range(c.roas_ci, 1)}</small></>),
+      cell: (c) => (<span className="whitespace-nowrap">{formatMultiple(c.roas)}<small className="block text-xs text-muted" title="Intervalo de 95% (bootstrap por anúncio)">{range(c.roas_ci, 1)}</small></span>),
     },
     {
       id: 'signal', header: 'Frente à conta', sortValue: (c) => c.roas_vs_account,
@@ -224,7 +284,7 @@ export function CampaignsSection({ panel, onOpenCampaign }: { panel: Panel; onOp
     },
     {
       id: 'cvr', header: MEDIDAS.conversao_clique.nome, align: 'right', sortValue: (c) => (c.cvr_percent == null ? null : Number(c.cvr_percent)),
-      cell: (c) => (<>{formatPercent(c.cvr_percent, { decimals: 2 })}<small className="block text-xs text-muted" title="Intervalo de 95% (Wilson)">{range(c.cvr_ci_percent, 2, '%')}</small></>),
+      cell: (c) => (<span className="whitespace-nowrap">{formatPercent(c.cvr_percent, { decimals: 2 })}<small className="block text-xs text-muted" title="Intervalo de 95% (Wilson)">{range(c.cvr_ci_percent, 2, '%')}</small></span>),
     },
     {
       id: 'driver', header: 'Maior efeito no ROAS',
@@ -270,12 +330,12 @@ export function ProfilesSection({ panel }: { panel: Panel }) {
     { id: 'rows', header: 'Anúncios', align: 'right', sortValue: (g) => g.rows, cell: (g) => formatInteger(g.rows) },
     {
       id: 'spend', header: MEDIDAS.gasto_ads.nome, align: 'right', sortValue: (g) => Number(g.spend),
-      cell: (g) => (<>{formatMoney(g.spend)}<small className="block text-xs text-muted">{formatPercent(g.spend_share_pct)} do total</small></>),
+      cell: (g) => (<span className="whitespace-nowrap">{formatMoney(g.spend)}<small className="block text-xs text-muted">{formatPercent(g.spend_share_pct)} do total</small></span>),
     },
-    { id: 'roas', header: MEDIDAS.roas.nome, align: 'right', sortValue: (g) => (g.roas == null ? null : Number(g.roas)), cell: (g) => formatMultiple(g.roas) },
-    { id: 'spend_median', header: 'Gasto mediano', align: 'right', cell: (g) => formatMoney(g.median_spend) },
-    { id: 'cpc', header: `${MEDIDAS.cpc.nome} mediano`, align: 'right', cell: (g) => formatMoney(g.median_cpc) },
-    { id: 'cvr', header: 'Conversão mediana', align: 'right', cell: (g) => formatPercent(g.median_cvr_percent, { decimals: 2 }) },
+    { id: 'roas', header: MEDIDAS.roas.nome, align: 'right', sortValue: (g) => (g.roas == null ? null : Number(g.roas)), cell: (g) => <span className="whitespace-nowrap">{formatMultiple(g.roas)}</span> },
+    { id: 'spend_median', header: 'Gasto mediano', align: 'right', cell: (g) => <span className="whitespace-nowrap">{formatMoney(g.median_spend)}</span> },
+    { id: 'cpc', header: `${MEDIDAS.cpc.nome} mediano`, align: 'right', cell: (g) => <span className="whitespace-nowrap">{formatMoney(g.median_cpc)}</span> },
+    { id: 'cvr', header: 'Conversão mediana', align: 'right', cell: (g) => <span className="whitespace-nowrap">{formatPercent(g.median_cvr_percent, { decimals: 2 })}</span> },
   ]
   return (
     <Section
@@ -291,8 +351,11 @@ export function ProfilesSection({ panel }: { panel: Panel }) {
             {p.silhouette != null && <> (silhueta {num(p.silhouette, 2)}; acima de 0,20 os grupos são distintos)</>}.
             {p.note ? ` ${p.note}` : ''}
           </p>
-          <Chart option={profilesOption(p)} height={340} label="Mapa de gasto e retorno de cada anúncio, com uma cor por perfil" />
-          {p.sampled && <p className="m-0 text-xs text-muted">O mapa mostra uma amostra dos anúncios; a tabela abaixo conta todos.</p>}
+          <Chart option={profilesOption(p)} height={420} label="Mapa de gasto e retorno de cada anúncio, com uma cor por perfil" />
+          <p className="m-0 text-xs text-muted">
+            Segure Ctrl e use a roda do mouse para dar zoom no mapa; o ícone no canto do gráfico desfaz.
+            {p.sampled ? ' O mapa mostra uma amostra dos anúncios; a tabela abaixo conta todos.' : ''}
+          </p>
           <DataTable rows={p.groups} columns={columns} getRowId={(g) => String(g.cluster)} pageSize={10} caption="Perfis de anúncio" />
         </>
       )}
@@ -305,9 +368,9 @@ export function TermsSection({ panel }: { panel: Panel }) {
   const columns: DataColumn<Term>[] = [
     { id: 'term', header: 'Termo', sortValue: (i) => i.term, cell: (i) => <strong className="text-ink">{i.term}</strong> },
     { id: 'ads', header: 'Anúncios', align: 'right', sortValue: (i) => i.ads, cell: (i) => formatInteger(i.ads) },
-    { id: 'spend', header: MEDIDAS.gasto_ads.nome, align: 'right', sortValue: (i) => Number(i.spend), cell: (i) => formatMoney(i.spend) },
-    { id: 'roas', header: MEDIDAS.roas.nome, align: 'right', sortValue: (i) => (i.roas == null ? null : Number(i.roas)), cell: (i) => formatMultiple(i.roas) },
-    { id: 'ci', header: 'Intervalo de 95%', align: 'right', cell: (i) => range(i.roas_ci, 1) },
+    { id: 'spend', header: MEDIDAS.gasto_ads.nome, align: 'right', sortValue: (i) => Number(i.spend), cell: (i) => <span className="whitespace-nowrap">{formatMoney(i.spend)}</span> },
+    { id: 'roas', header: MEDIDAS.roas.nome, align: 'right', sortValue: (i) => (i.roas == null ? null : Number(i.roas)), cell: (i) => <span className="whitespace-nowrap">{formatMultiple(i.roas)}</span> },
+    { id: 'ci', header: 'Intervalo de 95%', align: 'right', cell: (i) => <span className="whitespace-nowrap">{range(i.roas_ci, 1)}</span> },
     { id: 'signal', header: 'Frente à conta', cell: (i) => <StatusPill tone={SIGNAL_TONE[i.signal]}>{SIGNAL_LABEL[i.signal]}</StatusPill> },
   ]
   return (
@@ -320,6 +383,10 @@ export function TermsSection({ panel }: { panel: Panel }) {
       ) : (
         <>
           <Chart option={termsOption(t.items, panel.totals.roas)} height={Math.max(220, Math.min(14, t.items.length) * 28 + 60)} label="ROAS dos termos mais frequentes nos títulos, contra o ROAS da conta" />
+          <p className="m-0 text-xs text-muted">
+            Verde: acima do ROAS da conta. Laranja: abaixo. Cinza: sem diferença relevante (o intervalo de 95% inclui a conta ou a
+            diferença é menor que 5%). A linha tracejada é o ROAS da conta.
+          </p>
           {t.note && <p className="m-0 text-xs text-muted">{t.note}</p>}
           <DataTable rows={t.items} columns={columns} getRowId={(i) => i.term} pageSize={10} caption="Termos dos títulos" />
         </>

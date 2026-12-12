@@ -16,6 +16,22 @@ export const totalsSchema = z.object({
   orders_known: z.boolean(),
 })
 
+const gapSchema = z.object({ ads: decimal, campaigns: decimal, gap: decimal, gap_pct: decimal.nullable() })
+
+/** Os totais do relatório por anúncio contra os do relatório de campanha do mesmo período. */
+export const reconciliationSchema = z.object({
+  status: z.enum(['confere', 'diverge', 'sem_base']),
+  message: z.string(),
+  campaigns_compared: z.number(),
+  campaigns_matching: z.number(),
+  spend: gapSchema.optional(),
+  revenue: gapSchema.optional(),
+  campaigns_only_in_ads: z.array(z.string()).optional(),
+  campaigns_only_in_campaign_report: z.array(z.string()).optional(),
+  largest_gaps: z.array(z.object({ campaign: z.string(), spend_gap: decimal, revenue_gap: decimal, revenue_gap_pct: decimal.nullable() })).optional(),
+})
+export type Reconciliation = z.infer<typeof reconciliationSchema>
+
 export const concentrationSchema = z.object({
   status: z.enum(['ok', 'indisponivel']), ads: z.number(), reason: z.string().optional(),
   ads_for_80_percent_revenue: z.number().nullable().optional(),
@@ -126,6 +142,7 @@ export const intelligenceSchema = z.object({
   period: periodSchema.optional(),
   periods: z.array(z.object({ from: z.string().nullable(), to: z.string().nullable(), rows: z.number() })),
   totals: totalsSchema.optional(),
+  reconciliation: reconciliationSchema.optional(),
   concentration: concentrationSchema.optional(),
   by_status: z.array(statusRowSchema).optional(),
   campaigns: z.array(campaignSchema).optional(),
@@ -147,6 +164,7 @@ export type Intelligence = z.infer<typeof intelligenceSchema>
 export type Panel = Intelligence & {
   period: NonNullable<Intelligence['period']>
   totals: NonNullable<Intelligence['totals']>
+  reconciliation: NonNullable<Intelligence['reconciliation']>
   concentration: NonNullable<Intelligence['concentration']>
   by_status: NonNullable<Intelligence['by_status']>
   campaigns: NonNullable<Intelligence['campaigns']>
@@ -159,7 +177,7 @@ export type Panel = Intelligence & {
 }
 
 export function isPanel(data: Intelligence): data is Panel {
-  return data.status === 'ok' && Boolean(data.totals && data.period && data.concentration && data.by_status && data.campaigns
+  return data.status === 'ok' && Boolean(data.totals && data.period && data.reconciliation && data.concentration && data.by_status && data.campaigns
     && data.waste && data.verdicts && data.story && data.highlights && data.profiles && data.terms)
 }
 
