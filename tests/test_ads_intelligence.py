@@ -467,15 +467,16 @@ def test_coverage_names_what_is_unavailable_and_why() -> None:
     assert no_status["prescritiva"]["status"] == "parcial" and "reimporte" in no_status["prescritiva"]["note"]
 
 
-def test_the_latest_period_is_the_default_and_another_can_be_chosen() -> None:
+def test_the_default_sums_all_periods_and_another_can_be_chosen() -> None:
     old = [ad("A", n, spend="10.00", revenue="50.00") for n in range(1, 4)]
     new = [ad("A", n, spend="20.00", revenue="200.00") for n in range(1, 4)]
     both = items(old, "2026-08-01", "2026-08-31") + items(new, "2026-09-01", "2026-09-30")
-    latest = ai.build(both)
-    assert latest["period"] == {"from": "2026-09-01", "to": "2026-09-30", "days": 30} and latest["totals"]["spend"] == "60.00"
-    assert [p["to"] for p in latest["periods"]] == ["2026-08-31", "2026-09-30"]
+    summed = ai.build(both)
+    assert summed["period"] == {"from": "2026-08-01", "to": "2026-09-30", "days": 61, "scope": "todos"}
+    assert summed["totals"]["spend"] == "90.00"
+    assert [p["to"] for p in summed["periods"]] == ["2026-08-31", "2026-09-30"]
     older = ai.build(both, period=("2026-08-01", "2026-08-31"))
-    assert older["totals"]["spend"] == "30.00" and older["period"]["days"] == 31
+    assert older["totals"]["spend"] == "30.00" and older["period"]["days"] == 31 and older["period"]["scope"] == "periodo"
     assert ai.build(both, period=("2020-01-01", "2020-01-31"))["status"] == "sem_dados"
 
 

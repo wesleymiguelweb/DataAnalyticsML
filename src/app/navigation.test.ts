@@ -114,6 +114,12 @@ describe('navegação: uma fonte só para menu, rotas e telas', () => {
     expect(ads.tabs.map((tab) => tab.view)).toContain('ads-budget')
   })
 
+  it('a verba por marca fica em "Onde investir" no mesmo endereço de antes, com o plano dentro da página', () => {
+    const ads = navAreas.find((area) => area.id === 'ads')!
+    expect(ads.tabs.find((tab) => tab.view === 'ads-brand')).toMatchObject({ label: 'Verba por marca', path: '/ads/marcas' })
+    expect(pathOf('ads-brand')).toBe('/ads/marcas')
+  })
+
   it('o Laboratório SQL fica em "Dados", ao lado da consulta livre, num endereço próprio', () => {
     expect(areaOf('lab').id).toBe('data')
     expect(pathOf('lab')).toBe('/dados/laboratorio')

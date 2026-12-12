@@ -7,7 +7,11 @@ import { z } from 'zod'
 const decimal = z.string()
 const interval = z.tuple([z.number(), z.number()]).nullable()
 
-export const periodSchema = z.object({ from: z.string().nullable(), to: z.string().nullable(), days: z.number().nullable() })
+export const periodSchema = z.object({
+  from: z.string().nullable(), to: z.string().nullable(), days: z.number().nullable(),
+  /** 'todos' = soma dos períodos do arquivo; 'periodo' = um relatório escolhido no seletor. */
+  scope: z.enum(['todos', 'periodo']).optional(),
+})
 
 export const totalsSchema = z.object({
   ads: z.number(), rows: z.number(), campaigns: z.number(), impressions: z.number(), clicks: z.number(),

@@ -135,7 +135,6 @@ def test_summary_splits_revenue_between_the_same_ad_and_other_ads() -> None:
 def test_bad_rows_go_to_quarantine_with_a_reason_and_do_not_move_the_totals() -> None:
     report = mod.parse(workbook([
         pair(revenue=100.0),
-        pair(start="09-nov-2026", end="15-nov-2026"),               # outro período: não vira receita da semana errada
         pair(sponsored=""),                                          # sem o número do anúncio patrocinado
         pair(sold=None),
         pair(sponsored="MLB1000000009", orders=-1),                  # vendas negativas
@@ -145,12 +144,28 @@ def test_bad_rows_go_to_quarantine_with_a_reason_and_do_not_move_the_totals() ->
     ]), "v.xlsx")
     assert [r["revenue"] for r in report.rows] == ["100.00"]
     assert [q["reason_code"] for q in report.quarantine] == [
-        "periodo_diferente", "anuncio_ausente", "anuncio_ausente", "valor_invalido", "valor_invalido", "valor_invalido",
+        "anuncio_ausente", "anuncio_ausente", "valor_invalido", "valor_invalido", "valor_invalido",
         "periodo_ilegivel"]
     assert all(q["message"] for q in report.quarantine)
     summary = mod.summary(report)
-    assert summary["rows_read"] == 8 and summary["rows_valid"] == 1 and summary["rows_quarantined"] == 7
-    assert summary["attributed_revenue"] == "100.00" and any("7 linha(s) em quarentena" in w for w in summary["warnings"])
+    assert summary["rows_read"] == 7 and summary["rows_valid"] == 1 and summary["rows_quarantined"] == 6
+    assert summary["attributed_revenue"] == "100.00" and any("6 linha(s) em quarentena" in w for w in summary["warnings"])
+
+
+def test_monthly_blocks_are_all_read_and_overlaps_are_refused() -> None:
+    """O export mensal repete os pares mês a mês: cada bloco entra no seu período, sem quarentena."""
+    report = mod.parse(workbook([
+        pair(revenue=100.0),
+        pair(start="01-out-2026", end="31-out-2026", revenue=50.0),
+    ]), "v.xlsx")
+    assert [(r["period_start"], r["period_end"]) for r in report.rows] == [
+        ("2026-11-02", "2026-11-08"), ("2026-10-01", "2026-10-31")]
+    assert (report.period_start.isoformat(), report.period_end.isoformat()) == ("2026-10-01", "2026-11-08")
+    assert mod.summary(report)["periods"] == [
+        {"from": "2026-10-01", "to": "2026-10-31"}, {"from": "2026-11-02", "to": "2026-11-08"}]
+    assert mod.summary(report)["attributed_revenue"] == "150.00"
+    with pytest.raises(mod.MlAdsSalesError, match="sobrepõem"):
+        mod.parse(workbook([pair(), pair(start="05-nov-2026", end="10-nov-2026")]), "v.xlsx")
 
 
 def test_a_repeated_pair_is_summed_so_no_revenue_is_lost() -> None:
@@ -268,7 +283,26 @@ def test_two_different_periods_stay_side_by_side(store: LocalStore) -> None:
     assert sorted((r["period_end"], r["revenue"]) for r in store.list_ads_sales(WS, PROFILE)) == [("2026-10-07", "10.00"), ("2026-11-07", "20.00")]
 
 
-def test_a_renamed_campaign_is_read_and_checked_with_its_current_name(store: LocalStore) -> None:
+def test_a_monthly_file_publishes_every_block_and_checks_all_of_them(store: LocalStore) -> None:
+    """Um arquivo com outubro e novembro publica os dois blocos e confere a receita contra os dois meses do relatório."""
+    service.commit(store, summary_workbook([
+        summary_row("Camp A", "2026-10-01", "2026-10-31", revenue="60.00", drev="60.00", irev="0.00"),
+        summary_row("Camp A", "2026-11-02", "2026-11-08", revenue="40.00", drev="40.00", irev="0.00"),
+    ]), "campanha.xlsx", workspace_id=WS, profile_id=PROFILE, principal_id="teste")
+    content = workbook([pair(start="01-out-2026", end="31-out-2026", revenue=60.0), pair(revenue=40.0)])
+
+    shown = preview(store, content)
+    assert shown["check_against_campaigns"]["status"] == "confere"
+    assert shown["periods"] == [{"from": "2026-10-01", "to": "2026-10-31"}, {"from": "2026-11-02", "to": "2026-11-08"}]
+
+    result = commit(store, content)
+    assert result["rows_valid"] == 2
+    assert sorted((r["period_start"], r["period_end"], r["revenue"]) for r in store.list_ads_sales(WS, PROFILE)) == [
+        ("2026-10-01", "2026-10-31", "60.00"), ("2026-11-02", "2026-11-08", "40.00")]
+    assert [p["period_start"] for p in store.list_fact_periods(WS, PROFILE, "ml_ads_sales")] == ["2026-10-01", "2026-11-02"]
+
+
+
     """Campanha renomeada no Mercado Ads (nome antigo → atual): a leitura e a conferência usam o nome atual nos dois lados."""
     store.save_ads_settings(workspace_id=WS, profile_id=PROFILE, name=store.CAMPAIGN_PREVIOUS,
                             items=[{"scope_key": "Camp Antiga", "value": "Camp A"}], author="teste")

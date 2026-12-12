@@ -162,6 +162,48 @@ def periods_of(items: Sequence[tuple[AdRow, str | None, str | None]]) -> list[di
     return [{"from": s, "to": e, "rows": n} for (s, e), n in sorted(seen.items(), key=lambda kv: (kv[0][1] or "", kv[0][0] or ""))]
 
 
+def merge_periods(items: Sequence[tuple[AdRow, str | None, str | None]]) -> list[AdRow]:
+    """Um anúncio por campanha + código, somando os períodos do arquivo.
+
+    O export mensal repete o mesmo anúncio em cada mês. Como os períodos não se sobrepõem, somar impressões, cliques,
+    gasto, receita e pedidos é o total do arquivo inteiro. Título e status ficam com o do período mais recente (o status
+    de hoje é o que interessa para decidir); se algum período não informa pedidos, o total de pedidos fica desconhecido em
+    vez de virar uma soma parcial apresentada como completa.
+    """
+    merged: dict[tuple[str, str], dict[str, Any]] = {}
+    for row, _start, end in items:
+        key = (row.campaign, row.ad_id)
+        entry = merged.get(key)
+        if entry is None:
+            merged[key] = {
+                "campaign": row.campaign, "ad_id": row.ad_id, "title": row.title, "status": row.status, "end": end,
+                "impressions": row.impressions, "clicks": row.clicks, "spend": row.spend, "revenue": row.revenue,
+                "orders": row.orders,
+            }
+            continue
+        entry["impressions"] += row.impressions
+        entry["clicks"] += row.clicks
+        entry["spend"] += row.spend
+        entry["revenue"] += row.revenue
+        entry["orders"] = None if entry["orders"] is None or row.orders is None else entry["orders"] + row.orders
+        if end and (entry["end"] or "") <= end:
+            entry["end"] = end
+            entry["title"] = row.title or entry["title"]
+            entry["status"] = row.status or entry["status"]
+    return [AdRow(campaign=e["campaign"], ad_id=e["ad_id"], title=e["title"], status=e["status"],
+                  impressions=e["impressions"], clicks=e["clicks"], spend=e["spend"], revenue=e["revenue"],
+                  orders=e["orders"]) for e in merged.values()]
+
+
+def _days(period: tuple[str | None, str | None]) -> int | None:
+    if not all(period):
+        return None
+    try:
+        return (date.fromisoformat(str(period[1])) - date.fromisoformat(str(period[0]))).days + 1
+    except ValueError:
+        return None
+
+
 # ------------------------------------------------------------------------------------------------ utilidades
 def _fold(text: Any) -> str:
     return unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode().lower().strip()
@@ -579,8 +621,8 @@ def _gap_text(gap_pct: str | None) -> str:
 
 
 def reconcile(rows: Sequence[AdRow], reference: Mapping[str, tuple[Decimal, Decimal]] | None,
-              period: tuple[str | None, str | None]) -> dict[str, Any]:
-    """Totais do relatório por anúncio contra os do relatório de campanha do **mesmo período exato**.
+              period: tuple[str | None, str | None], *, label: str | None = None) -> dict[str, Any]:
+    """Totais do relatório por anúncio contra os do relatório de campanha do **mesmo período** (ou dos mesmos períodos).
 
     ``reference`` é campanha → (gasto, receita) do relatório de campanha; ``None`` quando não há relatório publicado para
     esse período. A diferença não é erro de leitura: o relatório por anúncio pode não trazer todos os anúncios que a
@@ -588,13 +630,14 @@ def reconcile(rows: Sequence[AdRow], reference: Mapping[str, tuple[Decimal, Deci
     painel com o do Mercado Ads sem saber que os totais podem não bater.
     """
     start, end = period
+    where = label or f"de {start} a {end}"
     mine: dict[str, list[Decimal]] = defaultdict(lambda: [Decimal(0), Decimal(0)])
     for row in rows:
         mine[row.campaign][0] += row.spend
         mine[row.campaign][1] += row.revenue
     if not reference:
         return {"status": "sem_base", "campaigns_compared": 0, "campaigns_matching": 0,
-                "message": (f"Ainda não há relatório de campanha de {start} a {end} publicado: sem ele não dá para conferir se "
+                "message": (f"Ainda não há relatório de campanha {where} publicado: sem ele não dá para conferir se "
                             "este relatório traz todo o gasto e toda a receita das campanhas. Publique-o em Importar planilhas.")}
     compared = sorted(set(mine) & set(reference))
     only_ads, only_reference = sorted(set(mine) - set(reference)), sorted(set(reference) - set(mine))
@@ -612,13 +655,14 @@ def reconcile(rows: Sequence[AdRow], reference: Mapping[str, tuple[Decimal, Deci
     ok = len(matching) == len(compared) and not only_ads and not only_reference
     largest = sorted(((n, g) for n, g in gaps.items() if n not in matching), key=lambda item: (-abs(item[1][1]), item[0]))[:RECONCILE_TOP]
     if ok:
-        message = f"Os totais conferem com o relatório de campanha do mesmo período: {len(matching)} de {len(compared)} campanhas iguais."
+        message = f"Os totais conferem com o relatório de campanha {where}: {len(matching)} de {len(compared)} campanhas iguais."
     else:
         same_totals = spend_pct is not None and revenue_pct is not None and Decimal(spend_pct) == 0 and Decimal(revenue_pct) == 0
-        message = ("Os totais de gasto e de receita são iguais aos do relatório de campanha do mesmo período"
+        message = ("Os totais de gasto e de receita são iguais aos do relatório de campanha "
+                   f"{where}"
                    if same_totals else
                    f"Este relatório soma {_gap_text(spend_pct)} de gasto e {_gap_text(revenue_pct)} de receita do que o relatório de "
-                   "campanha do mesmo período")
+                   f"campanha {where}")
         if only_reference:
             message += f"; {_count(len(only_reference), 'campanha do relatório de campanha não aparece', 'campanhas do relatório de campanha não aparecem')} aqui"
         if only_ads:
@@ -958,28 +1002,35 @@ def coverage(*, rows: int, periods: int, history_weeks: int, has_text: bool, has
 
 
 # ------------------------------------------------------------------------------------------------ painel
-def chosen_period(items: Sequence[tuple[AdRow, str | None, str | None]],
-                  period: tuple[str | None, str | None] | None = None) -> tuple[str | None, str | None] | None:
-    """O período que ``build`` vai usar: o pedido, ou o mais recente. ``None`` sem nenhum dado."""
-    periods = periods_of(items)
-    return period or ((periods[-1]["from"], periods[-1]["to"]) if periods else None)
-
-
 def build(items: Sequence[tuple[AdRow, str | None, str | None]], *, period: tuple[str | None, str | None] | None = None,
           history_weeks: int = 0, seed: int = SEED,
           reference: Mapping[str, tuple[Decimal, Decimal]] | None = None) -> dict[str, Any]:
-    """Painel completo de um período. ``items`` vem de ``rows_from_facts``; sem ``period`` vale o período mais recente.
+    """Painel completo. Sem ``period``, soma todos os períodos do arquivo (que não se sobrepõem); com ``period``, só ele.
 
-    ``reference`` (campanha → gasto e receita do relatório de campanha do mesmo período) alimenta a conferência dos totais.
+    ``items`` vem de ``rows_from_facts``. ``reference`` (campanha → gasto e receita do relatório de campanha dos mesmos
+    períodos) alimenta a conferência dos totais.
     """
     periods = periods_of(items)
     if not items:
         return {"status": "sem_dados", "version": VERSION, "periods": [], "ads": [], "coverage": coverage(
             rows=0, periods=0, history_weeks=history_weeks, has_text=False, has_status=False), "how_to_read": HOW_TO_READ}
-    chosen = period or ((periods[-1]["from"], periods[-1]["to"]))
-    rows = [r for r, s, e in items if (s, e) == chosen]
+    if period:
+        chosen = period
+        rows = [r for r, s, e in items if (s, e) == chosen]
+        where = f"de {chosen[0]} a {chosen[1]}"
+        days = _days(chosen)
+    else:
+        # O export mensal repete os anúncios em cada mês. Somar os períodos (que não se sobrepõem) mostra o arquivo
+        # inteiro, em vez de apresentar os 11 dias do último mês como se fossem o resultado da conta.
+        chosen = (min((p["from"] for p in periods if p["from"]), default=None),
+                  max((p["to"] for p in periods if p["to"]), default=None))
+        rows = merge_periods(items)
+        days = sum(_days((p["from"], p["to"])) or 0 for p in periods) or None
+        where = (f"de {chosen[0]} a {chosen[1]}" if len(periods) <= 1
+                 else f"de {chosen[0]} a {chosen[1]}, em {len(periods)} períodos")
     if not rows:
-        return {"status": "sem_dados", "version": VERSION, "periods": periods, "period": {"from": chosen[0], "to": chosen[1], "days": None},
+        return {"status": "sem_dados", "version": VERSION, "periods": periods,
+                "period": {"from": chosen[0], "to": chosen[1], "days": None, "scope": "todos" if not period else "periodo"},
                 "ads": [], "coverage": coverage(rows=0, periods=len(periods), history_weeks=history_weeks, has_text=False,
                                                 has_status=False), "how_to_read": HOW_TO_READ}
     rng = np.random.default_rng(seed)
@@ -988,9 +1039,6 @@ def build(items: Sequence[tuple[AdRow, str | None, str | None]], *, period: tupl
     waste = _waste(rows, table, aux)
     profiles = _profiles(rows, table, account, rng)
     highlights = sorted((t for t in table if t["highlight"]), key=lambda t: -float(t["spend"]))
-    days = None
-    if chosen[0] and chosen[1]:
-        days = (date.fromisoformat(chosen[1]) - date.fromisoformat(chosen[0])).days + 1
     has_status = any(status_group(r.status) != UNKNOWN for r in rows)
     conc, statuses, campaign_table = concentration(rows), by_status(rows), _campaign_table(rows, account, rng)
     highlight_summary = {"rows": len(highlights), "spend": _money(sum((Decimal(t["spend"]) for t in highlights), Decimal(0))),
@@ -998,8 +1046,10 @@ def build(items: Sequence[tuple[AdRow, str | None, str | None]], *, period: tupl
                                                            f"campanha, com {MIN_CLICKS_HIGHLIGHT}+ cliques, {MIN_ORDERS_HIGHLIGHT}+ vendas e anúncio no ar.")}
     return {
         "status": "ok", "version": VERSION, "seed": seed,
-        "period": {"from": chosen[0], "to": chosen[1], "days": days}, "periods": periods,
-        "totals": account, "reconciliation": reconcile(rows, reference, chosen), "concentration": conc, "by_status": statuses,
+        "period": {"from": chosen[0], "to": chosen[1], "days": days,
+                   "scope": "todos" if not period else "periodo"}, "periods": periods,
+        "totals": account, "reconciliation": reconcile(rows, reference, chosen, label=where), "concentration": conc,
+        "by_status": statuses,
         "story": _story(account, conc, waste, highlight_summary, campaign_table, statuses),
         "campaigns": campaign_table, "waste": waste, "verdicts": _verdicts(rows, table),
         "highlights": highlight_summary,

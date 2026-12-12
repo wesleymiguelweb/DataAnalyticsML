@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app.analytics import (
     brand_budget,
+    brand_plan,
     campaign_diagnosis,
     cpc_control,
     general_costs,
@@ -619,6 +620,253 @@ def save_ads_targets(
     )
     return {"saved": saved}
 
+
+
+# --------------------------------------------------------------------------------------------
+# Plano de verba por marca e diário de ações: registro local, nada é enviado ao Mercado Livre
+# --------------------------------------------------------------------------------------------
+
+PLAN_STATUSES = ("rascunho", "aprovado", "arquivado")
+ACTION_STATUSES = ("planejada", "aplicada")
+ACTION_KINDS = {
+    "orcamento": "Orçamento diário",
+    "roas": "ROAS objetivo",
+    "pausar": "Pausar campanha",
+    "reativar": "Reativar campanha",
+    "anuncio": "Novo anúncio",
+    "outro": "Outro",
+}
+
+
+def _acos_text(value: str | None, label: str) -> Decimal | None:
+    parsed = _money_text(value, label, max_value=Decimal(100))
+    if parsed is not None and parsed <= 0:
+        raise HTTPException(status_code=422, detail=f"{label} deve ser maior que zero.")
+    return parsed
+
+
+def _plan_list_item(item: dict[str, Any]) -> dict[str, Any]:
+    payload = item.pop("payload", {}) or {}
+    item = {key: value for key, value in item.items() if key != "v"}
+    item["totals"] = payload.get("totals") or {}
+    item["days"] = payload.get("days") or {}
+    item["budget_amount"] = (payload.get("budget") or {}).get("amount")
+    item["status_label"] = {"rascunho": "Rascunho", "aprovado": "Aprovado", "arquivado": "Arquivado",
+                            "excluido": "Excluído"}.get(str(item.get("status")), item.get("status"))
+    return item
+
+
+@router.get("/brand-plan")
+def get_brand_plan(
+    request: Request,
+    month: str | None = None,
+    brand: str | None = None,
+    mode: str = "retorno",
+    target_acos: str | None = None,
+    max_acos: str | None = None,
+    goal_revenue: str | None = None,
+    budget: str | None = None,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Plano do mês: verba disponível, campanhas que recebem, cliques e vendas esperados, ROAS necessário."""
+    authorize_workspace(request, workspace_id, principal)
+    store = _store(request)
+    if month is not None and not MONTH.match(month):
+        raise HTTPException(status_code=422, detail="Mês inválido: use AAAA-MM.")
+    if not brand or not brand.strip():
+        raise HTTPException(status_code=422, detail="Informe a marca do plano.")
+    if mode not in brand_plan.MODES:
+        raise HTTPException(status_code=422, detail="Modo inválido: use retorno ou escala.")
+    chosen = month or management.default_budget_month(store, workspace_id, profile_id)
+    result = brand_plan.brand_plan(
+        store, workspace_id=workspace_id, profile_id=profile_id, month=chosen, brand=brand.strip(), mode=mode,
+        target_acos_pct=_acos_text(target_acos, "ACOS alvo"),
+        max_acos_pct=_acos_text(max_acos, "ACOS máximo"),
+        goal_revenue=_money_text(goal_revenue, "Meta de faturamento"),
+        budget_override=_money_text(budget, "Verba simulada"),
+    )
+    result["unmapped_shared"] = brand_plan.unmapped_shared_spend(
+        store, workspace_id=workspace_id, profile_id=profile_id, month=chosen)
+    result["saved"] = [_plan_list_item(dict(item)) for item in store.list_brand_plans(
+        workspace_id, profile_id, month=chosen, brand=brand.strip())]
+    return result
+
+
+@router.get("/brand-plan/saved")
+def list_saved_brand_plans(
+    request: Request,
+    month: str | None = None,
+    brand: str | None = None,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Versão mais recente de cada plano salvo, com o total calculado na época."""
+    authorize_workspace(request, workspace_id, principal)
+    if month is not None and not MONTH.match(month):
+        raise HTTPException(status_code=422, detail="Mês inválido: use AAAA-MM.")
+    items = _store(request).list_brand_plans(workspace_id, profile_id, month=month, brand=brand)
+    return {"plans": [_plan_list_item(dict(item)) for item in items]}
+
+
+@router.get("/brand-plan/{plan_id}")
+def get_saved_brand_plan(
+    request: Request,
+    plan_id: str,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Plano salvo (última versão), as linhas e a comparação com o realizado do mês até a data dos dados."""
+    authorize_workspace(request, workspace_id, principal)
+    store = _store(request)
+    item = store.get_brand_plan(plan_id, workspace_id, profile_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Plano não encontrado neste workspace.")
+    inputs = brand_plan.month_inputs(store, workspace_id=workspace_id, profile_id=profile_id,
+                                     month=str(item["month"]), brand=str(item["brand"]))
+    return {"plan": item, "comparison": brand_plan.compare_plan(item["payload"], inputs)}
+
+
+class BrandPlanRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    plan_id: str | None = Field(default=None, max_length=40)
+    month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    brand: str = Field(min_length=1, max_length=120)
+    mode: str = Field(pattern="^(retorno|escala)$")
+    target_acos_pct: str | None = Field(default=None, max_length=8)
+    max_acos_pct: str | None = Field(default=None, max_length=8)
+    goal_revenue: str | None = Field(default=None, max_length=20)
+    note: str | None = Field(default=None, max_length=500)
+    status: str = Field(default="rascunho", pattern="^(rascunho|aprovado|arquivado)$")
+    workspace_id: str = "ws_principal"
+    profile_id: str = "loja_oficial"
+
+
+@router.post("/brand-plan")
+def save_brand_plan(
+    request: Request,
+    body: BrandPlanRequest,
+    principal: Principal = Depends(require_role("admin", "manager")),
+) -> dict[str, Any]:
+    """Salva o plano calculado agora. O cálculo é refeito no servidor; o cliente não envia os números."""
+    authorize_workspace(request, body.workspace_id, principal)
+    store = _store(request)
+    computed = brand_plan.brand_plan(
+        store, workspace_id=body.workspace_id, profile_id=body.profile_id, month=body.month,
+        brand=body.brand.strip(), mode=body.mode,
+        target_acos_pct=_acos_text(body.target_acos_pct, "ACOS alvo"),
+        max_acos_pct=_acos_text(body.max_acos_pct, "ACOS máximo"),
+        goal_revenue=_money_text(body.goal_revenue, "Meta de faturamento"),
+    )
+    payload = {key: value for key, value in computed.items() if key not in ("saved", "unmapped_shared")}
+    saved = store.save_brand_plan(
+        workspace_id=body.workspace_id, profile_id=body.profile_id, plan_id=body.plan_id, month=body.month,
+        brand=body.brand.strip(), mode=body.mode, budget=(computed["budget"] or {}).get("amount"),
+        target_acos_pct=(computed["acos"] or {}).get("target_acos_pct"),
+        max_acos_pct=(computed["acos"] or {}).get("max_acos_pct"),
+        goal_revenue=(computed["goal"] or {}).get("revenue"), status=body.status, note=body.note,
+        author=principal.operator_id, payload=payload,
+    )
+    return {"saved": saved, "plan": payload}
+
+
+@router.delete("/brand-plan/{plan_id}")
+def delete_brand_plan(
+    request: Request,
+    plan_id: str,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(require_role("admin", "manager")),
+) -> dict[str, Any]:
+    """Exclui o plano com lápide: o histórico continua legível e nada é apagado do banco."""
+    authorize_workspace(request, workspace_id, principal)
+    store = _store(request)
+    try:
+        saved = store.delete_brand_plan(plan_id=plan_id, workspace_id=workspace_id, profile_id=profile_id,
+                                        author=principal.operator_id)
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    return {"deleted": plan_id, "saved": saved}
+
+
+class BrandActionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action_id: str | None = Field(default=None, max_length=40)
+    month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    brand: str = Field(min_length=1, max_length=120)
+    campaign: str | None = Field(default=None, max_length=200)
+    kind: str = Field(pattern="^(orcamento|roas|pausar|reativar|anuncio|outro)$")
+    amount: str | None = Field(default=None, max_length=20)
+    note: str | None = Field(default=None, max_length=500)
+    effective_date: str | None = Field(default=None, max_length=10)
+    status: str = Field(default="aplicada", pattern="^(planejada|aplicada)$")
+    workspace_id: str = "ws_principal"
+    profile_id: str = "loja_oficial"
+
+
+@router.get("/brand-actions")
+def list_brand_actions(
+    request: Request,
+    month: str | None = None,
+    brand: str | None = None,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Diário manual do que foi aplicado no Mercado Ads (ou está planejado), com autor e data."""
+    authorize_workspace(request, workspace_id, principal)
+    if month is not None and not MONTH.match(month):
+        raise HTTPException(status_code=422, detail="Mês inválido: use AAAA-MM.")
+    items = _store(request).list_ads_actions(workspace_id, profile_id, month=month, brand=brand)
+    return {"actions": [{**item, "kind_label": ACTION_KINDS.get(str(item.get("kind")), item.get("kind"))}
+                        for item in items]}
+
+
+@router.post("/brand-actions")
+def save_brand_action(
+    request: Request,
+    body: BrandActionRequest,
+    principal: Principal = Depends(require_role("admin", "manager")),
+) -> dict[str, Any]:
+    """Registra uma ação manual. Informar ``action_id`` corrige a ação (versão nova, histórico mantido)."""
+    authorize_workspace(request, body.workspace_id, principal)
+    amount = _money_text(body.amount, "Valor da ação")
+    effective = None
+    if body.effective_date:
+        try:
+            effective = date.fromisoformat(body.effective_date).isoformat()
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail="Data da ação inválida: use AAAA-MM-DD.") from error
+    saved = _store(request).save_ads_action(
+        workspace_id=body.workspace_id, profile_id=body.profile_id, action_id=body.action_id, month=body.month,
+        brand=body.brand.strip(), campaign=(body.campaign or "").strip() or None, kind=body.kind,
+        amount=None if amount is None else str(amount), note=body.note, effective_date=effective,
+        status=body.status, author=principal.operator_id,
+    )
+    return {"saved": saved}
+
+
+@router.delete("/brand-actions/{action_id}")
+def delete_brand_action(
+    request: Request,
+    action_id: str,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(require_role("admin", "manager")),
+) -> dict[str, Any]:
+    """Exclui a ação com lápide; o histórico continua legível."""
+    authorize_workspace(request, workspace_id, principal)
+    try:
+        saved = _store(request).delete_ads_action(action_id=action_id, workspace_id=workspace_id,
+                                                  profile_id=profile_id, author=principal.operator_id)
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    return {"deleted": action_id, "saved": saved}
 
 
 # --------------------------------------------------------------------------------------------

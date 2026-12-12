@@ -37,8 +37,12 @@ Nomes de campanha, grupo e anúncio são preservados **sem tradução** para a
 1. **Reconciliação:** se houver linha de controle, `SUM(diárias)` de cliques,
    impressões, gasto, receita atribuída e contagem atribuída deve coincidir com
    o total do relatório. Divergência bloqueia a publicação.
-2. **Diretas + indiretas:** quando ambos os pares são informados, a soma deve
-   coincidir com o total (tolerância de `0,05` para receita; exata para contagens).
+2. **Diretas + indiretas:** as contagens devem somar exatas. Na receita, o
+   importador por anúncio tolera diferença de arredondamento de até `R$ 1,00`
+   entre direta + indireta e o total reportado: nesse caso o **total é
+   preservado** e o rateio direta/indireta fica `null` (indisponível) na linha,
+   com nota no lote. Diferença maior manda a linha para quarentena/recusa
+   conforme o relatório.
 3. **Grão único por consulta:** campanha, grupo e anúncio não são somados juntos.
    `conversion_funnel._select_non_overlapping_ads_facts` escolhe um grão nativo
    para evitar fan-out; o grão usado é devolvido em `ads_metric_grain`.
@@ -54,6 +58,27 @@ Nomes de campanha, grupo e anúncio são preservados **sem tradução** para a
    listing`. Janelas diferentes podem divergir; o aviso aparece em `warnings`.
 8. **Verba:** orçamento da plataforma, envelope interno e gasto efetivo são
    conceitos distintos. Somente o gasto efetivo entra nas métricas.
+
+## Arquivo com vários períodos (export mensal)
+
+O export de vários meses repete cada anúncio **uma vez por período**: cada linha
+carrega o seu `period_start`/`period_end`, e o parser guarda todos os blocos
+distintos (`periods`) além da cobertura total (menor início, maior fim).
+
+- Blocos do **mesmo arquivo** que se sobrepõem recusam o arquivo inteiro (nada
+  é publicado pela metade): o mesmo gasto seria contado duas vezes.
+- Na publicação, períodos que não se sobrepõem são **acrescentados**
+  (`write_mode=append_periodos_nao_sobrepostos`; o manifesto lista `periods`).
+  Período idêntico já publicado bloqueia um arquivo novo (reenviar o **mesmo
+  arquivo** é idempotente e não duplica); o mesmo mês em andamento, mais curto
+  (01–07/12 → 01–14/12), é substituído pela versão mais longa; qualquer outra
+  sobreposição é recusada com a explicação na prévia.
+- O mesmo vale para **Vendas por publicidade** (`ml_ads_sales.md`): um arquivo
+  pode trazer vários períodos não sobrepostos, e a receita de períodos
+  sobrepostos nunca é somada duas vezes.
+- Consumidores: a tela **Anúncios de Ads** soma todos os períodos publicados por
+  padrão (`period.scope="todos"`, dias = soma dos blocos) e permite escolher um
+  período; o plano de verba por marca usa só os períodos dentro do mês.
 
 ## Saídas principais
 
