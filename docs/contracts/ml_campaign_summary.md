@@ -20,8 +20,8 @@ publicidade e não traz participação. Aqui não há espaço. O reconhecimento 
 podem ser parciais (no arquivo real: 08/10 a 11/10 com 4 dias e 07/12 com 1 dia). Parcial fica marcado
 (`partial_week`) e não entra em comparação semana a semana.
 
-**Chave natural:** `<campanha>|<início>|<fim>`. A versão do lote publicado por último vale por chave; reverter o lote
-traz a anterior de volta. Reexportar ou salvar de novo o mesmo relatório (outro hash) **não duplica**. Linha repetida
+**Chave natural:** `<campanha>|<início>|<fim>`. A versão do lote publicado por último vale por chave, e a anterior é
+apagada na publicação (ADR 0019): reverter o lote novo **não** traz a anterior de volta. Reexportar ou salvar de novo o mesmo relatório (outro hash) **não duplica**. Linha repetida
 dentro do mesmo arquivo conta uma vez só (as demais vão para quarentena `linha_duplicada`).
 
 ## Campos

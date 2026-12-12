@@ -4,10 +4,12 @@ Onde exportar: Métricas › Desempenho dos produtos › Exportar. O arquivo vem
 cabeçalho (o nome do arquivo não importa):
 
 - por dia: primeira coluna ``Data`` (08/11/26), com unidades e vendas brutas;
-- por mês: primeira coluna ``Mês`` (Janeiro, Fevereiro...), sem unidades nem vendas brutas.
+- por mês: primeira coluna ``Mês`` (Janeiro, Fevereiro...). Exportações antigas vêm sem unidades nem vendas
+  brutas; as atuais trazem as duas.
 
 O período vem escrito na terceira linha ("de 8 de novembro de 2026 até 8 de dezembro de 2026"); é dele que sai o
-ano dos meses. A linha "Valores totais do período" é ignorada (o total sai da soma das linhas).
+ano dos meses. A linha "Valores totais do período" não vira dado (o total sai da soma das linhas): ela é o controle
+de reconciliação. Cada coluna somável preenchida nela é conferida contra a soma das linhas, e diferença vira aviso.
 
 Cuidados que o leitor trata:
 - O último dia do período é o dia da exportação: visitas e vendas param na hora em que o arquivo foi gerado (o
@@ -16,9 +18,17 @@ Cuidados que o leitor trata:
   publicada; uma exportação mais nova o completa.
 - A coluna "Vendas brutas" vem rotulada como ARS em contas brasileiras; os valores são em reais (a prévia confere
   dia a dia contra o relatório de Vendas quando ele está publicado).
-- Coluna ausente fica indisponível (None), nunca zero. O relatório mensal não traz unidades nem vendas brutas.
+- Coluna ausente fica indisponível (None), nunca zero.
+- No relatório por mês, visitantes com intenção de compra abaixo dos compradores únicos não tem como ser
+  comportamento (todo comprador clica em "Comprar agora" ou "Adicionar ao carrinho"): a medida de intenção mudou ou
+  deixou de contar parte dos cliques. Os meses assim são avisados; a conversão em vendas não depende dessa medida.
 - O Mercado Livre conta cada produto de um pacote como uma venda: "Quantidade de vendas" é maior que o número de
   pedidos do relatório de Vendas. A conversão usada aqui é a dele (vendas ÷ visitas únicas).
+
+Base tratada como Tabela do Excel: o cabeçalho é reconhecido com ou sem o título, a linha de totais da Tabela fica
+fora (a linha "Valores totais do período" do Mercado Livre continua sendo o controle de reconciliação) e o período
+vem do topo, do que o vendedor informar ou do nome do arquivo. No relatório por dia, sem nenhum deles, o período sai
+das datas das linhas; no relatório por mês o ano só existe no período, então a prévia pede o período.
 """
 
 from __future__ import annotations
@@ -34,6 +44,9 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from openpyxl import load_workbook
+
+from backend.app.imports import base_profile, xlsx_tables
+from backend.app.imports.report_hints import InputNeeded, ReportHints, fmt, resolve_period
 
 SOURCE_VERSION = "ml_desempenho_produtos/v1"
 TITLE = "metricas do desempenho dos seus produtos"
@@ -57,6 +70,7 @@ COLUMNS = {
 }
 METRICS = tuple(COLUMNS.values())
 MONEY = ("intent_value", "gross")
+REPORT_LABEL = "Desempenho dos produtos"
 
 
 class MlTrafficReportError(ValueError):
@@ -75,6 +89,14 @@ class TrafficReport:
     warnings: list[str] = field(default_factory=list)
     quarantine: list[dict[str, Any]] = field(default_factory=list)
     columns_missing: list[str] = field(default_factory=list)
+    # Linha "Valores totais do período" contra a soma das linhas: {campo: {"report": str, "rows": str}}.
+    totals_checked: list[str] = field(default_factory=list)
+    totals_mismatch: dict[str, dict[str, str]] = field(default_factory=dict)
+    intent_below_buyers: list[str] = field(default_factory=list)  # meses (AAAA-MM-01)
+    period_source: str = "file"  # "file" | "informed" | "file_name" | "data" (datas das linhas, relatório por dia)
+    #: Perfil da base: campo → nome da coluna no arquivo, e todas as colunas do arquivo (base_profile).
+    columns_read: dict[str, str] = field(default_factory=dict)
+    file_columns: list[str] = field(default_factory=list)
 
 
 def _key(value: Any) -> str:
@@ -98,6 +120,8 @@ def _number(value: Any) -> Decimal | None:
         return None
     if isinstance(value, bool):
         return None
+    if isinstance(value, Decimal):
+        return value
     if isinstance(value, (int, float)):
         return Decimal(str(value))
     text = str(value).strip().replace("R$", "").replace(" ", "")
@@ -129,20 +153,22 @@ def _day(value: Any) -> date | None:
 
 
 def _find(content: bytes) -> tuple[Any, Any, int, list[Any], tuple[date, date] | None] | None:
-    """Aba, linha do cabeçalho (1-based) e período escrito no topo."""
+    """Aba, linha do cabeçalho (1-based) e período escrito acima dele.
+
+    Reconhece pelo cabeçalho (primeira coluna Data ou Mês, com visitas únicas e quantidade de vendas), com o título
+    do Mercado Livre ou sem ele (base tratada como Tabela).
+    """
     workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
     for sheet in workbook.worksheets:
         top = list(sheet.iter_rows(max_row=12, values_only=True))
-        if not top or not any(_key(v) == TITLE for v in (top[0] or ()) if v is not None):
-            continue
-        period = None
-        for row in top[:6]:
-            for value in row or ():
-                if isinstance(value, str) and period is None:
-                    period = _period(value)
         for index, row in enumerate(top, start=1):
             keys = [_key(v) for v in row or ()]
-            if keys and keys[0] in ("data", "mes") and "visitas unicas" in keys:
+            if keys and keys[0] in ("data", "mes") and "visitas unicas" in keys and "quantidade de vendas" in keys:
+                period = None
+                for above in top[: index - 1]:
+                    for value in above or ():
+                        if isinstance(value, str) and period is None:
+                            period = _period(value)
                 return workbook, sheet, index, list(row), period
     workbook.close()
     return None
@@ -161,27 +187,44 @@ def detect(content: bytes, file_name: str) -> bool:
     return True
 
 
-def parse(content: bytes, file_name: str) -> TrafficReport:
+def _period_from_days(table: xlsx_tables.SheetReader, header_row: int) -> tuple[date, date] | None:
+    days = [day for row in table.rows(header_row + 1) if row and (day := _day(row[0])) is not None]
+    return (min(days), max(days)) if days else None
+
+
+def parse(content: bytes, file_name: str, hints: ReportHints | None = None) -> TrafficReport:
     if len(content) > MAX_BYTES:
         raise MlTrafficReportError("Arquivo grande demais para o relatório de desempenho dos produtos.")
     found = _find(content)
     if found is None:
         raise MlTrafficReportError("Não é o relatório Métricas do desempenho dos seus produtos do Mercado Livre.")
-    workbook, sheet, header_row, header, period = found
+    workbook, sheet, header_row, header, written = found
     try:
-        if period is None:
-            raise MlTrafficReportError(
-                "O período escrito no topo do relatório (\"de ... até ...\") não foi encontrado: exporte de novo "
-                "sem editar o arquivo."
-            )
         keys = [_key(v) for v in header]
         grain = "day" if keys[0] == "data" else "month"
+        table = xlsx_tables.reader(content, sheet, header_row)
+        warnings: list[str] = []
+        try:
+            period, period_source = resolve_period(written, file_name, hints, warnings, report_label=REPORT_LABEL)
+        except InputNeeded:
+            from_days = _period_from_days(table, header_row) if grain == "day" else None
+            if from_days is None:
+                raise  # por mês, o ano dos meses só existe no período: o vendedor informa
+            period, period_source = from_days, "data"
+            warnings.append(
+                f"O arquivo não traz o período escrito; ele saiu das datas das linhas: {fmt(period[0])} a "
+                f"{fmt(period[1])}. Se a exportação foi até outro dia, informe o período."
+            )
+        if period[1] < period[0]:
+            raise MlTrafficReportError("O período do relatório é inválido.")
         cols = {name: keys.index(key) for key, name in COLUMNS.items() if key in keys}
         if "visits_unique" not in cols or "sales_count" not in cols:
             raise MlTrafficReportError("Faltam as colunas Visitas únicas ou Quantidade de vendas.")
         report = TrafficReport(file_name=file_name, file_hash=hashlib.sha256(content).hexdigest(), sheet=sheet.title,
-                               grain=grain, period_start=period[0], period_end=period[1])
+                               grain=grain, period_start=period[0], period_end=period[1], warnings=warnings,
+                               period_source=period_source)
         report.columns_missing = [name for name in METRICS if name not in cols]
+        report.columns_read, report.file_columns = base_profile.file_columns(header, {**cols, "period_date": 0})
         raw_gross = next((str(v) for v in header if _key(v) == "vendas brutas"), "")
         if "ARS" in raw_gross.upper():
             report.warnings.append(
@@ -189,9 +232,18 @@ def parse(content: bytes, file_name: str) -> TrafficReport:
             )
         start, end = period
         year, previous_month = start.year, start.month
-        for number, row in enumerate(sheet.iter_rows(min_row=header_row + 1, values_only=True), start=header_row + 1):
+        totals_row: tuple[Any, ...] | None = None
+        out_of_period: list[dict[str, Decimal | None]] = []
+        typed_totals = 0
+        for number, row in enumerate(table.rows(header_row + 1), start=header_row + 1):
             first = row[0] if row else None
-            if first in (None, "") or _key(first).startswith("valores totais"):
+            if first not in (None, "") and _key(first).startswith("valores totais"):
+                totals_row = tuple(row)
+                continue
+            if first in (None, ""):
+                continue
+            if xlsx_tables.is_total_label(first):
+                typed_totals += 1  # "Total" digitado abaixo dos dados: conferência, não dia nem mês
                 continue
             if grain == "day":
                 day = _day(first)
@@ -216,11 +268,16 @@ def parse(content: bytes, file_name: str) -> TrafficReport:
                 first_day, last_day = max(day, start), min(last, end)
                 days_covered = (last_day - first_day).days + 1
                 partial = last >= end  # o mês que contém o dia da exportação fica incompleto
+            values = {name: _number(row[index]) if index < len(row) else None for name, index in cols.items()}
             if day < start or day > end:
                 report.quarantine.append({"source_row": number, "reason_code": "fora_do_periodo",
                                           "message": f"{day.isoformat()} fora do período do relatório."})
+                out_of_period.append(values)
                 continue
-            values = {name: _number(row[index]) if index < len(row) else None for name, index in cols.items()}
+            if grain == "month":
+                intent, buyers = values.get("intent_visitors"), values.get("buyers")
+                if intent is not None and buyers is not None and buyers > 0 and intent < buyers:
+                    report.intent_below_buyers.append(day.isoformat())
             record: dict[str, Any] = {
                 "grain": grain, "period_date": day.isoformat(), "days_covered": days_covered,
                 "days_in_period": 1 if grain == "day" else calendar.monthrange(day.year, day.month)[1],
@@ -232,6 +289,9 @@ def parse(content: bytes, file_name: str) -> TrafficReport:
             report.rows.append(record)
         if not report.rows:
             raise MlTrafficReportError("Nenhuma linha de dia ou mês legível no relatório.")
+        report.warnings.extend(table.notes())
+        if typed_totals:
+            report.warnings.append(xlsx_tables.total_rows_note(typed_totals))
         if any(r["partial"] for r in report.rows):
             when = end.strftime("%d/%m/%Y")
             report.warnings.append(
@@ -239,11 +299,60 @@ def parse(content: bytes, file_name: str) -> TrafficReport:
                 + ("Esse dia" if grain == "day" else "O mês que o contém")
                 + " fica marcado como incompleto, fora da conversão, e não substitui uma versão completa já publicada."
             )
-        if grain == "month":
-            report.warnings.append("O relatório por mês não traz unidades nem vendas brutas: elas ficam indisponíveis.")
+        missing_money = [label for name, label in (("units", "unidades vendidas"), ("gross", "vendas brutas"))
+                         if name in report.columns_missing]
+        if missing_money:
+            report.warnings.append(
+                f"Esta exportação não traz {' nem '.join(missing_money)}: "
+                + ("ficam indisponíveis." if len(missing_money) > 1 else "fica indisponível.")
+            )
+        if totals_row is not None:
+            _reconcile(report, totals_row, cols, out_of_period)
+        if report.intent_below_buyers:
+            labels = [_month_label(m) for m in report.intent_below_buyers]
+            months = labels[0] if len(labels) == 1 else ", ".join(labels[:-1]) + " e " + labels[-1]
+            report.warnings.append(
+                f"Em {months} há menos visitantes com intenção de compra do que compradores únicos. Todo comprador "
+                "clica em Comprar agora ou Adicionar ao carrinho, então a medida de intenção mudou ou deixou de contar "
+                "parte dos cliques nesses meses: a conversão em intenção deles não é comparável. A conversão em vendas "
+                "não usa essa medida."
+            )
         return report
     finally:
         workbook.close()
+
+
+ADDITIVE = ("visits_unique", "visits_total", "likes", "intent_visitors", "intent_units", "intent_count",
+            "intent_value", "sales_count", "buyers", "units", "gross")
+MONTH_ABBR = ("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez")
+
+
+def _month_label(iso: str) -> str:
+    return f"{MONTH_ABBR[int(iso[5:7]) - 1]}/{iso[2:4]}"
+
+
+def _reconcile(report: TrafficReport, totals_row: tuple[Any, ...], cols: dict[str, int],
+               out_of_period: list[dict[str, Decimal | None]]) -> None:
+    """Linha de totais do relatório contra a soma das linhas lidas (as fora do período também, que ela inclui)."""
+    for name in ADDITIVE:
+        index = cols.get(name)
+        if index is None or index >= len(totals_row):
+            continue
+        reported = _number(totals_row[index])
+        if reported is None:
+            continue
+        values = [Decimal(r[name]) for r in report.rows if r.get(name) is not None]
+        values += [v[name] for v in out_of_period if v.get(name) is not None]  # type: ignore[misc]
+        rows_sum = sum(values, Decimal(0))
+        report.totals_checked.append(name)
+        if rows_sum != reported:
+            report.totals_mismatch[name] = {"report": str(reported), "rows": str(rows_sum)}
+    if report.totals_mismatch:
+        fields = ", ".join(report.totals_mismatch)
+        report.warnings.append(
+            f"A soma das linhas difere da linha \"Valores totais do período\" em: {fields}. Os dados usados são os das "
+            "linhas; confira se o arquivo foi editado depois da exportação."
+        )
 
 
 def summary(report: TrafficReport) -> dict[str, Any]:
@@ -262,6 +371,7 @@ def summary(report: TrafficReport) -> dict[str, Any]:
         "grain": report.grain,
         "currency_code": "BRL",
         "period": {"from": report.period_start.isoformat(), "to": report.period_end.isoformat()},
+        "period_source": report.period_source,
         "rows_read": len(report.rows) + len(report.quarantine),
         "rows_valid": len(report.rows),
         "rows_quarantined": len(report.quarantine),
@@ -270,5 +380,11 @@ def summary(report: TrafficReport) -> dict[str, Any]:
         "gross": str(sum(gross_values, Decimal(0))) if gross_values else None,
         "conversion_pct": None if not full_visits else str((full_sales * 100 / full_visits).quantize(Decimal("0.01"))),
         "columns_missing": report.columns_missing,
+        "reconciliation": {
+            "checked": list(report.totals_checked),
+            "mismatch": dict(report.totals_mismatch),
+            "ok": bool(report.totals_checked) and not report.totals_mismatch,
+        },
+        "intent_below_buyers": list(report.intent_below_buyers),
         "warnings": list(report.warnings),
     }

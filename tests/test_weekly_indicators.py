@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from backend.app.analytics import ads_weeks
 from backend.app.analytics.weekly_indicators import weekly_indicators
 from tests.test_campaign_diagnosis import MONDAYS, row
 
@@ -125,3 +126,32 @@ def test_each_indicator_declares_unit_and_which_direction_is_better() -> None:
 def test_no_complete_week_returns_no_data() -> None:
     assert weekly_indicators([metrics("A", 0, spend="1", revenue="1", impressions=1, clicks=1, days=2)])["status"] == "sem_dados"
     assert weekly_indicators([])["status"] == "sem_dados"
+
+
+def test_campaigns_missing_from_the_campaign_report_come_from_placements() -> None:
+    def campaign(week: str, name: str, spend: str) -> dict:
+        return {"week_from": week, "week_to": "x", "campaign_name": name, "partial_week": False, "period_days": 7,
+                "spend": spend, "revenue": "100", "clicks": 10, "impressions": 100, "orders": 1}
+
+    def placement(week: str, name: str, spend: str, *, days: int = 7, revenue: str | None = "50") -> dict:
+        return {"week_from": week, "week_to": "x", "campaign_name": name, "partial_week": days < 7, "days_covered": days,
+                "spend": spend, "revenue": revenue, "clicks": 5, "impressions": 50, "orders": 1}
+
+    rows, filled = ads_weeks.merge(
+        [campaign("2026-11-02", "Opeco [A]", "307.35")],
+        [placement("2026-11-02", "opeco  [a]", "150.00"), placement("2026-11-02", "Opeco [A]", "154.03"),  # já no de campanha
+         placement("2026-11-02", "11.11", "100.00"), placement("2026-11-02", "11.11", "77.40"),            # encerrada
+         placement("2026-10-26", "Aiká [A]", "2.29"),                                                     # semana sem campanha
+         placement("2026-11-23", "Rofer [A]", "92.77", days=4),                                           # semana curta
+         placement("2026-11-09", "Toyng [B]", "10.00", revenue=None)],                                    # receita ausente
+    )
+    spend = {(r["week_from"], r["campaign_name"]): r["spend"] for r in rows}
+    assert spend[("2026-11-02", "Opeco [A]")] == "307.35"  # nunca soma os dois relatórios da mesma campanha
+    assert spend[("2026-11-02", "11.11")] == "177.40" and ("2026-11-23", "Rofer [A]") not in spend
+    assert next(r for r in rows if r["campaign_name"] == "Toyng [B]")["revenue"] is None  # ausente não vira zero
+    assert filled["2026-11-02"] == {"whole_week": False, "campaigns": [{"campaign": "11.11", "spend": "177.40"}]}
+    assert filled["2026-10-26"]["whole_week"] is True
+    result = weekly_indicators(rows, weeks=8)
+    spend_row = next(i for i in result["indicators"] if i["id"] == "spend")
+    weeks = [w["from"] for w in result["weeks"]]
+    assert spend_row["values"][weeks.index("2026-11-02")] == "484.75"

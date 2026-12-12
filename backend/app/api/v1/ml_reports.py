@@ -12,6 +12,7 @@ from backend.app.core.local_db import LocalStore
 from backend.app.core.runtime import inbox_dir
 from backend.app.imports import inbox
 from backend.app.imports import ml_reports_service as service
+from backend.app.imports.report_hints import HintError, ReportHints
 
 router = APIRouter(prefix="/api/v1/ml-reports", tags=["ml-reports"])
 
@@ -21,6 +22,14 @@ def _store(request: Request) -> LocalStore:
     if not isinstance(store, LocalStore):
         raise HTTPException(status_code=503, detail="Persistência local indisponível.")
     return store
+
+
+def _hints(period_start: str, period_end: str, captured_on: str) -> ReportHints:
+    """Período ou dia da captura que o vendedor informou porque a planilha tratada não os traz."""
+    try:
+        return ReportHints.parse(period_start, period_end, captured_on)
+    except HintError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
 
 
 async def _read(file: UploadFile) -> bytes:
@@ -38,15 +47,24 @@ async def preview_report(
     file: UploadFile = File(...),
     workspace_id: str = Form("ws_principal"),
     profile_id: str = Form("loja_oficial"),
+    period_start: str = Form(""),
+    period_end: str = Form(""),
+    captured_on: str = Form(""),
     principal: Principal = Depends(get_principal),
 ) -> dict[str, Any]:
-    """Reconhece o relatório e mostra o que seria publicado. Não grava nada."""
+    """Reconhece o relatório e mostra o que seria publicado. Não grava nada.
+
+    Se o arquivo não traz o período (ou o dia da captura dos preços), a resposta tem ``needs`` e a tela pergunta;
+    a nova prévia vai com ``period_start``/``period_end`` ou ``captured_on`` (AAAA-MM-DD).
+    """
     authorize_workspace(request, workspace_id, principal)
+    hints = _hints(period_start, period_end, captured_on)
     content = await _read(file)
     try:
         # Leitura do XLSX é CPU: roda fora do loop para não travar as outras requisições.
         return await run_in_threadpool(
             service.preview, content, file.filename or "arquivo.xlsx", _store(request), workspace_id, profile_id,
+            hints,
         )
     except service.READ_ERRORS as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
@@ -59,17 +77,21 @@ async def commit_report(
     workspace_id: str = Form("ws_principal"),
     profile_id: str = Form("loja_oficial"),
     confirm: bool = Form(False),
+    period_start: str = Form(""),
+    period_end: str = Form(""),
+    captured_on: str = Form(""),
     principal: Principal = Depends(require_role("admin", "manager")),
 ) -> dict[str, Any]:
-    """Publica o relatório depois que a pessoa conferiu a prévia (``confirm=true``)."""
+    """Publica o relatório depois que a pessoa conferiu a prévia (``confirm=true``), com o que ela informou."""
     authorize_workspace(request, workspace_id, principal)
     if not confirm:
         raise HTTPException(status_code=422, detail="Confira a prévia e confirme a publicação.")
+    hints = _hints(period_start, period_end, captured_on)
     content = await _read(file)
     try:
         return await run_in_threadpool(
             service.commit, _store(request), content, file.filename or "arquivo.xlsx",
-            workspace_id=workspace_id, profile_id=profile_id, principal_id=principal.operator_id,
+            workspace_id=workspace_id, profile_id=profile_id, principal_id=principal.operator_id, hints=hints,
         )
     except service.READ_ERRORS as error:
         raise HTTPException(status_code=422, detail=str(error)) from error

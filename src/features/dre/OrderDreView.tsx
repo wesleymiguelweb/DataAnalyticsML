@@ -12,6 +12,7 @@ import {
 } from '../../design-system/primitives'
 import { orderDreSchema, accountHealthSchema, type OrderDre, type OrderDreGroup } from './schema'
 import './OrderDreView.css'
+import { Button } from '../../design-system/Button'
 
 type Props = { onNavigate: (view: string) => void }
 
@@ -60,9 +61,9 @@ export function OrderDreView({ onNavigate }: Props) {
           title="Nenhum pedido publicado"
           description="Importe o Relatório de Vendas e publique um lote para gerar a DRE."
           action={
-            <button className="ds-button ds-button--primary" onClick={() => onNavigate('import')}>
+            <Button variant="primary" onClick={() => onNavigate('import')}>
               Importar dados
-            </button>
+            </Button>
           }
         />
       </div>

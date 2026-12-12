@@ -36,6 +36,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
+from backend.app.analytics import sales_completeness
 from backend.app.core.local_db import LocalStore
 
 ZERO = Decimal(0)
@@ -282,6 +283,8 @@ def brand_budget(store: LocalStore, *, workspace_id: str, profile_id: str, month
     ads_days = _days(spans)
     ads_from = min((s for s, _ in spans), default=None)
     ads_to = max((e for _, e in spans), default=None)
+    # TACOS da marca = gasto ÷ faturamento nos dias dos Ads: só com vendas completas nesses dias.
+    sales_ok = bool(ads_from and ads_to) and sales_completeness.evidence(store, workspace_id, profile_id).covers(ads_from, ads_to)
     factor = Decimal(days_in_month) / Decimal(ads_days) if ads_days else None
 
     # Dias que faltam depois do último dia com gasto publicado: é onde ainda dá para agir.
@@ -410,7 +413,7 @@ def brand_budget(store: LocalStore, *, workspace_id: str, profile_id: str, month
             "spend": _s(acc.spend) if ads_days else None,
             "projection": _s(projection),
             "attributed_revenue": _s(acc.attributed) if ads_days else None,
-            "tacos": _s(_pct(acc.spend, acc.revenue_ads_days)) if ads_days else None,
+            "tacos": _s(_pct(acc.spend, acc.revenue_ads_days)) if ads_days and sales_ok else None,
             "to_floor": _s(max(floor - effective, ZERO)) if (floor is not None and effective is not None) else None,
             "room_to_cap": _s(cap - effective) if (cap is not None and effective is not None) else None,
             "status": status,
@@ -429,6 +432,9 @@ def brand_budget(store: LocalStore, *, workspace_id: str, profile_id: str, month
     total_spend = sum((Decimal(r["spend"] or "0") for r in rows), ZERO)
     conflicts = sum(1 for v in resolver.resolved.values() if v[1] == "conflito")
     warnings = []
+    if ads_days and not sales_ok:
+        warnings.append("As vendas importadas não cobrem o período dos Ads: TACOS por marca fica indisponível e o faturamento "
+                        "por marca é de um recorte. Importe as vendas do mês inteiro.")
     if not ads_days:
         warnings.append("Nenhum relatório de Ads publicado dentro do mês: gasto, projeção e situação ficam vazios.")
     elif ads_days < days_in_month:

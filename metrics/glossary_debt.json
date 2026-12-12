@@ -1,0 +1,132 @@
+{
+ "backend/app/ads_base.py": {
+  "Faturamento bruto": 3
+ },
+ "backend/app/analytics/conversion_funnel.py": {
+  "Receita atribuída": 2
+ },
+ "backend/app/analytics/financial_overview.py": {
+  "Faturamento bruto": 1,
+  "Receita atribuída": 1
+ },
+ "backend/app/analytics/lab_tables.py": {
+  "Investimento em Ads": 1,
+  "Receita atribuída": 4,
+  "Visitas únicas": 4
+ },
+ "backend/app/analytics/query_engine.py": {
+  "Faturamento bruto": 1,
+  "Receita atribuída": 1,
+  "Ticket médio": 1
+ },
+ "backend/app/analytics/weekly_indicators.py": {
+  "Faturamento bruto": 1,
+  "Receita atribuída": 1
+ },
+ "backend/app/analytics/weekly_indicators_service.py": {
+  "Faturamento bruto": 1
+ },
+ "backend/app/central.py": {
+  "Investimento em Ads": 2,
+  "Receita atribuída": 2
+ },
+ "backend/app/custos.py": {
+  "Investimento em Ads": 1
+ },
+ "backend/app/imports/reporting.py": {
+  "Receita atribuída": 3
+ },
+ "backend/app/intelligence/react.py": {
+  "Receita atribuída": 1
+ },
+ "backend/app/intelligence/tools.py": {
+  "Receita atribuída": 1
+ },
+ "backend/app/lancamentos.py": {
+  "Investimento em Ads": 1,
+  "Receita atribuída": 1
+ },
+ "backend/app/painel.py": {
+  "Investimento em Ads": 2,
+  "Receita atribuída": 2,
+  "Visitas únicas": 1
+ },
+ "backend/app/premissas.py": {
+  "Investimento em Ads": 1
+ },
+ "backend/app/tab_campanhas.py": {
+  "Receita atribuída": 1
+ },
+ "backend/app/tab_controle.py": {
+  "Receita atribuída": 1
+ },
+ "backend/app/tab_coorte_cluster.py": {
+  "Ticket médio": 1,
+  "Visitas únicas": 1
+ },
+ "backend/app/tab_cruzamento.py": {
+  "Invest. em Ads": 1,
+  "Investimento em Ads": 1,
+  "Receita atribuída": 3,
+  "Visitas únicas": 2
+ },
+ "backend/app/tab_descritiva.py": {
+  "Receita atribuída": 2,
+  "Ticket médio": 3,
+  "Visitas únicas": 4
+ },
+ "backend/app/tab_diagnostica.py": {
+  "Ticket médio": 1
+ },
+ "backend/app/tab_investimento.py": {
+  "Investimento em Ads": 1,
+  "Receita atribuída": 1
+ },
+ "backend/app/tab_premissas.py": {
+  "Ticket médio": 1
+ },
+ "backend/app/tab_prescritiva.py": {
+  "Investimento em Ads": 1
+ },
+ "backend/app/tab_resultado.py": {
+  "Investimento em Ads": 1
+ },
+ "backend/app/tab_semanal.py": {
+  "Receita atribuída": 1
+ },
+ "backend/app/tab_sku.py": {
+  "Faturamento bruto": 13,
+  "Investimento em Ads": 2
+ },
+ "src/features/ads/AdvertisingView.tsx": {
+  "Receita atribuída": 2
+ },
+ "src/features/budget/AllocationRecommendation.tsx": {
+  "Receita atribuída": 1
+ },
+ "src/features/cockpit/CockpitView.tsx": {
+  "Receita atribuída": 2
+ },
+ "src/features/import/ImportView.tsx": {
+  "Receita atribuída": 2
+ },
+ "src/features/indicators/IndicatorsView.tsx": {
+  "Receita atribuída": 1
+ },
+ "src/features/management/AdsBudgetView.tsx": {
+  "Receita atribuída": 1
+ },
+ "src/features/management/CampaignDiagnosisView.tsx": {
+  "Receita atribuída": 2
+ },
+ "src/features/overview/OverviewView.tsx": {
+  "Investimento em Ads": 1,
+  "Receita atribuída": 3
+ },
+ "src/features/overview/helpers.ts": {
+  "Receita atribuída": 1
+ },
+ "src/features/skus/SkuPortfolioView.tsx": {
+  "Receita atribuída": 1
+ }
+}

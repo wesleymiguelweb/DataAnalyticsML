@@ -106,6 +106,12 @@ def process_file(store: LocalStore, path: Path, directory: Path, *, workspace_id
             return {**base, "status": "nao_usado", "label": info.get("recognized_as") or "Não reconhecido",
                     "message": info["message"], "moved_to": str(moved.relative_to(directory))}
         preview = service.preview(content, path.name, store, workspace_id, profile_id)
+        if preview.get("needs"):
+            # A pasta não tem como perguntar: o arquivo tratado sem período vai pela tela, que pergunta.
+            message = f"{preview['message']} Publique este arquivo pela tela Importar relatórios, que pede esse dado."
+            moved = _move(path, directory / FAILED, message)
+            return {**base, "status": "erro", "label": preview.get("label"), "message": message,
+                    "moved_to": str(moved.relative_to(directory))}
         if preview.get("blocking"):
             moved = _move(path, directory / FAILED, preview["blocking"])
             return {**base, "status": "erro", "label": preview.get("label"), "message": preview["blocking"],

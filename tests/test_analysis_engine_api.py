@@ -161,9 +161,25 @@ def test_unknown_template_and_mixed_currency() -> None:
     assert filtered["coverage"]["records_analyzed"] == 2
 
 
-def test_api_templates_run_and_get(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(app.state, "analysis_repo", SimpleNamespace(get_all=lambda **_: seed()), raising=False)
-    monkeypatch.setattr(app.state, "local_store", None, raising=False)
+@pytest.fixture
+def isolated_app_state():
+    """Troca repositório e banco só durante o teste.
+
+    ``monkeypatch.setattr`` sobre ``app.state`` (Starlette ``State``) apaga o atributo ao desfazer
+    em vez de restaurá-lo; o teste seguinte ficava sem banco e ``/health`` respondia 503.
+    """
+    saved = {name: getattr(app.state, name) for name in ("analysis_repo", "local_store")}
+    app.state.analysis_repo = SimpleNamespace(get_all=lambda **_: seed())
+    app.state.local_store = None
+    try:
+        yield
+    finally:
+        for name, value in saved.items():
+            setattr(app.state, name, value)
+
+
+@pytest.mark.usefixtures("isolated_app_state")
+def test_api_templates_run_and_get() -> None:
     client = TestClient(app)
 
     templates = client.get("/api/v1/analytics/templates")

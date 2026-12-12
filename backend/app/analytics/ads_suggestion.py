@@ -202,8 +202,14 @@ def suggest_ads_targets(
     workspace_id: str,
     profile_id: str,
     campaign_of: Any = None,
+    sales_complete: bool = True,
 ) -> dict[str, Any]:
-    """Sugestão para a conta e por campanha. ``campaign_of`` normaliza o nome da campanha (nomes anteriores)."""
+    """Sugestão para a conta e por campanha. ``campaign_of`` normaliza o nome da campanha (nomes anteriores).
+
+    ``sales_complete`` False: as vendas não cobrem o período dos Ads. Tudo que divide gasto ou receita atribuída
+    pelo faturamento (TACOS real, máximo e de equilíbrio, participação dos Ads) fica indisponível; ACOS, que só
+    usa números do próprio relatório de Ads, continua.
+    """
     canonical = campaign_of or (lambda name: name)
     margins = listing_margins(sales_lines, manual_entries, profile, workspace_id=workspace_id, profile_id=profile_id)
     by_listing: dict[str, _Margin] = margins["by_listing"]
@@ -294,6 +300,11 @@ def suggest_ads_targets(
 
     if acos_max is not None and acos_max <= 0:
         explanation += " A margem não comporta Ads com essa margem a preservar: rever preço, custo ou a margem mínima."
+    attributed_share_pct = _div(total_attributed * HUNDRED, gross_all)
+    if not sales_complete:
+        tacos_real = tacos_max = tacos_break_even = attributed_share_pct = None
+        explanation += (" As vendas importadas não cobrem o período dos Ads: TACOS e a participação dos Ads no "
+                        "faturamento ficam indisponíveis até importar as vendas do período inteiro.")
 
     campaigns: dict[str, dict[str, Any]] = {}
     for name, weights in campaign_listing.items():
@@ -330,7 +341,8 @@ def suggest_ads_targets(
         "tacos_break_even": _s(tacos_break_even),
         "acos_real": _s(acos_real),
         "tacos_real": _s(tacos_real),
-        "attributed_share_pct": _s(_div(total_attributed * HUNDRED, gross_all), "0.1"),
+        "attributed_share_pct": _s(attributed_share_pct, "0.1"),
+        "sales_complete": sales_complete,
         "gross_revenue": _s(gross_all),
         "recognized_revenue": _s(total.revenue),
         "reserve_pct": _s(reserve),

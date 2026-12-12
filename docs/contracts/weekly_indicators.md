@@ -6,6 +6,7 @@ Código: `backend/app/analytics/weekly_indicators.py` (cálculo puro), `weekly_i
 ## Entrada
 
 * Relatório semanal de campanha (`ml_campaign_week`): uma linha por campanha e semana. Só semanas completas (segunda a domingo); período curto fica fora das contas e é listado à parte quando é do intervalo mostrado ou mais novo.
+* Campanhas por espaço (`ml_campaign_placement`): completa o relatório de campanha com as campanhas encerradas que ele omite (caso real: "11.11", R$ 177,40 em 02–08/11) e com as semanas inteiras que ele não tem (`backend/app/analytics/ads_weeks.py`). O nome da campanha é normalizado (acento, caixa, espaços). Na mesma campanha × semana vale o relatório de campanha; os dois nunca se somam. Semana parcial do relatório por espaço fica fora. A resposta traz `filled_from_placement[]` (`week_from`, `whole_week`, `campaigns[]`), e a tela diz o que veio de lá.
 * Faturamento bruto da loja por semana (`vendas › faturamento_bruto` por semana). Só entra a semana com os 7 dias dentro do intervalo de vendas importado e anteriores ao dia em curso (mesma regra de dia completo da Projeção).
 
 ## Indicadores

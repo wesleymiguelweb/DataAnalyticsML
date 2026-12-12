@@ -1,16 +1,27 @@
 """Relatório "Métricas de desempenho dos seus anúncios" do Mercado Livre (visitas e vendas por anúncio).
 
-Onde exportar: Métricas › Desempenho das publicações. O arquivo é reconhecido pelo título da primeira
-linha e pelo cabeçalho (o nome do arquivo não importa). O período vem escrito na terceira linha ("de 31 de outubro
-de 2026 até 30 de novembro de 2026") e vale para o arquivo inteiro: é um retrato do período, não uma série por dia.
+Onde exportar: Métricas › Desempenho das publicações. O arquivo é reconhecido pelo cabeçalho (o nome do arquivo
+não importa para reconhecer). O período vem escrito na terceira linha ("de 31 de outubro de 2026 até 30 de novembro de
+2026") e vale para o arquivo inteiro: é um retrato do período, não uma série por dia.
+
+Formato de dez/2026: o título e a linha do período vêm como fórmulas sem valor (``=PRODUCT_PERFORMANCE_REPORT_TITLE``,
+que o Excel mostra como ``#NAME?``) e a coluna do título chama-se "Publicação". Só nesse caso o período é lido do nome
+do arquivo que o Mercado Livre gera (``Relatorio_desempenho_publicacoes_2026_11_27-2026_12_04``), com aviso para
+conferir. Essa exportação também pode trazer só os anúncios que venderam: a conversão somada fica acima da real.
+
+Base tratada como Tabela do Excel (sem título, com linha de totais, percentuais convertidos em número): o cabeçalho é
+procurado nas primeiras linhas com ou sem título, a linha de totais fica fora e o período vem, nesta ordem, do topo do
+arquivo, do que o vendedor informar ou do nome do arquivo (``report_hints``). Sem nenhum dos três, a prévia pede o
+período em vez de recusar o arquivo.
 
 Grão: anúncio × variação × período. Contrato completo em ``docs/contracts/ml_listing_performance.md``.
 
 Cuidados que o leitor trata (todos conferidos contra a exportação real de 31/10 a 30/11/2026):
 - Todas as células vêm como texto, inclusive números ("1.646", "R$ 1.646", "9,9%"). O ponto é separador de milhar.
 - Célula vazia é indisponível (None), nunca zero. "0" escrito no arquivo é zero de verdade.
-- "Vendas brutas" vem em reais inteiros (o Mercado Livre arredonda): serve para comparar e ordenar anúncios, não para
-  fechar o faturamento. O faturamento exato sai do relatório de Vendas.
+- "Vendas brutas" vinha em reais inteiros até nov/2026 (o ML arredondava; o aviso só aparece quando todos os valores
+  são inteiros): serve para comparar e ordenar anúncios, não para
+  fechar o faturamento. O valor exato, venda a venda, sai da planilha de vendas.
 - O mesmo anúncio e variação pode aparecer em mais de uma linha, repetindo as visitas e dividindo as vendas. Somar
   contaria as visitas em dobro: vale o maior valor de cada métrica, e o aviso diz quantos casos houve.
 - Visitas únicas são por anúncio. A soma dos anúncios é maior que as visitas únicas da conta (o mesmo comprador em
@@ -33,6 +44,9 @@ from typing import Any
 
 from openpyxl import load_workbook
 
+from backend.app.imports import base_profile, xlsx_tables
+from backend.app.imports.report_hints import ReportHints, resolve_period
+
 SOURCE_VERSION = "ml_desempenho_anuncios/v1"
 TITLE = "metricas de desempenho dos seus anuncios"
 MONTHS = ("janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
@@ -46,6 +60,7 @@ MIN_VISITS_FOR_RATE = 30  # abaixo disso a conversão de um anúncio é ruído (
 TEXT_COLUMNS = {
     "id do anuncio": "listing_id",
     "anuncio": "title",
+    "publicacao": "title",  # nome da coluna na exportação de dez/2026
     "status atual": "status",
     "variacao": "variation",
     "sku": "sku",
@@ -69,7 +84,9 @@ PERCENT_COLUMNS = {
 }
 NUMERIC_FIELDS = (*COUNT_COLUMNS.values(), *MONEY_COLUMNS.values(), *PERCENT_COLUMNS.values())
 REQUIRED = ("id do anuncio", "visitas unicas", "quantidade de vendas")
-DETECT_HEADER = {"id do anuncio", "anuncio", "visitas unicas", "quantidade de vendas", "vendas brutas"}
+DETECT_HEADER = {"id do anuncio", "visitas unicas", "quantidade de vendas", "vendas brutas"}
+TITLE_COLUMNS = ("anuncio", "publicacao")
+REPORT_LABEL = "Desempenho das publicações"
 
 
 class MlListingPerformanceError(ValueError):
@@ -88,6 +105,12 @@ class ListingPerformanceReport:
     quarantine: list[dict[str, Any]] = field(default_factory=list)
     columns_missing: list[str] = field(default_factory=list)
     duplicates: list[dict[str, Any]] = field(default_factory=list)
+    # "file" (escrito no topo) | "informed" (o vendedor informou) | "file_name" (lido do nome do arquivo)
+    period_source: str = "file"
+    sold_only: bool = False  # toda linha tem venda: a exportação deixou de fora os anúncios sem venda
+    #: Perfil da base: campo → nome da coluna no arquivo, e todas as colunas do arquivo (base_profile).
+    columns_read: dict[str, str] = field(default_factory=dict)
+    file_columns: list[str] = field(default_factory=list)
 
 
 def _key(value: Any) -> str:
@@ -117,6 +140,8 @@ def _decimal(value: Any, *, percent: bool = False) -> Decimal | None:
     """Número do arquivo; None se vazio ou traço; _Unreadable se há texto que não é número."""
     if value is None or isinstance(value, bool):
         return None
+    if isinstance(value, Decimal):
+        return value  # percentual convertido pela leitura da Tabela: "1.646" aqui não é separador de milhar
     if isinstance(value, (int, float)):
         return Decimal(str(value))
     text = str(value).strip().replace("R$", "").replace(" ", "").replace(" ", "")
@@ -145,19 +170,23 @@ def _text(value: Any) -> str | None:
 
 
 def _find(content: bytes) -> tuple[Any, Any, int, list[Any], tuple[date, date] | None] | None:
-    """Pasta de trabalho aberta, aba, linha do cabeçalho (1-based), cabeçalho e período escrito no topo."""
+    """Pasta aberta, aba, linha do cabeçalho (1-based), cabeçalho e período escrito acima do cabeçalho.
+
+    Reconhece pelo cabeçalho (ID do anúncio, título "Anúncio" ou "Publicação", visitas, vendas e vendas brutas) nas
+    primeiras linhas, com o título do Mercado Livre, com o título sem valor (``#NAME?``, dez/2026) ou sem título
+    nenhum (base tratada como Tabela).
+    """
     workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
     for sheet in workbook.worksheets:
         top = list(sheet.iter_rows(max_row=15, values_only=True))
-        if not top or not any(_key(v) == TITLE for v in (top[0] or ()) if v is not None):
-            continue
-        period = None
-        for row in top[:6]:
-            for value in row or ():
-                if isinstance(value, str) and period is None:
-                    period = _period(value)
         for index, row in enumerate(top, start=1):
-            if DETECT_HEADER <= {_key(v) for v in row or ()}:
+            keys = {_key(v) for v in row or ()}
+            if DETECT_HEADER <= keys and any(t in keys for t in TITLE_COLUMNS):
+                period = None
+                for above in top[: index - 1]:
+                    for value in above or ():
+                        if isinstance(value, str) and period is None:
+                            period = _period(value)
                 return workbook, sheet, index, list(row), period
     workbook.close()
     return None
@@ -176,6 +205,65 @@ def detect(content: bytes, file_name: str) -> bool:
     return True
 
 
+def _ratio_points(part: Any, whole: Any) -> Decimal | None:
+    if part is None or whole is None or Decimal(whole) == 0:
+        return None
+    return Decimal(part) * 100 / Decimal(whole)
+
+
+#: Percentual da linha recalculado pelas colunas da própria linha: é a prova da escala.
+_PERCENT_EVIDENCE = {
+    "conversion_sales_pct": lambda row, _total: _ratio_points(row.get("sales_count"), row.get("visits_unique")),
+    "conversion_buyers_pct": lambda row, _total: _ratio_points(row.get("buyers"), row.get("visits_unique")),
+    "share_pct": lambda row, total: _ratio_points(row.get("gross"), total),
+}
+
+
+def _close(value: Decimal, expected: Decimal) -> bool:
+    return abs(value - expected) <= max(Decimal("0.05"), abs(expected) * Decimal("0.02"))
+
+
+def _settle_percent_scale(rows: list[dict[str, Any]], plain: dict[tuple[str, str], set[str]]) -> list[str]:
+    """Percentual que a base tratada deixou como número sem formato %: 0,0416 ou 4,16?
+
+    O formato não diz; a linha diz. A conversão é vendas ÷ visitas e a participação é a fatia das vendas brutas, então a
+    escala é a que bate com o recálculo. Sem prova, ou com provas que se contradizem, o valor é descartado (fica vazio)
+    em vez de adivinhado. Nenhum indicador usa esses valores: o sistema recalcula as taxas a partir dos componentes.
+    """
+    if not plain:
+        return []
+    total = sum((Decimal(r["gross"]) for r in rows if r.get("gross") is not None), Decimal(0))
+    notes: list[str] = []
+    for name, evidence in _PERCENT_EVIDENCE.items():
+        hit = [r for r in rows if name in plain.get((r["listing_id"], r.get("variation") or ""), set())
+               and r.get(name) is not None and Decimal(r[name]) != 0]  # zero é zero em qualquer escala
+        if not hit:
+            continue
+        fraction = points = 0
+        for row in hit:
+            expected = evidence(row, total)
+            value = Decimal(row[name])
+            if expected is None or expected == 0:
+                continue
+            as_points, as_fraction = _close(value, expected), _close(value * 100, expected)
+            if as_fraction and not as_points:
+                fraction += 1
+            elif as_points and not as_fraction:
+                points += 1
+        if fraction and not points:
+            for row in hit:
+                row[name] = str(xlsx_tables.plain(Decimal(row[name]) * 100))
+            notes.append(f"A coluna de percentual {name} veio como número sem o formato % (0,0416). A escala foi "
+                         f"comprovada em {fraction} linha(s) pelas outras colunas e o valor foi lido em pontos (4,16).")
+        elif not points:
+            for row in hit:
+                row[name] = None
+            notes.append(f"A coluna de percentual {name} veio como número sem o formato % e não deu para comprovar a "
+                         "escala com as outras colunas: o valor foi descartado em vez de adivinhado. Nenhum indicador "
+                         "depende dele; as taxas são recalculadas a partir de vendas e visitas.")
+    return notes
+
+
 def _merge(kept: dict[str, Any], other: dict[str, Any]) -> None:
     """Mesma linha repetida: maior valor de cada métrica (visitas repetem, vendas se dividem), texto do primeiro."""
     for name in NUMERIC_FIELDS:
@@ -189,22 +277,18 @@ def _merge(kept: dict[str, Any], other: dict[str, Any]) -> None:
     kept.setdefault("duplicate_source_rows", []).append(other["source_row"])
 
 
-def parse(content: bytes, file_name: str) -> ListingPerformanceReport:
+def parse(content: bytes, file_name: str, hints: ReportHints | None = None) -> ListingPerformanceReport:
     if len(content) > MAX_BYTES:
         raise MlListingPerformanceError("Arquivo grande demais para o relatório de desempenho dos anúncios.")
     found = _find(content)
     if found is None:
         raise MlListingPerformanceError("Não é o relatório Métricas de desempenho dos seus anúncios do Mercado Livre.")
-    workbook, sheet, header_row, header, period = found
+    workbook, sheet, header_row, header, written = found
     try:
-        if period is None:
-            raise MlListingPerformanceError(
-                "O período escrito no topo do relatório (\"de ... até ...\") não foi encontrado: exporte de novo "
-                "sem editar o arquivo."
-            )
-        start, end = period
+        warnings: list[str] = []
+        (start, end), period_source = resolve_period(written, file_name, hints, warnings, report_label=REPORT_LABEL)
         if end < start or (end - start).days + 1 > MAX_PERIOD_DAYS:
-            raise MlListingPerformanceError("O período escrito no topo do relatório é inválido.")
+            raise MlListingPerformanceError("O período do relatório é inválido.")
         keys = [_key(v) for v in header]
         missing_required = [key for key in REQUIRED if key not in keys]
         if missing_required:
@@ -216,7 +300,11 @@ def parse(content: bytes, file_name: str) -> ListingPerformanceReport:
         text_cols, count_cols = column(TEXT_COLUMNS), column(COUNT_COLUMNS)
         money_cols, percent_cols = column(MONEY_COLUMNS), column(PERCENT_COLUMNS)
         report = ListingPerformanceReport(file_name=file_name, file_hash=hashlib.sha256(content).hexdigest(),
-                                          sheet=sheet.title, period_start=start, period_end=end)
+                                          sheet=sheet.title, period_start=start, period_end=end,
+                                          period_source=period_source, warnings=warnings)
+        report.columns_read, report.file_columns = base_profile.file_columns(
+            header, {**text_cols, **count_cols, **money_cols, **percent_cols})
+        table = xlsx_tables.reader(content, sheet, header_row)
         every = {**TEXT_COLUMNS, **COUNT_COLUMNS, **MONEY_COLUMNS, **PERCENT_COLUMNS}
         report.columns_missing = [name for key, name in every.items() if key not in keys]
         days = (end - start).days + 1
@@ -227,10 +315,15 @@ def parse(content: bytes, file_name: str) -> ListingPerformanceReport:
             )
 
         by_key: dict[tuple[str, str], dict[str, Any]] = {}
+        plain_percent: dict[tuple[str, str], set[str]] = {}  # percentual que veio como número sem formato %
         read = 0
-        for number, row in enumerate(sheet.iter_rows(min_row=header_row + 1, values_only=True), start=header_row + 1):
+        total_rows = 0
+        for number, row in enumerate(table.rows(header_row + 1), start=header_row + 1):
             if not row or all(v in (None, "") or not str(v).strip() for v in row):
                 continue  # linha em branco (a exportação termina com uma)
+            if xlsx_tables.is_total_label(row[text_cols["listing_id"]] if text_cols["listing_id"] < len(row) else None):
+                total_rows += 1  # "Total" digitado abaixo dos dados: conferência, não anúncio
+                continue
             read += 1
             if read > MAX_ROWS:
                 raise MlListingPerformanceError("Linhas demais para o relatório de desempenho dos anúncios.")
@@ -246,6 +339,7 @@ def parse(content: bytes, file_name: str) -> ListingPerformanceReport:
             record: dict[str, Any] = {name: _text(cell(index)) for name, index in text_cols.items()}
             record["listing_id"] = listing_id
             bad_column: str | None = None
+            plain_names: set[str] = set()
             for name, index in {**count_cols, **money_cols, **percent_cols}.items():
                 try:
                     value = _decimal(cell(index), percent=name in percent_cols)
@@ -256,6 +350,9 @@ def parse(content: bytes, file_name: str) -> ListingPerformanceReport:
                     bad_column = name
                     break
                 record[name] = None if value is None else str(value)
+                raw = cell(index)
+                if name in percent_cols and value is not None and isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                    plain_names.add(name)
             if bad_column is not None:
                 report.quarantine.append({"source_row": number, "reason_code": "metrica_ilegivel",
                                           "message": f"Valor inválido na coluna {bad_column}."})
@@ -263,6 +360,8 @@ def parse(content: bytes, file_name: str) -> ListingPerformanceReport:
             for name in NUMERIC_FIELDS:
                 record.setdefault(name, None)
             variation = record.get("variation") or ""
+            if plain_names:
+                plain_percent.setdefault((listing_id, variation), set()).update(plain_names)
             record.update({
                 "listing_key": re.sub(r"\D", "", listing_id) or listing_id,
                 "active": None if record.get("status") is None else record["status"].lower().startswith("ativ"),
@@ -278,6 +377,19 @@ def parse(content: bytes, file_name: str) -> ListingPerformanceReport:
         report.rows = list(by_key.values())
         if not report.rows:
             raise MlListingPerformanceError("Nenhuma linha de anúncio legível no relatório.")
+        report.warnings.extend(_settle_percent_scale(report.rows, plain_percent))
+        report.warnings.extend(table.notes())
+        if total_rows:
+            report.warnings.append(xlsx_tables.total_rows_note(total_rows))
+        report.sold_only = all(r.get("sales_count") is not None and Decimal(r["sales_count"]) > 0 for r in report.rows)
+        for record in report.rows:
+            record["sold_only_export"] = report.sold_only
+        if report.sold_only:
+            report.warnings.append(
+                f"Os {len(report.rows)} anúncios do arquivo têm venda no período: esta exportação não trouxe os "
+                "anúncios sem venda. A conversão somada fica acima da real da conta (faltam as visitas que não viraram "
+                "venda) e \"visitas sem venda\" não aparece por falta de dado. Compare só anúncios entre si."
+            )
         repeated = [r for r in report.rows if r["duplicate_rows"]]
         report.duplicates = [{"listing_id": r["listing_id"], "variation": r.get("variation"),
                               "rows": r["duplicate_rows"] + 1} for r in repeated]
@@ -286,10 +398,11 @@ def parse(content: bytes, file_name: str) -> ListingPerformanceReport:
                 f"{len(repeated)} anúncio(s) apareciam em mais de uma linha com a mesma variação (as visitas se "
                 "repetem e as vendas se dividem). Valeu o maior valor de cada métrica, sem somar as visitas em dobro."
             )
-        if money_cols:
+        gross_values = [Decimal(r["gross"]) for r in report.rows if r.get("gross") is not None]
+        if gross_values and all(v == v.to_integral_value() for v in gross_values):
             report.warnings.append(
                 "Vendas brutas vêm arredondadas em reais inteiros pelo Mercado Livre: use para comparar anúncios; "
-                "o faturamento exato sai do relatório de Vendas."
+                "o valor exato, venda a venda, sai da planilha de vendas."
             )
         return report
     finally:
@@ -323,6 +436,8 @@ def summary(report: ListingPerformanceReport, today: date | None = None) -> dict
         "sheet": report.sheet,
         "currency_code": "BRL",
         "period": {"from": report.period_start.isoformat(), "to": report.period_end.isoformat()},
+        "period_source": report.period_source,
+        "sold_only": report.sold_only,
         "rows_read": len(report.rows) + len(report.quarantine) + sum(r["duplicate_rows"] for r in report.rows),
         "rows_valid": len(report.rows),
         "rows_quarantined": len(report.quarantine),

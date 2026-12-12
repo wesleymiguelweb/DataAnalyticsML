@@ -15,6 +15,21 @@ export type Window = { from: string; to: string; label: string; days: number }
 export type Gap = { id: string; title: string; detail: string; blocks: string; view: string; action: string; suggested_period?: { from: string; to: string } | null }
 export type Action = { id: string; area: string; title: string; detail: string; view: string }
 
+export type SalesScope = {
+  complete: boolean
+  days: number
+  days_covered: number
+  head_missing: boolean
+  tail_missing: boolean
+  holes: boolean
+  reference_failed: boolean
+  reasons: string[]
+}
+
+/** Vendas que não representam o período: faltam dias do início/meio ou a planilha é um recorte (conferência com o ML). */
+export const salesIncomplete = (scope: SalesScope | undefined) =>
+  Boolean(scope && (scope.reference_failed || scope.head_missing || scope.holes))
+
 export type ManagementSummary = {
   status: 'ok' | 'empty'
   message?: string
@@ -43,6 +58,8 @@ export type ManagementSummary = {
   budget: { month: string; totals: { budget: string | null; spend: string | null; projection: string | null; pct_used: string | null; status: string }; coverage: { days: number; to: string | null; complete: boolean } }
   actions: Action[]
   data_gaps: Gap[]
+  sales_scope?: { current: SalesScope; previous: SalesScope }
+  comparison?: { basis: 'soma' | 'media_diaria'; available?: boolean; current_days: number; current_days_covered: number }
 }
 
 export function useManagementSummary() {

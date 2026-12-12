@@ -1,0 +1,450 @@
+{
+ "status": "ok",
+ "month": "2026-11",
+ "data_as_of": "2026-11-30",
+ "imported_at": "2026-12-09T20:36:45",
+ "calculated_at": "2026-12-09T12:00:00+00:00",
+ "sources": [
+  {
+   "id": "vendas",
+   "label": "Vendas",
+   "to": "2026-11-30",
+   "imported_at": "2026-12-09T20:36:45"
+  },
+  {
+   "id": "ads",
+   "label": "Ads por anúncio",
+   "to": "2026-11-30",
+   "imported_at": "2026-12-09T20:36:45"
+  },
+  {
+   "id": "campanhas",
+   "label": "Campanhas",
+   "to": null,
+   "imported_at": null
+  },
+  {
+   "id": "trafego",
+   "label": "Visitas",
+   "to": null,
+   "imported_at": null,
+   "status": "unavailable"
+  }
+ ],
+ "label": "novembro de 2026",
+ "previous_label": "outubro",
+ "comparison": {
+  "basis": "media_diaria",
+  "current_days": 30,
+  "current_days_covered": 30,
+  "previous_days": 31,
+  "previous_days_covered": 22,
+  "available": true
+ },
+ "headline": {
+  "title": "O faturamento de novembro cresceu 86% por dia com mais pedidos",
+  "subtitle": "Faturamento de R$ 3.800,00 em 6 pedidos. Ads investiu R$ 95,00 (TACOS 2,50%) e trouxe 74% do faturamento em vendas atribuídas. Primeiro passo: cadastrar o custo dos 3 SKUs que somam 80% do faturamento sem custo."
+ },
+ "sales_complete": true,
+ "sales_scope": {
+  "complete": true,
+  "days": 30,
+  "days_covered": 30,
+  "head_missing": false,
+  "tail_missing": false,
+  "holes": false,
+  "reference_failed": false,
+  "reference": null,
+  "reasons": []
+ },
+ "kpis": {
+  "gross": {
+   "value": "3800.00",
+   "change_pct": "85.78",
+   "basis": "media_diaria"
+  },
+  "orders": {
+   "value": "6",
+   "change_pct": "120.00",
+   "basis": "media_diaria"
+  },
+  "ticket": {
+   "value": "633.33",
+   "change_pct": "-15.56"
+  },
+  "repasse_pct": {
+   "value": "90.00",
+   "change_pp": "0.00"
+  },
+  "tacos": {
+   "value": "2.50",
+   "max": null
+  },
+  "acos": {
+   "value": "3.39",
+   "max": null,
+   "source": null
+  }
+ },
+ "chapters": {
+  "happened": {
+   "text": [
+    "O faturamento foi de R$ 3.800,00, 85,8% acima de outubro na média por dia (a base de vendas de outubro cobre 22 dias).",
+    "Foram 6 pedidos e 7 unidades, com ticket médio de R$ 633,33.",
+    "A melhor semana completa começou em 09/11, com R$ 3.500,00.",
+    "Cancelamentos e devoluções ficaram em 0,0% dos pedidos (0,0 p.p.)."
+   ],
+   "weeks": [
+    {
+     "week_start": "2026-10-26",
+     "days": 7,
+     "partial": false,
+     "faturamento_bruto": "200.00",
+     "pedidos": "1",
+     "ticket_medio": "200.00"
+    },
+    {
+     "week_start": "2026-11-09",
+     "days": 7,
+     "partial": false,
+     "faturamento_bruto": "3500.00",
+     "pedidos": "4",
+     "ticket_medio": "875.00"
+    },
+    {
+     "week_start": "2026-11-30",
+     "days": 1,
+     "partial": true,
+     "faturamento_bruto": "100.00",
+     "pedidos": "1",
+     "ticket_medio": "100.00"
+    }
+   ]
+  },
+  "why": {
+   "text": [
+    "Por dia, o faturamento subiu R$ 58,48: R$ 81,82 vieram de mais pedidos (+120,0% por dia) e −R$ 23,33 do ticket médio (R$ 750,00 → R$ 633,33).",
+    "O crescimento veio de vender mais vezes, não de vender mais caro.",
+    "Sem visitas importadas: não dá para separar tráfego de conversão. Importe o relatório Desempenho dos produtos.",
+    "Quem mais puxou: Produto R-1 (+R$ 1.000,00)."
+   ],
+   "decomposition": {
+    "available": true,
+    "unit": "por dia",
+    "start": "68.18",
+    "volume_effect": "81.82",
+    "ticket_effect": "-23.33",
+    "end": "126.67",
+    "total_change": "58.48",
+    "driver": "volume",
+    "orders_change_pct": "120.0",
+    "ticket_change_pct": "-15.6",
+    "ticket_now": "633.33",
+    "ticket_before": "750.00",
+    "ticket_parts": {
+     "units_per_order": "1.17",
+     "units_per_order_before": "1.00",
+     "units_per_order_change_pct": "16.7",
+     "price_per_unit": "542.86",
+     "price_per_unit_before": "750.00",
+     "price_per_unit_change_pct": "-27.6"
+    }
+   },
+   "traffic": {
+    "current": {
+     "status": "unavailable",
+     "source": null,
+     "days_total": 30,
+     "days_covered": 0,
+     "note": "Importe o relatório Desempenho dos produtos (Métricas › Exportar) para ver visitas e conversão."
+    },
+    "previous": {
+     "status": "unavailable",
+     "source": null,
+     "days_total": 31,
+     "days_covered": 0,
+     "note": "Importe o relatório Desempenho dos produtos (Métricas › Exportar) para ver visitas e conversão."
+    },
+    "available": false
+   },
+   "gains": [
+    {
+     "listing_id": "MLB1",
+     "title": "Produto R-1",
+     "current": "2000.00",
+     "previous": "1000.00",
+     "change_abs": "1000.00",
+     "change_pct": "100.00"
+    },
+    {
+     "listing_id": "MLB9",
+     "title": "Produto X-1",
+     "current": "500.00",
+     "previous": "0.00",
+     "change_abs": "500.00",
+     "change_pct": null
+    },
+    {
+     "listing_id": "MLB2",
+     "title": "Produto R-2",
+     "current": "500.00",
+     "previous": "0.00",
+     "change_abs": "500.00",
+     "change_pct": null
+    },
+    {
+     "listing_id": "MLB3",
+     "title": "Produto S-1",
+     "current": "800.00",
+     "previous": "500.00",
+     "change_abs": "300.00",
+     "change_pct": "60.00"
+    }
+   ],
+   "drops": []
+  },
+  "flow": {
+   "text": [
+    "De cada R$ 100 vendidos, R$ 90,00 chegam à sua conta: a tarifa leva R$ 10,00, o frete R$ 0,00 e cancelamentos e devoluções R$ 0,00; o Mercado Livre devolve R$ 0,00 em bônus e descontos que ele paga.",
+    "Ads consome mais R$ 2,50.",
+    "Imposto e custo do produto ainda não entram: sem eles, a sobra não é lucro."
+   ],
+   "steps": [
+    {
+     "id": "faturamento",
+     "label": "Faturamento bruto",
+     "value": "100.00",
+     "kind": "total"
+    },
+    {
+     "id": "tarifa",
+     "label": "Tarifa do Mercado Livre",
+     "value": "-10.00",
+     "kind": "out"
+    },
+    {
+     "id": "frete",
+     "label": "Frete pago por você",
+     "value": "0.00",
+     "kind": "out"
+    },
+    {
+     "id": "cancelamentos",
+     "label": "Cancelamentos e devoluções",
+     "value": "0.00",
+     "kind": "out"
+    },
+    {
+     "id": "bonus",
+     "label": "Bônus e descontos pagos pelo Mercado Livre",
+     "value": "0.00",
+     "kind": "in"
+    },
+    {
+     "id": "repasse",
+     "label": "Chega na sua conta",
+     "value": "90.00",
+     "kind": "total"
+    },
+    {
+     "id": "ads",
+     "label": "Ads",
+     "value": "-2.50",
+     "kind": "out"
+    },
+    {
+     "id": "imposto",
+     "label": "Imposto (não informado)",
+     "value": null,
+     "kind": "unknown"
+    },
+    {
+     "id": "cmv",
+     "label": "Custo do produto (não cadastrado)",
+     "value": null,
+     "kind": "unknown"
+    },
+    {
+     "id": "sobra",
+     "label": "Sobra antes do custo do produto",
+     "value": "87.50",
+     "kind": "total"
+    }
+   ]
+  },
+  "ads": {
+   "text": [
+    "Ads investiu R$ 95,00 e o Mercado Ads atribuiu R$ 2.800,00 em vendas: ACOS 3,39%, TACOS 2,50%.",
+    "100% da receita atribuída veio de 2 anúncios que usaram 74% do investimento. Os outros 26% trouxeram 0%.",
+    "2 anúncios receberam R$ 25,00 (26% do investimento) e não tiveram nenhuma venda atribuída; só 0 deles (R$ 0,00) tiveram 100+ cliques, o bastante para esperar 2 vendas com a conversão dos cliques da conta (2,00%). Nos outros, zero venda ainda é acaso.",
+    "ACOS máximo em uso: — (sem fonte). "
+   ],
+   "pareto": {
+    "points": [
+     {
+      "spend_pct": "0",
+      "revenue_pct": "0"
+     },
+     {
+      "spend_pct": "10.5",
+      "revenue_pct": "28.6"
+     },
+     {
+      "spend_pct": "73.7",
+      "revenue_pct": "100.0"
+     },
+     {
+      "spend_pct": "84.2",
+      "revenue_pct": "100.0"
+     },
+     {
+      "spend_pct": "100.0",
+      "revenue_pct": "100.0"
+     }
+    ],
+    "marker_90": {
+     "spend_pct": "73.7",
+     "revenue_pct": "100.0",
+     "listings": 2
+    },
+    "listings": 4,
+    "no_sale_listings": 2,
+    "no_sale_spend": "25.00",
+    "no_sale_spend_pct": "26.3",
+    "no_sale_judged_listings": 0,
+    "no_sale_judged_spend": "0.00",
+    "no_sale_judged_organic_listings": 0,
+    "min_clicks": "100",
+    "ads_conversion_pct": "2.00"
+   },
+   "suggestion_basis": null,
+   "campaigns": [
+    {
+     "campaign": "Rofer [A]",
+     "spend": "60.00",
+     "acos": "3.00",
+     "acos_max": null,
+     "action": "definir_acos"
+    },
+    {
+     "campaign": "1.Em Alta",
+     "spend": "15.00",
+     "acos": null,
+     "acos_max": null,
+     "action": "definir_acos"
+    },
+    {
+     "campaign": "Silver Plastic [A]",
+     "spend": "10.00",
+     "acos": "1.25",
+     "acos_max": null,
+     "action": "definir_acos"
+    },
+    {
+     "campaign": "Rofer [B]",
+     "spend": "5.00",
+     "acos": null,
+     "acos_max": null,
+     "action": "definir_acos"
+    },
+    {
+     "campaign": "Silver Plastic [B]",
+     "spend": "5.00",
+     "acos": null,
+     "acos_max": null,
+     "action": "definir_acos"
+    }
+   ]
+  },
+  "brands": {
+   "text": [
+    "Rofer recebe 63% do investimento e responde por 53% do faturamento.",
+    "No outro extremo, Silver Plastic faz 21% do faturamento com 11% do investimento.",
+    "Mais investimento que faturamento não é erro por si: pode ser marca em lançamento. Sem ser intencional, é onde a verba rende menos."
+   ],
+   "rows": [
+    {
+     "brand": "Rofer",
+     "revenue_share": "52.6",
+     "spend_share": "63.2",
+     "revenue": "2000.00",
+     "spend": "60.00",
+     "tacos": "3.00"
+    },
+    {
+     "brand": "Sem marca",
+     "revenue_share": "26.3",
+     "spend_share": "26.3",
+     "revenue": "1000.00",
+     "spend": "25.00",
+     "tacos": "2.50"
+    },
+    {
+     "brand": "Silver Plastic",
+     "revenue_share": "21.1",
+     "spend_share": "10.5",
+     "revenue": "800.00",
+     "spend": "10.00",
+     "tacos": "1.25"
+    }
+   ]
+  },
+  "actions": {
+   "items": [
+    {
+     "id": "custo",
+     "impact": null,
+     "impact_label": null,
+     "title": "Cadastrar o custo dos 3 SKUs que somam 80% do faturamento sem custo",
+     "detail": "Sem custo do produto não há lucro por produto nem por campanha, e o ACOS sugerido é só referência de eficiência.",
+     "view": "planning",
+     "rank": 2
+    }
+   ]
+  },
+  "trust": {
+   "items": [
+    {
+     "id": "custo_produto",
+     "title": "Custo do produto",
+     "detail": "0% do faturamento tem custo. 4 SKUs sem custo; os 3 maiores somam 80% do faturamento sem custo.",
+     "blocks": "Margem por produto, lucro do mês e ROAS de equilíbrio.",
+     "view": "planning",
+     "action": "Informar custos"
+    },
+    {
+     "id": "imposto",
+     "title": "Imposto da empresa",
+     "detail": "Regime e alíquota efetiva não informados.",
+     "blocks": "Resultado após imposto e lucro da empresa.",
+     "view": "company",
+     "action": "Informar imposto"
+    },
+    {
+     "id": "anterior_parcial",
+     "title": "Período anterior incompleto",
+     "detail": "A base de vendas cobre 22 de 31 dias de 01/10/2026 a 31/10/2026 (começa em 10/10/2026). Faturamento, pedidos, unidades e repasse são comparados pela média por dia; os totais do período anterior ficam menores.",
+     "blocks": "Comparação de totais com o período anterior.",
+     "view": "import",
+     "action": "Importar vendas do período anterior inteiro"
+    },
+    {
+     "id": "trafego",
+     "title": "Visitas não importadas",
+     "detail": "Importe o relatório Desempenho dos produtos (Métricas › Exportar) para ver visitas e conversão.",
+     "blocks": "Separar tráfego de conversão.",
+     "view": "import",
+     "action": "Importar desempenho"
+    }
+   ],
+   "assumptions": {
+    "tax_regime": "not_declared",
+    "tax_rate": null,
+    "min_margin": null,
+    "packaging": null,
+    "cost_coverage_pct": "0.00"
+   }
+  }
+ },
+ "currency": "BRL"
+}

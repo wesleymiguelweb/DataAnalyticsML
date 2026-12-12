@@ -9,11 +9,23 @@ contra a exportação real de 31/10 a 30/11/2026 (5.115 linhas de dados, 18 colu
 uma série por dia.
 
 **Chave natural:** `desempenho_anuncio|<início>|<fim>|<ID do anúncio>|<variação>`. A versão mais recente (lote
-publicado por último) vale por chave; reverter o lote traz a versão anterior de volta. Períodos diferentes têm chaves
+publicado por último) vale por chave, e a anterior é apagada na publicação (ADR 0019): reverter o lote novo **não** traz
+a anterior de volta. Períodos diferentes têm chaves
 diferentes: ficam lado a lado e **nunca são somados** (a tela mostra um período por vez).
 
-**Reconhecimento:** pelo título da primeira linha e pelo cabeçalho (`ID do anúncio`, `Anúncio`, `Visitas únicas`,
-`Quantidade de vendas`, `Vendas brutas`). O nome do arquivo não importa.
+**Reconhecimento:** pelo cabeçalho (`ID do anúncio`, `Visitas únicas`, `Quantidade de vendas`, `Vendas brutas`, e
+`Anúncio` ou `Publicação` como título) e pelo topo do arquivo: título escrito ou, no formato de dez/2026, as células
+do topo como fórmulas não resolvidas (`=PRODUCT_PERFORMANCE_REPORT_TITLE`, `#NAME?`).
+
+**Formato de dez/2026** (exportação real de 27/11 a 04/12/2026, 193 linhas):
+- O topo vem sem título e sem período. O período é lido do nome que o ML dá ao arquivo
+  (`Relatorio_desempenho_publicacoes_AAAA_MM_DD-AAAA_MM_DD`), com aviso para conferir. `period_source = file_name`.
+- Com datas no topo, elas prevalecem sobre o nome.
+- A coluna do título chama-se `Publicação`.
+- Vendas brutas trazem centavos.
+- **Só anúncios com venda:** quando todas as linhas têm venda > 0, o arquivo é marcado `sold_only` e cada linha leva
+  `sold_only_export`. Sem os anúncios com visita e sem venda, a conversão somada fica acima da real. A tela de funil e
+  a rotina avisam, e a rotina trata o período como parcial.
 
 ## Campos
 
@@ -30,13 +42,17 @@ diferentes: ficam lado a lado e **nunca são somados** (a tela mostra um períod
 | Quantidade de vendas | `sales_count` | inteiro ≥ 0 | Contagem do ML; maior que pedidos do relatório de Vendas |
 | Compradores únicos | `buyers` | inteiro ≥ 0 | Só a contagem agregada |
 | Unidades vendidas | `units` | inteiro ≥ 0 | — |
-| Vendas brutas (BRL) | `gross` | decimal ≥ 0 | **Reais inteiros**: o ML arredonda |
+| Vendas brutas (BRL) | `gross` | decimal ≥ 0 | Reais inteiros até nov/2026 (o ML arredondava); com centavos a partir de dez/2026 |
 | % de participação | `share_pct` | decimal (pontos %) | Arredondado pelo ML |
 | Conversão de visitas em vendas | `conversion_sales_pct` | decimal (pontos %) | Arredondado e pode passar de 100 |
 | Conversão de visitas em compradores | `conversion_buyers_pct` | decimal (pontos %) | Idem |
 | Total de opiniões / ruins / boas | `reviews_total`, `reviews_bad`, `reviews_good` | inteiro ≥ 0 | — |
 
-Percentuais ficam em pontos percentuais (`7,2%` → `7.2`). Dinheiro e contagens são `Decimal` e vão ao payload como
+Percentuais ficam em pontos percentuais (`7,2%` → `7.2`). Número sem formato `%` numa base tratada tem a escala
+decidida pela própria linha (ADR 0019): vendas ÷ visitas, compradores ÷ visitas e vendas brutas ÷ total do arquivo,
+× 100. Fração comprovada é multiplicada por 100, com aviso. Sem comprovação, o valor vira `null`, com aviso, em vez de
+ser adivinhado. Zero fica zero. Nenhum indicador lê esses três campos: conversão e participação são recalculadas dos
+componentes. Dinheiro e contagens são `Decimal` e vão ao payload como
 texto. Colunas de nome, documento, endereço ou rastreio de comprador **não existem** neste relatório e nunca são lidas.
 
 ## Regras de leitura (todas com teste em `tests/test_listing_performance.py`)
@@ -50,7 +66,17 @@ texto. Colunas de nome, documento, endereço ou rastreio de comprador **não exi
    as linhas (caso real: `152` visitas nas duas, `0` venda numa e `9` na outra). Somar contaria as visitas em dobro,
    então vale o **maior valor de cada métrica** e o aviso diz quantos casos houve. Mesmo ID com variações diferentes são
    linhas legítimas e ficam separadas.
-6. **Período obrigatório:** sem a frase "de … até …" no topo o arquivo é recusado (foi editado).
+6. **Período obrigatório** (ADR 0018). A precedência é:
+   1. a frase "de … até …" escrita acima do cabeçalho (`period_source = file`);
+   2. o período informado pelo vendedor (`informed`), que é ignorado com aviso se discordar do escrito;
+   3. o nome do arquivo (`file_name`), com aviso para conferir.
+
+   Sem nenhum deles, a prévia responde `needs: ["period"]` e a tela pede as duas datas; o arquivo não é recusado. O
+   período informado entra na identidade do lote.
+7. **Base tratada como Tabela do Excel:** a linha de totais da Tabela fica fora. Sem ela, essa linha dobrava as vendas
+   brutas em silêncio. Uma linha "Total" digitada fora da Tabela só é reconhecida na coluna do ID do anúncio. Filtro
+   ligado não remove linha. Percentual com formato `%` é lido em pontos percentuais. O cabeçalho é encontrado nas 15
+   primeiras linhas, com ou sem título.
 
 ## Cuidados na análise (`backend/app/analytics/listing_performance.py`)
 

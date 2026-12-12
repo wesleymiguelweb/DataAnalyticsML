@@ -12,6 +12,7 @@ from backend.app.company.profile import CompanyProfile
 from backend.app.core.local_db import LocalStore
 from backend.app.main import app
 from backend.app.analytics.period_dre import build_period_dre
+from backend.app.analytics.sales_completeness import Evidence
 
 client = TestClient(app)
 
@@ -338,6 +339,9 @@ def test_cockpit_revenue_split_health_and_profit(monkeypatch, tmp_path):
         ),
         workspace_id="ws_principal",
         profile_id="loja_oficial",
+        # A venda de 01/11 representa o mês inteiro neste cenário; sem cobertura declarada, o lucro do mês
+        # ficaria indisponível (vendas de 1 dia − custo fixo do mês não é lucro).
+        sales_evidence=Evidence(spans=((date(2026, 11, 1), date(2026, 11, 30)),), reference=None),
     )
     report = build_cockpit(
         store.list_ads_metrics(workspace_id="ws_principal", profile_id="loja_oficial"),

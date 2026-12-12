@@ -47,8 +47,8 @@ FILTERS = (*SEGMENTS, *OVERLAYS)
 SORTS = ("gross", "visits", "sales", "units", "conversion", "title", "listing_id", "result")
 PERIOD_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}$")
 NOTES = (
-    "Vendas brutas vêm arredondadas em reais inteiros pelo Mercado Livre: servem para comparar anúncios, não para "
-    "fechar faturamento.",
+    "Vendas brutas deste relatório podem vir arredondadas em reais inteiros (exportações até nov/2026): servem para "
+    "comparar anúncios, não para fechar faturamento.",
     "Visitas são únicas por anúncio: a soma dos anúncios passa das visitas únicas da conta, então só compare "
     "anúncios entre si.",
     "Este relatório não traz tarifa, frete nem Ads. O resultado de cada anúncio vem do relatório de Vendas (tarifa, "
@@ -183,6 +183,12 @@ def _sort_value(item: dict[str, Any], key: str) -> Any:
             "conversion": "conversion_pct"}[key]
     return None if item[name] is None else Decimal(item[name])
 
+SOLD_ONLY_NOTE = (
+    "Esta exportação só traz anúncios que venderam no período: a conversão geral fica acima da real da conta e "
+    "\"Visitas sem venda\" aparece vazio por falta de dado, não por ausência do problema. Para o funil completo, "
+    "exporte o período com todos os anúncios."
+)
+
 
 def resolve_period(periods: list[dict[str, Any]], requested: str | None) -> dict[str, Any] | None:
     if not periods:
@@ -209,6 +215,9 @@ def listing_performance(
     if chosen is None:
         return {**base, "reason": "Período não encontrado entre os relatórios publicados."}
     rows = store.list_listing_performance(workspace_id, profile_id, chosen["period_start"], chosen["period_end"])
+    sold_only = bool(rows) and all(r.get("sold_only_export") for r in rows)
+    if sold_only:
+        base["notes"].insert(0, SOLD_ONLY_NOTE)
     kpis = _kpis(rows, min_visits)
     items = [_item(r, min_visits) for r in rows]
     company = store.load_company_profile()
@@ -262,7 +271,7 @@ def listing_performance(
         **base, **envelope, "available": True, "costs_masked": mask_costs, "economics": economics,
         "period": {"from": chosen["period_start"], "to": chosen["period_end"]},
         "data_as_of": chosen["period_end"], "currency_code": "BRL",
-        "kpis": kpis, "segments": counts,
+        "kpis": kpis, "segments": counts, "sold_only": sold_only,
         "segment_labels": {**SEGMENTS, **OVERLAYS},
         "concentration": _concentration(rows), "quality": _quality(rows),
         "filters": {"segment": segment if segment in FILTERS else None,

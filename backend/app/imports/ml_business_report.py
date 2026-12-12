@@ -38,6 +38,8 @@ from typing import Any
 
 from openpyxl import load_workbook
 
+from backend.app.imports import base_profile
+
 SOURCE_VERSION = "ml_evolucao_negocio/v1"
 MAX_BYTES = 20 * 1024 * 1024
 MONTHS = ("janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
@@ -91,6 +93,9 @@ class BusinessReport:
     warnings: list[str] = field(default_factory=list)
     quarantine: list[dict[str, Any]] = field(default_factory=list)
     columns_missing: list[str] = field(default_factory=list)
+    #: Perfil da base: campo → nome da coluna no arquivo, e todas as colunas do arquivo (base_profile).
+    columns_read: dict[str, str] = field(default_factory=dict)
+    file_columns: list[str] = field(default_factory=list)
 
 
 def _key(value: Any) -> str:
@@ -185,10 +190,19 @@ def _is_total_label(label: str) -> bool:
     return label in ("", "0")
 
 
+def _remember_columns(report: BusinessReport, header: list[Any], read: dict[str, int]) -> None:
+    """Cada aba tem o próprio cabeçalho; o perfil junta as colunas lidas e as do arquivo."""
+    columns_read, every = base_profile.file_columns(header, read)
+    for name, label in columns_read.items():
+        report.columns_read.setdefault(name, label)
+    report.file_columns.extend(name for name in every if name not in report.file_columns)
+
+
 def _parse_months(report: BusinessReport, sheet: Any, header_row: int, header: list[Any]) -> None:
     keys = [_key(v) for v in header]
     cols = {name: keys.index(key) for key, name in MONTH_COLUMNS.items() if key in keys}
     report.columns_missing = [name for name in MONTH_COLUMNS.values() if name not in cols]
+    _remember_columns(report, header, {**cols, "period_date": 0})
     missing_core = [name for name in CORE_MONTH_COLUMNS if name not in cols]
     if missing_core:
         raise MlBusinessReportError("Faltam colunas essenciais na aba Negócio: " + ", ".join(missing_core) + ".")
@@ -282,6 +296,7 @@ def _parse_composition(
     header_row, cells = header
     keys = [_key(v) for v in cells]
     cols = {name: keys.index(key) for key, name in columns.items() if key in keys}
+    _remember_columns(report, cells, {**cols, label_field: 0})
     period = _first_text_period(sheet) or (report.period_start, report.period_end)
     start, end = period
     for number, row in enumerate(sheet.iter_rows(min_row=header_row + 1, values_only=True), start=header_row + 1):

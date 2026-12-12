@@ -1,0 +1,571 @@
+{
+ "status": "ok",
+ "currency": "BRL",
+ "calculated_at": "2026-12-10T12:00:00+00:00",
+ "data_as_of": "2026-11-30",
+ "source": {
+  "label": "Relatório Métricas do desempenho dos seus produtos (Mercado Livre)",
+  "note": "Dado agregado do Mercado Livre: vendas brutas incluem canceladas e devolvidas e não vêm da planilha de vendas. O período do topo da tela não recorta esta série."
+ },
+ "coverage": {
+  "from": "2026-06",
+  "to": "2026-11",
+  "months": 6,
+  "complete": 5,
+  "partial": [
+   "2026-11"
+  ]
+ },
+ "months": [
+  {
+   "month": "2026-06",
+   "label": "jun/26",
+   "source": "mes",
+   "status": "complete",
+   "partial_reason": null,
+   "days_in_month": 30,
+   "days_covered": 30,
+   "visits_unique": "10000",
+   "visits_total": "10100",
+   "sales_count": "300",
+   "buyers": "280",
+   "units": "390",
+   "gross": "36000.00",
+   "conversion_pct": "3.00",
+   "ticket": "120.00",
+   "units_per_sale": "1.300",
+   "price_per_unit": "92.31",
+   "intent_pct": "8.00",
+   "intent_per_buyer": "2.86",
+   "intent_status": "ok",
+   "ads": null,
+   "index": {
+    "visits": "100.0",
+    "conversion": "100.0",
+    "ticket": "100.0",
+    "price_per_unit": "100.0",
+    "gross": "100.0"
+   }
+  },
+  {
+   "month": "2026-07",
+   "label": "jul/26",
+   "source": "mes",
+   "status": "complete",
+   "partial_reason": null,
+   "days_in_month": 31,
+   "days_covered": 31,
+   "visits_unique": "11000",
+   "visits_total": "11100",
+   "sales_count": "330",
+   "buyers": "300",
+   "units": "420",
+   "gross": "39600.00",
+   "conversion_pct": "3.00",
+   "ticket": "120.00",
+   "units_per_sale": "1.273",
+   "price_per_unit": "94.29",
+   "intent_pct": "8.18",
+   "intent_per_buyer": "3.00",
+   "intent_status": "ok",
+   "ads": null,
+   "index": {
+    "visits": "110.0",
+    "conversion": "100.0",
+    "ticket": "100.0",
+    "price_per_unit": "102.1",
+    "gross": "110.0"
+   }
+  },
+  {
+   "month": "2026-08",
+   "label": "ago/26",
+   "source": "mes",
+   "status": "complete",
+   "partial_reason": null,
+   "days_in_month": 31,
+   "days_covered": 31,
+   "visits_unique": "10500",
+   "visits_total": "10600",
+   "sales_count": "320",
+   "buyers": "290",
+   "units": "400",
+   "gross": "38400.00",
+   "conversion_pct": "3.05",
+   "ticket": "120.00",
+   "units_per_sale": "1.250",
+   "price_per_unit": "96.00",
+   "intent_pct": "8.19",
+   "intent_per_buyer": "2.97",
+   "intent_status": "ok",
+   "ads": null,
+   "index": {
+    "visits": "105.0",
+    "conversion": "101.6",
+    "ticket": "100.0",
+    "price_per_unit": "104.0",
+    "gross": "106.7"
+   }
+  },
+  {
+   "month": "2026-09",
+   "label": "set/26",
+   "source": "mes",
+   "status": "complete",
+   "partial_reason": null,
+   "days_in_month": 30,
+   "days_covered": 30,
+   "visits_unique": "9000",
+   "visits_total": "9100",
+   "sales_count": "250",
+   "buyers": "230",
+   "units": "320",
+   "gross": "27500.00",
+   "conversion_pct": "2.78",
+   "ticket": "110.00",
+   "units_per_sale": "1.280",
+   "price_per_unit": "85.94",
+   "intent_pct": "7.78",
+   "intent_per_buyer": "3.04",
+   "intent_status": "ok",
+   "ads": null,
+   "index": {
+    "visits": "90.0",
+    "conversion": "92.6",
+    "ticket": "91.7",
+    "price_per_unit": "93.1",
+    "gross": "76.4"
+   }
+  },
+  {
+   "month": "2026-10",
+   "label": "out/26",
+   "source": "mes",
+   "status": "complete",
+   "partial_reason": null,
+   "days_in_month": 31,
+   "days_covered": 31,
+   "visits_unique": "9200",
+   "visits_total": "9300",
+   "sales_count": "260",
+   "buyers": "240",
+   "units": "330",
+   "gross": "29900.00",
+   "conversion_pct": "2.83",
+   "ticket": "115.00",
+   "units_per_sale": "1.269",
+   "price_per_unit": "90.61",
+   "intent_pct": "3.26",
+   "intent_per_buyer": "1.25",
+   "intent_status": "series_break",
+   "ads": null,
+   "index": {
+    "visits": "92.0",
+    "conversion": "94.2",
+    "ticket": "95.8",
+    "price_per_unit": "98.2",
+    "gross": "83.1"
+   }
+  },
+  {
+   "month": "2026-11",
+   "label": "nov/26",
+   "source": "mes",
+   "status": "partial",
+   "partial_reason": "Exportado no último dia (30/11): visitas e vendas desse dia param na hora da exportação. Exporte de novo com data final de hoje para fechar o mês.",
+   "days_in_month": 30,
+   "days_covered": 30,
+   "visits_unique": "9100",
+   "visits_total": "9200",
+   "sales_count": "270",
+   "buyers": "250",
+   "units": "340",
+   "gross": "31000.00",
+   "conversion_pct": null,
+   "ticket": "114.81",
+   "units_per_sale": "1.259",
+   "price_per_unit": "91.18",
+   "intent_pct": "2.20",
+   "intent_per_buyer": "0.80",
+   "intent_status": "below_buyers",
+   "ads": {
+    "status": "complete",
+    "days_covered": 30,
+    "spend": "620.00",
+    "attributed_revenue": "9300.00",
+    "acos": "6.67",
+    "note": "Vendas brutas do mês incompletas: o TACOS e a participação reais são menores que estes (são o máximo).",
+    "bound": "upper",
+    "tacos_gross": "2.00",
+    "ads_share_pct": "30.00"
+   },
+   "index": null
+  }
+ ],
+ "totals": {
+  "gross": "202400.00",
+  "sales_count": "1730",
+  "units": "2200",
+  "includes_partial": true,
+  "conversion_pct": "2.94",
+  "ticket": "117.40",
+  "complete_months": 5
+ },
+ "comparison": {
+  "base": "2026-09",
+  "target": "2026-10",
+  "base_label": "set/26",
+  "target_label": "out/26",
+  "status": "ok",
+  "bound": null,
+  "reasons": [],
+  "changes": {
+   "gross": {
+    "base": "27500.00",
+    "target": "29900.00",
+    "diff": "2400.00",
+    "pct": "8.7",
+    "bound": null
+   },
+   "sales_count": {
+    "base": "250",
+    "target": "260",
+    "diff": "10",
+    "pct": "4.0",
+    "bound": null
+   },
+   "units": {
+    "base": "320",
+    "target": "330",
+    "diff": "10",
+    "pct": "3.1",
+    "bound": null
+   },
+   "visits_unique": {
+    "base": "9000",
+    "target": "9200",
+    "diff": "200",
+    "pct": "2.2",
+    "bound": null
+   },
+   "conversion_pct": {
+    "base": "2.78",
+    "target": "2.83",
+    "diff": "0.05",
+    "pct": "1.7",
+    "bound": null
+   },
+   "ticket": {
+    "base": "110.00",
+    "target": "115.00",
+    "diff": "5.00",
+    "pct": "4.5",
+    "bound": null
+   },
+   "price_per_unit": {
+    "base": "85.94",
+    "target": "90.61",
+    "diff": "4.67",
+    "pct": "5.4",
+    "bound": null
+   },
+   "units_per_sale": {
+    "base": "1.280",
+    "target": "1.269",
+    "diff": "-0.011",
+    "pct": "-0.8",
+    "bound": null
+   }
+  },
+  "decomposition": {
+   "status": "ok",
+   "method": "LMDI-I",
+   "base_gross": "27500.00",
+   "target_gross": "29900.00",
+   "change": "2400.00",
+   "factors": [
+    {
+     "id": "visits",
+     "label": "Visitas únicas",
+     "effect": "630.43",
+     "change_pct": "2.2"
+    },
+    {
+     "id": "conversion",
+     "label": "Conversão",
+     "effect": "494.55",
+     "change_pct": "1.7"
+    },
+    {
+     "id": "units_per_sale",
+     "label": "Unidades por venda",
+     "effect": "-242.35",
+     "change_pct": "-0.8"
+    },
+    {
+     "id": "price_per_unit",
+     "label": "Preço médio por unidade",
+     "effect": "1517.37",
+     "change_pct": "5.4"
+    }
+   ],
+   "rounding": "0.00",
+   "steps": [
+    {
+     "id": "base",
+     "label": "set/26",
+     "kind": "total",
+     "value": "27500.00",
+     "start": "0.00",
+     "end": "27500.00"
+    },
+    {
+     "id": "visits",
+     "label": "Visitas únicas",
+     "kind": "up",
+     "value": "630.43",
+     "start": "27500.00",
+     "end": "28130.43"
+    },
+    {
+     "id": "conversion",
+     "label": "Conversão",
+     "kind": "up",
+     "value": "494.55",
+     "start": "28130.43",
+     "end": "28624.98"
+    },
+    {
+     "id": "units_per_sale",
+     "label": "Unidades por venda",
+     "kind": "down",
+     "value": "-242.35",
+     "start": "28624.98",
+     "end": "28382.63"
+    },
+    {
+     "id": "price_per_unit",
+     "label": "Preço médio por unidade",
+     "kind": "up",
+     "value": "1517.37",
+     "start": "28382.63",
+     "end": "29900.00"
+    },
+    {
+     "id": "target",
+     "label": "out/26",
+     "kind": "total",
+     "value": "29900.00",
+     "start": "0.00",
+     "end": "29900.00"
+    }
+   ]
+  }
+ },
+ "from_peak": {
+  "base": "2026-07",
+  "target": "2026-10",
+  "base_label": "jul/26",
+  "target_label": "out/26",
+  "status": "ok",
+  "bound": null,
+  "reasons": [],
+  "changes": {
+   "gross": {
+    "base": "39600.00",
+    "target": "29900.00",
+    "diff": "-9700.00",
+    "pct": "-24.5",
+    "bound": null
+   },
+   "sales_count": {
+    "base": "330",
+    "target": "260",
+    "diff": "-70",
+    "pct": "-21.2",
+    "bound": null
+   },
+   "units": {
+    "base": "420",
+    "target": "330",
+    "diff": "-90",
+    "pct": "-21.4",
+    "bound": null
+   },
+   "visits_unique": {
+    "base": "11000",
+    "target": "9200",
+    "diff": "-1800",
+    "pct": "-16.4",
+    "bound": null
+   },
+   "conversion_pct": {
+    "base": "3.00",
+    "target": "2.83",
+    "diff": "-0.17",
+    "pct": "-5.8",
+    "bound": null
+   },
+   "ticket": {
+    "base": "120.00",
+    "target": "115.00",
+    "diff": "-5.00",
+    "pct": "-4.2",
+    "bound": null
+   },
+   "price_per_unit": {
+    "base": "94.29",
+    "target": "90.61",
+    "diff": "-3.68",
+    "pct": "-3.9",
+    "bound": null
+   },
+   "units_per_sale": {
+    "base": "1.273",
+    "target": "1.269",
+    "diff": "-0.003",
+    "pct": "-0.3",
+    "bound": null
+   }
+  },
+  "decomposition": {
+   "status": "ok",
+   "method": "LMDI-I",
+   "base_gross": "39600.00",
+   "target_gross": "29900.00",
+   "change": "-9700.00",
+   "factors": [
+    {
+     "id": "visits",
+     "label": "Visitas únicas",
+     "effect": "-6169.01",
+     "change_pct": "-16.4"
+    },
+    {
+     "id": "conversion",
+     "label": "Conversão",
+     "effect": "-2061.70",
+     "change_pct": "-5.8"
+    },
+    {
+     "id": "units_per_sale",
+     "label": "Unidades por venda",
+     "effect": "-94.97",
+     "change_pct": "-0.3"
+    },
+    {
+     "id": "price_per_unit",
+     "label": "Preço médio por unidade",
+     "effect": "-1374.32",
+     "change_pct": "-3.9"
+    }
+   ],
+   "rounding": "0.00",
+   "steps": [
+    {
+     "id": "base",
+     "label": "jul/26",
+     "kind": "total",
+     "value": "39600.00",
+     "start": "0.00",
+     "end": "39600.00"
+    },
+    {
+     "id": "visits",
+     "label": "Visitas únicas",
+     "kind": "down",
+     "value": "-6169.01",
+     "start": "39600.00",
+     "end": "33430.99"
+    },
+    {
+     "id": "conversion",
+     "label": "Conversão",
+     "kind": "down",
+     "value": "-2061.70",
+     "start": "33430.99",
+     "end": "31369.29"
+    },
+    {
+     "id": "units_per_sale",
+     "label": "Unidades por venda",
+     "kind": "down",
+     "value": "-94.97",
+     "start": "31369.29",
+     "end": "31274.32"
+    },
+    {
+     "id": "price_per_unit",
+     "label": "Preço médio por unidade",
+     "kind": "down",
+     "value": "-1374.32",
+     "start": "31274.32",
+     "end": "29900.00"
+    },
+    {
+     "id": "target",
+     "label": "out/26",
+     "kind": "total",
+     "value": "29900.00",
+     "start": "0.00",
+     "end": "29900.00"
+    }
+   ]
+  }
+ },
+ "intent": {
+  "break_from": "2026-10",
+  "below_buyers": [
+   "2026-11"
+  ]
+ },
+ "insights": [
+  {
+   "id": "period",
+   "tone": "neutral",
+   "text": "De jun/26 a nov/26: R$ 202,4 mil em vendas brutas e 1.730 vendas (nov/26 incompleto)."
+  },
+  {
+   "id": "peak",
+   "tone": "negative",
+   "text": "O maior mês foi jul/26 (R$ 39,6 mil). out/26, o último mês completo, ficou 24,5% abaixo."
+  },
+  {
+   "id": "why",
+   "tone": "neutral",
+   "text": "Da queda de R$ 9.700,00 entre jul/26 e out/26: R$ 6.169,01 por menos visitas, R$ 2.061,70 por conversão menor e R$ 1.374,32 por preço médio por unidade menor (preço ou mix). A decomposição separa as contas; não diz a causa."
+  },
+  {
+   "id": "conversion",
+   "tone": "negative",
+   "text": "Conversão (vendas ÷ visitas únicas): 3,05% em ago/26, a maior, contra 2,83% em out/26."
+  },
+  {
+   "id": "last",
+   "tone": "positive",
+   "text": "nov/26 (incompleto) já soma pelo menos R$ 1.100,00 a mais que out/26 (+3,7% ou mais)."
+  },
+  {
+   "id": "intent",
+   "tone": "warning",
+   "text": "A medida de intenção de compra muda a partir de out/26: a razão visitantes com intenção ÷ compradores cai abaixo de 75% da mediana dos meses anteriores e não volta. A conversão em intenção desses meses fica fora da leitura; a conversão em vendas não usa essa medida."
+  },
+  {
+   "id": "ads-2026-11",
+   "tone": "neutral",
+   "text": "Em nov/26, Ads gastou R$ 620,00: no máximo 2,00% das vendas brutas (TACOS sobre vendas brutas). A receita atribuída a Ads equivale a no máximo 30,0% delas: atribuição, não venda a mais."
+  },
+  {
+   "id": "partial-2026-11",
+   "tone": "warning",
+   "text": "nov/26 está incompleto: foi exportado no último dia. Exporte o relatório de novo com data final de hoje para fechar o mês."
+  }
+ ],
+ "rules": {
+  "decomposition": "Vendas brutas = visitas únicas × conversão × unidades por venda × preço médio por unidade. Os efeitos (LMDI) somam a variação; separam contas, não causas.",
+  "partial": "Mês incompleto não entra em conversão nem na decomposição. Na comparação, o valor do mês incompleto é um mínimo: a variação vira 'pelo menos' ou 'no máximo'.",
+  "intent": "A intenção de compra quebra quando há menos visitantes com intenção do que compradores, ou quando a razão intenção ÷ compradores cai abaixo de 75% da mediana dos meses anteriores e não volta.",
+  "tacos_gross": "TACOS sobre vendas brutas = gasto de Ads ÷ vendas brutas do relatório do Mercado Livre, no mês inteiro. Vendas brutas incluem canceladas e devolvidas: não é o TACOS sobre receita líquida.",
+  "ads_share": "Receita atribuída a Ads ÷ vendas brutas. Atribuição do Mercado Ads (inclui vendas de outros produtos do anúncio clicado), não venda a mais por causa dos Ads."
+ }
+}

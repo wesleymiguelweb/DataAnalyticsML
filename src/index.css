@@ -17,5 +17,8 @@
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; min-width: 320px; min-height: 100vh; }
 body { background: var(--background); }
-button, input, select, textarea { font: inherit; }
-button { cursor: pointer; }
+/* Em camada base: utilitários do Tailwind (camada utilities) precisam vencer este reset. */
+@layer base {
+  button, input, select, textarea { font: inherit; }
+  button { cursor: pointer; }
+}
