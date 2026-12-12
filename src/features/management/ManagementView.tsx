@@ -268,7 +268,7 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
               ))}
             </tbody>
           </table>
-          <button type="button" className="link-button" onClick={() => onNavigate('ads-listings')}>Ver todos os anúncios com gasto × venda</button>
+          <button type="button" className="link-button" onClick={() => onNavigate('ads-listings')}>Ver a análise anúncio por anúncio, com a evidência de cada um</button>
         </section>
       )}
     </div>

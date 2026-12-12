@@ -1,0 +1,2241 @@
+{
+ "panel": {
+  "status": "ok",
+  "version": "ads_intelligence/v1",
+  "seed": 20261212,
+  "period": {
+   "from": "2026-11-01",
+   "to": "2026-11-30",
+   "days": 30
+  },
+  "periods": [
+   {
+    "from": "2026-11-01",
+    "to": "2026-11-30",
+    "rows": 104
+   }
+  ],
+  "totals": {
+   "ads": 104,
+   "rows": 104,
+   "campaigns": 3,
+   "impressions": 296000,
+   "clicks": 7400,
+   "orders": 218,
+   "spend": "981.00",
+   "revenue": "7020.00",
+   "roas": "7.16",
+   "acos_percent": "13.97",
+   "cpc": "0.13",
+   "ctr_percent": "2.50",
+   "cvr_percent": "2.95",
+   "ticket": "32.20",
+   "orders_known": true
+  },
+  "concentration": {
+   "status": "ok",
+   "ads": 104,
+   "ads_for_80_percent_revenue": 56,
+   "ads_for_80_percent_revenue_share_pct": "53.85",
+   "top10_revenue_share_pct": "25.64",
+   "top10_spend_share_pct": "10.19",
+   "ads_without_revenue": 17,
+   "spend_without_revenue": "82.00",
+   "spend_without_revenue_share_pct": "8.36",
+   "curve": [
+    {
+     "ads_pct": 0.9615384615384616,
+     "revenue_pct": 12.820512820512821,
+     "spend_pct": 1.019367991845056
+    },
+    {
+     "ads_pct": 2.8846153846153846,
+     "revenue_pct": 15.66951566951567,
+     "spend_pct": 3.058103975535168
+    },
+    {
+     "ads_pct": 4.8076923076923075,
+     "revenue_pct": 18.51851851851852,
+     "spend_pct": 5.096839959225281
+    },
+    {
+     "ads_pct": 6.730769230769231,
+     "revenue_pct": 21.367521367521366,
+     "spend_pct": 7.135575942915392
+    },
+    {
+     "ads_pct": 8.653846153846153,
+     "revenue_pct": 24.216524216524217,
+     "spend_pct": 9.174311926605505
+    },
+    {
+     "ads_pct": 10.576923076923077,
+     "revenue_pct": 27.065527065527064,
+     "spend_pct": 11.213047910295616
+    },
+    {
+     "ads_pct": 12.5,
+     "revenue_pct": 29.914529914529915,
+     "spend_pct": 13.25178389398573
+    },
+    {
+     "ads_pct": 14.423076923076923,
+     "revenue_pct": 32.763532763532766,
+     "spend_pct": 15.290519877675841
+    },
+    {
+     "ads_pct": 16.346153846153847,
+     "revenue_pct": 35.61253561253561,
+     "spend_pct": 17.329255861365954
+    },
+    {
+     "ads_pct": 18.26923076923077,
+     "revenue_pct": 38.46153846153846,
+     "spend_pct": 19.367991845056064
+    },
+    {
+     "ads_pct": 20.192307692307693,
+     "revenue_pct": 41.31054131054131,
+     "spend_pct": 21.406727828746178
+    },
+    {
+     "ads_pct": 22.115384615384617,
+     "revenue_pct": 44.15954415954416,
+     "spend_pct": 23.44546381243629
+    },
+    {
+     "ads_pct": 24.03846153846154,
+     "revenue_pct": 47.00854700854701,
+     "spend_pct": 25.4841997961264
+    },
+    {
+     "ads_pct": 25.96153846153846,
+     "revenue_pct": 49.857549857549856,
+     "spend_pct": 27.522935779816514
+    },
+    {
+     "ads_pct": 27.884615384615383,
+     "revenue_pct": 52.706552706552706,
+     "spend_pct": 29.561671763506627
+    },
+    {
+     "ads_pct": 29.807692307692307,
+     "revenue_pct": 55.55555555555556,
+     "spend_pct": 31.600407747196737
+    },
+    {
+     "ads_pct": 31.73076923076923,
+     "revenue_pct": 58.40455840455841,
+     "spend_pct": 33.63914373088685
+    },
+    {
+     "ads_pct": 33.65384615384615,
+     "revenue_pct": 61.25356125356125,
+     "spend_pct": 35.67787971457696
+    },
+    {
+     "ads_pct": 35.57692307692308,
+     "revenue_pct": 64.1025641025641,
+     "spend_pct": 37.71661569826708
+    },
+    {
+     "ads_pct": 37.5,
+     "revenue_pct": 66.95156695156695,
+     "spend_pct": 39.75535168195719
+    },
+    {
+     "ads_pct": 39.42307692307692,
+     "revenue_pct": 69.8005698005698,
+     "spend_pct": 41.7940876656473
+    },
+    {
+     "ads_pct": 41.34615384615385,
+     "revenue_pct": 71.22507122507122,
+     "spend_pct": 44.240570846075435
+    },
+    {
+     "ads_pct": 43.26923076923077,
+     "revenue_pct": 72.64957264957265,
+     "spend_pct": 46.68705402650357
+    },
+    {
+     "ads_pct": 45.19230769230769,
+     "revenue_pct": 74.07407407407408,
+     "spend_pct": 49.1335372069317
+    },
+    {
+     "ads_pct": 47.11538461538461,
+     "revenue_pct": 75.4985754985755,
+     "spend_pct": 51.58002038735984
+    },
+    {
+     "ads_pct": 49.03846153846154,
+     "revenue_pct": 76.92307692307692,
+     "spend_pct": 54.02650356778797
+    },
+    {
+     "ads_pct": 50.96153846153846,
+     "revenue_pct": 78.34757834757835,
+     "spend_pct": 56.47298674821611
+    },
+    {
+     "ads_pct": 52.88461538461539,
+     "revenue_pct": 79.77207977207978,
+     "spend_pct": 58.91946992864424
+    },
+    {
+     "ads_pct": 54.80769230769231,
+     "revenue_pct": 81.19658119658119,
+     "spend_pct": 61.36595310907237
+    },
+    {
+     "ads_pct": 56.73076923076923,
+     "revenue_pct": 82.62108262108262,
+     "spend_pct": 63.81243628950051
+    },
+    {
+     "ads_pct": 58.65384615384615,
+     "revenue_pct": 84.04558404558405,
+     "spend_pct": 66.25891946992864
+    },
+    {
+     "ads_pct": 60.57692307692308,
+     "revenue_pct": 85.47008547008546,
+     "spend_pct": 68.70540265035677
+    },
+    {
+     "ads_pct": 62.5,
+     "revenue_pct": 86.8945868945869,
+     "spend_pct": 71.15188583078492
+    },
+    {
+     "ads_pct": 64.42307692307692,
+     "revenue_pct": 88.31908831908832,
+     "spend_pct": 73.59836901121305
+    },
+    {
+     "ads_pct": 66.34615384615384,
+     "revenue_pct": 89.74358974358974,
+     "spend_pct": 76.04485219164118
+    },
+    {
+     "ads_pct": 68.26923076923077,
+     "revenue_pct": 91.16809116809117,
+     "spend_pct": 78.49133537206932
+    },
+    {
+     "ads_pct": 70.1923076923077,
+     "revenue_pct": 92.5925925925926,
+     "spend_pct": 80.93781855249745
+    },
+    {
+     "ads_pct": 72.11538461538461,
+     "revenue_pct": 94.01709401709402,
+     "spend_pct": 83.38430173292559
+    },
+    {
+     "ads_pct": 74.03846153846153,
+     "revenue_pct": 95.44159544159544,
+     "spend_pct": 85.83078491335372
+    },
+    {
+     "ads_pct": 75.96153846153847,
+     "revenue_pct": 96.86609686609687,
+     "spend_pct": 88.27726809378186
+    },
+    {
+     "ads_pct": 77.88461538461539,
+     "revenue_pct": 98.2905982905983,
+     "spend_pct": 90.72375127420999
+    },
+    {
+     "ads_pct": 79.8076923076923,
+     "revenue_pct": 98.86039886039886,
+     "spend_pct": 91.0295616717635
+    },
+    {
+     "ads_pct": 81.73076923076923,
+     "revenue_pct": 99.43019943019944,
+     "spend_pct": 91.33537206931702
+    },
+    {
+     "ads_pct": 83.65384615384616,
+     "revenue_pct": 100.0,
+     "spend_pct": 91.64118246687055
+    },
+    {
+     "ads_pct": 85.57692307692308,
+     "revenue_pct": 100.0,
+     "spend_pct": 97.75739041794088
+    },
+    {
+     "ads_pct": 87.5,
+     "revenue_pct": 100.0,
+     "spend_pct": 98.0632008154944
+    },
+    {
+     "ads_pct": 89.42307692307692,
+     "revenue_pct": 100.0,
+     "spend_pct": 98.36901121304791
+    },
+    {
+     "ads_pct": 91.34615384615384,
+     "revenue_pct": 100.0,
+     "spend_pct": 98.67482161060143
+    },
+    {
+     "ads_pct": 93.26923076923077,
+     "revenue_pct": 100.0,
+     "spend_pct": 98.98063200815494
+    },
+    {
+     "ads_pct": 95.1923076923077,
+     "revenue_pct": 100.0,
+     "spend_pct": 99.28644240570846
+    },
+    {
+     "ads_pct": 97.11538461538461,
+     "revenue_pct": 100.0,
+     "spend_pct": 99.59225280326197
+    },
+    {
+     "ads_pct": 99.03846153846153,
+     "revenue_pct": 100.0,
+     "spend_pct": 99.8980632008155
+    },
+    {
+     "ads_pct": 100.0,
+     "revenue_pct": 100.0,
+     "spend_pct": 100.0
+    }
+   ]
+  },
+  "by_status": [
+   {
+    "status": "ativo",
+    "label": "Ativo",
+    "rows": 102,
+    "spend": "950.00",
+    "spend_share_pct": "96.84",
+    "revenue": "7020.00",
+    "roas": "7.39"
+   },
+   {
+    "status": "pausado",
+    "label": "Pausado",
+    "rows": 1,
+    "spend": "1.00",
+    "spend_share_pct": "0.10",
+    "revenue": "0.00",
+    "roas": "0.00"
+   },
+   {
+    "status": "desativado",
+    "label": "Desativado",
+    "rows": 1,
+    "spend": "30.00",
+    "spend_share_pct": "3.06",
+    "revenue": "0.00",
+    "roas": "0.00"
+   }
+  ],
+  "story": [
+   {
+    "id": "desperdicio",
+    "tone": "negative",
+    "title": "Gasto em anúncios que não venderam",
+    "text": "R$ 82,00 (8,4% do gasto) foram para anúncios que não venderam. Só R$ 30,00 em 1 anúncio(s) ainda ativo(s) tem evidência de que a falta de venda não é acaso. O restante é inconclusivo: faltam cliques para decidir (14 anúncio(s), cerca de R$ 176,40 de gasto para tirar a dúvida).",
+    "section": "anuncios",
+    "cut": "stop"
+   },
+   {
+    "id": "destaques",
+    "tone": "positive",
+    "title": "Anúncios que merecem mais espaço",
+    "text": "1 anúncio(s) no ar têm retorno ajustado bem acima da campanha, com 30+ cliques e 2+ pedidos (R$ 10,00 de gasto). É hipótese a testar, não efeito medido.",
+    "section": "anuncios",
+    "cut": "highlight"
+   },
+   {
+    "id": "campanhas",
+    "tone": "warning",
+    "title": "Campanhas que se distinguem da conta",
+    "text": "Com 95% de confiança e diferença de pelo menos 5%, abaixo da conta: B, C (52,1% do gasto); acima da conta: A (47,9% do gasto).",
+    "section": "campanhas",
+    "cut": null
+   },
+   {
+    "id": "concentracao",
+    "tone": "info",
+    "title": "Poucos anúncios sustentam a receita",
+    "text": "56 anúncios (53,8% dos 104) trazem 80% da receita de Ads; os 10 maiores, 25,6%.",
+    "section": "concentracao",
+    "cut": null
+   },
+   {
+    "id": "fora_do_ar",
+    "tone": "info",
+    "title": "Gasto em linhas que já não rodam",
+    "text": "3,2% do gasto (R$ 31,00) está em linhas de anúncio que já não rodam nessa campanha: pausadas, desativadas ou movidas para outra. Esse gasto já passou: não conta como economia possível.",
+    "section": "anuncios",
+    "cut": "gone"
+   }
+  ],
+  "campaigns": [
+   {
+    "campaign": "B",
+    "ads": 41,
+    "rows": 41,
+    "impressions": 96000,
+    "clicks": 2400,
+    "orders": 40,
+    "spend": "481.00",
+    "revenue": "2000.00",
+    "roas": "4.16",
+    "acos_percent": "24.05",
+    "cpc": "0.20",
+    "ctr_percent": "2.50",
+    "cvr_percent": "1.67",
+    "ticket": "50.00",
+    "spend_share_pct": "49.03",
+    "revenue_share_pct": "28.49",
+    "roas_ci": [
+     4.14,
+     4.17
+    ],
+    "cvr_ci_percent": [
+     1.23,
+     2.26
+    ],
+    "roas_vs_account": "abaixo",
+    "factors": {
+     "log_effects": {
+      "cvr": -0.569604,
+      "ticket": 0.44,
+      "cpc": -0.413306
+     },
+     "effects_percent": {
+      "cvr": -43.4,
+      "ticket": 55.3,
+      "cpc": -33.9
+     },
+     "total_log": -0.542911,
+     "roas_gap_percent": -41.9,
+     "main_driver": "cvr",
+     "main_driver_label": "conversão do clique",
+     "text": "ROAS 41,9% abaixo da conta. Efeitos no ROAS, que se multiplicam entre si: conversão do clique −43,4%, ticket de Ads +55,3%, custo por clique −33,9%."
+    }
+   },
+   {
+    "campaign": "A",
+    "ads": 43,
+    "rows": 43,
+    "impressions": 188000,
+    "clicks": 4700,
+    "orders": 172,
+    "spend": "470.00",
+    "revenue": "4900.00",
+    "roas": "10.43",
+    "acos_percent": "9.59",
+    "cpc": "0.10",
+    "ctr_percent": "2.50",
+    "cvr_percent": "3.66",
+    "ticket": "28.49",
+    "spend_share_pct": "47.91",
+    "revenue_share_pct": "69.80",
+    "roas_ci": [
+     7.65,
+     14.67
+    ],
+    "cvr_ci_percent": [
+     3.16,
+     4.24
+    ],
+    "roas_vs_account": "acima",
+    "factors": {
+     "log_effects": {
+      "cvr": 0.216917,
+      "ticket": -0.122527,
+      "cpc": 0.281922
+     },
+     "effects_percent": {
+      "cvr": 24.2,
+      "ticket": -11.5,
+      "cpc": 32.6
+     },
+     "total_log": 0.376312,
+     "roas_gap_percent": 45.7,
+     "main_driver": "cpc",
+     "main_driver_label": "custo por clique",
+     "text": "ROAS 45,7% acima da conta. Efeitos no ROAS, que se multiplicam entre si: custo por clique +32,6%, conversão do clique +24,2%, ticket de Ads −11,5%."
+    }
+   },
+   {
+    "campaign": "C",
+    "ads": 20,
+    "rows": 20,
+    "impressions": 12000,
+    "clicks": 300,
+    "orders": 6,
+    "spend": "30.00",
+    "revenue": "120.00",
+    "roas": "4.00",
+    "acos_percent": "25.00",
+    "cpc": "0.10",
+    "ctr_percent": "2.50",
+    "cvr_percent": "2.00",
+    "ticket": "20.00",
+    "spend_share_pct": "3.06",
+    "revenue_share_pct": "1.71",
+    "roas_ci": [
+     1.33,
+     6.67
+    ],
+    "cvr_ci_percent": [
+     0.92,
+     4.29
+    ],
+    "roas_vs_account": "abaixo",
+    "factors": {
+     "log_effects": {
+      "cvr": -0.387283,
+      "ticket": -0.476291,
+      "cpc": 0.281922
+     },
+     "effects_percent": {
+      "cvr": -32.1,
+      "ticket": -37.9,
+      "cpc": 32.6
+     },
+     "total_log": -0.581652,
+     "roas_gap_percent": -44.1,
+     "main_driver": "ticket",
+     "main_driver_label": "ticket de Ads",
+     "text": "ROAS 44,1% abaixo da conta. Efeitos no ROAS, que se multiplicam entre si: ticket de Ads −37,9%, conversão do clique −32,1%, custo por clique +32,6%."
+    }
+   }
+  ],
+  "waste": {
+   "zero_order_rows": 17,
+   "zero_order_spend": "82.00",
+   "zero_order_spend_share_pct": "8.36",
+   "by_verdict": [
+    {
+     "code": "sem_venda_forte",
+     "label": "Sem venda, com evidência forte",
+     "rows": 2,
+     "spend": "60.00",
+     "spend_share_pct": "6.12",
+     "spend_still_running": "30.00",
+     "rows_still_running": 1
+    },
+    {
+     "code": "sem_venda_provavel",
+     "label": "Sem venda, com evidência",
+     "rows": 0,
+     "spend": "0.00",
+     "spend_share_pct": "0.00",
+     "spend_still_running": "0.00",
+     "rows_still_running": 0
+    },
+    {
+     "code": "sem_venda_aguardar",
+     "label": "Sem venda, ainda inconclusivo",
+     "rows": 14,
+     "spend": "21.00",
+     "spend_share_pct": "2.14",
+     "spend_still_running": "21.00",
+     "rows_still_running": 14
+    }
+   ],
+   "running_with_evidence": {
+    "rows": 1,
+    "spend": "30.00",
+    "spend_share_pct": "3.06"
+   },
+   "already_out_of_air": {
+    "rows": 2,
+    "spend": "31.00"
+   },
+   "still_inconclusive": {
+    "rows": 14,
+    "spend": "21.00",
+    "clicks_missing": 1764,
+    "cost_to_conclude": "176.40"
+   },
+   "without_baseline": {
+    "rows": 1,
+    "spend": "1.00"
+   },
+   "tested_rows": 103,
+   "text": "R$ 82,00 (8,4% do gasto) foram para anúncios que não venderam. Só R$ 30,00 em 1 anúncio(s) ainda ativo(s) tem evidência de que a falta de venda não é acaso. O restante é inconclusivo: faltam cliques para decidir (14 anúncio(s), cerca de R$ 176,40 de gasto para tirar a dúvida)."
+  },
+  "verdicts": [
+   {
+    "code": "sem_venda_forte",
+    "label": "Sem venda, com evidência forte",
+    "meaning": "Gastou e não vendeu, e isso é improvável por acaso mesmo corrigindo pelos muitos anúncios testados.",
+    "rows": 2,
+    "spend": "60.00",
+    "spend_share_pct": "6.12",
+    "rows_still_running": 1
+   },
+   {
+    "code": "sem_venda_provavel",
+    "label": "Sem venda, com evidência",
+    "meaning": "Gastou e não vendeu; a chance de ser acaso é menor que 5%, mas pode ser fruto de testar muitos anúncios.",
+    "rows": 0,
+    "spend": "0.00",
+    "spend_share_pct": "0.00",
+    "rows_still_running": 0
+   },
+   {
+    "code": "sem_venda_aguardar",
+    "label": "Sem venda, ainda inconclusivo",
+    "meaning": "Gastou e não vendeu, mas com poucos cliques isso ainda é compatível com acaso.",
+    "rows": 14,
+    "spend": "21.00",
+    "spend_share_pct": "2.14",
+    "rows_still_running": 14
+   },
+   {
+    "code": "abaixo_do_esperado",
+    "label": "Vende abaixo do esperado",
+    "meaning": "Vende, mas bem menos do que os demais da campanha, mesmo corrigindo pelos muitos testes.",
+    "rows": 0,
+    "spend": "0.00",
+    "spend_share_pct": "0.00",
+    "rows_still_running": 0
+   },
+   {
+    "code": "acima_do_esperado",
+    "label": "Vende acima do esperado",
+    "meaning": "Vende bem mais do que os demais da campanha, mesmo corrigindo pelos muitos testes.",
+    "rows": 1,
+    "spend": "10.00",
+    "spend_share_pct": "1.02",
+    "rows_still_running": 1
+   },
+   {
+    "code": "dentro_do_esperado",
+    "label": "Dentro do esperado",
+    "meaning": "Converte como os demais anúncios da campanha, dentro do acaso.",
+    "rows": 86,
+    "spend": "889.00",
+    "spend_share_pct": "90.62",
+    "rows_still_running": 86
+   },
+   {
+    "code": "sem_cliques",
+    "label": "Sem cliques",
+    "meaning": "Não teve cliques: não há conversão para avaliar.",
+    "rows": 1,
+    "spend": "1.00",
+    "spend_share_pct": "0.10",
+    "rows_still_running": 0
+   },
+   {
+    "code": "sem_base",
+    "label": "Sem base de comparação",
+    "meaning": "Os demais anúncios da campanha não tiveram venda, ou o pedido não foi informado: não dá para comparar.",
+    "rows": 0,
+    "spend": "0.00",
+    "spend_share_pct": "0.00",
+    "rows_still_running": 0
+   }
+  ],
+  "highlights": {
+   "rows": 1,
+   "spend": "10.00",
+   "top": [
+    {
+     "key": "A::MLB0000000903",
+     "campaign": "A",
+     "ad_id": "MLB0000000903",
+     "title": "Fita Premium 903",
+     "status": "Ativo",
+     "status_group": "ativo",
+     "impressions": 4000,
+     "clicks": 100,
+     "orders": 12,
+     "spend": "10.00",
+     "revenue": "900.00",
+     "roas": "90.00",
+     "roas_shrunk": 50.21,
+     "cvr_percent": "12.00",
+     "cpc": "0.10",
+     "ticket": "75.00",
+     "expected_orders": 3.48,
+     "campaign_cvr_percent": 3.48,
+     "p_value_low": 0.999954,
+     "p_value_high": 0.000192,
+     "verdict": "acima_do_esperado",
+     "verdict_label": "Vende acima do esperado",
+     "action": "Candidato a mais espaço (hipótese): vende bem mais que os demais da campanha.",
+     "evidence": "12 venda(s) em 100 cliques; esperado 3,5 pela campanha (3,48%).",
+     "clicks_to_conclude": null,
+     "clicks_missing": null,
+     "stop_loss_spend": null,
+     "highlight": true,
+     "cluster": 1
+    }
+   ],
+   "rule": "Retorno encolhido pelo menos 25% acima do da campanha, com 30+ cliques, 2+ vendas e anúncio no ar."
+  },
+  "profiles": {
+   "status": "ok",
+   "rows": 103,
+   "k": 5,
+   "silhouette": 0.9794,
+   "structure": "clara",
+   "selection": [
+    {
+     "k": 2,
+     "silhouette": 0.6639,
+     "inertia": 211.6
+    },
+    {
+     "k": 3,
+     "silhouette": 0.8567,
+     "inertia": 84.24
+    },
+    {
+     "k": 4,
+     "silhouette": 0.9029,
+     "inertia": 37.57
+    },
+    {
+     "k": 5,
+     "silhouette": 0.9794,
+     "inertia": 9.45
+    }
+   ],
+   "groups": [
+    {
+     "cluster": 0,
+     "label": "Perfil 1: Grandes, com retorno abaixo da conta",
+     "rows": 40,
+     "spend": "480.00",
+     "spend_share_pct": "49.0",
+     "revenue": "2000.00",
+     "revenue_share_pct": "28.5",
+     "roas": "4.17",
+     "median_spend": "12.00",
+     "median_cpc": "0.20",
+     "median_cvr_percent": "1.67"
+    },
+    {
+     "cluster": 1,
+     "label": "Perfil 2: Grandes, com retorno acima da conta",
+     "rows": 41,
+     "spend": "410.00",
+     "spend_share_pct": "41.8",
+     "revenue": "4900.00",
+     "revenue_share_pct": "69.8",
+     "roas": "11.95",
+     "median_spend": "10.00",
+     "median_cpc": "0.10",
+     "median_cvr_percent": "4.00"
+    },
+    {
+     "cluster": 2,
+     "label": "Perfil 3: Grandes, com retorno abaixo da conta",
+     "rows": 2,
+     "spend": "60.00",
+     "spend_share_pct": "6.1",
+     "revenue": "0.00",
+     "revenue_share_pct": "0.0",
+     "roas": "0.00",
+     "median_spend": "30.00",
+     "median_cpc": "0.10",
+     "median_cvr_percent": "0.00"
+    },
+    {
+     "cluster": 3,
+     "label": "Perfil 4: Pequenos, com retorno abaixo da conta",
+     "rows": 14,
+     "spend": "21.00",
+     "spend_share_pct": "2.1",
+     "revenue": "0.00",
+     "revenue_share_pct": "0.0",
+     "roas": "0.00",
+     "median_spend": "1.50",
+     "median_cpc": "0.10",
+     "median_cvr_percent": "0.00"
+    },
+    {
+     "cluster": 4,
+     "label": "Perfil 5: Pequenos, com retorno acima da conta",
+     "rows": 6,
+     "spend": "9.00",
+     "spend_share_pct": "0.9",
+     "revenue": "120.00",
+     "revenue_share_pct": "1.7",
+     "roas": "13.33",
+     "median_spend": "1.50",
+     "median_cpc": "0.10",
+     "median_cvr_percent": "6.67"
+    }
+   ],
+   "points": [
+    {
+     "key": "A::MLB0000000023",
+     "ad_id": "MLB0000000023",
+     "campaign": "A",
+     "title": "Fita Premium 23",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000037",
+     "ad_id": "MLB0000000037",
+     "campaign": "A",
+     "title": "Fita Premium 37",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000201",
+     "ad_id": "MLB0000000201",
+     "campaign": "B",
+     "title": "Fita Premium 201",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000010",
+     "ad_id": "MLB0000000010",
+     "campaign": "A",
+     "title": "Organizador Básico 10",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000026",
+     "ad_id": "MLB0000000026",
+     "campaign": "A",
+     "title": "Organizador Básico 26",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000038",
+     "ad_id": "MLB0000000038",
+     "campaign": "A",
+     "title": "Organizador Básico 38",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000234",
+     "ad_id": "MLB0000000234",
+     "campaign": "B",
+     "title": "Organizador Básico 234",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000229",
+     "ad_id": "MLB0000000229",
+     "campaign": "B",
+     "title": "Fita Premium 229",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000225",
+     "ad_id": "MLB0000000225",
+     "campaign": "B",
+     "title": "Fita Premium 225",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000017",
+     "ad_id": "MLB0000000017",
+     "campaign": "A",
+     "title": "Fita Premium 17",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "C::MLB0000000407",
+     "ad_id": "MLB0000000407",
+     "campaign": "C",
+     "title": "Fita Premium 407",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "A::MLB0000000016",
+     "ad_id": "MLB0000000016",
+     "campaign": "A",
+     "title": "Organizador Básico 16",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000206",
+     "ad_id": "MLB0000000206",
+     "campaign": "B",
+     "title": "Organizador Básico 206",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "C::MLB0000000408",
+     "ad_id": "MLB0000000408",
+     "campaign": "C",
+     "title": "Organizador Básico 408",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "B::MLB0000000213",
+     "ad_id": "MLB0000000213",
+     "campaign": "B",
+     "title": "Fita Premium 213",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "C::MLB0000000414",
+     "ad_id": "MLB0000000414",
+     "campaign": "C",
+     "title": "Organizador Básico 414",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "C::MLB0000000402",
+     "ad_id": "MLB0000000402",
+     "campaign": "C",
+     "title": "Organizador Básico 402",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "B::MLB0000000216",
+     "ad_id": "MLB0000000216",
+     "campaign": "B",
+     "title": "Organizador Básico 216",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000228",
+     "ad_id": "MLB0000000228",
+     "campaign": "B",
+     "title": "Organizador Básico 228",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "C::MLB0000000417",
+     "ad_id": "MLB0000000417",
+     "campaign": "C",
+     "title": "Fita Premium 417",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "C::MLB0000000420",
+     "ad_id": "MLB0000000420",
+     "campaign": "C",
+     "title": "Organizador Básico 420",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "A::MLB0000000030",
+     "ad_id": "MLB0000000030",
+     "campaign": "A",
+     "title": "Organizador Básico 30",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "C::MLB0000000413",
+     "ad_id": "MLB0000000413",
+     "campaign": "C",
+     "title": "Fita Premium 413",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "A::MLB0000000003",
+     "ad_id": "MLB0000000003",
+     "campaign": "A",
+     "title": "Fita Premium 3",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000007",
+     "ad_id": "MLB0000000007",
+     "campaign": "A",
+     "title": "Fita Premium 7",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000209",
+     "ad_id": "MLB0000000209",
+     "campaign": "B",
+     "title": "Fita Premium 209",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000233",
+     "ad_id": "MLB0000000233",
+     "campaign": "B",
+     "title": "Fita Premium 233",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000902",
+     "ad_id": "MLB0000000902",
+     "campaign": "A",
+     "title": "Organizador Básico 902",
+     "spend": 30.0,
+     "roas": 2.61,
+     "clicks": 300,
+     "cluster": 2
+    },
+    {
+     "key": "A::MLB0000000009",
+     "ad_id": "MLB0000000009",
+     "campaign": "A",
+     "title": "Fita Premium 9",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000230",
+     "ad_id": "MLB0000000230",
+     "campaign": "B",
+     "title": "Organizador Básico 230",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000220",
+     "ad_id": "MLB0000000220",
+     "campaign": "B",
+     "title": "Organizador Básico 220",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000028",
+     "ad_id": "MLB0000000028",
+     "campaign": "A",
+     "title": "Organizador Básico 28",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "C::MLB0000000415",
+     "ad_id": "MLB0000000415",
+     "campaign": "C",
+     "title": "Fita Premium 415",
+     "spend": 1.5,
+     "roas": 8.67,
+     "clicks": 15,
+     "cluster": 4
+    },
+    {
+     "key": "A::MLB0000000903",
+     "ad_id": "MLB0000000903",
+     "campaign": "A",
+     "title": "Fita Premium 903",
+     "spend": 10.0,
+     "roas": 50.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000035",
+     "ad_id": "MLB0000000035",
+     "campaign": "A",
+     "title": "Fita Premium 35",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000002",
+     "ad_id": "MLB0000000002",
+     "campaign": "A",
+     "title": "Organizador Básico 2",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "C::MLB0000000406",
+     "ad_id": "MLB0000000406",
+     "campaign": "C",
+     "title": "Organizador Básico 406",
+     "spend": 1.5,
+     "roas": 8.67,
+     "clicks": 15,
+     "cluster": 4
+    },
+    {
+     "key": "A::MLB0000000022",
+     "ad_id": "MLB0000000022",
+     "campaign": "A",
+     "title": "Organizador Básico 22",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "C::MLB0000000411",
+     "ad_id": "MLB0000000411",
+     "campaign": "C",
+     "title": "Fita Premium 411",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "C::MLB0000000412",
+     "ad_id": "MLB0000000412",
+     "campaign": "C",
+     "title": "Organizador Básico 412",
+     "spend": 1.5,
+     "roas": 8.67,
+     "clicks": 15,
+     "cluster": 4
+    },
+    {
+     "key": "B::MLB0000000207",
+     "ad_id": "MLB0000000207",
+     "campaign": "B",
+     "title": "Fita Premium 207",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000024",
+     "ad_id": "MLB0000000024",
+     "campaign": "A",
+     "title": "Organizador Básico 24",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000219",
+     "ad_id": "MLB0000000219",
+     "campaign": "B",
+     "title": "Fita Premium 219",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "C::MLB0000000401",
+     "ad_id": "MLB0000000401",
+     "campaign": "C",
+     "title": "Fita Premium 401",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "B::MLB0000000208",
+     "ad_id": "MLB0000000208",
+     "campaign": "B",
+     "title": "Organizador Básico 208",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000236",
+     "ad_id": "MLB0000000236",
+     "campaign": "B",
+     "title": "Organizador Básico 236",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000012",
+     "ad_id": "MLB0000000012",
+     "campaign": "A",
+     "title": "Organizador Básico 12",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000015",
+     "ad_id": "MLB0000000015",
+     "campaign": "A",
+     "title": "Fita Premium 15",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000025",
+     "ad_id": "MLB0000000025",
+     "campaign": "A",
+     "title": "Fita Premium 25",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000034",
+     "ad_id": "MLB0000000034",
+     "campaign": "A",
+     "title": "Organizador Básico 34",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "C::MLB0000000403",
+     "ad_id": "MLB0000000403",
+     "campaign": "C",
+     "title": "Fita Premium 403",
+     "spend": 1.5,
+     "roas": 8.67,
+     "clicks": 15,
+     "cluster": 4
+    },
+    {
+     "key": "B::MLB0000000203",
+     "ad_id": "MLB0000000203",
+     "campaign": "B",
+     "title": "Fita Premium 203",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000004",
+     "ad_id": "MLB0000000004",
+     "campaign": "A",
+     "title": "Organizador Básico 4",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000217",
+     "ad_id": "MLB0000000217",
+     "campaign": "B",
+     "title": "Fita Premium 217",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000036",
+     "ad_id": "MLB0000000036",
+     "campaign": "A",
+     "title": "Organizador Básico 36",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "C::MLB0000000416",
+     "ad_id": "MLB0000000416",
+     "campaign": "C",
+     "title": "Organizador Básico 416",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "A::MLB0000000019",
+     "ad_id": "MLB0000000019",
+     "campaign": "A",
+     "title": "Fita Premium 19",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000033",
+     "ad_id": "MLB0000000033",
+     "campaign": "A",
+     "title": "Fita Premium 33",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "C::MLB0000000405",
+     "ad_id": "MLB0000000405",
+     "campaign": "C",
+     "title": "Fita Premium 405",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "B::MLB0000000237",
+     "ad_id": "MLB0000000237",
+     "campaign": "B",
+     "title": "Fita Premium 237",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000227",
+     "ad_id": "MLB0000000227",
+     "campaign": "B",
+     "title": "Fita Premium 227",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000211",
+     "ad_id": "MLB0000000211",
+     "campaign": "B",
+     "title": "Fita Premium 211",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "C::MLB0000000404",
+     "ad_id": "MLB0000000404",
+     "campaign": "C",
+     "title": "Organizador Básico 404",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "C::MLB0000000410",
+     "ad_id": "MLB0000000410",
+     "campaign": "C",
+     "title": "Organizador Básico 410",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "A::MLB0000000032",
+     "ad_id": "MLB0000000032",
+     "campaign": "A",
+     "title": "Organizador Básico 32",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000232",
+     "ad_id": "MLB0000000232",
+     "campaign": "B",
+     "title": "Organizador Básico 232",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000205",
+     "ad_id": "MLB0000000205",
+     "campaign": "B",
+     "title": "Fita Premium 205",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000223",
+     "ad_id": "MLB0000000223",
+     "campaign": "B",
+     "title": "Fita Premium 223",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000031",
+     "ad_id": "MLB0000000031",
+     "campaign": "A",
+     "title": "Fita Premium 31",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "C::MLB0000000419",
+     "ad_id": "MLB0000000419",
+     "campaign": "C",
+     "title": "Fita Premium 419",
+     "spend": 1.5,
+     "roas": 2.0,
+     "clicks": 15,
+     "cluster": 3
+    },
+    {
+     "key": "B::MLB0000000221",
+     "ad_id": "MLB0000000221",
+     "campaign": "B",
+     "title": "Fita Premium 221",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000235",
+     "ad_id": "MLB0000000235",
+     "campaign": "B",
+     "title": "Fita Premium 235",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000014",
+     "ad_id": "MLB0000000014",
+     "campaign": "A",
+     "title": "Organizador Básico 14",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000239",
+     "ad_id": "MLB0000000239",
+     "campaign": "B",
+     "title": "Fita Premium 239",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000029",
+     "ad_id": "MLB0000000029",
+     "campaign": "A",
+     "title": "Fita Premium 29",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000212",
+     "ad_id": "MLB0000000212",
+     "campaign": "B",
+     "title": "Organizador Básico 212",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000020",
+     "ad_id": "MLB0000000020",
+     "campaign": "A",
+     "title": "Organizador Básico 20",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000006",
+     "ad_id": "MLB0000000006",
+     "campaign": "A",
+     "title": "Organizador Básico 6",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000901",
+     "ad_id": "MLB0000000901",
+     "campaign": "A",
+     "title": "Fita Premium 901",
+     "spend": 30.0,
+     "roas": 2.61,
+     "clicks": 300,
+     "cluster": 2
+    },
+    {
+     "key": "A::MLB0000000013",
+     "ad_id": "MLB0000000013",
+     "campaign": "A",
+     "title": "Fita Premium 13",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000005",
+     "ad_id": "MLB0000000005",
+     "campaign": "A",
+     "title": "Fita Premium 5",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000021",
+     "ad_id": "MLB0000000021",
+     "campaign": "A",
+     "title": "Fita Premium 21",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000240",
+     "ad_id": "MLB0000000240",
+     "campaign": "B",
+     "title": "Organizador Básico 240",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "C::MLB0000000418",
+     "ad_id": "MLB0000000418",
+     "campaign": "C",
+     "title": "Organizador Básico 418",
+     "spend": 1.5,
+     "roas": 8.67,
+     "clicks": 15,
+     "cluster": 4
+    },
+    {
+     "key": "B::MLB0000000231",
+     "ad_id": "MLB0000000231",
+     "campaign": "B",
+     "title": "Fita Premium 231",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000008",
+     "ad_id": "MLB0000000008",
+     "campaign": "A",
+     "title": "Organizador Básico 8",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000222",
+     "ad_id": "MLB0000000222",
+     "campaign": "B",
+     "title": "Organizador Básico 222",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000001",
+     "ad_id": "MLB0000000001",
+     "campaign": "A",
+     "title": "Fita Premium 1",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000210",
+     "ad_id": "MLB0000000210",
+     "campaign": "B",
+     "title": "Organizador Básico 210",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "C::MLB0000000409",
+     "ad_id": "MLB0000000409",
+     "campaign": "C",
+     "title": "Fita Premium 409",
+     "spend": 1.5,
+     "roas": 8.67,
+     "clicks": 15,
+     "cluster": 4
+    },
+    {
+     "key": "B::MLB0000000238",
+     "ad_id": "MLB0000000238",
+     "campaign": "B",
+     "title": "Organizador Básico 238",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000215",
+     "ad_id": "MLB0000000215",
+     "campaign": "B",
+     "title": "Fita Premium 215",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000027",
+     "ad_id": "MLB0000000027",
+     "campaign": "A",
+     "title": "Fita Premium 27",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000218",
+     "ad_id": "MLB0000000218",
+     "campaign": "B",
+     "title": "Organizador Básico 218",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000214",
+     "ad_id": "MLB0000000214",
+     "campaign": "B",
+     "title": "Organizador Básico 214",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "A::MLB0000000011",
+     "ad_id": "MLB0000000011",
+     "campaign": "A",
+     "title": "Fita Premium 11",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000040",
+     "ad_id": "MLB0000000040",
+     "campaign": "A",
+     "title": "Organizador Básico 40",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000018",
+     "ad_id": "MLB0000000018",
+     "campaign": "A",
+     "title": "Organizador Básico 18",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "A::MLB0000000039",
+     "ad_id": "MLB0000000039",
+     "campaign": "A",
+     "title": "Fita Premium 39",
+     "spend": 10.0,
+     "roas": 10.21,
+     "clicks": 100,
+     "cluster": 1
+    },
+    {
+     "key": "B::MLB0000000204",
+     "ad_id": "MLB0000000204",
+     "campaign": "B",
+     "title": "Organizador Básico 204",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000224",
+     "ad_id": "MLB0000000224",
+     "campaign": "B",
+     "title": "Organizador Básico 224",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000226",
+     "ad_id": "MLB0000000226",
+     "campaign": "B",
+     "title": "Organizador Básico 226",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    },
+    {
+     "key": "B::MLB0000000202",
+     "ad_id": "MLB0000000202",
+     "campaign": "B",
+     "title": "Organizador Básico 202",
+     "spend": 12.0,
+     "roas": 4.16,
+     "clicks": 60,
+     "cluster": 0
+    }
+   ],
+   "sampled": false,
+   "note": "Grupos com comportamento parecido em gasto, custo por clique, conversão e retorno. Os nomes são descritivos."
+  },
+  "terms": {
+   "status": "ok",
+   "items": [
+    {
+     "term": "fita",
+     "ads": 52,
+     "spend": "495.00",
+     "revenue": "3960.00",
+     "roas": "8.00",
+     "roas_ci": [
+      5.5,
+      12.23
+     ],
+     "signal": "indistinguivel"
+    },
+    {
+     "term": "fita premium",
+     "ads": 52,
+     "spend": "495.00",
+     "revenue": "3960.00",
+     "roas": "8.00",
+     "roas_ci": [
+      5.43,
+      12.57
+     ],
+     "signal": "indistinguivel"
+    },
+    {
+     "term": "premium",
+     "ads": 52,
+     "spend": "495.00",
+     "revenue": "3960.00",
+     "roas": "8.00",
+     "roas_ci": [
+      5.51,
+      12.74
+     ],
+     "signal": "indistinguivel"
+    },
+    {
+     "term": "basico",
+     "ads": 52,
+     "spend": "486.00",
+     "revenue": "3060.00",
+     "roas": "6.30",
+     "roas_ci": [
+      5.14,
+      7.45
+     ],
+     "signal": "indistinguivel"
+    },
+    {
+     "term": "organizador",
+     "ads": 52,
+     "spend": "486.00",
+     "revenue": "3060.00",
+     "roas": "6.30",
+     "roas_ci": [
+      5.19,
+      7.36
+     ],
+     "signal": "indistinguivel"
+    },
+    {
+     "term": "organizador basico",
+     "ads": 52,
+     "spend": "486.00",
+     "revenue": "3060.00",
+     "roas": "6.30",
+     "roas_ci": [
+      5.19,
+      7.27
+     ],
+     "signal": "indistinguivel"
+    }
+   ],
+   "min_ads": 15,
+   "min_spend": "50.00",
+   "note": "Termo associado a retorno acima ou abaixo da conta pode refletir a categoria do produto, não o texto do título."
+  },
+  "coverage": [
+   {
+    "type": "descritiva",
+    "label": "Descritiva",
+    "status": "disponivel",
+    "where": "Resumo, concentração e gasto por situação",
+    "note": "O que aconteceu no período importado."
+   },
+   {
+    "type": "diagnostica",
+    "label": "Diagnóstica",
+    "status": "disponivel",
+    "where": "Campanhas: por que o ROAS difere",
+    "note": "Decomposição exata do ROAS em conversão, ticket e custo por clique (identidade, não causa)."
+   },
+   {
+    "type": "inferencial",
+    "label": "Inferencial",
+    "status": "disponivel",
+    "where": "Intervalos de 95% e teste por anúncio",
+    "note": "Intervalos da conversão e do ROAS por campanha; teste binomial com correção de múltiplos testes."
+   },
+   {
+    "type": "prescritiva",
+    "label": "Prescritiva",
+    "status": "disponivel",
+    "where": "Anúncios: o que fazer e a regra de parada",
+    "note": "Ação por anúncio com a evidência ao lado."
+   },
+   {
+    "type": "exploratoria",
+    "label": "Exploratória e agrupamento",
+    "status": "disponivel",
+    "where": "Perfis de anúncio (K-means) e mapa de gasto × retorno",
+    "note": "Agrupamento por comportamento."
+   },
+   {
+    "type": "texto",
+    "label": "Texto (títulos)",
+    "status": "disponivel",
+    "where": "Termos dos títulos",
+    "note": "Termos frequentes e retorno associado."
+   },
+   {
+    "type": "preditiva",
+    "label": "Preditiva",
+    "status": "indisponivel",
+    "where": "Projeção e meta (vendas por dia)",
+    "note": "Ads vem como um período só, sem série por dia ou semana: não há histórico para prever. Há 0 semana(s) de Ads por campanha; a previsão exige pelo menos 8."
+   },
+   {
+    "type": "coorte",
+    "label": "Coorte",
+    "status": "indisponivel",
+    "where": "Evolução da conta",
+    "note": "Comparar grupos ao longo do tempo pede pelo menos 3 períodos do mesmo relatório; há 1."
+   },
+   {
+    "type": "sentimento",
+    "label": "Sentimento",
+    "status": "indisponivel",
+    "where": "-",
+    "note": "Os relatórios trazem só a contagem de opiniões boas e ruins, não o texto das avaliações ou perguntas: sentimento não é calculável."
+   }
+  ],
+  "method": {
+   "alpha": 0.05,
+   "fdr": 0.1,
+   "bootstrap": 1000,
+   "min_clicks_highlight": 30,
+   "min_orders_highlight": 2,
+   "highlight_lift": 1.25,
+   "shrinkage": "ROAS do anúncio puxado para o da campanha, com peso igual ao gasto mediano da campanha."
+  },
+  "how_to_read": [
+   "Receita e vendas são as atribuídas pelo Mercado Ads (bruta, janela não declarada): não é lucro nem prova de que a venda só aconteceu por causa do anúncio.",
+   "Cada anúncio é comparado com as outras da própria campanha (sem ele mesmo). Poucos cliques sem venda é compatível com acaso; por isso o painel mostra quantos cliques faltam para concluir.",
+   "A correção de falsas descobertas (Benjamini-Hochberg, 10%) evita apontar anúncio só porque se testaram milhares: quanto mais testes, mais exigente a evidência.",
+   "Os intervalos de 95% mostram a incerteza: se o intervalo da campanha inclui o ROAS da conta, ou a diferença é menor que 5%, não dá para dizer que ela é melhor ou pior.",
+   "Os perfis (agrupamento) e os termos dos títulos descrevem associações. Eles sugerem onde olhar, não explicam causa.",
+   "Nada aqui altera campanha, orçamento ou anúncio no Mercado Livre: as ações são hipóteses a testar."
+  ],
+  "workspace_id": "ws_principal",
+  "profile_id": "loja_oficial",
+  "data_as_of": "2026-11-30",
+  "calculated_at": "2026-12-12T13:29:22.111079+00:00",
+  "source": "Relatório de Anúncios patrocinados (Mercado Ads › Relatórios), importado das planilhas",
+  "ads_total": 104
+ },
+ "page": {
+  "items": [
+   {
+    "key": "A::MLB0000000901",
+    "campaign": "A",
+    "ad_id": "MLB0000000901",
+    "title": "Fita Premium 901",
+    "status": "Ativo",
+    "status_group": "ativo",
+    "impressions": 12000,
+    "clicks": 300,
+    "orders": 0,
+    "spend": "30.00",
+    "revenue": "0.00",
+    "roas": "0.00",
+    "roas_shrunk": 2.61,
+    "cvr_percent": "0.00",
+    "cpc": "0.10",
+    "ticket": null,
+    "expected_orders": 11.73,
+    "campaign_cvr_percent": 3.91,
+    "p_value_low": 6e-06,
+    "p_value_high": 1.0,
+    "verdict": "sem_venda_forte",
+    "verdict_label": "Sem venda, com evidência forte",
+    "action": "Pausar ou revisar o anúncio (hipótese): a falta de venda dificilmente é acaso.",
+    "evidence": "300 cliques sem venda; a campanha converte 3,91%, o esperado era 11,7 vendas (chance de acaso menos de 0,01%, já corrigida por múltiplos testes).",
+    "clicks_to_conclude": 76,
+    "clicks_missing": 0,
+    "stop_loss_spend": "7.60",
+    "highlight": false,
+    "cluster": 2
+   },
+   {
+    "key": "A::MLB0000000902",
+    "campaign": "A",
+    "ad_id": "MLB0000000902",
+    "title": "Organizador Básico 902",
+    "status": "Desativada",
+    "status_group": "desativado",
+    "impressions": 12000,
+    "clicks": 300,
+    "orders": 0,
+    "spend": "30.00",
+    "revenue": "0.00",
+    "roas": "0.00",
+    "roas_shrunk": 2.61,
+    "cvr_percent": "0.00",
+    "cpc": "0.10",
+    "ticket": null,
+    "expected_orders": 11.73,
+    "campaign_cvr_percent": 3.91,
+    "p_value_low": 6e-06,
+    "p_value_high": 1.0,
+    "verdict": "sem_venda_forte",
+    "verdict_label": "Sem venda, com evidência forte",
+    "action": "Pausar ou revisar o anúncio (hipótese): a falta de venda dificilmente é acaso. O anúncio já está desativado.",
+    "evidence": "300 cliques sem venda; a campanha converte 3,91%, o esperado era 11,7 vendas (chance de acaso menos de 0,01%, já corrigida por múltiplos testes).",
+    "clicks_to_conclude": 76,
+    "clicks_missing": 0,
+    "stop_loss_spend": "7.60",
+    "highlight": false,
+    "cluster": 2
+   },
+   {
+    "key": "B::MLB0000000201",
+    "campaign": "B",
+    "ad_id": "MLB0000000201",
+    "title": "Fita Premium 201",
+    "status": "Ativo",
+    "status_group": "ativo",
+    "impressions": 2400,
+    "clicks": 60,
+    "orders": 1,
+    "spend": "12.00",
+    "revenue": "50.00",
+    "roas": "4.17",
+    "roas_shrunk": 4.16,
+    "cvr_percent": "1.67",
+    "cpc": "0.20",
+    "ticket": "50.00",
+    "expected_orders": 1.0,
+    "campaign_cvr_percent": 1.67,
+    "p_value_low": 0.735768,
+    "p_value_high": 0.635208,
+    "verdict": "dentro_do_esperado",
+    "verdict_label": "Dentro do esperado",
+    "action": "Manter e acompanhar.",
+    "evidence": "1 venda(s) em 60 cliques; esperado 1,0 pela campanha (1,67%).",
+    "clicks_to_conclude": null,
+    "clicks_missing": null,
+    "stop_loss_spend": null,
+    "highlight": false,
+    "cluster": 0
+   },
+   {
+    "key": "B::MLB0000000202",
+    "campaign": "B",
+    "ad_id": "MLB0000000202",
+    "title": "Organizador Básico 202",
+    "status": "Ativo",
+    "status_group": "ativo",
+    "impressions": 2400,
+    "clicks": 60,
+    "orders": 1,
+    "spend": "12.00",
+    "revenue": "50.00",
+    "roas": "4.17",
+    "roas_shrunk": 4.16,
+    "cvr_percent": "1.67",
+    "cpc": "0.20",
+    "ticket": "50.00",
+    "expected_orders": 1.0,
+    "campaign_cvr_percent": 1.67,
+    "p_value_low": 0.735768,
+    "p_value_high": 0.635208,
+    "verdict": "dentro_do_esperado",
+    "verdict_label": "Dentro do esperado",
+    "action": "Manter e acompanhar.",
+    "evidence": "1 venda(s) em 60 cliques; esperado 1,0 pela campanha (1,67%).",
+    "clicks_to_conclude": null,
+    "clicks_missing": null,
+    "stop_loss_spend": null,
+    "highlight": false,
+    "cluster": 0
+   },
+   {
+    "key": "B::MLB0000000203",
+    "campaign": "B",
+    "ad_id": "MLB0000000203",
+    "title": "Fita Premium 203",
+    "status": "Ativo",
+    "status_group": "ativo",
+    "impressions": 2400,
+    "clicks": 60,
+    "orders": 1,
+    "spend": "12.00",
+    "revenue": "50.00",
+    "roas": "4.17",
+    "roas_shrunk": 4.16,
+    "cvr_percent": "1.67",
+    "cpc": "0.20",
+    "ticket": "50.00",
+    "expected_orders": 1.0,
+    "campaign_cvr_percent": 1.67,
+    "p_value_low": 0.735768,
+    "p_value_high": 0.635208,
+    "verdict": "dentro_do_esperado",
+    "verdict_label": "Dentro do esperado",
+    "action": "Manter e acompanhar.",
+    "evidence": "1 venda(s) em 60 cliques; esperado 1,0 pela campanha (1,67%).",
+    "clicks_to_conclude": null,
+    "clicks_missing": null,
+    "stop_loss_spend": null,
+    "highlight": false,
+    "cluster": 0
+   },
+   {
+    "key": "B::MLB0000000204",
+    "campaign": "B",
+    "ad_id": "MLB0000000204",
+    "title": "Organizador Básico 204",
+    "status": "Ativo",
+    "status_group": "ativo",
+    "impressions": 2400,
+    "clicks": 60,
+    "orders": 1,
+    "spend": "12.00",
+    "revenue": "50.00",
+    "roas": "4.17",
+    "roas_shrunk": 4.16,
+    "cvr_percent": "1.67",
+    "cpc": "0.20",
+    "ticket": "50.00",
+    "expected_orders": 1.0,
+    "campaign_cvr_percent": 1.67,
+    "p_value_low": 0.735768,
+    "p_value_high": 0.635208,
+    "verdict": "dentro_do_esperado",
+    "verdict_label": "Dentro do esperado",
+    "action": "Manter e acompanhar.",
+    "evidence": "1 venda(s) em 60 cliques; esperado 1,0 pela campanha (1,67%).",
+    "clicks_to_conclude": null,
+    "clicks_missing": null,
+    "stop_loss_spend": null,
+    "highlight": false,
+    "cluster": 0
+   }
+  ],
+  "page": 1,
+  "page_size": 6,
+  "total": 104,
+  "filtered_total": 104,
+  "has_more": true,
+  "sort": "spend:desc",
+  "tie_breaker": "key",
+  "period": {
+   "from": "2026-11-01",
+   "to": "2026-11-30",
+   "days": 30
+  },
+  "data_as_of": "2026-11-30",
+  "calculated_at": "2026-12-12T13:29:22.111079+00:00",
+  "source": "Relatório de Anúncios patrocinados (Mercado Ads › Relatórios), importado das planilhas",
+  "status": "ok"
+ },
+ "highlights_page": {
+  "items": [
+   {
+    "key": "A::MLB0000000903",
+    "campaign": "A",
+    "ad_id": "MLB0000000903",
+    "title": "Fita Premium 903",
+    "status": "Ativo",
+    "status_group": "ativo",
+    "impressions": 4000,
+    "clicks": 100,
+    "orders": 12,
+    "spend": "10.00",
+    "revenue": "900.00",
+    "roas": "90.00",
+    "roas_shrunk": 50.21,
+    "cvr_percent": "12.00",
+    "cpc": "0.10",
+    "ticket": "75.00",
+    "expected_orders": 3.48,
+    "campaign_cvr_percent": 3.48,
+    "p_value_low": 0.999954,
+    "p_value_high": 0.000192,
+    "verdict": "acima_do_esperado",
+    "verdict_label": "Vende acima do esperado",
+    "action": "Candidato a mais espaço (hipótese): vende bem mais que os demais da campanha.",
+    "evidence": "12 venda(s) em 100 cliques; esperado 3,5 pela campanha (3,48%).",
+    "clicks_to_conclude": null,
+    "clicks_missing": null,
+    "stop_loss_spend": null,
+    "highlight": true,
+    "cluster": 1
+   }
+  ],
+  "page": 1,
+  "page_size": 3,
+  "total": 104,
+  "filtered_total": 1,
+  "has_more": false,
+  "sort": "roas_shrunk:desc",
+  "tie_breaker": "key",
+  "period": {
+   "from": "2026-11-01",
+   "to": "2026-11-30",
+   "days": 30
+  },
+  "data_as_of": "2026-11-30",
+  "calculated_at": "2026-12-12T13:29:22.111079+00:00",
+  "source": "Relatório de Anúncios patrocinados (Mercado Ads › Relatórios), importado das planilhas",
+  "status": "ok"
+ }
+}
