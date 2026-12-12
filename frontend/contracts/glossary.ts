@@ -37,6 +37,12 @@ export const FONTES = {
     "kind": "ml_campaign_summary",
     "onde_exportar": "Mercado Ads › Campanhas › Exportar"
   },
+  "vendas_publicidade": {
+    "nome": "Vendas por publicidade",
+    "descricao": "Para cada campanha, o anúncio patrocinado e o anúncio que vendeu: mostra se a receita de Ads veio do próprio anúncio ou de outro produto da loja. Vale para o período inteiro do arquivo.",
+    "kind": "ml_ads_sales",
+    "onde_exportar": "Mercado Ads › Relatórios › Vendas por publicidade"
+  },
   "desempenho_produtos": {
     "nome": "Desempenho dos produtos",
     "descricao": "Visitas, vendas e vendas brutas da conta inteira, por dia ou por mês.",
@@ -228,6 +234,16 @@ export const MEDIDAS = {
     "descricao": "Cliques no anúncio de Ads.",
     "unidade": "count"
   },
+  "conversao_clique": {
+    "nome": "Conversão do clique",
+    "descricao": "Pedidos atribuídos ao Ads ÷ cliques nos anúncios. Diferente da conversão da conta, que divide as vendas pelas visitas.",
+    "unidade": "percent"
+  },
+  "ticket_ads": {
+    "nome": "Ticket de Ads",
+    "descricao": "Receita de Ads ÷ pedidos atribuídos ao Ads. Só existe quando o relatório traz os pedidos.",
+    "unidade": "money"
+  },
   "tacos": {
     "nome": "TACOS",
     "descricao": "Gasto em Ads ÷ receita líquida do perfil no mesmo período e moeda. Depende da planilha de vendas cobrindo o período inteiro.",
@@ -268,6 +284,7 @@ export const FONTE_POR_KIND = {
   "ml_ads": "ads_anuncio",
   "ml_campaigns": "ads_semana",
   "ml_campaign_summary": "ads_campanha",
+  "ml_ads_sales": "vendas_publicidade",
   "ml_traffic": "desempenho_produtos",
   "ml_listing_performance": "desempenho_publicacoes",
   "ml_business_evolution": "evolucao_negocio",

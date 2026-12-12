@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { CampaignDiagnosisView } from './CampaignDiagnosisView'
+import { CampaignDiagnosisView, coverageText } from './CampaignDiagnosisView'
 
 const wrap = (node: ReactNode) => (
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider>
@@ -172,5 +172,16 @@ describe('CampaignDiagnosisView', () => {
     stub('Persistência local indisponível.', 503)
     render(wrap(<CampaignDiagnosisView />))
     expect(await screen.findByText('Persistência local indisponível.')).toBeInTheDocument()
+  })
+})
+
+describe('coverageText', () => {
+  it('semanas inteiras mantêm o texto de sempre', () => {
+    expect(coverageText({ weeks_used: 3, days_used: 21 })).toBe('Últimas 3 semana(s) completa(s)')
+    expect(coverageText({ weeks_used: 4 })).toBe('Últimas 4 semana(s) completa(s)')
+  })
+
+  it('exportação de período único diz os dias em vez de "1 semana"', () => {
+    expect(coverageText({ weeks_used: 1, days_used: 91 })).toBe('91 dias de dados (13,0 semanas), em 1 período(s)')
   })
 })

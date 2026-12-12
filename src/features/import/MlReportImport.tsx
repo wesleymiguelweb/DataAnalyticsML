@@ -10,7 +10,7 @@ import { BaseProfile, type BaseProfileData } from './BaseProfile'
 import { InformedDates } from './InformedDates'
 import { appendHints, NEED_TITLE, PERIOD_SOURCE_LABEL, type Hints, type Need, type PeriodSource } from './hints'
 
-type Kind = 'ml_sales' | 'ml_ads' | 'ml_campaigns' | 'ml_campaign_summary' | 'ml_traffic' | 'ml_listing_performance' | 'ml_business_evolution' | 'ml_listing_prices'
+type Kind = 'ml_sales' | 'ml_ads' | 'ml_ads_sales' | 'ml_campaigns' | 'ml_campaign_summary' | 'ml_traffic' | 'ml_listing_performance' | 'ml_business_evolution' | 'ml_listing_prices'
 
 type Preview = {
   detected: Kind | null
@@ -70,6 +70,11 @@ type Preview = {
   gross?: string | null
   conversion_pct?: string | null
   check_against_sales?: { days_compared: number; days_matching?: number; message: string } | null
+  /** Vendas por publicidade: a receita por campanha conferida contra o relatório de campanha do mesmo período. */
+  check_against_campaigns?: { status: 'confere' | 'diverge' | 'sem_base'; campaigns_compared: number; campaigns_matching: number; message: string }
+  sponsored_ads?: number
+  sold_ads?: number
+  same_listing_share_pct?: string | null
   captured_at?: string
   with_channel_price?: number
   above_channel?: number
@@ -82,6 +87,7 @@ type Preview = {
     rule: string
     already_published_same_period?: boolean
     same_file_already_published?: boolean
+    replaces_periods?: Array<{ from: string; to: string }>
     conflicting_periods?: Array<{ from: string; to: string }>
     same_content_already_published?: boolean
   }
@@ -108,6 +114,7 @@ const UNIT: Record<Kind, string> = {
   ml_campaigns: 'linhas de campanha por semana',
   ml_campaign_summary: 'linhas de campanha por período',
   ml_ads: 'anúncios',
+  ml_ads_sales: 'combinações campanha × anúncio patrocinado × anúncio vendido',
   ml_traffic: 'dias ou meses de visitas',
   ml_listing_performance: 'anúncios e variações',
   ml_business_evolution: 'linhas de meses, faixas de preço e tipos de comprador',
@@ -313,6 +320,7 @@ function SingleFile({ item, busy, onPublish, onCancel, onInform, onOpenQueries }
   }
   const sales = preview.detected === 'ml_sales'
   const ads = preview.detected === 'ml_ads'
+  const adsSales = preview.detected === 'ml_ads_sales'
   const campaigns = preview.detected === 'ml_campaigns'
   const campaignSummary = preview.detected === 'ml_campaign_summary'
   const traffic = preview.detected === 'ml_traffic'
@@ -346,7 +354,7 @@ function SingleFile({ item, busy, onPublish, onCancel, onInform, onOpenQueries }
       )}
       <dl className="ml-import__grid">
         <div><dt>Linhas lidas</dt><dd>{formatInteger(preview.rows_read)}</dd></div>
-        <div><dt>{sales ? 'Itens de venda válidos' : campaigns ? 'Linhas campanha × semana × espaço' : campaignSummary ? 'Linhas campanha × período' : traffic ? (preview.grain === 'day' ? 'Dias' : 'Meses') : listingPerformance || prices ? 'Anúncios e variações' : business ? 'Meses, faixas e tipos de comprador' : 'Anúncios com atividade'}</dt><dd>{formatInteger(preview.rows_valid)}</dd></div>
+        <div><dt>{sales ? 'Itens de venda válidos' : campaigns ? 'Linhas campanha × semana × espaço' : campaignSummary ? 'Linhas campanha × período' : adsSales ? 'Combinações patrocinado × vendido' : traffic ? (preview.grain === 'day' ? 'Dias' : 'Meses') : listingPerformance || prices ? 'Anúncios e variações' : business ? 'Meses, faixas e tipos de comprador' : 'Anúncios com atividade'}</dt><dd>{formatInteger(preview.rows_valid)}</dd></div>
         <div><dt>Em quarentena</dt><dd>{formatInteger(preview.rows_quarantined)}</dd></div>
         {sales && (
           <>
@@ -369,6 +377,14 @@ function SingleFile({ item, busy, onPublish, onCancel, onInform, onOpenQueries }
             <div><dt><M id="gasto_ads" /></dt><dd>{formatMoney(preview.spend)}</dd></div>
             <div><dt><M id="receita_ads" /></dt><dd>{formatMoney(preview.attributed_revenue)}</dd></div>
             <div><dt><M id="acos" /> · <M id="roas" /></dt><dd>{formatPercent(preview.acos_percent ?? null)} · {formatMultiple(preview.roas ?? null)}</dd></div>
+          </>
+        )}
+        {adsSales && (
+          <>
+            <div><dt>Campanhas · anúncios patrocinados</dt><dd>{formatInteger(preview.campaigns)} · {formatInteger(preview.sponsored_ads)}</dd></div>
+            <div><dt><M id="receita_ads" /></dt><dd>{formatMoney(preview.attributed_revenue)}</dd></div>
+            <div><dt>Receita do próprio anúncio</dt><dd>{formatPercent(preview.same_listing_share_pct ?? null)}</dd></div>
+            <div><dt>Vendas por publicidade</dt><dd>{formatInteger(preview.orders)}</dd></div>
           </>
         )}
         {ads && (
@@ -419,6 +435,20 @@ function SingleFile({ item, busy, onPublish, onCancel, onInform, onOpenQueries }
         <p className="ml-import__changes">
           <b>{formatInteger(preview.changes.new_items)}</b> itens novos e <b>{formatInteger(preview.changes.updated_items)}</b> já
           publicados que serão atualizados. {preview.changes.rule}
+        </p>
+      )}
+      {adsSales && preview.check_against_campaigns && (
+        <p className="ml-import__note" data-status={preview.check_against_campaigns.status}>
+          {preview.check_against_campaigns.status === 'confere' ? '✓ ' : preview.check_against_campaigns.status === 'diverge' ? '⚠ ' : ''}
+          {preview.check_against_campaigns.message}
+        </p>
+      )}
+      {adsSales && preview.changes && (
+        <p className="ml-import__note">
+          {preview.changes.replaces_periods && preview.changes.replaces_periods.length > 0
+            ? `Substitui o que já está publicado de ${preview.changes.replaces_periods.map((p) => `${formatDate(p.from)} a ${formatDate(p.to)}`).join('; ')}. `
+            : ''}
+          {preview.changes.rule}
         </p>
       )}
       {traffic && preview.check_against_sales && <p className="ml-import__note">{preview.check_against_sales.message}</p>}

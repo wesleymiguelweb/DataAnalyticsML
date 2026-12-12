@@ -5,7 +5,9 @@ ROAS objetivo que o próprio Mercado Livre usa, e por que perde impressões (or�
 
 Regras de leitura:
 
-* só semanas completas (7 dias) entram; período curto é listado à parte e fica fora das contas;
+* só períodos completos (7 dias ou mais) entram; período curto é listado à parte e fica fora das contas;
+* a evidência de uma campanha é medida em **dias de dados**, não em linhas: uma exportação de 91 dias vale 13 semanas,
+  e não "1 semana". Menos de ``MIN_DAYS`` dias é ``poucos_dados``;
 * ROAS e ACOS são razão de somas, nunca média de razões; participação nunca é média (ver ``campaign_share``);
 * "mais verba" só é recomendado com perda por orçamento **e** retorno acima do ROAS objetivo (perto dele não basta);
 * retorno a partir de 90% do ROAS objetivo conta como "perto"; só abaixo disso é "abaixo do objetivo";
@@ -17,6 +19,7 @@ Regras de leitura:
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -28,6 +31,8 @@ from backend.app.analytics.campaign_share import (
 
 DEFAULT_WEEKS = 4
 MIN_WEEKS = 2
+#: Evidência mínima por campanha: duas semanas de dados, em qualquer formato de exportação (semanas ou período único).
+MIN_DAYS = MIN_WEEKS * 7
 
 # ROAS a partir de 90% do objetivo conta como "perto" do objetivo, não como abaixo. Regra de leitura do app, não do
 # Mercado Livre: sem ela, 99% e 33% do objetivo recebem a mesma ordem e o veredito deixa de priorizar.
@@ -48,7 +53,8 @@ VERDICTS: dict[str, str] = {
 
 HOW_TO_READ = [
     "O retorno é o ROAS bruto de mídia (receita atribuída a Ads ÷ gasto): não é lucro, porque não desconta custo do produto, tarifa, frete nem imposto.",
-    "Só entram semanas completas (segunda a domingo). Períodos curtos aparecem à parte e ficam fora das contas.",
+    "Só entram períodos completos (7 dias ou mais): semanas de segunda a domingo ou uma exportação inteira de vários meses. Períodos curtos aparecem à parte e ficam fora das contas.",
+    f"A evidência é medida em dias de dados, não em linhas: com menos de {MIN_DAYS} dias a campanha fica em \"Poucos dados\".",
     "Retorno a partir de 90% do ROAS objetivo conta como \"perto\" dele; é regra de leitura do app, não do Mercado Livre.",
     "Participação de impressões não é somada nem tirada em média entre campanhas: cada campanha-semana é classificada sozinha, e o que se soma é contagem e gasto.",
     "As ações são hipótese a testar com a evidência ao lado, não efeito medido; o relatório não prova que mudar a verba ou o objetivo muda o resultado.",
@@ -77,10 +83,10 @@ def _limit(classes: list[dict[str, Any]]) -> str:
     return str(ranked[0]["code"])
 
 
-def _verdict(*, spend: Decimal, revenue: Decimal, weeks: int, vs_target: str, limit: str) -> str:
+def _verdict(*, spend: Decimal, revenue: Decimal, days: int, vs_target: str, limit: str) -> str:
     if spend == 0:
         return "sem_gasto"
-    if weeks < MIN_WEEKS:
+    if days < MIN_DAYS:
         return "poucos_dados"
     if revenue == 0:
         return "sem_venda"
@@ -98,7 +104,7 @@ def _action(verdict: str, *, limit: str, vs_target: str) -> str:
     if verdict == "sem_gasto":
         return "Não gastou no período. Confira se a campanha está ativa."
     if verdict == "poucos_dados":
-        return "Menos de 2 semanas completas: espere mais uma semana fechada antes de mexer."
+        return f"Menos de {MIN_DAYS} dias de dados da campanha: espere mais uma semana fechada antes de mexer."
     if verdict == "sem_venda":
         return "Gastou sem venda atribuída. Revise os anúncios e considere pausar o que não vende."
     if verdict == "abaixo_do_objetivo":
@@ -122,8 +128,15 @@ def _action(verdict: str, *, limit: str, vs_target: str) -> str:
     return "Sem gargalo claro e retorno dentro do objetivo. Mantenha e acompanhe."
 
 
-def _evidence(*, weeks: int, share: dict[str, Any], vs_target: str) -> list[str]:
-    lines = [f"{weeks} semana(s) completa(s) analisada(s)."]
+def _span_text(*, days: int, periods: int) -> str:
+    """Quanto de dado sustenta a leitura: semanas inteiras como sempre; outro formato diz os dias e os períodos."""
+    if days == 7 * periods:
+        return f"{periods} semana(s) completa(s) analisada(s)."
+    return f"{days} dias de dados analisados ({days / 7:.1f} semanas), em {periods} período(s)."
+
+
+def _evidence(*, days: int, periods: int, share: dict[str, Any], vs_target: str) -> list[str]:
+    lines = [_span_text(days=days, periods=periods)]
     if share["rows_with_share"] == 0:
         lines.append("Participação indisponível: o Mercado Livre não a calculou nessas semanas.")
     else:
@@ -165,7 +178,8 @@ def _campaign(name: str, rows: list[dict[str, Any]], caps: Mapping[str, str] | N
 
     share = summarize_classes(r for r in ordered if r["shares_available"] or Decimal(r["impressions"]) > 0)
     limit = _limit(share["classes"])
-    verdict = _verdict(spend=spend, revenue=revenue, weeks=len(ordered), vs_target=vs_target, limit=limit)
+    days = sum(int(r.get("period_days") or 0) for r in ordered)
+    verdict = _verdict(spend=spend, revenue=revenue, days=days, vs_target=vs_target, limit=limit)
     return {
         "campaign": name,
         "status": latest.get("campaign_status"),
@@ -173,6 +187,7 @@ def _campaign(name: str, rows: list[dict[str, Any]], caps: Mapping[str, str] | N
         "roas_target": None if target is None else str(target),
         "monthly_cap": (caps or {}).get(name),
         "weeks": len(ordered),
+        "days": days,
         "spend": _money(spend),
         "attributed_revenue": _money(revenue),
         "roas": None if roas is None else str(roas.quantize(_CENT, rounding=ROUND_HALF_UP)),
@@ -190,7 +205,7 @@ def _campaign(name: str, rows: list[dict[str, Any]], caps: Mapping[str, str] | N
         "verdict": verdict,
         "verdict_label": VERDICTS[verdict],
         "action": _action(verdict, limit=limit, vs_target=vs_target),
-        "evidence": _evidence(weeks=len(ordered), share=share, vs_target=vs_target),
+        "evidence": _evidence(days=days, periods=len(ordered), share=share, vs_target=vs_target),
         "_spend": spend,
     }
 
@@ -204,7 +219,7 @@ def _empty(weeks: int, partial: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _method(weeks: int) -> dict[str, Any]:
-    return {"window_weeks": weeks, "min_weeks_per_campaign": MIN_WEEKS,
+    return {"window_weeks": weeks, "min_weeks_per_campaign": MIN_WEEKS, "min_days_per_campaign": MIN_DAYS,
             "budget_loss_limit": str(BUDGET_LOSS_LIMIT), "rank_loss_limit": str(RANK_LOSS_LIMIT),
             "target_tolerance_pct": str(TARGET_TOLERANCE * 100)}
 
@@ -223,6 +238,7 @@ def diagnose(
         return _empty(weeks, partial_out)
     # período curto anterior ao intervalo analisado não muda nenhuma conta: não vale um aviso
     partial_out = [p for p in partial_out if p["to"] >= periods[0][0]]
+    days_used = sum((date.fromisoformat(end) - date.fromisoformat(start)).days + 1 for start, end in periods)
 
     chosen = set(periods)
     window = [r for r in complete if (r["week_from"], r["week_to"]) in chosen]
@@ -247,6 +263,7 @@ def diagnose(
         "status": "ok",
         "period": {"from": periods[0][0], "to": periods[-1][1]},
         "weeks_used": len(periods),
+        "days_used": days_used,
         "weeks_excluded_partial": partial_out,
         "totals": {
             "campaigns": len(campaigns),

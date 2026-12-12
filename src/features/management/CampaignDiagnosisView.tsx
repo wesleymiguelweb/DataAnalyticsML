@@ -13,6 +13,7 @@ type CampaignRow = {
   roas_target: string | null
   monthly_cap: string | null
   weeks: number
+  days?: number
   spend: string
   attributed_revenue: string
   roas: string | null
@@ -29,6 +30,8 @@ type Diagnosis = {
   status: 'ok' | 'sem_dados'
   period: { from: string; to: string } | null
   weeks_used: number
+  /** Dias de dados de todos os períodos usados (exportação de período único, como 91 dias, não vale "1 semana"). */
+  days_used?: number
   weeks_excluded_partial: Array<{ from: string; to: string; days: number }>
   data_as_of: string | null
   calculated_at: string
@@ -69,6 +72,13 @@ const LIMIT_LABEL: Record<string, string> = {
 
 const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
 const monthName = (month: string) => `${MONTHS[Number(month.slice(5, 7)) - 1]} de ${month.slice(0, 4)}`
+
+/** Semanas inteiras como sempre; exportação de período único diz os dias, em vez de "1 semana" para 91 dias. */
+export function coverageText(data: Pick<Diagnosis, 'weeks_used' | 'days_used'>): string {
+  const { weeks_used: periods, days_used: days } = data
+  if (days == null || days === periods * 7) return `Últimas ${periods} semana(s) completa(s)`
+  return `${days} dias de dados (${(days / 7).toFixed(1).replace('.', ',')} semanas), em ${periods} período(s)`
+}
 
 function names(campaigns: CampaignRow[], code: string): string {
   const list = campaigns.filter((c) => c.verdict === code).map((c) => c.campaign)
@@ -127,7 +137,7 @@ function Content({ data, totals, onNavigate }: {
     <>
       {period && (
         <p className="cd-period">
-          Últimas {data.weeks_used} semana(s) completa(s), de {formatDate(period.from)} a {formatDate(period.to)}.
+          {coverageText(data)}, de {formatDate(period.from)} a {formatDate(period.to)}.
           {data.weeks_excluded_partial.length > 0 && (
             <> Fora das contas por serem períodos curtos: {data.weeks_excluded_partial.map((p) => `${formatDate(p.from)}${p.from === p.to ? '' : ` a ${formatDate(p.to)}`} (${p.days} dia${p.days === 1 ? '' : 's'})`).join('; ')}.</>
           )}
@@ -190,7 +200,7 @@ function Content({ data, totals, onNavigate }: {
             <tbody>
               {data.campaigns.map((c) => (
                 <tr key={c.campaign}>
-                  <td>{c.campaign}<small>{c.status ?? 'status não informado'} · {c.weeks} semana(s)</small></td>
+                  <td>{c.campaign}<small>{c.status ?? 'status não informado'} · {c.days != null && c.days !== c.weeks * 7 ? `${c.days} dias` : `${c.weeks} semana(s)`}</small></td>
                   <td><StatusPill tone={VERDICT_TONE[c.verdict] ?? 'neutral'}>{c.verdict_label}</StatusPill></td>
                   <td className="num">{formatMoney(c.spend)}</td>
                   <td className="num">

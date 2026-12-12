@@ -6,10 +6,13 @@ Código: `backend/app/analytics/campaign_diagnosis.py` (função pura), `campaig
 
 ## Janela
 
-* Só semanas completas (7 dias). Período curto fica fora das contas e é listado em `weeks_excluded_partial`, só se for do
-  intervalo analisado ou mais novo.
-* `weeks` (1 a 26, padrão 4): as últimas N semanas completas.
-* Menos de 2 semanas completas da campanha: veredito `poucos_dados`.
+* Só períodos completos (7 dias ou mais): as semanas de segunda a domingo **ou** uma exportação inteira de vários meses
+  (o relatório de campanha pode vir de uma vez só, como 11/09 a 10/12). Período curto fica fora das contas e é listado
+  em `weeks_excluded_partial`, só se for do intervalo analisado ou mais novo.
+* `weeks` (1 a 26, padrão 4): os últimos N períodos completos.
+* **A evidência é medida em dias, não em linhas.** `days_used` soma os dias dos períodos usados e cada campanha traz
+  `days`. Menos de 14 dias de dados da campanha (`min_days_per_campaign`): veredito `poucos_dados`. Antes, uma
+  exportação de 91 dias numa linha só valia "1 semana" e toda campanha caía em `poucos_dados` por engano.
 
 ## Medidas por campanha
 
@@ -30,7 +33,7 @@ percentuais (`campaign_share.classify_share`: orçamento ≥ 15, classificação
 ## Veredito (primeira regra que casa)
 
 1. `sem_gasto`: gasto zero na janela.
-2. `poucos_dados`: menos de 2 semanas completas.
+2. `poucos_dados`: menos de 14 dias de dados da campanha.
 3. `sem_venda`: gasto sem receita atribuída.
 4. `abaixo_do_objetivo`: ROAS abaixo de 90% do objetivo. A ação é **não aumentar a verba**.
 5. `candidata_a_verba`: perde por orçamento **e** ROAS ≥ objetivo. Perto do objetivo não basta.

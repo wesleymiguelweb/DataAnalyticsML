@@ -508,6 +508,7 @@ def import_ml_ads_report(
                 observation_grain="period",
                 campaign_name=row.campaign,
                 listing_title=row.listing_title,
+                ad_status=row.status,
             )
         except AdsMetricDuplicateError:
             duplicates += 1

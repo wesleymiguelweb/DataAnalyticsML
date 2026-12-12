@@ -305,6 +305,8 @@ class AdMetricsDaily:
     observation_grain: str = "day"  # "day" ou "period"
     campaign_name: str | None = None
     listing_title: str | None = None
+    #: Status do anúncio patrocinado no dia da exportação (Ativo, Pausado, Desativada, Movido). ``None`` = não informado.
+    ad_status: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

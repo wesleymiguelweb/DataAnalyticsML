@@ -33,14 +33,6 @@ KNOWN: tuple[dict[str, Any], ...] = (
         "sheet_prefix": "promocoes com base",
         "message": "Relatório reconhecido, mas o app ainda não lê as promoções sugeridas. Nada foi publicado.",
     },
-    {
-        "id": "ml_ads_sales",
-        "label": "Relatório de vendas do Mercado Ads (anúncio patrocinado × anúncio vendido)",
-        "status": NOT_YET,
-        "header": {"titulo do anuncio patrocinado", "titulo do anuncio vendido"},
-        "message": "Relatório reconhecido, mas ainda não é publicado (venda direta × indireta por anúncio). Para Ads, "
-                   "use o relatório de Anúncios patrocinados por anúncio e o de Campanhas.",
-    },
 )
 
 

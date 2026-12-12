@@ -170,6 +170,29 @@ FACT_SPECS: tuple[TableSpec, ...] = (
         date_col="periodo_fim",
     ),
     TableSpec(
+        "ads_vendas_publicidade", "Vendas por publicidade", "uma campanha × anúncio patrocinado × anúncio vendido num período",
+        "Vendas por publicidade (Mercado Ads › Relatórios)",
+        "Para onde vai a receita atribuída: mesmo_anuncio = true é venda do próprio anúncio patrocinado; false é outro "
+        "anúncio da loja. O período inteiro do relatório, sem repartição por dia. A soma bate com a receita do relatório "
+        "de campanha do mesmo período. Períodos diferentes não se somam: filtre por periodo_fim.",
+        (
+            _c("periodo_inicio", "date", "period_start", "Primeiro dia do período."),
+            _c("periodo_fim", "date", "period_end", "Último dia do período."),
+            _c("campanha", "text", "campaign_name", "Nome da campanha."),
+            _c("anuncio_patrocinado", "text", "sponsored_id", "Código do anúncio patrocinado (MLB…)."),
+            _c("anuncio_patrocinado_num", "listing", "sponsored_id", "Número do anúncio patrocinado sem o prefixo MLB: a chave para cruzar com vendas, Ads e desempenho."),
+            _c("titulo_patrocinado", "text", "sponsored_title", "Título do anúncio patrocinado (rótulo)."),
+            _c("status_patrocinado", "text", "sponsored_status", "Status do anúncio patrocinado na exportação."),
+            _c("anuncio_vendido", "text", "sold_id", "Código do anúncio que vendeu (MLB…)."),
+            _c("anuncio_vendido_num", "listing", "sold_id", "Número do anúncio vendido sem o prefixo MLB: a chave para cruzar com vendas, Ads e desempenho."),
+            _c("titulo_vendido", "text", "sold_title", "Título do anúncio vendido (rótulo)."),
+            _c("pedidos", "int", "orders", "Vendas por publicidade (diretas + indiretas) deste par."),
+            _c("receita", "money", "revenue", "Receita de Ads deste par, como o Mercado Ads atribui (bruta; não é lucro)."),
+            _c("mesmo_anuncio", "bool", "same_listing", "O anúncio vendido é o mesmo do patrocinado."),
+        ),
+        date_col="periodo_fim",
+    ),
+    TableSpec(
         "anuncios_desempenho", "Desempenho por anúncio e período", "um anúncio (e variação) num período",
         "Desempenho das publicações (Métricas › Desempenho das publicações)",
         "Um retrato por período exportado; períodos diferentes ficam lado a lado e não se somam. Vendas brutas vêm "
@@ -388,7 +411,7 @@ TABLE_NAMES = tuple(s.name for s in SPECS)
 
 # Papel de cada coluna numa agregação (tipos de dado da Aula 03 + medidas aditivas e não aditivas de Kimball).
 AGGREGATIONS = ("chave", "data", "atributo", "soma", "nao_somar")
-KEY_COLUMNS = frozenset({"pedido", "anuncio", "anuncio_num", "campanha"})
+KEY_COLUMNS = frozenset({"pedido", "anuncio", "anuncio_num", "campanha", "anuncio_patrocinado", "anuncio_vendido"})
 NON_ADDITIVE = frozenset({
     "orcamento_diario",                                     # configuração, não fluxo
     "ticket_medio", "preco_medio_unidade",                  # médias
@@ -533,6 +556,7 @@ def load_rows(store: LocalStore, workspace_id: str, profile_id: str) -> dict[str
     tables["ads_campanha_semana"] = store.list_campaign_summary_weeks(workspace_id, profile_id)
     tables["ads_campanha_espaco_semana"] = store.list_campaign_weeks(workspace_id, profile_id, None, WIDE_TO)
     tables["ads_anuncio_periodo"] = store.list_ads_metrics(workspace_id=workspace_id, profile_id=profile_id, grain="ad")
+    tables["ads_vendas_publicidade"] = store.list_ads_sales(workspace_id, profile_id)
     listing: list[dict[str, Any]] = []
     for period in store.list_listing_performance_periods(workspace_id, profile_id):
         listing += store.list_listing_performance(workspace_id, profile_id, period["period_start"], period["period_end"])
