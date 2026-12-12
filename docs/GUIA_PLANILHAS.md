@@ -20,7 +20,8 @@ Sem a planilha 2, o Funil por anúncio mostra só visitas, conversão e uma esti
 |---|---|---|---|
 | Desempenho das publicações | Métricas › Desempenho das publicações | Mês fechado | Vendas › Funil por anúncio: visitas, conversão, anúncios com tráfego e sem venda; é a base do período |
 | Vendas | Vendas › Exportar (Excel) | Período inteiro, pode ser mais | Faturamento bruto, tarifa, frete, cancelamentos, bônus e “venda por publicidade” por anúncio; DRE por pedido; Resultado do período |
-| Anúncios patrocinados por anúncio | Mercado Ads › Relatórios › Anúncios patrocinados | Mês fechado | Gasto, receita atribuída, ACOS e TACOS por anúncio; sobra após Ads |
+| Anúncios patrocinados por anúncio | Mercado Ads › Relatórios › Anúncios patrocinados | Mês fechado (ou vários meses de uma vez) | Gasto, receita atribuída, ACOS e TACOS por anúncio; sobra após Ads; **Onde investir › Anúncios**: evidência por anúncio, regra de parada, perfis e termos (`docs/contracts/ads_intelligence.md`). Reimporte se o arquivo é anterior ao status do anúncio: sem o status não dá para separar o que já saiu do ar |
+| Vendas por publicidade | Mercado Ads › Relatórios › Vendas por publicidade | O mesmo período do relatório de anúncios patrocinados | Para onde vai a receita atribuída: do próprio anúncio ou de outro produto da loja. A prévia confere a receita por campanha contra o relatório de campanha (`docs/contracts/ml_ads_sales.md`) |
 | Campanhas por espaço | Mercado Ads › Relatórios › Campanhas | Semanas fechadas | Ads por campanha e por semana (CPC, orçamento, ROAS objetivo) |
 | Relatório de campanha | Mercado Ads › Campanhas › Relatório de campanha | Semanas fechadas | **Por que a campanha não aparece**: impressões ganhas e perdidas por orçamento ou por classificação (contrato em `docs/contracts/ml_campaign_summary.md`) |
 | Desempenho dos produtos | Métricas › Exportar, por dia ou por mês | Dia a dia, do início do mês até ontem | Visitas e conversão da conta; conferência diária contra o relatório de Vendas |
@@ -40,6 +41,7 @@ O mesmo arquivo enviado duas vezes não duplica nada.
 - **Vendas** pode cobrir mais que o mês, nunca menos. Se a soma de Vendas for menor que o bruto do relatório de desempenho em mais de 2%, a tela mostra o aviso “O relatório de Vendas não cobre o período inteiro” com as datas a exportar.
 - **Anúncios patrocinados** tem de caber inteiro dentro do período do relatório de desempenho e cobrir pelo menos 95% dos dias. Cobrindo menos, o gasto fica em branco para todos os anúncios (um anúncio ausente de um relatório parcial não significa gasto zero). Um relatório maior que o período aparece como “excluído”. Um período que se sobrepõe a outro já publicado é recusado: exporte o mês fechado uma vez só.
 - **Desempenho das publicações** é um retrato do período inteiro; enviar o mesmo período de novo substitui o anterior.
+- **Vendas por publicidade** também é um período fechado, e a receita de dois períodos que se sobrepõem seria contada duas vezes. O **mesmo período** substitui a versão anterior por inteiro (o Mercado Livre revisa a atribuição, e uma campanha renomeada vira outra chave); o **mesmo mês em andamento, mais curto** (01–07/12 e depois 01–14/12) também é substituído; **qualquer outra sobreposição é recusada** com a explicação. Linha com período diferente do resto do arquivo vai para a quarentena.
 - **Campanhas** e **Desempenho dos produtos** não entram na cascata por anúncio; servem às telas de Ads e de tráfego.
 
 ## O que não vem de planilha
@@ -64,9 +66,8 @@ Abra **Vendas › Funil por anúncio** e leia o bloco **Resultado do período**:
 ## Reconhecidos, mas ainda não lidos
 
 - **Recomendações proativas** (promoções sugeridas pelo Mercado Livre).
-- **Relatório de vendas do Mercado Ads** (anúncio patrocinado × anúncio vendido). A divisão “com Ads / sem Ads” do app vem da coluna **Venda por publicidade** do relatório de Vendas, não deste.
 
-Esses arquivos vão para `nao-usados` com a explicação, sem erro.
+Esse arquivo vai para `nao-usados` com a explicação, sem erro. (O relatório **Vendas por publicidade** do Mercado Ads já é lido: veja a tabela acima. A divisão “com Ads / sem Ads” do Funil por anúncio continua vindo da coluna **Venda por publicidade** do relatório de Vendas, não dele.)
 
 ## Privacidade
 
@@ -76,4 +77,5 @@ Nome, documento, endereço e rastreio do comprador que vêm no relatório de Ven
 
 - **Início de cada mês (dias 1 a 3):** Desempenho das publicações, Anúncios patrocinados e Vendas do mês anterior fechado; envie os três juntos.
 - **Toda segunda:** Campanhas por espaço (semana fechada) e Desempenho dos produtos por dia, se você acompanha Ads e tráfego na semana.
+- **Para decidir o que fazer com cada anúncio de Ads:** Anúncios patrocinados e Vendas por publicidade do **mesmo período** (de preferência 30 dias ou mais: com poucos cliques, “sem venda” ainda é compatível com acaso). Depois, **Onde investir › Anúncios**.
 - **Quando mudar um custo:** digite no Funil por anúncio ou reenvie a planilha de custos com a nova vigência.

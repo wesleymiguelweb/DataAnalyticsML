@@ -64,13 +64,17 @@ BI descreve "o que aconteceu"; BA estende para "o que vai acontecer e o que faze
 
 ## 5. Fases (uma capacidade por entrega)
 
-| Fase | Entrega | Base no curso | Aceite |
-|---|---|---|---|
-| 1 | **Modelo dimensional no Laboratório**: `dim_data`, `dim_anuncio`, `dim_campanha`; papel de cada coluna (chave, data, atributo, soma, não somar); consultas prontas de cobertura de chaves e do calendário. Contrato: `docs/contracts/lab.md` | Aulas 03 e 12; notebooks Olist e Flags | Chave única por dimensão; fato e dimensão juntam sem fan-out; `data_as_of` não muda; testes e contrato |
-| 2 | Meta em bullet na Projeção e meta (realizado, projeção validada, meta) | Notebook 09a | Sem meta, sem bullet; projeção não validada aparece como tal |
-| 3 | Dia fora do padrão (vendas, visitas, gasto) contra o mesmo dia da semana, por mediana e MAD | Aula 09 (anomalias proativas) | Só com 8 ou mais semanas; texto descritivo, sem causa |
-| 4 | Segmentação exploratória de anúncios: quadrantes (tráfego × conversão) e, no Laboratório, K-means ou DBSCAN com variáveis padronizadas e K justificado | Aula 15 | Mínimo de anúncios; ruído do DBSCAN listado como "fora do padrão" |
-| 5 | Vendas esperadas por anúncio (xG adaptado) com baseline e backtest temporal | Aula 14; notebook xG | Rótulo `estimated`, erro medido, `insufficient_history` |
+| Fase | Entrega | Base no curso | Aceite | Situação |
+|---|---|---|---|---|
+| 1 | **Modelo dimensional no Laboratório**: `dim_data`, `dim_anuncio`, `dim_campanha`; papel de cada coluna (chave, data, atributo, soma, não somar); consultas prontas de cobertura de chaves e do calendário. Contrato: `docs/contracts/lab.md` | Aulas 03 e 12; notebooks Olist e Flags | Chave única por dimensão; fato e dimensão juntam sem fan-out; `data_as_of` não muda; testes e contrato | **Entregue** |
+| 2 | Meta em bullet na Projeção e meta (realizado, projeção validada, meta) | Notebook 09a | Sem meta, sem bullet; projeção não validada aparece como tal | Pendente |
+| 3 | Dia fora do padrão (vendas, visitas, gasto) contra o mesmo dia da semana, por mediana e MAD | Aula 09 (anomalias proativas) | Só com 8 ou mais semanas; texto descritivo, sem causa | Pendente |
+| 4 | Segmentação exploratória de anúncios: quadrantes (tráfego × conversão) e, no Laboratório, K-means ou DBSCAN com variáveis padronizadas e K justificado | Aula 15 | Mínimo de anúncios; ruído do DBSCAN listado como "fora do padrão" | **Parcial**: K-means com K escolhido pela silhueta (o menor K aceitável), variáveis em log e padronizadas, mínimo de 60 anúncios, aviso de estrutura fraca, nome único por perfil. Fica de fora DBSCAN e os quadrantes tráfego × conversão (dependem do relatório de desempenho das publicações). Ver `docs/contracts/ads_intelligence.md` |
+| 5 | Vendas esperadas por anúncio (xG adaptado) com baseline e backtest temporal | Aula 14; notebook xG | Rótulo `estimated`, erro medido, `insufficient_history` | **Parcial**: o esperado por anúncio **dentro da campanha** (pedidos esperados = cliques × conversão dos irmãos, com teste binomial e correção de múltiplos testes) existe na tela Anúncios de Ads, mas é comparação, não previsão. Previsão por anúncio segue pendente: o relatório de Ads é um período só e a tela diz `indisponível` com o motivo |
+
+### O que a tela Anúncios de Ads aproveitou do curso
+
+Escolher K e ler a silhueta (K-means, Aula 15), o princípio de **não ajustar com o que se quer julgar** (o anúncio fora da própria referência, como "ajustar só no treino"), **correlação não é causa** (a decomposição do ROAS é identidade; perfis e termos são associação) e **o registro do que foi feito** (semente, versão e regras na resposta). Ficaram de fora do que o curso mostra: AutoML, imputação de dinheiro e `train_test_split` aleatório (ver seção 4). A estatística inferencial (intervalo de confiança, teste binomial, correção de múltiplos testes) não vem de uma aula específica do curso: é a forma de dizer "isso pode ser acaso" que o dado exige. Decisão: `docs/adr/0020-inteligencia-de-anuncios-de-ads.md`.
 
 ## 6. O que já existia antes desta leitura (não refazer)
 

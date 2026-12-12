@@ -64,7 +64,7 @@ Princípio de precedência: **dados → semântica → telas → integrações**
 | Colunas/contratos | PyArrow, Pandera | intermediários e validação de schema |
 | Planilhas | openpyxl | leitura de XLSX (aba/Tabela nomeada) |
 | Estatística | numpy, scipy, scikit-learn (opcional) | análises exploratória/diagnóstica/preditiva |
-| Testes | pytest, hypothesis | 198 testes de domínio/API/integração |
+| Testes | pytest, hypothesis, vitest | 1.035 testes de backend (pytest) e 228 de frontend (vitest), em 12/12/2026 |
 | Qualidade | ruff, mypy (strict configurado) | lint e tipos |
 
 Obrigatórias no runtime: `fastapi`, `uvicorn`, `pydantic`, `sqlalchemy`, `polars`, `duckdb`, `pyarrow`, `openpyxl`, `pandera`, `numpy`, `scipy`, `PyYAML`, `httpx`, `python-multipart`. Opcionais: `scikit-learn` (analytics), `mcp[cli]` (MCP), OpenTelemetry (observabilidade), `dbt-core/dbt-postgres` (camada analítica hospedada), `celery/redis` (jobs do perfil hospedado).
@@ -172,7 +172,7 @@ npm run dev        # http://localhost:5173
 - Verificação obrigatória após qualquer mudança:
 
 ```powershell
-python -m pytest -q                                   # 198 passed
+python -m pytest -q                                   # 1035 passed (12/12/2026)
 npm run build && npm run lint                         # OK / 4 avisos pré-existentes
 python scripts/validate_metric_catalog.py             # 40 métricas
 python scripts/validate_analysis_catalog.py           # 4 tipos, 9 templates
