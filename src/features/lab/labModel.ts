@@ -8,11 +8,22 @@ const kindSchema = z.enum(['number', 'date', 'text', 'bool'])
 const columnSchema = z.object({ name: z.string(), type: z.string(), kind: kindSchema })
 const cellSchema = z.union([z.string(), z.number(), z.boolean(), z.null()])
 
+// Papel da coluna numa agregação (vem do servidor): chave, data, atributo, soma ou não somar (razão, média, configuração,
+// contagem distinta). A tela só marca o que muda a forma de escrever a consulta.
+const aggregationSchema = z.enum(['chave', 'data', 'atributo', 'soma', 'nao_somar'])
+export type Aggregation = z.infer<typeof aggregationSchema>
+export const AGGREGATION_TAGS: Partial<Record<Aggregation, { label: string; hint: string }>> = {
+  chave: { label: 'chave', hint: 'Identifica a linha e liga as tabelas (JOIN … USING).' },
+  soma: { label: 'soma', hint: 'Medida aditiva: pode somar entre linhas do mesmo grão.' },
+  nao_somar: { label: 'não somar', hint: 'Razão, média, configuração ou contagem distinta: recalcule a partir das somas.' },
+}
+
 export const catalogSchema = z.object({
   tables: z.array(z.object({
     name: z.string(), label: z.string(), grain: z.string(), source: z.string(), description: z.string(), rows: z.number(),
+    role: z.enum(['fato', 'dimensao']).optional(),
     date_column: z.string().nullable(), date_from: z.string().nullable(), date_to: z.string().nullable(),
-    columns: z.array(columnSchema.extend({ description: z.string() })),
+    columns: z.array(columnSchema.extend({ description: z.string(), aggregation: aggregationSchema.optional() })),
   })),
   templates: z.array(z.object({
     id: z.string(), group: z.string(), grain: z.string(), title: z.string(), question: z.string(), note: z.string(), sql: z.string(),

@@ -46,6 +46,7 @@ O diagnóstico de aderência do código aos planos está em [docs/PROJECT_ASSESS
 | [docs/OPENCODE_PLAYBOOK.md](./docs/OPENCODE_PLAYBOOK.md) | Como orientar o OpenCode, fase por fase, para chegar à paridade Cargoos/AdMan a partir de planilhas do Mercado Livre |
 | [docs/INTELLIGENCE.md](./docs/INTELLIGENCE.md) | Camada de inteligência read-only: memória, ReAct determinístico, ferramentas, Skills, subagentes e evidências |
 | [docs/references/analyst-cheatsheets.md](./docs/references/analyst-cheatsheets.md) | Referência de estudo: funções 80/20 (Excel, DAX, SQL, Pandas), 25 bibliotecas Python e tipos de gráfico, com a leitura crítica para a stack real |
+| [docs/references/icd-bi-guide.md](./docs/references/icd-bi-guide.md) | Leitura crítica do curso de Introdução à Ciência de Dados (16 aulas, 14 notebooks): o que cada aula vira no sistema (adotar, adaptar ou rejeitar), o que já existia e as fases; a Fase 1 (modelo dimensional no Laboratório) está em [docs/contracts/lab.md](./docs/contracts/lab.md) |
 | [docs/contracts/order_items.md](./docs/contracts/order_items.md) | Contrato do Relatório de Vendas e da DRE por pedido/SKU |
 | [docs/DEMO_GUIDE.md](./docs/DEMO_GUIDE.md) | Roteiro de demonstração individual (10–12 min) com fala, perguntas prováveis e guardrails |
 | [docs/IMPROVEMENT_CHECKLIST.md](./docs/IMPROVEMENT_CHECKLIST.md) | Checklist de melhorias com evidências, severidade e priorização |

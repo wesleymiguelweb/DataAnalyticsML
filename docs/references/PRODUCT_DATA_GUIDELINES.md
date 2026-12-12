@@ -108,6 +108,8 @@
 
 ## 5. Capacidades orientadoras salvas
 
+Guia de estudo do curso de Introdução à Ciência de Dados, com o mapa aula → sistema, as práticas rejeitadas e as fases derivadas: [`icd-bi-guide.md`](./icd-bi-guide.md). Consulte antes de propor análise ou modelo novo (o que já existe e o que foi rejeitado).
+
 Ver `docs/references/product-reference-images.md`. **Não presumir que todos os itens já estão implementados.** `Visitas`, `EAN batch`, `suppliers`, `claims`, `returns`, `billing`, `reputation`, `settlement`, `stock suppliers`, `external write`, `Mercado Pago`, `promotions coupons`, `messages`, `Ads profitability` só se fonte + permissão + testes. 
 
 ## 6. Anti-padrões banidos

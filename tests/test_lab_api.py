@@ -201,3 +201,18 @@ def test_buyer_personal_data_has_no_column_in_the_lab(client: TestClient) -> Non
 
 def test_months_constant_is_used_by_the_seed(client: TestClient) -> None:
     assert len(MONTHS) == 12   # guarda: o helper de vendas depende dos meses em português
+
+
+def test_dimensions_are_built_from_the_imported_facts_and_do_not_move_data_as_of(client: TestClient) -> None:
+    """Planilha de vendas importada de verdade → dim_data cobre os dias dela; o "dados até" continua vindo dos fatos."""
+    seed_days(client, "2026-12-01", "2026-12-08", 7000)
+    body = client.get(f"{BASE}/catalog").json()
+    tables = {t["name"]: t for t in body["tables"]}
+    assert (tables["dim_data"]["role"], tables["vendas_itens"]["role"]) == ("dimensao", "fato")
+    assert tables["dim_data"]["rows"] == 8 and body["data_as_of"] == "2026-12-08"
+    assert {c["name"]: c["aggregation"] for c in tables["vendas_itens"]["columns"]}["valor_linha"] == "soma"
+    days = post(client, "query", "SELECT count(*) FILTER (WHERE com_venda_importada) AS dias, min(data), max(data) FROM dim_data")
+    assert days.json()["rows"] == [[8, "2026-12-01", "2026-12-08"]]
+    joined = post(client, "query", "SELECT sum(v.valor_linha) = (SELECT sum(valor_linha) FROM vendas_itens) "
+                                   "FROM vendas_itens v JOIN dim_data d USING (data)")
+    assert joined.json()["rows"] == [[True]]

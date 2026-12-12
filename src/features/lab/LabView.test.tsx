@@ -87,6 +87,36 @@ describe('LabView', () => {
     expect(screen.getByText(/01\/08\/2026 a 08\/12\/2026/)).toBeInTheDocument()
   })
 
+  it('marca as dimensões e mostra quais colunas somam, quais não somam e quais são chave', async () => {
+    const withModel = {
+      ...CATALOG,
+      tables: [
+        { ...CATALOG.tables[0], role: 'fato', columns: [
+          { ...col('pedido', 'Número do pedido.'), aggregation: 'chave' },
+          { name: 'valor_linha', type: 'DECIMAL(18,2)', kind: 'number', description: 'Receita do item.', aggregation: 'soma' },
+          { name: 'ticket_medio', type: 'DECIMAL(18,2)', kind: 'number', description: 'Média por venda.', aggregation: 'nao_somar' },
+          { ...col('status'), aggregation: 'atributo' },
+        ] },
+        { name: 'dim_campanha', label: 'Campanhas (dimensão)', grain: 'uma campanha', source: 'Montada a partir dos fatos',
+          description: 'Uma campanha por linha.', rows: 0, role: 'dimensao', date_column: null, date_from: null, date_to: null,
+          columns: [{ ...col('campanha'), aggregation: 'chave' }] },
+      ],
+    }
+    route({ '/api/v1/lab/catalog': withModel })
+    render(wrap(<LabView />))
+    const dimension = (await screen.findByRole('button', { name: 'dim_campanha' })).closest('.lab-table-item') as HTMLElement
+    expect(within(dimension).getByText('dimensão')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'dim_campanha' }))
+    expect(within(dimension).getByText(/Montada a partir das tabelas de fatos/)).toBeInTheDocument()   // não manda importar
+    await userEvent.click(screen.getByRole('button', { name: 'vendas_itens' }))
+    const fact = screen.getByRole('button', { name: 'vendas_itens' }).closest('.lab-table-item') as HTMLElement
+    expect(within(fact).queryByText('dimensão')).not.toBeInTheDocument()
+    expect(within(fact).getByText('soma')).toHaveAttribute('title', expect.stringMatching(/aditiva/))
+    expect(within(fact).getByText('não somar')).toHaveAttribute('title', expect.stringMatching(/razão das somas|a partir das somas/))
+    expect(within(fact).getByText('chave')).toBeInTheDocument()
+    expect(within(fact).queryByText('atributo')).not.toBeInTheDocument()                                // sem marca: menos ruído
+  })
+
   it('executa a consulta, mostra o resultado com decimais exatos e ausente como traço, e guarda no histórico', async () => {
     route()
     render(wrap(<LabView />))
