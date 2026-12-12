@@ -51,7 +51,7 @@ export const screens: Record<string, ScreenLoader> = {
   'ads-brand': () => import('../features/management/BrandBudgetView').then((m) => nav(m.BrandBudgetView)),
   'ads-budget': () => import('../features/management/AdsBudgetView').then((m) => nav(m.AdsBudgetView)),
   'ads-cpc': () => import('../features/management/CpcControlView').then((m) => nav(m.CpcControlView)),
-  'ads-listings': () => import('../features/query/QueryView').then((m) => nav(m.QueryView, { fixed: true, initialPreset: 'gasto_sem_venda' })),
+  'ads-listings': () => import('../features/adsintel/AdsIntelligenceView').then((m) => nav(m.AdsIntelligenceView)),
   'ads-campaigns': () => import('../features/management/CampaignsView').then((m) => nav(m.CampaignsView)),
   advertising: () => import('../features/ads/AdvertisingScreen').then((m) => nav(m.AdvertisingScreen)),
   cockpit: () => import('../features/cockpit/CockpitView').then((m) => navPadded(m.CockpitView)),

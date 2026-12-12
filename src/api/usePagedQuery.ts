@@ -18,17 +18,22 @@ export type Page<T> = {
  * Lista paginada no servidor (`Extra`: campos a mais que a rota devolve junto, como totais): guarda página e tamanho, busca só a página atual e mantém a anterior na
  * tela enquanto a próxima chega (sem piscar o esqueleto a cada clique).
  */
-export function usePagedQuery<T, Extra extends object = object>({ key, path, enabled = true, initialPageSize = 25 }: {
+export function usePagedQuery<T, Extra extends object = object>({ key, path, enabled = true, initialPageSize = 25, parse }: {
   key: readonly unknown[]
   path: string
   enabled?: boolean
   initialPageSize?: number
+  /** Valida a resposta (schema zod) antes de a tela usar; lance um erro com mensagem para o usuário se o formato não bater. */
+  parse?: (data: unknown) => Page<T> & Extra
 }) {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSizeState] = useState(initialPageSize)
   const query = useQuery({
     queryKey: [...key, { page, pageSize }],
-    queryFn: () => api<Page<T> & Extra>(`${path}${path.includes('?') ? '&' : '?'}page=${page}&page_size=${pageSize}`),
+    queryFn: async () => {
+      const data = await api<unknown>(`${path}${path.includes('?') ? '&' : '?'}page=${page}&page_size=${pageSize}`)
+      return parse ? parse(data) : (data as Page<T> & Extra)
+    },
     placeholderData: keepPreviousData,
     enabled,
   })
