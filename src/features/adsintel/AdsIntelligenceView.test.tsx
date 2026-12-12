@@ -67,6 +67,20 @@ describe('AdsIntelligenceView', () => {
     expect(screen.getByText(/sem leitura em tempo real do Mercado Livre/)).toBeInTheDocument()
   })
 
+  it('renderiza e navega pelos recortes sem nenhum aviso do React (chave repetida, propriedade inválida)', async () => {
+    const problems = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const { pageCalls } = await open()
+      const chips = within(screen.getByRole('group', { name: 'Recorte dos anúncios' }))
+      await userEvent.click(chips.getByRole('button', { name: /^Faltam cliques para decidir/ }))
+      await waitFor(() => expect(lastPageCall(pageCalls).get('verdict')).toBe('sem_venda_aguardar'))
+      await userEvent.click(within(screen.getByRole('table', { name: 'Anúncios de Ads do relatório' })).getAllByRole('button', { name: /MLB|Sem título|Fita|Organizador/ })[0])
+      expect(problems.mock.calls.map((call) => String(call[0]).slice(0, 120))).toEqual([])
+    } finally {
+      problems.mockRestore()
+    }
+  })
+
   it('cada recorte mostra a contagem que o painel calculou e pede o mesmo filtro ao servidor', async () => {
     const { pageCalls } = await open()
     const counts: Array<[string, number]> = [

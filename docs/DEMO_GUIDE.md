@@ -72,7 +72,7 @@ npm run dev
 **Mostrar:** `docs/AI_USAGE_EVIDENCE.md` + `PRD_SPEC.md`/`TECH_SPEC.md`/`TASKS_SPEC.md`.
 **Fala:**
 - Produção assistida por IA com método spec-first: regras fixas do agente (`AGENTS.md`), especificação canônica (`docs/00`–`08`), decisões em ADRs, catálogos semânticos como fonte única e portões de verificação.
-- Números (12/12/2026): 1.035 testes de backend e 228 de frontend, build OK, 4 validadores de catálogo — todos com comando executado e registrado.
+- Números (12/12/2026): 1.037 testes de backend e 229 de frontend, build OK, 4 validadores de catálogo — todos com comando executado e registrado.
 
 ## 2. Perguntas prováveis e respostas
 
@@ -84,7 +84,7 @@ npm run dev
 | "E se faltar dado?" | Vira "Indisponível/Parcial" com motivo — nunca zero. Ex.: TACOS fica indisponível sem receita total da conta. |
 | "Dá lucro?" | O sistema mostra contribuição gerencial e limites declarados; não é lucro contábil nem apuração fiscal. |
 | "Por que não soma imposto do canal e o da empresa?" | Regra de domínio: o imposto efetivo da empresa substitui o do canal (evita dupla contagem). |
-| "Como sei que posso confiar no cálculo?" | Catálogo semântico versionado + 1.035 testes de backend e 228 de frontend + validação de paridade **parcial** (API/Python na fixture de referência) e prova de fidelidade CSV/XLSX; SQL/DAX são alvo, não executados. |
+| "Como sei que posso confiar no cálculo?" | Catálogo semântico versionado + 1.037 testes de backend e 229 de frontend + validação de paridade **parcial** (API/Python na fixture de referência) e prova de fidelidade CSV/XLSX; SQL/DAX são alvo, não executados. |
 | "Qual o próximo passo?" | `TASKS_SPEC.md`: P0 praticidade de consulta → P1/P2 pipeline e Ads → P3 auditoria → P4 OAuth → P5/P6 visualizações e MCP. |
 
 ## 3. Guardrails de fala (não afirmar)
