@@ -57,6 +57,11 @@ avisa, e a decomposição cai para visitas × conversão × ticket quando só fa
   - não substitui uma versão completa já publicada.
 
   Uma exportação mais nova o completa.
+* **Fora do período.** Linha com data fora do intervalo que o arquivo declara vai para a quarentena `fora_do_periodo`,
+  com a data e o intervalo na mensagem. O caso mais comum é o **primeiro mês cortado pelo início do relatório** (período
+  de 12/09 a 11/12 e uma linha de setembro): a linha do mês mistura dias de dentro e de fora, e o arquivo não diz se
+  conta só os de dentro. Por segurança ela fica fora dos totais, e a mensagem diz isso e pede para exportar a partir do
+  dia 1º para ter o mês inteiro.
 * **Totais.** A linha "Valores totais do período" é controle de reconciliação e não vira dado. Cada coluna somável
   preenchida nela é comparada com a soma das linhas, inclusive linhas fora do período. Diferença vira aviso, e o resumo
   da prévia traz `reconciliation: {checked, mismatch, ok}`.

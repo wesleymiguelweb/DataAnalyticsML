@@ -11,7 +11,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 
 from backend.app.analytics.traffic import period_traffic
 from backend.app.core.local_db import LocalStore
@@ -77,15 +77,18 @@ def monthly_xlsx(year: int, months: list[tuple[int, int, int]], end: date) -> by
 
 
 def monthly_full_xlsx(year: int, rows: list[tuple[int, int, int, int, int, int, str]], end: date,
-                      totals: list | None = None) -> bytes:
-    """Formato atual do relatório por mês: (mês, visitas, intenção, vendas, compradores, unidades, vendas brutas)."""
+                      totals: list | None = None, start: date | None = None) -> bytes:
+    """Formato atual do relatório por mês: (mês, visitas, intenção, vendas, compradores, unidades, vendas brutas).
+
+    ``start`` é o início declarado do período (padrão: dia 1º do primeiro mês).
+    """
     wb = Workbook()
     ws = wb.active
     ws.title = "Produto"
     ws.append(["Métricas do desempenho dos seus produtos"])
     ws.append([])
     ws.append([(f"Este relatório contém as métricas gerais do desempenho dos seus produtos mês a mês, de "
-                f"{_text(date(year, rows[0][0], 1))} até {_text(end)}.")])
+                f"{_text(start or date(year, rows[0][0], 1))} até {_text(end)}.")])
     ws.append(['Nota: este relatório inclui apenas o "total de visitas" até ontem.'])
     ws.append([" ", "Visitas"])
     header = list(DAILY_HEADER)
@@ -135,6 +138,32 @@ def test_monthly_report_takes_year_from_period_and_crosses_year() -> None:
     assert report.rows[-1]["partial"] and not report.rows[0]["partial"]
     assert {"units", "gross"} <= set(report.columns_missing)
     assert report.rows[0]["gross"] is None  # ausente fica indisponível, nunca zero
+
+
+def test_a_first_month_cut_by_the_report_start_says_why_it_was_left_out_and_what_to_export() -> None:
+    """Relatório de 12/09 a 11/12: a linha de setembro mistura dias de dentro e de fora do período e fica de fora."""
+    rows = [(9, 52000, 900, 300, 260, 320, "41000.00"), (10, 61000, 1100, 400, 350, 430, "52000.00")]
+    report = ml_traffic_report.parse(monthly_full_xlsx(2026, rows, date(2026, 12, 11), start=date(2026, 9, 12)), "m.xlsx")
+    assert [r["period_date"] for r in report.rows] == ["2026-10-01"]
+    [item] = report.quarantine
+    assert item["reason_code"] == "fora_do_periodo" and item["source_row"] > 0
+    assert item["message"].startswith("Setembro de 2026 ficou de fora: o relatório começa em 12/09/2026, no meio do mês")
+    assert "não diz se a linha do mês conta só os dias dentro do período" in item["message"]
+    assert item["message"].endswith("Exporte a partir do dia 1º para ter o mês inteiro.")
+
+
+def test_a_day_outside_the_report_period_names_the_date_and_the_period() -> None:
+    """Dia fora do intervalo que o próprio arquivo declara: a mensagem diz a data e o intervalo."""
+    content = daily_xlsx(date(2026, 10, 31), date(2026, 11, 5))                      # linhas de 31/10 a 05/11
+    workbook = load_workbook(io.BytesIO(content))
+    workbook["Produto"]["A3"] = ("Este relatório contém as métricas gerais do desempenho dos seus produtos de "
+                                 f"{_text(date(2026, 11, 1))} até {_text(date(2026, 11, 5))}.")   # o arquivo declara 01/11 a 05/11
+    out = io.BytesIO()
+    workbook.save(out)
+    report = ml_traffic_report.parse(out.getvalue(), "d.xlsx")
+    assert [r["period_date"] for r in report.rows] == ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"]
+    [item] = report.quarantine
+    assert item["message"] == "31/10/2026 fora do período do relatório (01/11/2026 a 05/11/2026)."
 
 
 def test_export_day_does_not_overwrite_complete_version(store: LocalStore) -> None:

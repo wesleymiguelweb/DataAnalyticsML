@@ -52,6 +52,9 @@ SOURCE_VERSION = "ml_desempenho_produtos/v1"
 TITLE = "metricas do desempenho dos seus produtos"
 MONTHS = ("janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
           "novembro", "dezembro")
+#: Os mesmos meses, para mostrar ao usuário (``MONTHS`` é a chave sem acento usada para ler o arquivo).
+MONTH_NAMES = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
+               "novembro", "dezembro")
 MAX_BYTES = 20 * 1024 * 1024
 
 # chave normalizada do cabeçalho (sem acento, minúsculas, sem o "(BRL)"/"(ARS)") → campo
@@ -270,8 +273,15 @@ def parse(content: bytes, file_name: str, hints: ReportHints | None = None) -> T
                 partial = last >= end  # o mês que contém o dia da exportação fica incompleto
             values = {name: _number(row[index]) if index < len(row) else None for name, index in cols.items()}
             if day < start or day > end:
-                report.quarantine.append({"source_row": number, "reason_code": "fora_do_periodo",
-                                          "message": f"{day.isoformat()} fora do período do relatório."})
+                if grain == "month" and day < start <= last:
+                    # O primeiro mês começa antes do relatório (ex.: relatório de 12/09, linha de setembro): a linha do mês
+                    # mistura dias de dentro e de fora, e o arquivo não diz se conta só os de dentro.
+                    message = (f"{MONTH_NAMES[month - 1].capitalize()} de {day.year} ficou de fora: o relatório começa em "
+                               f"{start:%d/%m/%Y}, no meio do mês, e o arquivo não diz se a linha do mês conta só os dias dentro "
+                               "do período. Exporte a partir do dia 1º para ter o mês inteiro.")
+                else:
+                    message = f"{day:%d/%m/%Y} fora do período do relatório ({start:%d/%m/%Y} a {end:%d/%m/%Y})."
+                report.quarantine.append({"source_row": number, "reason_code": "fora_do_periodo", "message": message})
                 out_of_period.append(values)
                 continue
             if grain == "month":
