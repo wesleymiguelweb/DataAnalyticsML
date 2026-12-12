@@ -10,6 +10,7 @@ Inspirado na engenharia da AdMan (ad-man.io):
 
 from __future__ import annotations
 
+import json
 import logging
 import uuid
 from datetime import date
@@ -23,6 +24,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from backend.app.analytics.ads_metrics_service import AdsMetricsService
+from backend.app.analytics.context import stamp_context
 from backend.app.analytics.diagnostic_service import AnalysisRepository
 from backend.app.analytics.knowledge_service import KnowledgeQueryError, retrieve_knowledge
 from backend.app.api.v1.admin import router as admin_router
@@ -153,6 +155,28 @@ app.include_router(query_router)
 app.include_router(management_router)
 app.include_router(lab_router)
 app.include_router(ads_intelligence_router)
+
+
+@app.middleware("http")
+async def stamp_analysis_context(request: Request, call_next):
+    """Bloco de contexto comum (B4) nas leituras de gestão/analytics: `calculated_at` sempre;
+    `data_as_of`/`currency_code` derivados da cobertura declarada pelo serviço (ou `null`)."""
+    path = request.url.path
+    if request.method != "GET" or not path.startswith(("/api/v1/management/", "/api/v1/analytics/")):
+        return await call_next(request)
+    response = await call_next(request)
+    if "application/json" not in response.headers.get("content-type", ""):
+        return response
+    body = b"".join([chunk async for chunk in response.body_iterator])
+    headers = {key: value for key, value in response.headers.items() if key.lower() != "content-length"}
+    try:
+        payload = json.loads(body)
+    except (ValueError, UnicodeDecodeError):
+        return Response(body, status_code=response.status_code, headers=headers, media_type="application/json")
+    if not isinstance(payload, dict):
+        return Response(body, status_code=response.status_code, headers=headers, media_type="application/json")
+    stamped = json.dumps(stamp_context(payload), ensure_ascii=False)
+    return Response(stamped, status_code=response.status_code, headers=headers, media_type="application/json")
 
 
 @app.middleware("http")

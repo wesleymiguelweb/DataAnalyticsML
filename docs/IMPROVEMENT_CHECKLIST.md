@@ -10,7 +10,7 @@
 | B1 | OK | — | Interface HTML legada removida; `/` agora só devolve mensagem com as URLs do app React e da documentação | `backend/app/main.py` (raiz), ADR 0006, `tests/test_security_boundaries.py` | Corrigido nesta auditoria |
 | B2 | OK | — | `calculated_at` passa a ser timestamp UTC no cockpit e na DRE por pedido | `cockpit.py`, `order_dre.py`, `tests/test_security_boundaries.py` | Corrigido nesta auditoria |
 | B3 | OK | — | Dinheiro nos módulos analíticos trafega como string decimal e percentual em pontos percentuais | `frontend/contracts/analytics.ts`, `src/lib/format.ts:1-7` | Manter; proibir `Number` para valores monetários |
-| B4 | ABERTO | MÉDIO | Contratos de leitura declaram `status`, `formula`, `source` e `missing`, mas nem todo payload declara `calculated_at` | ver B2 | Padronizar um bloco de contexto comum (`period`, `currency_code`, `data_as_of`, `calculated_at`, `coverage`) em todas as rotas analíticas |
+| B4 | OK | — | Contratos de leitura declaravam `status`/`formula`/`source`/`missing` de forma avulsa e nem todo payload declarava `calculated_at` | `backend/app/analytics/context.py`, middleware `stamp_analysis_context` em `backend/app/main.py`, `tests/test_context_envelope.py` | Corrigido: todo GET de `/api/v1/management/*` e `/api/v1/analytics/*` declara `calculated_at` (o do serviço, ou o instante do carimbo), `data_as_of` (derivado da cobertura já declarada — `period.to`, `ads_coverage.to`, `days.data_to`… — ou `null` explícito) e `currency_code` (o do payload ou `null`). Rotas fora desses prefixos já carimbavam nos serviços (lab, query, listings) |
 
 ### 1.1 Isolamento de workspace, mascaramento e origem dos dados
 
