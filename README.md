@@ -33,6 +33,8 @@ A sequência canônica de arquivos para implementação está em `docs/`, na ord
 
 Antes de alterar código, siga `AGENTS.md`; para endpoints do Mercado Livre, use a documentação oficial; para APIs de bibliotecas, use Context7 (`resolve-library-id` → `query-docs`).
 
+**Skills do OpenCode neste projeto** (`.opencode/skills/<id>/SKILL.md`, ligadas também pelo campo `skills` do `opencode.jsonc`): `dash-preflight` (protocolo antes de editar), `ml-report-import` (relatórios do Mercado Livre sem vínculo), `ads-budget-plan` (verba/ACOS/ROAS/campanhas), `dash-frontend` (telas React/ECharts), `dash-verification` (suíte antes de concluir) e `dash-docs-decisions` (contratos, ADRs e glossário). São carregadas sob demanda pela descrição — mencione `@dash-verification` ou qualquer id para forçar o carregamento.
+
 O diagnóstico de aderência do código aos planos está em [docs/PROJECT_ASSESSMENT.md](./docs/PROJECT_ASSESSMENT.md). A direção de valor para o vendedor, a situação das seis capacidades de referência e os critérios de aceite estão em [docs/PRODUCT_VALUE_PLAN.md](./docs/PRODUCT_VALUE_PLAN.md). Os documentos `00`–`08` descrevem o alvo por área e indicam o que já foi entregue.
 
 ### Entregas do projeto
