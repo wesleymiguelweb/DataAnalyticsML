@@ -25,6 +25,7 @@ python -m ruff check <arquivos-python-alterados>
 npm test
 npm run build
 npm run lint
+npm run test:e2e
 python scripts/validate_metric_catalog.py
 python scripts/validate_analysis_catalog.py
 python scripts/validate_dax_contract.py

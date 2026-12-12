@@ -378,6 +378,8 @@ O mesmo caminho foi validado com um export real de Product Ads (nov/2026): 4.611
 python -m pytest -q
 npm test
 npm run build
+npm run test:e2e   # caminho de ouro no navegador (Playwright): importa fixtures sintéticas,
+                   # abre a História e monta/salva o plano de verba. Na 1ª vez: npx playwright install chromium
 ```
 
 O pipeline e as regras do domínio estão descritos em [SPEC.md](./docs/SPEC.md) e as orientações de desenvolvimento em [AGENTS.md](./AGENTS.md).
