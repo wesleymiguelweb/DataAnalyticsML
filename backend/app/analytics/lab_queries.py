@@ -240,5 +240,72 @@ ORDER BY mes""",
 FROM negocio_faixa_preco
 ORDER BY periodo_fim, vendas_brutas DESC""",
     },
+    {
+        "id": "modelo_anuncios_por_fonte", "group": "Modelo de dados", "grain": "anúncio",
+        "title": "Em quais relatórios cada anúncio aparece",
+        "question": "Quantos anúncios aparecem em vendas, em Ads e no desempenho, e quantos só em um deles?",
+        "note": "É o merge inner/left/right pela chave anuncio_num. Aparecer só em Ads ou só em vendas não é erro: mostra "
+                "onde o cruzamento não tem par. Confira o período de cada relatório antes de concluir.",
+        "sql": """SELECT em_vendas, em_ads, em_desempenho,
+       count(*)                                              AS anuncios,
+       round(100.0 * count(*) / sum(count(*)) OVER (), 2)    AS pct_dos_anuncios
+FROM dim_anuncio
+GROUP BY ALL
+ORDER BY anuncios DESC, em_vendas DESC, em_ads DESC, em_desempenho DESC""",
+    },
+    {
+        "id": "modelo_linhas_sem_anuncio", "group": "Modelo de dados", "grain": "tabela",
+        "title": "Linhas sem código de anúncio reconhecido",
+        "question": "Quantas linhas de cada relatório ficam fora do cruzamento por anúncio?",
+        "note": "Sem código no formato de anúncio, a linha não entra em dim_anuncio nem cruza com os outros relatórios. "
+                "Os valores dela continuam no próprio fato.",
+        "sql": """WITH t AS (
+  SELECT 'vendas_itens' AS tabela, count(*) AS linhas, count(*) FILTER (WHERE anuncio_num IS NULL) AS sem_anuncio
+  FROM vendas_itens
+  UNION ALL
+  SELECT 'ads_anuncio_periodo', count(*), count(*) FILTER (WHERE anuncio_num IS NULL) FROM ads_anuncio_periodo
+  UNION ALL
+  SELECT 'anuncios_desempenho', count(*), count(*) FILTER (WHERE anuncio_num IS NULL) FROM anuncios_desempenho
+)
+SELECT tabela, linhas, sem_anuncio, round(100.0 * sem_anuncio / linhas, 2) AS pct_sem_anuncio
+FROM t
+WHERE linhas > 0
+ORDER BY tabela""",
+    },
+    {
+        "id": "modelo_calendario_cobertura", "group": "Modelo de dados", "grain": "mês",
+        "title": "Dias com dado por fonte, mês a mês",
+        "question": "Em quais dias de cada mês há vendas, visitas e Ads publicados?",
+        "note": "O calendário começa no primeiro dia com dado: o primeiro e o último mês podem ter menos dias. Compare "
+                "fontes só na janela em que as duas cobrem os mesmos dias.",
+        "sql": """SELECT mes,
+       count(*)                                         AS dias_no_calendario,
+       count(*) FILTER (WHERE com_venda_importada)      AS dias_com_venda,
+       count(*) FILTER (WHERE com_conta_dia)            AS dias_com_visitas,
+       count(*) FILTER (WHERE coberto_ads_campanha)     AS dias_com_ads_campanha,
+       count(*) FILTER (WHERE coberto_ads_anuncio)      AS dias_com_ads_anuncio,
+       count(*) FILTER (WHERE coberto_desempenho)       AS dias_com_desempenho
+FROM dim_data
+GROUP BY mes
+ORDER BY mes""",
+    },
+    {
+        "id": "modelo_chaves_unicas", "group": "Modelo de dados", "grain": "tabela",
+        "title": "Conferência: uma linha por chave em cada dimensão",
+        "question": "Cada dimensão tem exatamente uma linha por chave?",
+        "note": "Conferência do modelo estrela: linhas = chaves. Se não bater, juntar o fato com a dimensão multiplicaria "
+                "linhas e inflaria somas.",
+        "sql": """WITH t AS (
+  SELECT 'dim_data' AS tabela, count(*) AS linhas, count(DISTINCT data) AS chaves FROM dim_data
+  UNION ALL
+  SELECT 'dim_anuncio', count(*), count(DISTINCT anuncio_num) FROM dim_anuncio
+  UNION ALL
+  SELECT 'dim_campanha', count(*), count(DISTINCT campanha) FROM dim_campanha
+)
+SELECT tabela, linhas, chaves, linhas = chaves AS uma_linha_por_chave
+FROM t
+WHERE linhas > 0
+ORDER BY tabela""",
+    },
 )
 BY_ID = {t["id"]: t for t in TEMPLATES}

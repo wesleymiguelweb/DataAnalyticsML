@@ -8,7 +8,7 @@ Tela **Dados › Laboratório SQL** (`/dados/laboratorio`). Consulta SQL somente
 
 | Rota | Faz |
 |---|---|
-| `GET /catalog` | Tabelas (colunas, tipo, descrição, linhas, datas), consultas prontas, limites, `data_as_of`, `data_version`. |
+| `GET /catalog` | Tabelas (papel `fato` ou `dimensao`, colunas com tipo, descrição e papel na agregação, linhas, datas), consultas prontas, limites, `data_as_of`, `data_version`. |
 | `POST /query` | Executa um `SELECT`. Corpo: `sql`, `limit` (1–50.000, padrão 1.000), `workspace_id`, `profile_id`. Devolve colunas com tipo, linhas, `row_count`, `total_rows`, `truncated`, `cells_truncated` (células de texto cortadas em 2.000 caracteres), `fingerprint`, `data_version`, `run_id`. |
 | `POST /profile` | Perfil do resultado (até 50.000 linhas): por coluna (ausentes, distintos, mín/mediana/média/máx, quantis, fora da faixa 1,5×IQR, histograma, valores mais frequentes, granularidade e lacunas de série) e correlações Spearman e Pearson com o número de linhas usadas e aviso de amostra pequena (< 30). |
 | `POST /export` | CSV pt-BR (`;`, vírgula decimal, BOM) com manifesto no topo (`# Consulta`, `# Dados até`, `# Impressão digital`) e neutralização de fórmula e aviso quando células de texto foram cortadas. Até 50.000 linhas. |
@@ -21,7 +21,8 @@ Erros de SQL e consultas recusadas voltam como `422` com mensagem em português.
 - **Só as tabelas abaixo.** Sistema (`information_schema`, `duckdb_*`, `pragma_*`), funções de arquivo (`read_*`, `glob`, `query`…) e outros esquemas são recusados. O motor roda em memória, sem acesso a arquivo, com a configuração travada.
 - **Escopo:** workspace e perfil da requisição. O recorte global de período do topo da tela **não** se aplica ao Laboratório: o filtro de data é escrito na consulta.
 - **Tipos:** dinheiro `DECIMAL(18,2)` (volta como texto decimal, sem float), contagens `BIGINT`, razões e percentuais `DOUBLE` em pontos percentuais (`7.2` = 7,2%). Ausente é `NULL`, nunca zero.
-- **Versão dos dados:** o banco de análise é refeito quando um lote é importado ou revertido; o `fingerprint` muda junto (consulta + versão + `lab/v1`).
+- **Versão dos dados:** o banco de análise é refeito quando um lote é importado ou revertido; o `fingerprint` muda junto (consulta + versão + `lab/v2`). `lab/v2` acrescentou as dimensões e o papel de agregação por coluna; as tabelas de fato e os seus valores não mudaram.
+- **"Dados até"** (`data_as_of`) vem só das tabelas de fato; o calendário (`dim_data`) é derivado delas e não o desloca.
 - **Rastro:** cada consulta e cada perfil viram um `analysis_run` (`lab_sql`, `lab_profile`) com SQL, `fingerprint`, versão dos dados e contagem de linhas. Idempotente por `fingerprint`.
 - **Sem dado pessoal de comprador:** não há nome, documento, endereço nem rastreio em nenhuma tabela.
 - **Cruzar anúncios:** cada relatório escreve o código de um jeito (`MLB5892761182` ou `5892761182`). Use `anuncio_num` (só dígitos, vazio se o código não tiver formato de anúncio) para juntar vendas, Ads e desempenho. Não junte por título.
@@ -276,6 +277,90 @@ Erros de SQL e consultas recusadas voltam como `422` com mensagem em português.
 | `participacao_vendas_pct` | DOUBLE | Participação nas vendas, em pontos percentuais. |
 | `conversao_pct` | DOUBLE | Conversão do tipo, em pontos percentuais. |
 
+## Modelo dimensional (constelação de fatos)
+
+Base: Aula 12 e notebooks Olist e Flags em `docs/references/icd-bi-guide.md`. As tabelas acima são **fatos**, cada uma no grão do relatório de origem. As três **dimensões** abaixo descrevem o contexto que os fatos compartilham e são remontadas a cada versão dos dados (`backend/app/analytics/lab_dimensions.py`), a partir das mesmas colunas convertidas dos fatos: nada é digitado nem inventado.
+
+### Matriz de barramento (qual fato liga a qual dimensão)
+
+| Fato | `dim_data` (por) | `dim_anuncio` (`anuncio_num`) | `dim_campanha` (`campanha`) |
+|---|---|---|---|
+| `vendas_itens` | `data`, `semana`, `mes` | sim | — |
+| `ads_campanha_semana` | período `semana_inicio`–`semana_fim` | — | sim |
+| `ads_campanha_espaco_semana` | período `semana_inicio`–`semana_fim` | — | sim |
+| `ads_anuncio_periodo` | período `periodo_inicio`–`periodo_fim` | sim | sim |
+| `anuncios_desempenho` | período `periodo_inicio`–`periodo_fim` | sim | — |
+| `conta_dia` | `data`, `semana`, `mes` | — | — |
+| `conta_mes`, `negocio_mes` | `mes` | — | — |
+| `negocio_faixa_preco`, `negocio_tipo_comprador` | período `periodo_inicio`–`periodo_fim` | — | — |
+
+Fato com período (semana ou intervalo) não é repartido por dia: junte pelo período inteiro ou agregue o outro lado no mesmo período.
+
+### Regras
+
+- **Uma linha por chave** em cada dimensão (conferida em teste e na consulta pronta `modelo_chaves_unicas`). Juntar fato e dimensão pela chave não multiplica linhas.
+- **Último valor visto (tipo 1).** Título, SKU, tipo de anúncio, campanha do anúncio, status, orçamento e ROAS objetivo são o valor mais recente; a dimensão não guarda histórico. Para a evolução no tempo, use a coluna do próprio fato.
+- **Desempate fixo.** Mesma data: título do desempenho antes do Ads e do Ads antes das vendas; configuração do relatório semanal de campanha antes do relatório por espaço; depois, ordem alfabética. A mesma base gera sempre a mesma dimensão.
+- **Presença não é prova de ausência.** `em_vendas = false` diz que o anúncio não está no relatório de vendas importado, não que ele não vendeu: pode ser período fora da exportação. O mesmo vale para `com_venda_importada` e os campos `coberto_…` de `dim_data`.
+- **Sem chave, sem membro.** Linha de fato sem código no formato de anúncio não entra em `dim_anuncio`; continua no fato e aparece em `modelo_linhas_sem_anuncio`.
+- **Calendário limitado** a 3.660 dias terminando no dia mais recente: uma data absurda num relatório não cria milhões de linhas.
+
+### Papel de cada coluna na agregação (`aggregation`)
+
+| Valor | Significa | Exemplos |
+|---|---|---|
+| `chave` | Identifica a linha e liga tabelas | `anuncio_num`, `pedido`, `campanha`, `dim_data.data` |
+| `data` | Eixo de tempo | `data`, `semana`, `mes`, `periodo_fim` |
+| `atributo` | Descreve; agrupe ou filtre, não some | `status`, `tipo_anuncio`, `dias`, números das dimensões (`ano`, `skus`) |
+| `soma` | Medida aditiva entre linhas do mesmo grão | `valor_linha`, `gasto`, `cliques`, `visitas_total` |
+| `nao_somar` | Razão, média, configuração ou contagem distinta: recalcule a partir das somas | `roas`, `acos_pct`, `ticket_medio`, `orcamento_diario`, `visitas_unicas`, `compradores` |
+
+A tela marca `chave`, `soma` e `não somar` ao lado do tipo da coluna.
+
+### `dim_data` — Calendário
+
+- Grão: um dia. Do primeiro ao último dia que algum fato cobre (datas de venda e de conta, períodos de Ads e de desempenho, meses inteiros dos relatórios mensais).
+
+| Coluna | Tipo | Descrição |
+|---|---|---|
+| `data` | DATE | Dia (chave). |
+| `ano`, `trimestre`, `mes_num`, `dia` | BIGINT | Ano civil, trimestre (1–4), mês (1–12), dia do mês. |
+| `nome_mes`, `nome_dia` | VARCHAR | Nome do mês e do dia da semana. |
+| `mes`, `semana` | DATE | Primeiro dia do mês e segunda-feira da semana, iguais às colunas `mes` e `semana` dos fatos. |
+| `ano_iso`, `semana_iso` | BIGINT | Ano e número da semana ISO. |
+| `dia_semana` | BIGINT | 1 = segunda-feira … 7 = domingo (ISO). |
+| `fim_de_semana` | BOOLEAN | Sábado ou domingo. |
+| `com_venda_importada`, `com_conta_dia` | BOOLEAN | Há item de venda / linha de `conta_dia` nesta data. |
+| `coberto_ads_campanha`, `coberto_ads_anuncio`, `coberto_desempenho` | BOOLEAN | O dia está dentro de um período publicado do relatório correspondente. |
+
+### `dim_anuncio` — Anúncios
+
+- Grão: um anúncio (`anuncio_num`). Fontes: `vendas_itens`, `ads_anuncio_periodo`, `anuncios_desempenho`.
+
+| Coluna | Tipo | Descrição |
+|---|---|---|
+| `anuncio_num` | VARCHAR | Chave, a mesma dos fatos. |
+| `titulo` | VARCHAR | Título mais recente (rótulo; nunca chave de junção). |
+| `sku`, `skus` | VARCHAR, BIGINT | SKU só quando há um único; `skus` conta os diferentes (variações). |
+| `tipo_anuncio` | VARCHAR | classic ou premium, na venda mais recente. |
+| `campanha`, `campanhas` | VARCHAR, BIGINT | Campanha do período de Ads mais recente (rótulo do momento) e quantas o anúncio teve. |
+| `em_vendas`, `em_ads`, `em_desempenho`, `fontes` | BOOLEAN, BIGINT | Em quais dos três relatórios aparece. |
+| `primeira_venda`, `ultima_venda` | DATE | Primeira e última venda importada. |
+| `ultimo_periodo_ads`, `ultimo_periodo_desempenho` | DATE | Fim do período mais recente em que aparece. |
+| `ativo` | BOOLEAN | Ativo no período de desempenho mais recente (alguma variação ativa); vazio se não aparece lá. |
+
+### `dim_campanha` — Campanhas
+
+- Grão: uma campanha (nome como a exportação escreve). Fontes: `ads_campanha_semana`, `ads_campanha_espaco_semana`, `ads_anuncio_periodo`.
+
+| Coluna | Tipo | Descrição |
+|---|---|---|
+| `campanha` | VARCHAR | Chave. |
+| `status`, `orcamento_diario`, `roas_objetivo` | VARCHAR, DECIMAL(18,2), DOUBLE | Da linha mais recente; vazio nessa linha fica vazio (campanha só no relatório por anúncio não tem configuração). |
+| `primeira_data`, `ultima_data` | DATE | Primeiro e último dia em que aparece em algum relatório de Ads. |
+| `semanas`, `anuncios` | BIGINT | Semanas no relatório semanal e anúncios diferentes no relatório por anúncio. |
+| `em_relatorio_semanal`, `em_relatorio_espaco`, `em_relatorio_anuncio` | BOOLEAN | Em quais relatórios aparece. |
+
 ## Consultas prontas
 
 | Grupo | Consulta | Pergunta |
@@ -296,9 +381,14 @@ Erros de SQL e consultas recusadas voltam como `422` com mensagem em português.
 | Negócio | Funil mensal: visitas, compradores, vendas e conversão (`negocio_funil_mes`) | O volume caiu porque entra menos gente ou porque converte menos? |
 | Negócio | Compradores novos × recorrentes e recompra (`negocio_recompra`) | Os clientes voltam a comprar? |
 | Negócio | Vendas e conversão por faixa de preço (`negocio_faixa_preco`) | Em quais faixas de preço a loja converte e fatura mais? |
+| Modelo de dados | Em quais relatórios cada anúncio aparece (`modelo_anuncios_por_fonte`) | Quantos anúncios aparecem em vendas, em Ads e no desempenho, e quantos só em um deles? |
+| Modelo de dados | Linhas sem código de anúncio reconhecido (`modelo_linhas_sem_anuncio`) | Quantas linhas de cada relatório ficam fora do cruzamento por anúncio? |
+| Modelo de dados | Dias com dado por fonte, mês a mês (`modelo_calendario_cobertura`) | Em quais dias de cada mês há vendas, visitas e Ads publicados? |
+| Modelo de dados | Conferência: uma linha por chave em cada dimensão (`modelo_chaves_unicas`) | Cada dimensão tem exatamente uma linha por chave? |
 
-Cada uma roda também com as tabelas vazias (devolve zero linhas) e é testada contra dados sintéticos em `tests/test_lab_queries.py`.
+Cada uma roda também com as tabelas vazias (devolve zero linhas) e é testada contra dados sintéticos em `tests/test_lab_queries.py`; as de modelo de dados também em `tests/test_lab_dimensions.py`.
 
 ## Fora do escopo desta entrega
 
-Classificação, regressão e previsão com modelos. Entram em entrega própria, com baseline, validação temporal (walk-forward), incerteza e `insufficient_history` (`AGENTS.md` §6.1). O Laboratório entrega a base para isso: SQL para montar a tabela de exemplos, perfil para ver amostra, ausentes e relações antes de modelar.
+- Classificação, regressão e previsão com modelos. Entram em entrega própria, com baseline, validação temporal (walk-forward), incerteza e `insufficient_history` (`AGENTS.md` §6.1). O Laboratório entrega a base para isso: SQL para montar a tabela de exemplos, perfil para ver amostra, ausentes e relações antes de modelar.
+- Histórico de atributos nas dimensões (tipo 2: título, SKU ou campanha com vigência) e camada Gold persistida. As dimensões de hoje são derivadas em memória a cada versão dos dados.

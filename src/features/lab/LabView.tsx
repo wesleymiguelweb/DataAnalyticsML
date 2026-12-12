@@ -6,8 +6,8 @@ import { Callout, EmptyState, SectionHeading, SegmentedControl, Skeleton, Source
 import { api, download, saveBlob } from '../../lib/api'
 import { formatDate, formatInteger } from '../../lib/format'
 import {
-  addRecent, catalogSchema, chartPlan, formatCell, loadRecent, loadSaved, profileSchema, queryResultSchema, removeSaved, saveQuery,
-  type LabCatalog, type LabProfile, type LabResult, type SavedQuery,
+  AGGREGATION_TAGS, addRecent, catalogSchema, chartPlan, formatCell, loadRecent, loadSaved, profileSchema, queryResultSchema, removeSaved,
+  saveQuery, type LabCatalog, type LabProfile, type LabResult, type SavedQuery,
 } from './labModel'
 import { ProfilePanel } from './ProfilePanel'
 import './lab.css'
@@ -195,14 +195,22 @@ export function LabView() {
           </label>
           {catalogQuery.isLoading && <Skeleton lines={5} />}
           {catalogQuery.isError && <Callout tone="negative" title="Catálogo indisponível">{(catalogQuery.error as Error).message}</Callout>}
+          {catalog && (
+            <p className="lab-muted lab-model-note">
+              Fatos ficam no grão do relatório; as dimensões <code>dim_data</code>, <code>dim_anuncio</code> e <code>dim_campanha</code> ligam
+              os fatos por dia, anúncio e campanha. Agregue cada fato antes de juntar.
+            </p>
+          )}
           {tables.map((table) => {
             const expanded = open === table.name || (needle !== '' && table.columns.some((column) => column.name.includes(needle)))
+            const dimension = table.role === 'dimensao'
             return (
               <div key={table.name} className="lab-table-item">
                 <div className="lab-table-item__head">
                   <button type="button" className="lab-table-item__name" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : table.name)}>
                     {table.name}
                   </button>
+                  {dimension && <StatusPill tone="info">dimensão</StatusPill>}
                   {table.rows === 0 ? <StatusPill tone="neutral">sem dados</StatusPill> : <span className="lab-muted">{formatInteger(table.rows)} linhas</span>}
                   <button type="button" className="lab-link" onClick={() => insert(table.name)} aria-label={`Inserir ${table.name} na consulta`}>inserir</button>
                 </div>
@@ -211,14 +219,26 @@ export function LabView() {
                     <p>{table.description}</p>
                     <p className="lab-muted">Grão: {table.grain}. Origem: {table.source}.
                       {table.date_from && table.date_to ? ` ${formatDate(table.date_from)} a ${formatDate(table.date_to)}.` : ''}</p>
-                    {table.rows === 0 && <p className="lab-muted">Importe o relatório correspondente em Dados › Importar planilhas.</p>}
+                    {table.rows === 0 && (
+                      <p className="lab-muted">
+                        {dimension
+                          ? 'Montada a partir das tabelas de fatos: aparece quando houver relatório importado.'
+                          : 'Importe o relatório correspondente em Dados › Importar planilhas.'}
+                      </p>
+                    )}
                     <ul>
-                      {table.columns.map((column) => (
-                        <li key={column.name}>
-                          <button type="button" className="lab-link" onClick={() => insert(column.name)} title={column.description}>{column.name}</button>
-                          <span className="lab-type">{column.type}</span>
-                        </li>
-                      ))}
+                      {table.columns.map((column) => {
+                        const tag = column.aggregation ? AGGREGATION_TAGS[column.aggregation] : undefined
+                        return (
+                          <li key={column.name}>
+                            <button type="button" className="lab-link" onClick={() => insert(column.name)} title={column.description}>{column.name}</button>
+                            <span className="lab-col-meta">
+                              {tag && <span className={`lab-agg lab-agg--${column.aggregation}`} title={tag.hint}>{tag.label}</span>}
+                              <span className="lab-type">{column.type}</span>
+                            </span>
+                          </li>
+                        )
+                      })}
                     </ul>
                   </div>
                 )}

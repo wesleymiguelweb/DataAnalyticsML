@@ -31,7 +31,7 @@ DEFAULT_LIMIT = 1_000
 MAX_FETCH = 50_000
 MAX_CELL_CHARS = 2_000  # texto maior que isso é cortado (…): uma célula não pode transformar a resposta em centenas de MB
 TIMEOUT_SECONDS = 10.0
-LAB_VERSION = "lab/v1"
+LAB_VERSION = "lab/v2"  # v2: dimensões conformadas (dim_data, dim_anuncio, dim_campanha) e papel de agregação por coluna
 _SAFE_INTEGER = 2**53
 
 BLOCKED_FUNCTION = re.compile(
@@ -275,13 +275,13 @@ class LabDatabase:
                 types = {row[0]: row[1] for row in cursor.execute('SELECT column_name, data_type FROM duckdb_columns() WHERE table_name = ?', [spec.name]).fetchall()}
                 columns = [
                     {"name": col.name, "type": types.get(col.name, lab_tables.KIND_SQL[col.kind]), "kind": _kind(types.get(col.name, "")),
-                     "description": col.desc}
+                     "description": col.desc, "aggregation": lab_tables.aggregation(spec, col)}
                     for col in lab_tables.table_columns(spec)
                 ]
-                if last is not None:
+                if last is not None and spec.role == "fato":  # o calendário deriva dos fatos: não mexe no "dados até"
                     latest.append(last.isoformat())
                 tables.append({
-                    "name": spec.name, "label": spec.label, "grain": spec.grain, "source": spec.source,
+                    "name": spec.name, "label": spec.label, "grain": spec.grain, "source": spec.source, "role": spec.role,
                     "description": spec.description, "rows": total, "date_column": spec.date_col,
                     "date_from": None if first is None else first.isoformat(),
                     "date_to": None if last is None else last.isoformat(), "columns": columns,

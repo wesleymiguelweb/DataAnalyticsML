@@ -7,12 +7,16 @@ o catálogo da tela sai daqui.
 Tipos: dinheiro em ``DECIMAL(18,2)`` (vem como texto decimal, sem passar por ``float``), contagens em ``BIGINT``,
 razões e percentuais em ``DOUBLE`` (pontos percentuais: ``7.2`` = 7,2%). Valor ausente fica ``NULL``, nunca zero.
 Tabelas com data ganham ``semana`` (segunda-feira da semana) e ``mes`` (primeiro dia do mês).
+
+Modelo dimensional: as tabelas de **fato** ficam no grão do relatório; as de **dimensão** (``dim_data``,
+``dim_anuncio``, ``dim_campanha``) são derivadas delas a cada versão dos dados (``lab_dimensions``). Cada coluna declara
+como se comporta numa agregação (``aggregation``): chave, data, atributo, soma ou não somar.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -21,6 +25,7 @@ from typing import Any
 import duckdb
 import pandas as pd
 
+from backend.app.analytics import lab_dimensions
 from backend.app.core.local_db import LocalStore
 
 KIND_SQL = {"date": "DATE", "text": "VARCHAR", "listing": "VARCHAR", "int": "BIGINT", "money": "DECIMAL(18,2)", "ratio": "DOUBLE", "bool": "BOOLEAN"}
@@ -33,6 +38,7 @@ class Col:
     kind: str
     key: str          # chave no dado publicado; "a|b" = primeiro valor presente entre a e b
     desc: str
+    agg: str = ""     # papel na agregação quando a regra geral (``aggregation``) não serve
 
 
 @dataclass(frozen=True)
@@ -45,13 +51,14 @@ class TableSpec:
     columns: tuple[Col, ...]
     date_col: str | None = None
     calendar: bool = False   # acrescenta semana e mes a partir de date_col
+    role: str = "fato"       # "fato" (grão do relatório) ou "dimensao" (contexto derivado dos fatos)
 
 
-def _c(name: str, kind: str, key: str, desc: str) -> Col:
-    return Col(name, kind, key, desc)
+def _c(name: str, kind: str, key: str, desc: str, agg: str = "") -> Col:
+    return Col(name, kind, key, desc, agg)
 
 
-SPECS: tuple[TableSpec, ...] = (
+FACT_SPECS: tuple[TableSpec, ...] = (
     TableSpec(
         "vendas_itens", "Vendas por item de pedido", "um item de um pedido",
         "Relatório de Vendas (Vendas › Exportar)",
@@ -290,8 +297,126 @@ SPECS: tuple[TableSpec, ...] = (
         date_col="periodo_fim",
     ),
 )
+
+DIM_SPECS: tuple[TableSpec, ...] = (
+    TableSpec(
+        "dim_data", "Calendário (dimensão de data)", "um dia",
+        "Montada a partir das datas das tabelas de fatos",
+        "Um dia por linha, do primeiro ao último dia que algum relatório cobre (no máximo 3.660 dias, terminando no mais "
+        "recente). Junte por data, semana ou mes. As colunas com_… e coberto_… dizem se há dado importado naquele dia; "
+        "falso não prova dia sem venda: pode ser dia fora do período exportado.",
+        (
+            _c("data", "date", "data", "Dia (chave).", agg="chave"),
+            _c("ano", "int", "ano", "Ano civil."),
+            _c("trimestre", "int", "trimestre", "Trimestre (1 a 4)."),
+            _c("mes_num", "int", "mes_num", "Mês (1 a 12)."),
+            _c("nome_mes", "text", "nome_mes", "Nome do mês."),
+            _c("mes", "date", "mes", "Primeiro dia do mês (igual à coluna mes dos fatos)."),
+            _c("semana", "date", "semana", "Segunda-feira da semana (igual à coluna semana dos fatos)."),
+            _c("ano_iso", "int", "ano_iso", "Ano da semana ISO (difere do ano civil na virada do ano)."),
+            _c("semana_iso", "int", "semana_iso", "Número da semana ISO (1 a 53)."),
+            _c("dia", "int", "dia", "Dia do mês."),
+            _c("dia_semana", "int", "dia_semana", "Dia da semana ISO: 1 = segunda-feira … 7 = domingo."),
+            _c("nome_dia", "text", "nome_dia", "Nome do dia da semana."),
+            _c("fim_de_semana", "bool", "fim_de_semana", "Sábado ou domingo."),
+            _c("com_venda_importada", "bool", "com_venda_importada", "Há item de venda importado nesta data."),
+            _c("com_conta_dia", "bool", "com_conta_dia", "Há linha de visitas e vendas da conta (conta_dia) nesta data."),
+            _c("coberto_ads_campanha", "bool", "coberto_ads_campanha",
+               "O dia está dentro de uma semana publicada do relatório de campanha (resumo ou por espaço)."),
+            _c("coberto_ads_anuncio", "bool", "coberto_ads_anuncio", "O dia está dentro de um período publicado de Ads por anúncio."),
+            _c("coberto_desempenho", "bool", "coberto_desempenho",
+               "O dia está dentro de um período publicado de desempenho das publicações."),
+        ),
+        date_col="data", role="dimensao",
+    ),
+    TableSpec(
+        "dim_anuncio", "Anúncios (dimensão)", "um anúncio (anuncio_num)",
+        "Montada a partir de vendas_itens, ads_anuncio_periodo e anuncios_desempenho",
+        "Um anúncio por linha, com a chave comum anuncio_num. Título, SKU, tipo e campanha são o último valor visto (sem "
+        "histórico): para a evolução use a coluna do próprio fato. em_vendas, em_ads e em_desempenho mostram em quais "
+        "relatórios o anúncio aparece; ausência não prova que ele não vendeu ou não teve Ads (pode ser período fora da "
+        "exportação). Linha de fato sem código de anúncio reconhecido não entra.",
+        (
+            _c("anuncio_num", "listing", "anuncio_num", "Número do anúncio (chave), o mesmo dos fatos."),
+            _c("titulo", "text", "titulo", "Título mais recente entre os relatórios (rótulo; nunca chave de junção)."),
+            _c("sku", "text", "sku", "SKU quando o anúncio tem um só nos relatórios; vazio se não tem ou se tem vários (veja skus)."),
+            _c("skus", "int", "skus", "Quantos SKUs diferentes aparecem para o anúncio (variações)."),
+            _c("tipo_anuncio", "text", "tipo_anuncio", "classic ou premium, na venda mais recente."),
+            _c("campanha", "text", "campanha",
+               "Campanha no período de Ads mais recente (rótulo do momento; o anúncio pode ter passado por outras).",
+               agg="atributo"),
+            _c("campanhas", "int", "campanhas", "Quantas campanhas diferentes o anúncio teve no relatório de Ads por anúncio."),
+            _c("em_vendas", "bool", "em_vendas", "Aparece no relatório de vendas importado."),
+            _c("em_ads", "bool", "em_ads", "Aparece no relatório de Ads por anúncio."),
+            _c("em_desempenho", "bool", "em_desempenho", "Aparece no relatório de desempenho das publicações."),
+            _c("fontes", "int", "fontes", "Em quantos dos três relatórios aparece (1 a 3)."),
+            _c("primeira_venda", "date", "primeira_venda", "Data da primeira venda importada."),
+            _c("ultima_venda", "date", "ultima_venda", "Data da última venda importada."),
+            _c("ultimo_periodo_ads", "date", "ultimo_periodo_ads", "Fim do período de Ads mais recente em que aparece."),
+            _c("ultimo_periodo_desempenho", "date", "ultimo_periodo_desempenho",
+               "Fim do período de desempenho mais recente em que aparece."),
+            _c("ativo", "bool", "ativo", "Ativo no período de desempenho mais recente (alguma variação ativa); vazio se não aparece lá."),
+        ),
+        role="dimensao",
+    ),
+    TableSpec(
+        "dim_campanha", "Campanhas (dimensão)", "uma campanha (nome)",
+        "Montada a partir de ads_campanha_semana, ads_campanha_espaco_semana e ads_anuncio_periodo",
+        "Uma campanha por linha; a chave é o nome como as exportações escrevem (junte por campanha). Status, orçamento e "
+        "ROAS objetivo vêm da linha mais recente (semana mais nova; no empate, o relatório semanal de campanha antes do "
+        "relatório por espaço); campo vazio nessa linha fica vazio.",
+        (
+            _c("campanha", "text", "campanha", "Nome da campanha (chave)."),
+            _c("status", "text", "status", "Status na exportação mais recente."),
+            _c("orcamento_diario", "money", "orcamento_diario", "Orçamento diário na exportação mais recente (configuração: não some)."),
+            _c("roas_objetivo", "ratio", "roas_objetivo", "ROAS objetivo na exportação mais recente."),
+            _c("primeira_data", "date", "primeira_data", "Primeiro dia em que a campanha aparece em algum relatório de Ads."),
+            _c("ultima_data", "date", "ultima_data", "Último dia em que a campanha aparece em algum relatório de Ads."),
+            _c("semanas", "int", "semanas", "Semanas no relatório semanal de campanha."),
+            _c("anuncios", "int", "anuncios", "Anúncios diferentes no relatório de Ads por anúncio."),
+            _c("em_relatorio_semanal", "bool", "em_relatorio_semanal", "Aparece no relatório semanal de campanha."),
+            _c("em_relatorio_espaco", "bool", "em_relatorio_espaco", "Aparece no relatório de campanha por espaço."),
+            _c("em_relatorio_anuncio", "bool", "em_relatorio_anuncio", "Aparece no relatório de Ads por anúncio."),
+        ),
+        role="dimensao",
+    ),
+)
+
+SPECS: tuple[TableSpec, ...] = FACT_SPECS + DIM_SPECS
 SPEC_BY_NAME = {s.name: s for s in SPECS}
 TABLE_NAMES = tuple(s.name for s in SPECS)
+
+# Papel de cada coluna numa agregação (tipos de dado da Aula 03 + medidas aditivas e não aditivas de Kimball).
+AGGREGATIONS = ("chave", "data", "atributo", "soma", "nao_somar")
+KEY_COLUMNS = frozenset({"pedido", "anuncio", "anuncio_num", "campanha"})
+NON_ADDITIVE = frozenset({
+    "orcamento_diario",                                     # configuração, não fluxo
+    "ticket_medio", "preco_medio_unidade",                  # médias
+    "visitas_unicas", "visitas", "visitantes_intencao",     # contagens distintas: o mesmo visitante em vários dias
+    "compradores", "compradores_unicos", "compradores_novos", "compradores_recorrentes",
+})
+PERIOD_ATTRIBUTES = frozenset({"dias"})
+
+
+def aggregation(spec: TableSpec, col: Col) -> str:
+    """Como a coluna entra numa agregação: ``chave``, ``data``, ``atributo``, ``soma`` ou ``nao_somar``.
+
+    ``nao_somar`` cobre razão, média, configuração e contagem distinta: recalcule a partir das somas (razão das somas)
+    em vez de somar ou tirar média da coluna. Número numa dimensão (ano, quantidade de SKUs…) descreve, não mede.
+    """
+    if col.agg:
+        return col.agg
+    if col.kind == "listing" or col.name in KEY_COLUMNS:
+        return "chave"
+    if col.kind == "date":
+        return "data"
+    if col.kind in ("text", "bool") or col.name in PERIOD_ATTRIBUTES:
+        return "atributo"
+    if col.kind == "ratio" or col.name in NON_ADDITIVE:
+        return "nao_somar"
+    if spec.role == "dimensao":
+        return "atributo"
+    return "soma"
 
 
 def _pick(row: Mapping[str, Any], key: str) -> Any:
@@ -346,22 +471,31 @@ def _convert(kind: str, value: Any) -> Any:
     return float(number)
 
 
-def _frame(spec: TableSpec, rows: list[dict[str, Any]]) -> pd.DataFrame:
-    data = {col.name: [_convert(col.kind, _pick(row, col.key)) for row in rows] for col in spec.columns}
+def converted_columns(spec: TableSpec, rows: Iterable[Mapping[str, Any]]) -> dict[str, list[Any]]:
+    """Colunas com os nomes e tipos do Laboratório. A mesma conversão alimenta o fato e as dimensões que nascem dele."""
+    rows = list(rows)
+    return {col.name: [_convert(col.kind, _pick(row, col.key)) for row in rows] for col in spec.columns}
+
+
+def _frame(data: Mapping[str, list[Any]]) -> pd.DataFrame:
     return pd.DataFrame({name: pd.Series(values, dtype="object") for name, values in data.items()})
 
 
-def create_table(connection: duckdb.DuckDBPyConnection, spec: TableSpec, rows: list[dict[str, Any]]) -> None:
+def _create(connection: duckdb.DuckDBPyConnection, spec: TableSpec, data: Mapping[str, list[Any]]) -> None:
     casts = ", ".join(f'CAST("{c.name}" AS {KIND_SQL[c.kind]}) AS "{c.name}"' for c in spec.columns)
     extra = ""
     if spec.calendar and spec.date_col:
         extra = (f', CAST(date_trunc(\'week\', "{spec.date_col}") AS DATE) AS "semana", '
                  f'CAST(date_trunc(\'month\', "{spec.date_col}") AS DATE) AS "mes"')
-    connection.register("_origem", _frame(spec, rows))
+    connection.register("_origem", _frame(data))
     try:
         connection.execute(f'CREATE TABLE "{spec.name}" AS SELECT *{extra} FROM (SELECT {casts} FROM _origem)')
     finally:
         connection.unregister("_origem")
+
+
+def create_table(connection: duckdb.DuckDBPyConnection, spec: TableSpec, rows: list[dict[str, Any]]) -> None:
+    _create(connection, spec, converted_columns(spec, rows))
 
 
 def table_columns(spec: TableSpec) -> list[Col]:
@@ -380,8 +514,12 @@ def build_connection(tables: Mapping[str, list[dict[str, Any]]]) -> duckdb.DuckD
     connection.execute("SET memory_limit='1GB'")
     connection.execute("SET temp_directory=''")  # sem transbordo em disco: estourar a memória vira erro, nunca arquivo na pasta do app
     connection.execute("SET threads=2")
-    for spec in SPECS:
-        create_table(connection, spec, list(tables.get(spec.name, [])))
+    facts = {spec.name: converted_columns(spec, tables.get(spec.name, ())) for spec in FACT_SPECS}
+    for spec in FACT_SPECS:
+        _create(connection, spec, facts[spec.name])
+    dimensions = lab_dimensions.build(facts)
+    for spec in DIM_SPECS:
+        create_table(connection, spec, dimensions.get(spec.name, []))
     for setting in ("enable_external_access=false", "autoinstall_known_extensions=false",
                     "autoload_known_extensions=false", "python_enable_replacements=false", "lock_configuration=true"):
         connection.execute(f"SET {setting}")
