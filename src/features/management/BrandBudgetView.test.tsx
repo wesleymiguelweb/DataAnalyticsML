@@ -225,6 +225,19 @@ afterEach(() => {
 })
 
 describe('BrandBudgetView (verba por marca e plano do mês)', () => {
+  it('abrir o Plano antes de as regras carregarem não mostra "undefined" no título', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).includes('/management/brand-budget')) return new Promise<Response>(() => {})
+      return new Response(JSON.stringify(planPayload()), { status: 200, headers: { 'content-type': 'application/json' } })
+    }))
+    render(wrap(<BrandBudgetView />))
+    await userEvent.click(screen.getByRole('button', { name: 'Plano do mês' }))
+    const heading = await screen.findByRole('heading', { level: 2 })
+    expect(heading.textContent).toBe('Plano de verba por marca')
+    expect(heading.textContent).not.toMatch(/undefined/)
+    expect(await screen.findByText('Escolha uma marca')).toBeTruthy()
+  })
+
   it('troca para o plano, mostra onde aplicar e salva uma versão calculada pelo servidor', async () => {
     const calls = mockFetch()
     await openPlan()

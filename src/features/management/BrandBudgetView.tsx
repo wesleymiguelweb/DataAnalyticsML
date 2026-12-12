@@ -255,12 +255,14 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
   const brands = rows.filter((row) => row.brand !== NO_BRAND).map((row) => row.brand)
   const unmapped = data?.rows.find((row) => row.brand === NO_BRAND)
   const changed = Object.keys(drafts).length
+  // Enquanto as regras carregam, `activeMonth` ainda é '' — o título não pode virar "undefined de".
+  const monthReady = /^\d{4}-(0[1-9]|1[0-2])$/.test(activeMonth)
 
   return (
     <div className="content ab">
       <header className="ab-head">
         <div>
-          <h2>{section === 'plano' ? 'Plano de verba por marca' : 'Verba por marca'} — {monthLabel(activeMonth)}</h2>
+          <h2>{section === 'plano' ? 'Plano de verba por marca' : 'Verba por marca'}{monthReady ? ` — ${monthLabel(activeMonth)}` : ''}</h2>
           {section === 'plano' ? (
             <p>
               A verba da marca no mês é distribuída nas campanhas próprias, com o porquê de cada valor, os cliques e as vendas esperados
