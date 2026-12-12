@@ -63,6 +63,8 @@ def _row(
     campaign: str,
     ad_id: str,
     *,
+    start: date = date(2026, 11, 1),
+    end: date = date(2026, 11, 30),
     impressions: int = 1_000,
     clicks: int = 20,
     spend: str = "10.00",
@@ -74,8 +76,8 @@ def _row(
     indirect_revenue: str = "10.00",
 ) -> tuple[object, ...]:
     return (
-        date(2026, 11, 1),
-        date(2026, 11, 30),
+        start,
+        end,
         campaign,
         f"Título {ad_id}",
         ad_id,
@@ -181,6 +183,65 @@ def test_parser_preserves_period_and_decimal_formats() -> None:
     assert report.rows[1].entity_id == "Campanha B::MLB1"
 
 
+def test_parser_accepts_monthly_blocks_without_overlap() -> None:
+    """O export mensal traz uma linha por anúncio em cada mês; os períodos não se sobrepõem e todos entram."""
+    rows = [
+        _row("Campanha A", "MLB1", start=date(2026, 9, 12), end=date(2026, 9, 30), clicks=10),
+        _row("Campanha A", "MLB1", start=date(2026, 10, 1), end=date(2026, 10, 31), clicks=30),
+        _row("Campanha A", "MLB1", start=date(2026, 11, 1), end=date(2026, 11, 30), clicks=40),
+    ]
+
+    report = _report(rows)
+
+    assert report.periods == (
+        (date(2026, 9, 12), date(2026, 9, 30)),
+        (date(2026, 10, 1), date(2026, 10, 31)),
+        (date(2026, 11, 1), date(2026, 11, 30)),
+    )
+    assert report.period_start == date(2026, 9, 12)
+    assert report.period_end == date(2026, 11, 30)
+    assert [row.period_start for row in report.rows] == [date(2026, 9, 12), date(2026, 10, 1), date(2026, 11, 1)]
+    assert any("3 períodos" in note for note in report.notes)
+
+
+def test_parser_rejects_overlapping_periods_in_the_same_file() -> None:
+    """Dois blocos que se sobrepõem contariam o mesmo gasto duas vezes: o arquivo é recusado por inteiro."""
+    rows = [
+        _row("Campanha A", "MLB1", start=date(2026, 11, 1), end=date(2026, 11, 15)),
+        _row("Campanha A", "MLB1", start=date(2026, 11, 10), end=date(2026, 11, 30)),
+    ]
+
+    with pytest.raises(MlAdsReportError, match="sobrepõem"):
+        _report(rows)
+
+
+def test_a_one_real_split_rounding_gap_is_kept_with_a_note() -> None:
+    """O export mensal do ML arredonda a receita direta/indireta e o total de forma independente em algumas linhas."""
+    report = _report([
+        _row("Campanha A", "MLB1", revenue="50.00", direct_revenue="14.00", indirect_revenue="35.00"),
+    ])
+
+    assert report.rows[0].attributed_revenue == Decimal("50.00")
+    assert report.rows[0].revenue_split_gap == Decimal("-1.00")
+    assert any("fica indisponível nessas linhas" in note for note in report.notes)
+    with pytest.raises(MlAdsReportError, match="difere do total"):
+        _report([_row("Campanha A", "MLB1", revenue="50.00", direct_revenue="10.00", indirect_revenue="30.00")])
+
+
+def test_import_keeps_the_total_when_the_split_does_not_close(store: LocalStore) -> None:
+    """O total é a verdade da fonte; o rateio que não fecha ao centavo fica indisponível em vez de mentir."""
+    report = parse_ml_ads_workbook(_workbook([
+        _row("Campanha A", "MLB1", revenue="50.00", direct_revenue="14.00", indirect_revenue="35.00"),
+    ]), file_name="ads.xlsx")
+
+    import_ml_ads_report(store, report, workspace_id="ws_a", profile_id="p1", data_source_id="src_ads",
+                         import_batch_id="batch-1")
+
+    fact = store.list_ads_metrics(workspace_id="ws_a", profile_id="p1")[0]
+    assert fact["total_attributed_revenue"] == "50.00"
+    assert fact["direct_attributed_revenue"] is None and fact["indirect_attributed_revenue"] is None
+
+
 def test_parser_rejects_unreconciled_orders() -> None:
     rows = [_row("Campanha A", "MLB1", direct_orders=1, indirect_orders=1, total_orders=3)]
 
@@ -214,6 +275,30 @@ def test_import_is_idempotent_and_avoids_entity_collision(store: LocalStore) -> 
     assert all(row["attributed_orders"] is not None for row in ads)
     # O total não é duplicado entre campanhas: 10 + 1234.56.
     assert sum(Decimal(row["spend"]) for row in ads) == Decimal("1244.56")
+
+
+def test_import_stores_each_non_overlapping_period(store: LocalStore) -> None:
+    """Cada bloco mensal vira um fato do seu período; republicar o mesmo arquivo não duplica."""
+    report = parse_ml_ads_workbook(_workbook([
+        _row("Campanha A", "MLB1", start=date(2026, 9, 12), end=date(2026, 9, 30), spend="10.00"),
+        _row("Campanha A", "MLB1", start=date(2026, 10, 1), end=date(2026, 10, 31), spend="20.00"),
+    ]), file_name="ads.xlsx")
+
+    def run() -> object:
+        return import_ml_ads_report(
+            store, report, workspace_id="ws_a", profile_id="p1", data_source_id="src_ads", import_batch_id="batch-1",
+        )
+
+    first, second = run(), run()
+
+    assert (first.inserted, first.duplicates) == (2, 0)  # type: ignore[attr-defined]
+    assert (second.inserted, second.duplicates) == (0, 2)  # type: ignore[attr-defined]
+    ads = store.list_ads_metrics(workspace_id="ws_a", profile_id="p1")
+    assert len(ads) == 2
+    assert {(row["period_start"], row["period_end"]) for row in ads} == {
+        ("2026-09-12", "2026-09-30"), ("2026-10-01", "2026-10-31"),
+    }
+    assert sum(Decimal(row["spend"]) for row in ads) == Decimal("30.00")
 
 
 def test_cockpit_month_keeps_total_and_week_excludes_period_facts(store: LocalStore) -> None:

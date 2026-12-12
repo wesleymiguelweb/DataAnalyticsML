@@ -22,7 +22,7 @@ from typing import Any
 from backend.app.company.profile import CompanyProfile
 from backend.app.core.request_scope import cache_suffix, current_period, flag_truncated
 
-SCHEMA_VERSION = "1.13.0"
+SCHEMA_VERSION = "1.14.0"
 DEFAULT_DB_PATH = Path(__file__).resolve().parents[3] / "data" / "sqlite" / "app.db"
 
 
@@ -543,6 +543,84 @@ class LocalStore:
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_brand_budget_rule_scope "
                 "ON brand_budget_rule(workspace_id, profile_id, month, brand, created_at)"
+            )
+            # Plano de verba por marca: cada gravação é uma versão nova do mesmo ``plan_id``; a leitura usa
+            # a última versão. ``status`` excluido é a lápide (nada é apagado) e ``payload`` guarda o cálculo
+            # mostrado ao usuário, para o histórico não mudar quando os dados de Ads forem reimportados.
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS brand_plan (
+                       entry_id TEXT PRIMARY KEY,
+                       plan_id TEXT NOT NULL,
+                       version INTEGER NOT NULL,
+                       workspace_id TEXT NOT NULL,
+                       profile_id TEXT NOT NULL,
+                       month TEXT NOT NULL,
+                       brand TEXT NOT NULL,
+                       mode TEXT NOT NULL,
+                       budget TEXT,
+                       target_acos_pct TEXT,
+                       max_acos_pct TEXT,
+                       goal_revenue TEXT,
+                       status TEXT NOT NULL,
+                       note TEXT,
+                       author TEXT NOT NULL,
+                       created_at TEXT NOT NULL,
+                       supersedes TEXT,
+                       payload TEXT NOT NULL
+                   )"""
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_brand_plan_scope "
+                "ON brand_plan(workspace_id, profile_id, month, brand, created_at)"
+            )
+            connection.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_brand_plan_version ON brand_plan(plan_id, version)"
+            )
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS brand_plan_line (
+                       entry_id TEXT PRIMARY KEY,
+                       plan_entry_id TEXT NOT NULL,
+                       campaign TEXT NOT NULL,
+                       planned_budget TEXT,
+                       planned_daily TEXT,
+                       roas_target TEXT,
+                       required_roas TEXT,
+                       expected TEXT,
+                       why TEXT,
+                       created_at TEXT NOT NULL
+                   )"""
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_brand_plan_line_entry ON brand_plan_line(plan_entry_id)"
+            )
+            # Diário manual do que foi aplicado no Mercado Ads: nada é enviado à plataforma. Append-only com
+            # lápide (status excluida) e versão nova a cada correção.
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS ads_action (
+                       entry_id TEXT PRIMARY KEY,
+                       action_id TEXT NOT NULL,
+                       version INTEGER NOT NULL,
+                       workspace_id TEXT NOT NULL,
+                       profile_id TEXT NOT NULL,
+                       month TEXT NOT NULL,
+                       brand TEXT NOT NULL,
+                       campaign TEXT,
+                       kind TEXT NOT NULL,
+                       amount TEXT,
+                       note TEXT,
+                       effective_date TEXT,
+                       status TEXT NOT NULL,
+                       author TEXT NOT NULL,
+                       created_at TEXT NOT NULL,
+                       supersedes TEXT
+                   )"""
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_ads_action_scope "
+                "ON ads_action(workspace_id, profile_id, month, brand, created_at)"
+            )
+            connection.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_ads_action_version ON ads_action(action_id, version)"
             )
             connection.execute(
                 "INSERT OR IGNORE INTO local_schema_meta(version, applied_at) VALUES (?, ?)",
@@ -1900,6 +1978,218 @@ class LocalStore:
                 (workspace_id, profile_id, month, month),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    # ------------------------------------------------------------------
+    # Plano de verba por marca e diário de ações (append-only com versão)
+    # ------------------------------------------------------------------
+
+    def save_brand_plan(
+        self, *, workspace_id: str, profile_id: str, plan_id: str | None, month: str, brand: str, mode: str,
+        budget: str | None, target_acos_pct: str | None, max_acos_pct: str | None, goal_revenue: str | None,
+        status: str, note: str | None, author: str, payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Grava uma versão do plano. ``plan_id`` vazio cria um plano novo; informado, versiona o existente."""
+        created_at = datetime.now(UTC).isoformat()
+        with self._connection() as connection:
+            latest = None
+            if plan_id:
+                latest = connection.execute(
+                    """SELECT entry_id, version FROM brand_plan
+                       WHERE workspace_id = ? AND profile_id = ? AND plan_id = ?
+                       ORDER BY version DESC LIMIT 1""",
+                    (workspace_id, profile_id, plan_id),
+                ).fetchone()
+                if latest is None:
+                    raise ValueError("Plano não encontrado neste workspace.")
+                version = int(latest["version"]) + 1
+                supersedes = str(latest["entry_id"])
+            else:
+                plan_id = secrets.token_hex(8)
+                version = 1
+                supersedes = None
+            entry_id = secrets.token_hex(12)
+            connection.execute(
+                """INSERT INTO brand_plan(entry_id, plan_id, version, workspace_id, profile_id, month, brand, mode,
+                       budget, target_acos_pct, max_acos_pct, goal_revenue, status, note, author, created_at,
+                       supersedes, payload)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (entry_id, plan_id, version, workspace_id, profile_id, month, brand.strip(), mode, budget,
+                 target_acos_pct, max_acos_pct, goal_revenue, status, note, author, created_at, supersedes,
+                 json.dumps(payload, ensure_ascii=False)),
+            )
+            lines = payload.get("campaigns") or []
+            connection.executemany(
+                """INSERT INTO brand_plan_line(entry_id, plan_entry_id, campaign, planned_budget, planned_daily,
+                       roas_target, required_roas, expected, why, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                [
+                    (secrets.token_hex(12), entry_id, str(line.get("campaign") or ""),
+                     (line.get("planned") or {}).get("month"), (line.get("planned") or {}).get("daily"),
+                     line.get("roas_target_suggested"), line.get("required_roas"),
+                     json.dumps(line.get("expected") or {}, ensure_ascii=False), line.get("why"), created_at)
+                    for line in lines
+                ],
+            )
+            self._insert_audit(connection, {
+                "audit_id": secrets.token_hex(12), "principal": author, "action": "brand_plan.save",
+                "entity_type": "brand_plan", "entity_id": f"{plan_id}:v{version}",
+                "after": {"month": month, "brand": brand, "status": status, "lines": len(lines)},
+                "reason": "plano_de_verba",
+            })
+        return {"plan_id": plan_id, "entry_id": entry_id, "version": version, "supersedes": supersedes}
+
+    def list_brand_plans(
+        self, workspace_id: str, profile_id: str, month: str | None = None, brand: str | None = None,
+        include_deleted: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Última versão de cada plano, da mais nova para a mais antiga."""
+        conditions = ["workspace_id = ?", "profile_id = ?"]
+        params: list[Any] = [workspace_id, profile_id]
+        if month:
+            conditions.append("month = ?")
+            params.append(month)
+        if brand:
+            conditions.append("lower(brand) = lower(?)")
+            params.append(brand)
+        where = " AND ".join(conditions)
+        deleted_filter = "" if include_deleted else "AND status <> 'excluido'"
+        with self._connection() as connection:
+            rows = connection.execute(
+                f"""SELECT * FROM (
+                        SELECT *, ROW_NUMBER() OVER (PARTITION BY plan_id ORDER BY version DESC) AS v
+                        FROM brand_plan WHERE {where}
+                    ) WHERE v = 1 {deleted_filter}
+                    ORDER BY created_at DESC, plan_id""",
+                tuple(params),
+            ).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            item["payload"] = json.loads(item["payload"])
+            result.append(item)
+        return result
+
+    def get_brand_plan(self, plan_id: str, workspace_id: str, profile_id: str) -> dict[str, Any] | None:
+        """Última versão do plano, com as linhas gravadas naquela versão."""
+        with self._connection() as connection:
+            row = connection.execute(
+                """SELECT * FROM brand_plan WHERE workspace_id = ? AND profile_id = ? AND plan_id = ?
+                   ORDER BY version DESC LIMIT 1""",
+                (workspace_id, profile_id, plan_id),
+            ).fetchone()
+            if row is None:
+                return None
+            lines = connection.execute(
+                """SELECT campaign, planned_budget, planned_daily, roas_target, required_roas, expected, why
+                   FROM brand_plan_line WHERE plan_entry_id = ? ORDER BY rowid""",
+                (row["entry_id"],),
+            ).fetchall()
+        item = dict(row)
+        item["payload"] = json.loads(item["payload"])
+        item["lines"] = [{**dict(line), "expected": json.loads(line["expected"] or "{}")} for line in lines]
+        return item
+
+    def delete_brand_plan(
+        self, *, plan_id: str, workspace_id: str, profile_id: str, author: str, note: str | None = None,
+    ) -> dict[str, Any]:
+        """Lápide: grava uma versão com status excluido; o histórico continua legível."""
+        current = self.get_brand_plan(plan_id, workspace_id, profile_id)
+        if current is None:
+            raise ValueError("Plano não encontrado neste workspace.")
+        return self.save_brand_plan(
+            workspace_id=workspace_id, profile_id=profile_id, plan_id=plan_id, month=current["month"],
+            brand=current["brand"], mode=current["mode"], budget=current["budget"],
+            target_acos_pct=current["target_acos_pct"], max_acos_pct=current["max_acos_pct"],
+            goal_revenue=current["goal_revenue"], status="excluido",
+            note=note or current.get("note"), author=author, payload=current["payload"],
+        )
+
+    def save_ads_action(
+        self, *, workspace_id: str, profile_id: str, action_id: str | None, month: str, brand: str,
+        campaign: str | None, kind: str, amount: str | None, note: str | None, effective_date: str | None,
+        status: str, author: str,
+    ) -> dict[str, Any]:
+        """Grava uma ação manual. ``action_id`` vazio cria; informado, versiona (correção ou lápide)."""
+        created_at = datetime.now(UTC).isoformat()
+        with self._connection() as connection:
+            latest = None
+            if action_id:
+                latest = connection.execute(
+                    """SELECT entry_id, version FROM ads_action
+                       WHERE workspace_id = ? AND profile_id = ? AND action_id = ?
+                       ORDER BY version DESC LIMIT 1""",
+                    (workspace_id, profile_id, action_id),
+                ).fetchone()
+                if latest is None:
+                    raise ValueError("Ação não encontrada neste workspace.")
+                version = int(latest["version"]) + 1
+                supersedes = str(latest["entry_id"])
+            else:
+                action_id = secrets.token_hex(8)
+                version = 1
+                supersedes = None
+            entry_id = secrets.token_hex(12)
+            connection.execute(
+                """INSERT INTO ads_action(entry_id, action_id, version, workspace_id, profile_id, month, brand,
+                       campaign, kind, amount, note, effective_date, status, author, created_at, supersedes)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (entry_id, action_id, version, workspace_id, profile_id, month, brand.strip(), campaign, kind,
+                 amount, note, effective_date, status, author, created_at, supersedes),
+            )
+            self._insert_audit(connection, {
+                "audit_id": secrets.token_hex(12), "principal": author, "action": "ads_action.save",
+                "entity_type": "ads_action", "entity_id": f"{action_id}:v{version}",
+                "after": {"month": month, "brand": brand, "campaign": campaign, "kind": kind,
+                          "amount": amount, "status": status},
+                "reason": "diario_de_acoes",
+            })
+        return {"action_id": action_id, "entry_id": entry_id, "version": version, "supersedes": supersedes}
+
+    def list_ads_actions(
+        self, workspace_id: str, profile_id: str, month: str | None = None, brand: str | None = None,
+        include_deleted: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Última versão de cada ação, da mais recente para a mais antiga."""
+        conditions = ["workspace_id = ?", "profile_id = ?"]
+        params: list[Any] = [workspace_id, profile_id]
+        if month:
+            conditions.append("month = ?")
+            params.append(month)
+        if brand:
+            conditions.append("lower(brand) = lower(?)")
+            params.append(brand)
+        where = " AND ".join(conditions)
+        deleted_filter = "" if include_deleted else "AND status <> 'excluida'"
+        with self._connection() as connection:
+            rows = connection.execute(
+                f"""SELECT * FROM (
+                        SELECT *, ROW_NUMBER() OVER (PARTITION BY action_id ORDER BY version DESC) AS v
+                        FROM ads_action WHERE {where}
+                    ) WHERE v = 1 {deleted_filter}
+                    ORDER BY COALESCE(effective_date, created_at) DESC, created_at DESC, action_id""",
+                tuple(params),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def delete_ads_action(
+        self, *, action_id: str, workspace_id: str, profile_id: str, author: str,
+    ) -> dict[str, Any]:
+        """Lápide da ação: nova versão com status excluida."""
+        with self._connection() as connection:
+            row = connection.execute(
+                """SELECT * FROM ads_action WHERE workspace_id = ? AND profile_id = ? AND action_id = ?
+                   ORDER BY version DESC LIMIT 1""",
+                (workspace_id, profile_id, action_id),
+            ).fetchone()
+        if row is None:
+            raise ValueError("Ação não encontrada neste workspace.")
+        current = dict(row)
+        return self.save_ads_action(
+            workspace_id=workspace_id, profile_id=profile_id, action_id=action_id, month=current["month"],
+            brand=current["brand"], campaign=current.get("campaign"), kind=current["kind"],
+            amount=current.get("amount"), note=current.get("note"),
+            effective_date=current.get("effective_date"), status="excluida", author=author,
+        )
 
     def save_brand_aliases(
         self, *, workspace_id: str, profile_id: str, items: list[dict[str, Any]], author: str,

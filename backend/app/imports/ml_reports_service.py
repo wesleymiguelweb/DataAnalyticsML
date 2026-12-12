@@ -173,6 +173,7 @@ def _ads_summary(report: MlAdsReport) -> dict[str, Any]:
         "sheet": report.sheet_name,
         "currency_code": "BRL",
         "period": {"from": report.period_start.isoformat(), "to": report.period_end.isoformat()},
+        "periods": [{"from": start.isoformat(), "to": end.isoformat()} for start, end in report.periods],
         "rows_read": report.total_rows,
         "rows_valid": len(active),
         "rows_without_activity": report.total_rows - len(active),
@@ -190,14 +191,34 @@ def _ads_summary(report: MlAdsReport) -> dict[str, Any]:
     }
 
 
-def _ads_overlap(store: LocalStore, workspace_id: str, profile_id: str, start: str, end: str) -> dict[str, Any]:
-    """Classifica os relatórios de Ads já publicados em relação ao novo período (ver ``_classify_periods``)."""
-    return _classify_periods(store.list_ads_report_periods(workspace_id, profile_id), start, end)
+def _classify_many(published: list[dict[str, Any]], spans: list[tuple[str, str]]) -> dict[str, Any]:
+    """A classificação de ``_classify_periods`` para todos os períodos de um arquivo (o export mensal traz vários).
+
+    Basta um bloco idêntico ou sobreposto para o arquivo inteiro ser tratado assim: os fatos entram juntos, nunca pela
+    metade. Os períodos repetidos entre blocos são contados uma vez.
+    """
+    identical: list[dict[str, Any]] = []
+    superseded: list[dict[str, Any]] = []
+    overlapping: list[dict[str, Any]] = []
+    for start, end in spans:
+        found = _classify_periods(published, start, end)
+        for bucket, key in ((identical, "identical"), (superseded, "superseded"), (overlapping, "overlapping")):
+            for period in found[key]:
+                if period not in bucket:
+                    bucket.append(period)
+    return {"identical": identical, "superseded": superseded, "overlapping": overlapping}
 
 
-def _ads_sales_overlap(store: LocalStore, workspace_id: str, profile_id: str, start: str, end: str) -> dict[str, Any]:
+def _ads_overlap(store: LocalStore, workspace_id: str, profile_id: str,
+                 periods: list[tuple[str, str]]) -> dict[str, Any]:
+    """Classifica cada período do arquivo contra os relatórios de Ads já publicados."""
+    return _classify_many(store.list_ads_report_periods(workspace_id, profile_id), periods)
+
+
+def _ads_sales_overlap(store: LocalStore, workspace_id: str, profile_id: str,
+                       periods: list[tuple[str, str]]) -> dict[str, Any]:
     """O mesmo para as vendas por publicidade: a receita de períodos que se sobrepõem seria contada em dobro."""
-    return _classify_periods(store.list_fact_periods(workspace_id, profile_id, "ml_ads_sales"), start, end)
+    return _classify_many(store.list_fact_periods(workspace_id, profile_id, "ml_ads_sales"), periods)
 
 
 def _ads_sales_replaced(overlap: dict[str, Any]) -> list[dict[str, Any]]:
@@ -246,16 +267,18 @@ def _ads_sales_check(store: LocalStore, workspace_id: str, profile_id: str,
     erro de leitura: mostra onde o Mercado Livre não separou a venda por anúncio (ou o arquivo foi filtrado).
     """
     start, end = report.period_start.isoformat(), report.period_end.isoformat()
+    spans = {(s.isoformat(), e.isoformat()) for s, e in report.periods} or {(start, end)}
+    where = f"de {start} a {end}" if len(spans) <= 1 else f"de {start} a {end}, em {len(spans)} períodos"
     aliases = store.campaign_aliases(workspace_id, profile_id)
     mine: dict[str, Decimal] = {}
     for row in report.rows:
         name = store.canonical_campaign(aliases, row["campaign_name"])
         mine[name] = mine.get(name, Decimal(0)) + Decimal(row["revenue"])
     published = [r for r in store.list_campaign_summary_weeks(workspace_id, profile_id, start, end)
-                 if r["week_from"] == start and r["week_to"] == end]
+                 if (r["week_from"], r["week_to"]) in spans]
     if not published:
         return {"status": "sem_base", "campaigns_compared": 0, "campaigns_matching": 0,
-                "message": f"Ainda não há relatório de campanha de {start} a {end} publicado para conferir a receita. "
+                "message": f"Ainda não há relatório de campanha {where} publicado para conferir a receita. "
                            "Publique-o para ver se os totais batem."}
     theirs: dict[str, Decimal] = {}
     for row in published:
@@ -270,7 +293,7 @@ def _ads_sales_check(store: LocalStore, workspace_id: str, profile_id: str,
     total_file, total_report = sum(mine.values(), Decimal(0)), sum(theirs.values(), Decimal(0))
     ok = len(matching) == len(compared) and not only_file and not only_report
     if ok:
-        message = (f"A receita por campanha confere com o relatório de campanha do mesmo período: "
+        message = (f"A receita por campanha confere com o relatório de campanha {where}: "
                    f"{len(matching)} de {len(compared)} campanhas iguais.")
     else:
         parts = [f"{len(matching)} de {len(compared)} campanhas conferem com o relatório de campanha"]
@@ -357,7 +380,8 @@ def _preview(kind: str, content: bytes, file_name: str, store: LocalStore, works
         result["profile"] = _profile(pairs)
         result["check_against_campaigns"] = _ads_sales_check(store, workspace_id, profile_id, pairs)
         start, end = pairs.period_start.isoformat(), pairs.period_end.isoformat()
-        overlap = _ads_sales_overlap(store, workspace_id, profile_id, start, end)
+        spans = [(s.isoformat(), e.isoformat()) for s, e in pairs.periods]
+        overlap = _ads_sales_overlap(store, workspace_id, profile_id, spans)
         result["changes"] = {
             "replaces_periods": [{"from": p["from"], "to": p["to"]} for p in _ads_sales_replaced(overlap)],
             "conflicting_periods": [{"from": p["period_start"], "to": p["period_end"], "source": p["data_source_id"]}
@@ -443,7 +467,8 @@ def _preview(kind: str, content: bytes, file_name: str, store: LocalStore, works
     result = _ads_summary(ads)
     result["profile"] = _profile(ads)
     start, end = ads.period_start.isoformat(), ads.period_end.isoformat()
-    overlap = _ads_overlap(store, workspace_id, profile_id, start, end)
+    spans = [(p.isoformat(), q.isoformat()) for p, q in ads.periods]
+    overlap = _ads_overlap(store, workspace_id, profile_id, spans)
     _, same_file = _batch_id(store, workspace_id, profile_id, "ml_ads", ads.file_sha256, "ml_ads_por_anuncio/v1")
     result["changes"] = {
         "already_published_same_period": bool(overlap["identical"]),
@@ -575,12 +600,13 @@ def _commit_ads(
     if report is None:
         raise MlReportError("Relatório de Ads ilegível.")
     start, end = report.period_start.isoformat(), report.period_end.isoformat()
+    spans = [(p.isoformat(), q.isoformat()) for p, q in report.periods]
     batch_id, idempotent = _batch_id(store, workspace_id, profile_id, "ml_ads", report.file_sha256, "ml_ads_por_anuncio/v1")
     if idempotent:
         current = store.get_import_batch(batch_id, workspace_id) or {}
         return {"batch_id": batch_id, "kind": "ml_ads", "status": "active", "idempotent": True,
                 "rows_valid": current.get("rows_valid"), "period": {"from": start, "to": end}}
-    overlap = _ads_overlap(store, workspace_id, profile_id, start, end)
+    overlap = _ads_overlap(store, workspace_id, profile_id, spans)
     same_content = None if overlap["overlapping"] else _same_content_batch(
         store, workspace_id, overlap["identical"], _ads_summary(report))
     if same_content is not None:
@@ -598,8 +624,9 @@ def _commit_ads(
     manifest = {
         "kind": "ml_ads", "source_version": "ml_ads_por_anuncio/v1", "file_name": file_name,
         "file_hash": report.file_sha256, "sheet_or_table": report.sheet_name, "period": {"from": start, "to": end},
+        "periods": summary["periods"],
         "workspace_id": workspace_id, "profile_id": profile_id, "data_source_id": data_source_id,
-        "write_mode": "append_periodo_unico", "warnings": summary["warnings"], "committed_at": committed_at,
+        "write_mode": "append_periodos_nao_sobrepostos", "warnings": summary["warnings"], "committed_at": committed_at,
         "totals": {k: summary[k] for k in ("spend", "attributed_revenue", "impressions", "clicks", "orders")},
         "profile": _profile(report),
     }
@@ -636,6 +663,7 @@ def _commit_ads_sales(
     if not report.rows:
         raise MlReportError("Nenhuma linha de vendas por publicidade legível no arquivo; nada foi publicado.")
     start, end = report.period_start.isoformat(), report.period_end.isoformat()
+    spans = [(s.isoformat(), e.isoformat()) for s, e in report.periods]
     batch_id, idempotent = _batch_id(store, workspace_id, profile_id, "ml_ads_sales", report.file_hash,
                                      ml_ads_sales_report.SOURCE_VERSION)
     summary = ml_ads_sales_report.summary(report)
@@ -643,7 +671,7 @@ def _commit_ads_sales(
         current = store.get_import_batch(batch_id, workspace_id) or {}
         return {"batch_id": batch_id, "kind": "ml_ads_sales", "status": "active", "idempotent": True,
                 "rows_valid": current.get("rows_valid"), "period": summary["period"]}
-    overlap = _ads_sales_overlap(store, workspace_id, profile_id, start, end)
+    overlap = _ads_sales_overlap(store, workspace_id, profile_id, spans)
     if overlap["overlapping"]:
         periods = ", ".join(f"{p['period_start']}–{p['period_end']}" for p in overlap["overlapping"])
         raise MlReportError(
@@ -655,6 +683,7 @@ def _commit_ads_sales(
     manifest = {
         "kind": "ml_ads_sales", "source_version": ml_ads_sales_report.SOURCE_VERSION, "file_name": file_name,
         "file_hash": report.file_hash, "sheet_or_table": report.sheet, "period": summary["period"],
+        "periods": summary["periods"],
         "workspace_id": workspace_id, "profile_id": profile_id, "data_source_id": data_source_id,
         "write_mode": "upsert_por_campanha_patrocinado_vendido_periodo", "warnings": summary["warnings"],
         "committed_at": committed_at, "totals": {k: summary[k] for k in ("orders", "attributed_revenue")},

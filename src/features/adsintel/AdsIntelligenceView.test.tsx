@@ -258,12 +258,13 @@ describe('AdsIntelligenceView', () => {
     expect(await screen.findByText(/formato inesperado \(campo totals\.spend/)).toBeInTheDocument()
   })
 
-  it('com vários relatórios, escolher outro pede aquele período e volta ao recorte inicial', async () => {
+  it('com vários relatórios, o padrão soma todos e escolher um pede só aquele período', async () => {
     const two = { ...PANEL, periods: [{ from: '2026-10-01', to: '2026-10-31', rows: 5 }, ...PANEL.periods] }
     const { calls } = server({ panel: two })
     render(wrap(<AdsIntelligenceView />))
     const select = await screen.findByRole('combobox', { name: 'Relatório' })
-    expect(select).toHaveValue('2026-11-01_2026-11-30')                                  // o mais recente por padrão
+    expect(select).toHaveValue('')                                                        // todos os períodos por padrão
+    expect(within(select).getByRole('option', { name: 'Todos os períodos' })).toBeInTheDocument()
     await userEvent.selectOptions(select, '2026-10-01_2026-10-31')
     await waitFor(() => expect(calls.some((url) => url.includes('/ads-intelligence?report=2026-10-01_2026-10-31'))).toBe(true))
   })

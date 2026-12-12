@@ -138,7 +138,7 @@ def test_summary_carries_the_panel_without_the_table_and_with_provenance(client:
     publish(client, november_rows())
     body = client.get(BASE).json()
     assert body["status"] == "ok" and "ads" not in body and body["ads_total"] == 42
-    assert body["period"] == {"from": "2026-11-01", "to": "2026-11-30", "days": 30}
+    assert body["period"] == {"from": "2026-11-01", "to": "2026-11-30", "days": 30, "scope": "todos"}
     assert body["data_as_of"] == "2026-11-30" and body["calculated_at"] and "Mercado Ads" in body["source"]
     assert body["totals"]["campaigns"] == 2 and body["totals"]["ads"] == 42
     assert [c["campaign"] for c in body["campaigns"]] == ["A", "B"]                    # por gasto, do maior para o menor
@@ -222,14 +222,17 @@ def test_invalid_parameters_are_refused(client: TestClient) -> None:
 
 # --------------------------------------------------------------------------- relatório, cache e escopo
 
-def test_the_latest_report_is_the_default_and_an_older_one_can_be_chosen(client: TestClient) -> None:
+def test_the_default_sums_the_reports_and_one_period_can_be_chosen(client: TestClient) -> None:
     publish(client, [ad_row("A", n, clicks=100, orders=2, spend="10.00", revenue="50.00", start=date(2026, 10, 1), end=date(2026, 10, 31))
                      for n in range(1, 6)], "outubro.xlsx")
     publish(client, november_rows(), "novembro.xlsx")
-    latest = client.get(BASE).json()
-    assert latest["period"]["to"] == "2026-11-30" and [p["to"] for p in latest["periods"]] == ["2026-10-31", "2026-11-30"]
+    everything = client.get(BASE).json()
+    assert [p["to"] for p in everything["periods"]] == ["2026-10-31", "2026-11-30"]
+    assert everything["period"]["scope"] == "todos" and everything["period"]["days"] == 61
+    assert everything["totals"]["spend"] == "463.00"                                  # 50 de outubro + 413 de novembro
     older = client.get(BASE, params={"report": "2026-10-01_2026-10-31"}).json()
-    assert older["period"]["to"] == "2026-10-31" and older["totals"]["spend"] == "50.00"
+    assert older["period"]["scope"] == "periodo" and older["period"]["to"] == "2026-10-31"
+    assert older["totals"]["spend"] == "50.00"
     page = client.get(f"{BASE}/ads", params={"report": "2026-10-01_2026-10-31", "page_size": 50}).json()
     assert page["filtered_total"] == 5 and page["period"]["from"] == "2026-10-01"
 

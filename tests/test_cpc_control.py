@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import io
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import openpyxl
@@ -106,6 +106,24 @@ def test_campaign_report_is_detected_and_parsed() -> None:
     # o relatório de Product Ads por anúncio não é confundido com este
     ads = ads_period(date(2026, 11, 1), date(2026, 11, 30), sold("A", "MLB1", clicks=1, spend="1", revenue="1", orders=1))
     assert not ml_campaign_report.detect(ads, "ads.xlsx")
+
+
+def test_excel_dates_with_a_declared_coverage_do_not_break_the_preview(client: TestClient) -> None:
+    """Exportação nova: as datas vêm como data do Excel (datetime) e a aba Ajuda declara a cobertura (date).
+
+    Comparar as duas dava "can't compare datetime.datetime to datetime.date" e a prévia caía em erro 500.
+    """
+    content = campaigns_workbook([
+        week("Rofer [A]", "Ativa", 74, 12, start=datetime(2026, 11, 2), end=datetime(2026, 11, 8), clicks=100, spend="35.5"),  # type: ignore[arg-type]
+        week("Rofer [A]", "Ativa", 74, 12, start=datetime(2026, 11, 9), end=datetime(2026, 11, 15), clicks=80, spend="30"),  # type: ignore[arg-type]
+    ], coverage="03 novembro 2026 - 15 novembro 2026")
+    report = ml_campaign_report.parse(content, "c.xlsx")
+    assert [(r["week_from"], r["week_to"]) for r in report.rows] == [("2026-11-02", "2026-11-08"), ("2026-11-09", "2026-11-15")]
+    assert [r["days_covered"] for r in report.rows] == [6, 7]                       # a primeira semana começa dia 3, não dia 2
+    assert report.period == (date(2026, 11, 3), date(2026, 11, 15))
+    preview = client.post("/api/v1/ml-reports/preview", files={"file": ("c.xlsx", content)})
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["detected"] == "ml_campaigns"
 
 
 def test_same_week_and_placement_twice_in_one_file_is_summed_not_dropped(client: TestClient) -> None:

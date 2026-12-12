@@ -1,11 +1,12 @@
 import { Fragment, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight, Save, Tags } from 'lucide-react'
-import { Callout, Skeleton, StatusPill, type Tone } from '../../design-system/primitives'
+import { Callout, SegmentedControl, Skeleton, StatusPill, type Tone } from '../../design-system/primitives'
 import { api } from '../../lib/api'
 import { formatDate, formatMoney, formatPercent } from '../../lib/format'
 import { parseMoneyInput } from './budgetStatus'
 import { BrandMappingPanel } from './BrandMappingPanel'
+import { BrandPlanPanel } from './BrandPlanPanel'
 
 type Suggestion = { listing_id: string; title: string | null; spend: string | null; revenue: string | null; attributed_revenue: string | null; own_roas: string | null }
 type BrandRow = {
@@ -142,12 +143,14 @@ function SuggestionList({ title, help, items, field }: { title: string; help: st
 }
 
 /**
- * Teto por marca: cada marca pode ter teto (valor aprovado em R$) e/ou piso (% do faturamento da
- * marca sobre o mês anterior, o mês atual ou uma meta). Gasto vem do relatório de Ads; marca vem da
- * ligação anúncio → marca. Sugestões mostram onde pôr ou tirar verba; nada muda no Mercado Livre.
+ * Verba por marca: em Regras, cada marca pode ter teto (valor aprovado em R$) e/ou piso (% do
+ * faturamento da marca sobre o mês anterior, o mês atual ou uma meta). Em Plano do mês, a verba
+ * vira distribuição pelas campanhas da marca, com versões salvas e diário de ações.
+ * Gasto vem do relatório de Ads; marca vem da ligação anúncio → marca. Nada muda no Mercado Livre.
  */
 export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) => void }) {
   const queryClient = useQueryClient()
+  const [section, setSection] = useState<'regras' | 'plano'>('regras')
   const [month, setMonth] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [newBrand, setNewBrand] = useState('')
@@ -249,25 +252,29 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
     setNewBrand('')
   }
 
-  if (query.isLoading) return <div className="content"><Skeleton lines={8} /></div>
-  if (query.isError || !data) {
-    return <div className="content"><Callout tone="negative" title="Não foi possível ler a verba por marca">{(query.error as Error | null)?.message ?? 'Erro.'}</Callout></div>
-  }
-
-  const unmapped = data.rows.find((row) => row.brand === NO_BRAND)
+  const brands = rows.filter((row) => row.brand !== NO_BRAND).map((row) => row.brand)
+  const unmapped = data?.rows.find((row) => row.brand === NO_BRAND)
   const changed = Object.keys(drafts).length
 
   return (
     <div className="content ab">
       <header className="ab-head">
         <div>
-          <h2>Teto por marca — {monthLabel(activeMonth)}</h2>
-          <p>
-            Para cada marca, use o <b>teto</b> (valor aprovado em R$, limite), o <b>piso</b> (% do faturamento da marca e/ou mínimo em R$ que tem de ser investido) ou os dois.
-            Cada regra vale a partir de um mês, até outro ou <b>sem fim</b>: nos meses seguintes continua valendo até você mudar.
-            Cada alteração vira uma versão nova, e <b>Simular</b> mostra o efeito antes de salvar.
-            Gasto dos relatórios de Ads {data.ads_coverage.to ? <>até {formatDate(data.ads_coverage.to)} ({data.ads_coverage.days} de {data.days_in_month} dias)</> : 'ainda não publicado neste mês'}.
-          </p>
+          <h2>{section === 'plano' ? 'Plano de verba por marca' : 'Verba por marca'} — {monthLabel(activeMonth)}</h2>
+          {section === 'plano' ? (
+            <p>
+              A verba da marca no mês é distribuída nas campanhas próprias, com o porquê de cada valor, os cliques e as vendas esperados
+              e o ROAS necessário. Dá para simular outro valor, salvar versões do plano e registrar as ações aplicadas no Mercado Ads.
+              Nada é alterado na plataforma: plano salvo e diário são registros locais.
+            </p>
+          ) : (
+            <p>
+              Para cada marca, use o <b>teto</b> (verba aprovada em R$ para o mês), o <b>piso</b> (% do faturamento da marca e/ou mínimo em R$ que tem de ser investido) ou os dois.
+              Cada regra vale a partir de um mês, até outro ou <b>sem fim</b>: nos meses seguintes continua valendo até você mudar.
+              Cada alteração vira uma versão nova, e <b>Simular</b> mostra o efeito antes de salvar.
+              Gasto dos relatórios de Ads {data?.ads_coverage.to ? <>até {formatDate(data.ads_coverage.to)} ({data.ads_coverage.days} de {data.days_in_month} dias)</> : 'ainda não publicado neste mês'}.
+            </p>
+          )}
         </div>
         <label className="ab-month">
           Mês
@@ -275,6 +282,23 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
         </label>
       </header>
 
+      <div className="bb-section-switch">
+        <SegmentedControl<'regras' | 'plano'>
+          value={section}
+          onChange={setSection}
+          ariaLabel="Seção da verba por marca"
+          options={[{ value: 'regras', label: 'Regras' }, { value: 'plano', label: 'Plano do mês' }]}
+        />
+      </div>
+
+      {section === 'plano' ? (
+        <BrandPlanPanel month={activeMonth} brands={brands} onEditRules={() => setSection('regras')} />
+      ) : query.isLoading ? (
+        <Skeleton lines={8} />
+      ) : query.isError || !data ? (
+        <Callout tone="negative" title="Não foi possível ler a verba por marca">{(query.error as Error | null)?.message ?? 'Erro.'}</Callout>
+      ) : (
+        <>
       {data.warnings.map((warning) => <Callout key={warning} tone="info" title="Leia antes">{warning}</Callout>)}
       {unmapped && (
         <div className="bb-mapping-cta">
@@ -459,6 +483,8 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
           {onNavigate && <> O teto por campanha fica em <button type="button" className="link-button" onClick={() => onNavigate('ads-budget')}>Teto por campanha</button>.</>}
         </p>
       </section>
+        </>
+      )}
     </div>
   )
 }

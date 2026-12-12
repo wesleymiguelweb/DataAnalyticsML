@@ -4,7 +4,10 @@ Tela **Anúncios de Ads** (Onde investir › Anúncios, `/ads/anuncios`). Tipos 
 **inferencial**, **prescritiva** (hipóteses), **exploratória** (perfis) e **texto** (termos dos títulos). Preditiva,
 coorte e sentimento aparecem em `coverage` como indisponíveis, com o motivo.
 
-Fonte: relatório de anúncios patrocinados, dataset `ml_ads` (ver `product_ads.md`), um período fechado por arquivo.
+Fonte: relatório de anúncios patrocinados, dataset `ml_ads` (ver `product_ads.md`). Um arquivo pode trazer
+vários períodos que não se sobrepõem (export mensal: o anúncio se repete mês a mês); sem recorte, o painel
+**soma todos os períodos publicados** (`period.scope="todos"`, dias = soma dos blocos) e um período pode ser
+escolhido explicitamente.
 Código: `backend/app/analytics/ads_intelligence.py` (funções puras), `ads_intelligence_service.py` (cache e paginação),
 `backend/app/api/v1/ads_intelligence.py` (rotas). Tela: `src/features/adsintel/`.
 
@@ -15,8 +18,9 @@ Código: `backend/app/analytics/ads_intelligence.py` (funções puras), `ads_int
 | `GET /api/v1/management/ads-intelligence` | O painel inteiro, **sem** a tabela de anúncios (`ads_total` diz quantas linhas há) |
 | `GET /api/v1/management/ads-intelligence/ads` | A tabela de anúncios, paginada, filtrada e ordenada **no servidor** |
 
-Parâmetros comuns: `report=AAAA-MM-DD_AAAA-MM-DD` (período do relatório; padrão: o mais recente), `workspace_id`,
-`profile_id`. O recorte global de período da tela **não vale aqui**: o relatório é um período fechado.
+Parâmetros comuns: `report=AAAA-MM-DD_AAAA-MM-DD` (um período do relatório; **sem o parâmetro, vale a soma de
+todos os períodos publicados**, com `period.scope="todos"` e `periods` listando cada bloco), `workspace_id`,
+`profile_id`. O recorte global de período da tela **não vale aqui**: o painel é por período(s) de relatório.
 
 Tabela: `page` (≥ 1), `page_size` (1–200), `sort` (`spend`, `revenue`, `roas`, `roas_shrunk`, `clicks`, `orders`,
 `cvr_percent`, `cpc`, `expected_orders`, `p_value_low`, `clicks_missing`, `stop_loss_spend`, `campaign`, `title`),
@@ -79,7 +83,7 @@ uma vez.
 | Bloco | Conteúdo |
 |---|---|
 | `totals` | Soma e razões entre somas: ROAS, ACOS, CPC, CTR, conversão do clique e ticket de Ads (`orders_known` falso: conversão e ticket `null`) |
-| `reconciliation` | Totais deste relatório contra os do relatório de campanha (`ml_campaign_summary.md`) **do mesmo período exato**: `confere`, `diverge` (gasto e receita deste relatório e do de campanha, a diferença em R$ e %, as campanhas que só aparecem de um lado e as 5 maiores diferenças) ou `sem_base` (não há relatório de campanha daquele período). Tolerância: R$ 0,05 ou 0,01% da campanha, o que for maior. O relatório por anúncio pode não trazer tudo que a campanha gastou e **os arquivos não dizem por quê**: a tela mostra o tamanho da diferença e não inventa a causa |
+| `reconciliation` | Totais deste relatório contra os do relatório de campanha (`ml_campaign_summary.md`) **dos mesmos períodos**: com um período escolhido, só ele; com todos somados, a referência soma as linhas de campanha de cada período correspondente. `confere`, `diverge` (gasto e receita deste relatório e do de campanha, a diferença em R$ e %, as campanhas que só aparecem de um lado e as 5 maiores diferenças) ou `sem_base` (não há relatório de campanha daqueles períodos). Tolerância: R$ 0,05 ou 0,01% da campanha, o que for maior. O relatório por anúncio pode não trazer tudo que a campanha gastou e **os arquivos não dizem por quê**: a tela mostra o tamanho da diferença e não inventa a causa |
 | `story` | Achados em ordem de leitura (`desperdicio`, `destaques`, `campanhas`, `concentracao`, `fora_do_ar`), cada um com `tone`, texto com os números do painel, `section` (onde se explica) e `cut` (recorte da tabela que lista os casos). Só existe o achado que o dado mostra |
 | `concentration` | Curva de Pareto por anúncio (`curve`), quantos anúncios fazem 80% da receita, os 10 maiores e o gasto sem receita |
 | `by_status` | Linhas e gasto por situação do anúncio |
@@ -124,8 +128,9 @@ gasto, com ROAS e intervalo de 95% contra o da conta.
   A análise vale para o que o relatório por anúncio traz; comparar com o painel do Mercado Ads exige olhar essa diferença.
 * Retorno alto com poucos pedidos pode ser ticket alto ou venda de outro produto da loja (ver `ml_ads_sales.md`).
 * Perfis e termos descrevem associação, não causa. Termo ligado a retorno alto pode refletir a categoria.
-* Não há previsão: o relatório vem como um período só, sem série por dia ou semana (`coverage.preditiva`). Sentimento
-  não é calculável: os relatórios trazem só a contagem de opiniões, não o texto.
+* Não há previsão: os fatos vêm como blocos de período (sem série por dia), então não há base temporal para
+  backtest (`coverage.preditiva`). Sentimento não é calculável: os relatórios trazem só a contagem de opiniões,
+  não o texto.
 
 ## Determinismo e testes
 

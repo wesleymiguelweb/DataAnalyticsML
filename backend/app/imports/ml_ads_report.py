@@ -1,9 +1,11 @@
 """Leitura do relatório real de Product Ads por anúncio do Mercado Livre.
 
-O export do Seller Center é um XLSX com uma linha por campanha + anúncio e um
-único intervalo de datas no cabeçalho. Este módulo preserva esse grão:
+O export do Seller Center é um XLSX com uma linha por campanha + anúncio e o
+período em cada linha (Desde/Até). O export mensal traz um bloco por mês, com os
+mesmos anúncios repetidos: os períodos não se sobrepõem e são todos aceitos.
+Este módulo preserva esse grão:
 
-- cada linha vira uma observação de período (``observation_grain='period'``),
+- cada linha vira uma observação do seu período (``observation_grain='period'``),
   nunca uma série diária inventada;
 - ``entity_id`` é ``campanha::anúncio`` porque o mesmo MLB pode aparecer em
   mais de uma campanha;
@@ -42,6 +44,9 @@ PREFERRED_SHEETS = (
     "Relatorio Anuncios patrocinados",
 )
 TOLERANCE = Decimal("0.01")
+#: O relatório mensal do ML às vezes arredonda a receita direta/indireta e o total de forma independente (até R$ 1,00).
+#: O total reportado é preservado; a diferença fica registrada numa nota, não derruba o arquivo.
+SPLIT_TOLERANCE = Decimal("1.00")
 
 REQUIRED_FIELDS = (
     "from",
@@ -125,6 +130,8 @@ class MlAdsReportRow:
     cvr_percent: Decimal | None = None
     acos_percent: Decimal | None = None
     roas: Decimal | None = None
+    #: Diferença entre receita direta + indireta e o total reportado, quando dentro da tolerância de arredondamento.
+    revenue_split_gap: Decimal | None = None
 
     @property
     def entity_id(self) -> str:
@@ -147,8 +154,10 @@ class MlAdsReport:
     file_name: str
     file_sha256: str
     sheet_name: str
+    #: Cobertura do arquivo: menor início e maior fim. ``periods`` guarda cada bloco distinto.
     period_start: date
     period_end: date
+    periods: tuple[tuple[date, date], ...]
     rows: tuple[MlAdsReportRow, ...]
     total_rows: int
     zero_activity_rows: int
@@ -235,8 +244,6 @@ def _row_from_values(
     row: tuple[Any, ...],
     columns: dict[str, int],
     *,
-    period_start: date,
-    period_end: date,
     row_number: int,
 ) -> MlAdsReportRow:
     def value(field: str) -> Any:
@@ -245,10 +252,13 @@ def _row_from_values(
 
     row_start = _parse_date(value("from"))
     row_end = _parse_date(value("to"))
-    if row_start != period_start or row_end != period_end:
+    if row_start is None or row_end is None:
         raise MlAdsReportError(
-            f"Linha {row_number}: período {row_start}..{row_end} difere do "
-            f"período do relatório {period_start}..{period_end}."
+            f"Linha {row_number}: período (Desde/Até) inválido."
+        )
+    if row_start > row_end:
+        raise MlAdsReportError(
+            f"Linha {row_number}: Desde não pode ser posterior a Até."
         )
 
     campaign = _text(value("campaign"))
@@ -286,11 +296,14 @@ def _row_from_values(
             )
     if direct_revenue is not None and indirect_revenue is not None:
         combined = direct_revenue + indirect_revenue
-        if abs(combined - revenue) > TOLERANCE:
+        split_gap = combined - revenue
+        if abs(split_gap) > SPLIT_TOLERANCE:
             raise MlAdsReportError(
                 f"Linha {row_number}: receita direta + indireta ({combined}) "
                 f"difere do total ({revenue})."
             )
+    else:
+        split_gap = None
 
     return MlAdsReportRow(
         period_start=row_start,
@@ -313,6 +326,7 @@ def _row_from_values(
         cvr_percent=_parse_decimal(value("cvr")),
         acos_percent=_parse_decimal(value("acos")),
         roas=_parse_decimal(value("roas")),
+        revenue_split_gap=split_gap if split_gap else None,
     )
 
 
@@ -374,8 +388,7 @@ def parse_ml_ads_workbook(content: bytes, *, file_name: str = "") -> MlAdsReport
 
         sheet_name, rows, header_index, columns, reader = selected
         parsed: list[MlAdsReportRow] = []
-        period_start: date | None = None
-        period_end: date | None = None
+        periods: dict[tuple[date, date], None] = {}
         total_rows = 0
         for offset, raw_row in enumerate(rows[header_index + 1 :], start=header_index + 2):
             if not any(cell is not None and str(cell).strip() for cell in raw_row):
@@ -383,49 +396,43 @@ def parse_ml_ads_workbook(content: bytes, *, file_name: str = "") -> MlAdsReport
             if _is_total_row(raw_row, columns):
                 total_rows += 1
                 continue
-            if period_start is None or period_end is None:
-                # O período é lido uma única vez da primeira linha não vazia.
-                row_start = _parse_date(
-                    raw_row[columns["from"]] if columns["from"] < len(raw_row) else None
-                )
-                row_end = _parse_date(
-                    raw_row[columns["to"]] if columns["to"] < len(raw_row) else None
-                )
-                if row_start is None or row_end is None:
-                    raise MlAdsReportError(
-                        f"Linha {offset}: período (Desde/Até) inválido."
-                    )
-                if row_start > row_end:
-                    raise MlAdsReportError(
-                        f"Linha {offset}: Desde não pode ser posterior a Até."
-                    )
-                period_start, period_end = row_start, row_end
-            if period_start is None or period_end is None:
-                raise MlAdsReportError("Relatório sem período declarado.")
-            parsed.append(
-                _row_from_values(
-                    raw_row,
-                    columns,
-                    period_start=period_start,
-                    period_end=period_end,
-                    row_number=offset,
-                )
-            )
+            item = _row_from_values(raw_row, columns, row_number=offset)
+            periods[(item.period_start, item.period_end)] = None
+            parsed.append(item)
     finally:
         workbook.close()
 
     if not parsed:
         raise MlAdsReportError("O relatório não contém linhas de dados.")
-    if period_start is None or period_end is None:
-        raise MlAdsReportError("O relatório não declara um período válido.")
+    # O export mensal repete os anúncios mês a mês. Períodos distintos que se sobrepõem contariam o mesmo gasto
+    # duas vezes, então o arquivo é recusado por inteiro (nada é publicado pela metade).
+    ordered = sorted(periods)
+    for (previous_start, previous_end), (start, end) in zip(ordered, ordered[1:]):
+        if start <= previous_end:
+            raise MlAdsReportError(
+                f"O arquivo mistura períodos que se sobrepõem ({previous_start}–{previous_end} e {start}–{end}); "
+                "o mesmo gasto seria contado duas vezes. Exporte um período por vez ou blocos que não se sobreponham."
+            )
+    period_start = ordered[0][0]
+    period_end = max(end for _, end in ordered)
     zero_activity = sum(1 for row in parsed if not row.has_activity)
+    split_gaps = sum(1 for row in parsed if row.revenue_split_gap is not None)
     notes = [
         "A janela de atribuição não é declarada no arquivo; o fato fica sem janela explícita.",
         "A moeda não é declarada no arquivo; o importador exige a moeda do perfil.",
         *reader.notes(),
     ]
+    if len(ordered) > 1:
+        notes.insert(0, (
+            f"O arquivo traz {len(ordered)} períodos que não se sobrepõem; cada anúncio é gravado uma vez por período."
+        ))
     if total_rows:
         notes.append(xlsx_tables.total_rows_note(total_rows))
+    if split_gaps:
+        notes.append(
+            f"{split_gaps} linha(s) com receita de vendas diretas + indiretas diferente do total em até R$ 1,00: "
+            "o total reportado foi preservado e o rateio entre direta e indireta fica indisponível nessas linhas."
+        )
     if zero_activity:
         notes.append(
             f"{zero_activity} linha(s) sem atividade foram lidas e podem ser ignoradas "
@@ -441,6 +448,7 @@ def parse_ml_ads_workbook(content: bytes, *, file_name: str = "") -> MlAdsReport
         sheet_name=sheet_name,
         period_start=period_start,
         period_end=period_end,
+        periods=tuple(ordered),
         rows=tuple(parsed),
         total_rows=len(parsed),
         zero_activity_rows=zero_activity,
@@ -490,9 +498,9 @@ def import_ml_ads_report(
                 total_attributed_revenue=row.attributed_revenue,
                 currency=currency,
                 direct_attributed_units=None,
-                direct_attributed_revenue=row.direct_revenue,
+                direct_attributed_revenue=row.direct_revenue if row.revenue_split_gap is None else None,
                 indirect_attributed_units=None,
-                indirect_attributed_revenue=row.indirect_revenue,
+                indirect_attributed_revenue=row.indirect_revenue if row.revenue_split_gap is None else None,
                 total_attributed_units=None,
                 attribution_window_days=None,
                 attribution_rule=None,

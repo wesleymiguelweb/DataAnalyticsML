@@ -946,6 +946,41 @@
 .bb-vigencia label { display: inline-flex; align-items: center; gap: 4px; }
 .bb-validity { color: #2f6fed !important; }
 
+/* Plano de verba por marca */
+.bb-section-switch { display: flex; }
+.bp-plan { display: grid; gap: 14px; }
+.bp-controls-card { display: grid; gap: 10px; }
+.bp-controls { display: flex; justify-content: space-between; align-items: flex-end; gap: 14px; flex-wrap: wrap; }
+.bp-field { display: grid; gap: 4px; font-size: 12px; font-weight: 600; color: #64748b; }
+.bp-field select,
+.bp-field input:not(.ab-input) { height: 34px; border: 1px solid #d9dfea; border-radius: 8px; padding: 0 8px; font-size: 13px; background: #fff; color: #20283a; }
+.bp-field--grow { flex: 1 1 220px; }
+.bp-field--grow input { width: 100%; }
+.bp-field-label { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: #64748b; }
+.bp-num { width: 150px; }
+.bp-simulation { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.bp-simulation__actions, .bp-row-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.bp-sim-note { margin: 0; padding: 10px 14px; border: 1px dashed #b45309; background: #fffbeb; border-radius: 10px; font-size: 12px; color: #78350f; }
+.bp-heading { margin: 0 0 6px; font-size: 15px; color: #20283a; }
+.bp-chart { margin: 4px 0 12px; }
+.bp-table { min-width: 1080px; }
+.bp-table td { vertical-align: top; }
+.bp-table td small { display: block; color: #8d97a8; font-size: 11px; white-space: normal; }
+.bp-why p { margin: 6px 0 4px; font-size: 12px; line-height: 1.45; color: #334155; white-space: normal; }
+.bp-levers { margin-top: 12px; padding-top: 10px; border-top: 1px solid #eef1f6; font-size: 12px; color: #475569; }
+.bp-levers ul, .bp-limits ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.bp-save { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.bp-save .primary-button { display: inline-flex; align-items: center; gap: 6px; height: 36px; }
+.bp-saved { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.bp-saved li { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid #e6eaf1; border-radius: 10px; }
+.bp-saved li.is-selected { border-color: #2f6fed; background: #f7f9ff; }
+.bp-saved small { display: block; margin-top: 3px; color: #8d97a8; font-size: 11px; white-space: normal; }
+.bp-comparison { margin-top: 14px; padding-top: 12px; border-top: 1px solid #eef1f6; }
+.bp-comparison h4 { margin: 0 0 6px; font-size: 13px; color: #20283a; }
+.bp-action-form { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 12px; }
+.bp-action-form .primary-button { display: inline-flex; align-items: center; gap: 6px; height: 34px; }
+@media(max-width:760px){ .bp-controls, .bp-simulation, .bp-save, .bp-action-form { align-items: stretch; } .bp-num { width: 100%; } }
+
 /* Campanhas por tipo */
 .cmp-types { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
 .cmp-type { background: #fff; border: 1px solid #e6eaf1; border-radius: 12px; padding: 12px 14px; display: grid; gap: 10px; }

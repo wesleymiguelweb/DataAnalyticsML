@@ -1,17 +1,17 @@
 """Relatório de vendas por publicidade do Mercado Ads (Mercado Ads › Relatórios › Vendas por publicidade).
 
-Uma linha por **campanha × anúncio patrocinado × anúncio vendido**, para o período inteiro do arquivo. Responde para onde
-vai a receita atribuída: quando o anúncio vendido é o mesmo do patrocinado, é venda do próprio anúncio; quando é outro,
-o anúncio patrocinado trouxe o comprador para outro produto da mesma loja. Nenhum outro relatório separa as duas coisas
-por anúncio.
+Uma linha por **campanha × anúncio patrocinado × anúncio vendido**, para um ou mais períodos do arquivo (o export mensal
+traz um bloco por mês, com os mesmos pares repetidos). Responde para onde vai a receita atribuída: quando o anúncio
+vendido é o mesmo do patrocinado, é venda do próprio anúncio; quando é outro, o anúncio patrocinado trouxe o comprador
+para outro produto da mesma loja. Nenhum outro relatório separa as duas coisas por anúncio.
 
 Regras de leitura (AGENTS.md §5 e §8):
 
 - Dinheiro e contagens em ``Decimal`` e inteiro; ausente é recusado, nunca zero.
-- O período vem de ``Desde``/``Até`` e vale para o arquivo todo. Linha com outro período vai para quarentena em vez de
-  derrubar o arquivo ou de ser somada ao período errado.
-- A mesma combinação campanha × patrocinado × vendido repetida no arquivo é somada (a receita não se perde) e contada
-  no perfil como linha juntada.
+- O período vem de ``Desde``/``Até`` em cada linha. Blocos distintos que não se sobrepõem entram todos; blocos que se
+  sobrepõem são recusados por inteiro, porque a mesma receita seria contada duas vezes.
+- A mesma combinação campanha × patrocinado × vendido repetida no mesmo período é somada (a receita não se perde) e
+  contada no perfil como linha juntada.
 - Linha sem código de um dos anúncios, ou com vendas e receita inválidas, vai para quarentena com o motivo.
 - A receita é a atribuída pelo Mercado Ads (bruta; a janela de atribuição não vem no arquivo): não é lucro nem prova
   de que a venda só aconteceu por causa do anúncio.
@@ -67,7 +67,6 @@ _COLUMNS: tuple[tuple[str, Callable[[str], bool]], ...] = (
 _REQUIRED = ("period_start", "period_end", "campaign_name", "sponsored_id", "sold_id", "orders", "revenue")
 _QUARANTINE_TEXT = {
     "periodo_ilegivel": "Datas Desde/Até ilegíveis ou fim antes do início.",
-    "periodo_diferente": "Período diferente do resto do arquivo: o relatório vale para um período só.",
     "anuncio_ausente": "Sem o número do anúncio patrocinado ou do anúncio vendido.",
     "valor_invalido": "Vendas ou receita ausentes, negativas ou que não são número.",
 }
@@ -78,8 +77,10 @@ class AdsSalesReport:
     file_name: str
     file_hash: str
     sheet: str
+    #: Cobertura do arquivo: menor início e maior fim. ``periods`` guarda cada bloco distinto.
     period_start: date
     period_end: date
+    periods: list[tuple[date, date]] = field(default_factory=list)
     rows: list[dict[str, Any]] = field(default_factory=list)
     quarantine: list[dict[str, Any]] = field(default_factory=list)
     #: Combinação já vista → quantas linhas do arquivo foram juntadas nela (a receita foi somada).
@@ -180,7 +181,7 @@ def parse(content: bytes, file_name: str) -> AdsSalesReport:
             raise MlAdsSalesError("Colunas ausentes no relatório de vendas por publicidade: " + ", ".join(missing) + ".")
 
         table = xlsx_tables.reader(content, sheet, header_row)
-        period: tuple[date, date] | None = None
+        periods: dict[tuple[date, date], None] = {}
         rows: dict[str, dict[str, Any]] = {}
         merged_keys: dict[str, int] = {}
         quarantine: list[dict[str, Any]] = []
@@ -207,11 +208,7 @@ def parse(content: bytes, file_name: str) -> AdsSalesReport:
             if start is None or end is None or end < start:
                 reject("periodo_ilegivel")
                 continue
-            if period is None:
-                period = (start, end)
-            elif (start, end) != period:
-                reject("periodo_diferente")
-                continue
+            periods[(start, end)] = None
             campaign, sponsored, sold = _text(raw("campaign_name")), _text(raw("sponsored_id")), _text(raw("sold_id"))
             if not campaign or not sponsored or not sold:
                 reject("anuncio_ausente")
@@ -238,11 +235,19 @@ def parse(content: bytes, file_name: str) -> AdsSalesReport:
                 "same_listing": _same_listing(sponsored, sold),
                 "duplicate_rows": 0, "natural_key": natural_key, "source_version": SOURCE_VERSION,
             }
-        if period is None:
+        if not periods:
             raise MlAdsSalesError("O relatório não declara um período válido (Desde/Até) em nenhuma linha.")
+        ordered = sorted(periods)
+        for (previous_start, previous_end), (start, end) in zip(ordered, ordered[1:]):
+            if start <= previous_end:
+                raise MlAdsSalesError(
+                    f"O arquivo mistura períodos que se sobrepõem ({previous_start}–{previous_end} e {start}–{end}); "
+                    "a mesma receita seria contada duas vezes. Exporte um período por vez ou blocos que não se sobreponham."
+                )
         report = AdsSalesReport(
             file_name=file_name, file_hash=hashlib.sha256(content).hexdigest(), sheet=sheet.title,
-            period_start=period[0], period_end=period[1], rows=list(rows.values()), quarantine=quarantine,
+            period_start=ordered[0][0], period_end=max(end for _, end in ordered), periods=ordered,
+            rows=list(rows.values()), quarantine=quarantine,
             merged_keys=merged_keys, rows_read=rows_read, total_rows=totals,
         )
         report.columns_read, report.file_columns = base_profile.file_columns(header, columns)
@@ -283,6 +288,7 @@ def summary(report: AdsSalesReport) -> dict[str, Any]:
         "sheet": report.sheet,
         "currency_code": "BRL",
         "period": {"from": report.period_start.isoformat(), "to": report.period_end.isoformat()},
+        "periods": [{"from": start.isoformat(), "to": end.isoformat()} for start, end in report.periods],
         "rows_read": report.rows_read,
         "rows_valid": len(rows),
         "rows_quarantined": len(report.quarantine),

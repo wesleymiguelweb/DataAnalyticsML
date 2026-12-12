@@ -67,9 +67,10 @@ export function AdsIntelligenceView({ onNavigate }: { onNavigate?: (view: string
           <label className="flex items-center gap-2 text-xs text-muted">
             Relatório
             <select
-              value={report ?? periodValue(periods[periods.length - 1])} onChange={(event) => chooseReport(event.target.value)}
+              value={report ?? ''} onChange={(event) => chooseReport(event.target.value)}
               className="h-9 rounded-sm border border-line-strong bg-surface px-2 font-sans text-sm text-ink"
             >
+              <option value="">Todos os períodos</option>
               {periods.map((period) => (
                 <option key={periodValue(period)} value={periodValue(period)}>{formatDate(period.from)} a {formatDate(period.to)}</option>
               ))}
@@ -110,7 +111,10 @@ function PanelBody({ panel, report, cut, campaign, onCutChange, onCampaignChange
     <>
       <p className="m-0 text-xs text-muted">
         Relatório de {formatDate(panel.period.from)} a {formatDate(panel.period.to)}
-        {panel.period.days ? ` (${panel.period.days} dias)` : ''}: um período fechado, por isso o recorte de período do topo não muda este painel.
+        {panel.period.days ? ` (${panel.period.days} dias com dados)` : ''}
+        {panel.period.scope === 'todos' && panel.periods.length > 1
+          ? `, somando ${panel.periods.length} períodos que não se sobrepõem: um anúncio aparece uma vez por período no arquivo.`
+          : ': um período fechado, por isso o recorte de período do topo não muda este painel.'}
       </p>
       <Kpis panel={panel} />
       <ReconciliationNote panel={panel} onNavigate={onNavigate} />

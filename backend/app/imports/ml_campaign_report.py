@@ -17,7 +17,7 @@ import io
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -61,6 +61,10 @@ COLUMNS = {
 
 
 def _parse_date(raw: Any) -> date | None:
+    # Data do Excel chega como ``datetime`` (que também é ``date``): guarda só o dia, senão a conta com a cobertura
+    # da aba Ajuda (``date``) quebra com "can't compare datetime.datetime to datetime.date".
+    if isinstance(raw, datetime):
+        return raw.date()
     if isinstance(raw, date):
         return raw
     match = _DATE.match(_key(raw))

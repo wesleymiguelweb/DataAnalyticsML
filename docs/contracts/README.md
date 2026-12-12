@@ -18,6 +18,7 @@ Esta pasta registra, por dataset e por análise, grão, chave, aliases, nulos, r
 
 - `ads_intelligence.md` — Anúncios de Ads: achados, evidência por anúncio (binomial com correção de múltiplos testes), regra de parada, decomposição do ROAS, perfis e termos dos títulos.
 - `campaign_diagnosis.md` — Diagnóstico de campanhas: retorno contra o ROAS objetivo e a causa da perda de impressões.
+- `brand_plan.md` — Plano de verba por marca: verba mensal distribuída nas campanhas próprias (prova por histórico semanal, capacidade por impressões perdidas), planos salvos versionados e diário de ações.
 - `projection.md` — Projeção e meta do mês.
 - `weekly_indicators.md` — Indicadores por semana.
 - `routine.md` — Rotina de análise por janela (diário, semanal, 30/60/90 dias): cobertura por fonte, leituras e o que exportar.
@@ -30,3 +31,4 @@ Esta pasta registra, por dataset e por análise, grão, chave, aliases, nulos, r
 - Bases tratadas como Tabela do Excel e datas informadas na importação: regras comuns em `docs/adr/0018-bases-tratadas-datas-informadas-e-glossario.md`.
 - Dados obsoletos (versão substituída, lote revertido, mesmo arquivo republicado) saem do banco: `docs/adr/0019-nao-guardar-informacao-obsoleta.md`.
 - Estatística de anúncios (comparação dentro da campanha, correção de múltiplos testes, o que a tela não afirma): `docs/adr/0020-inteligencia-de-anuncios-de-ads.md`.
+- Plano de verba por marca (verba única da regra, prova/capacidade, sobra sem destino, diário manual): `docs/adr/0021-plano-de-verba-por-marca.md`.
