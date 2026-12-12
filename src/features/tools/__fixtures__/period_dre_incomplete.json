@@ -1,0 +1,112 @@
+{
+ "status": "partial_actual",
+ "coverage_status": "partial_actual",
+ "workspace_id": "ws_principal",
+ "profile_id": "loja_oficial",
+ "granularity": "month",
+ "currency_code": "BRL",
+ "tax_regime": "not_declared",
+ "effective_tax_rate_percent": null,
+ "fixed_cost_monthly": null,
+ "fixed_cost_source": null,
+ "period": {
+  "from": "2026-10-01",
+  "to": "2026-11-30"
+ },
+ "data_coverage": {
+  "from": "2026-10-10",
+  "to": "2026-11-13"
+ },
+ "kpis": {
+  "faturamento_acumulado": "5000.00",
+  "margem_contribuicao": null,
+  "margem_contribuicao_percent": null,
+  "custo_fixo_acumulado": null,
+  "lucro_liquido": null,
+  "lucro_liquido_percent": null,
+  "comparacao": {
+   "faturamento_percent": null,
+   "lucro_percent": null,
+   "margem_contribuicao_points": null
+  },
+  "comparacao_disponivel": false,
+  "periodo_comparado": "10/26 → 11/26"
+ },
+ "series": [
+  {
+   "key": "2026-10",
+   "label": "10/26",
+   "period_start": "2026-10-01",
+   "period_end": "2026-10-31",
+   "faturamento": "1500.00",
+   "margem_contribuicao": null,
+   "margem_contribuicao_percent": null,
+   "cogs": null,
+   "tarifas": "150.00",
+   "frete": "0.00",
+   "imposto_empresa": null,
+   "contribuicao_antes_ads": null,
+   "gasto_ads": null,
+   "custo_fixo": null,
+   "lucro_liquido": null,
+   "lucro_liquido_percent": null,
+   "coverage_status": "partial_actual",
+   "incomplete": true,
+   "data_from": "2026-10-10",
+   "data_to": "2026-10-31",
+   "order_lines": null,
+   "deltas": {},
+   "acumulado": {
+    "faturamento": "1500.00",
+    "lucro_liquido": null,
+    "custo_fixo": null
+   }
+  },
+  {
+   "key": "2026-11",
+   "label": "11/26",
+   "period_start": "2026-11-01",
+   "period_end": "2026-11-30",
+   "faturamento": "3500.00",
+   "margem_contribuicao": null,
+   "margem_contribuicao_percent": null,
+   "cogs": null,
+   "tarifas": "350.00",
+   "frete": "0.00",
+   "imposto_empresa": null,
+   "contribuicao_antes_ads": null,
+   "gasto_ads": "95.00",
+   "custo_fixo": null,
+   "lucro_liquido": null,
+   "lucro_liquido_percent": null,
+   "coverage_status": "partial_actual",
+   "incomplete": true,
+   "data_from": "2026-11-01",
+   "data_to": "2026-11-13",
+   "order_lines": null,
+   "deltas": {
+    "faturamento_percent": null,
+    "lucro_percent": null,
+    "margem_contribuicao_points": null
+   },
+   "acumulado": {
+    "faturamento": "5000.00",
+    "lucro_liquido": null,
+    "custo_fixo": null
+   }
+  }
+ ],
+ "unavailable_components": [
+  "company_tax",
+  "fixed_cost",
+  "net_profit"
+ ],
+ "warnings": [
+  "Período(s) incompleto(s) nas vendas publicadas: 10/26 (vendas de 2026-10-10 a 2026-10-31), 11/26 (vendas de 2026-11-01 a 2026-11-13). Valores do período parcial não representam o mês inteiro.",
+  "Comparação omitida em 10/26 → 11/26: ao menos um dos períodos está incompleto.",
+  "O imposto da empresa substitui o imposto do canal; nenhum imposto é contado duas vezes.",
+  "Custo fixo mensal do perfil × 1 mês(es) no período; premissa explícita.",
+  "Faturamento é receita líquida reconhecida das vendas publicadas, não caixa ou liquidação.",
+  "Gasto de Ads é investimento separado da margem de contribuição; não altera o preço do produto."
+ ]
+}

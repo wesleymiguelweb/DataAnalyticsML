@@ -35,6 +35,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
+from backend.app.analytics import sales_completeness
 from backend.app.analytics.ads_suggestion import suggest_ads_targets
 from backend.app.company.profile import CompanyProfile
 from backend.app.core.local_db import LocalStore
@@ -229,6 +230,11 @@ def cpc_control(store: LocalStore, *, workspace_id: str, profile_id: str, month:
 
     # Sugestão pelo processamento: vale quando nenhum ACOS máximo foi informado (nem simulado).
     profile = store.load_company_profile() or CompanyProfile()
+    # TACOS da sugestão divide o gasto do relatório pelo faturamento: exige vendas em todos os dias dos Ads.
+    evidence = sales_completeness.evidence(store, workspace_id, profile_id)
+    ads_from = min((a for a, _ in spans), default=None)
+    ads_to = max((b for _, b in spans), default=None)
+    sales_complete = evidence.covers(ads_from, ads_to)
     suggestion = suggest_ads_targets(
         month=month,
         sales_lines=store.list_order_lines(workspace_id, profile_id=profile_id,
@@ -239,6 +245,7 @@ def cpc_control(store: LocalStore, *, workspace_id: str, profile_id: str, month:
         profile=profile,
         workspace_id=workspace_id,
         profile_id=profile_id,
+        sales_complete=sales_complete,
     )
     suggested_acos = _d(suggestion["acos_max"])
     if suggested_acos is not None and suggested_acos <= 0:
@@ -374,6 +381,10 @@ def cpc_control(store: LocalStore, *, workspace_id: str, profile_id: str, month:
     warnings = []
     if not facts:
         warnings.append("Nenhum relatório de Product Ads publicado dentro do mês.")
+    elif not sales_complete and ads_from and ads_to:
+        reasons = evidence.period(date.fromisoformat(ads_from), date.fromisoformat(ads_to))["reasons"]
+        warnings.append("As vendas importadas não cobrem o período dos Ads. " + " ".join(reasons)
+                        + " TACOS e participação dos Ads no faturamento ficam indisponíveis; ACOS e CPC continuam.")
     if not weeks:
         warnings.append("Sem o relatório de campanhas por espaço, orçamento diário e ROAS objetivo ficam vazios. "
                         "Exporte em Mercado Ads › Relatórios › Campanhas e publique em Importar planilhas.")

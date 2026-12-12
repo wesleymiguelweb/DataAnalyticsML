@@ -48,7 +48,12 @@ def session_ttl_seconds() -> int:
 
 
 def seed_demo_enabled() -> bool:
-    return _flag("DASH_SEED_DEMO", not is_production())
+    """Análises de demonstração só com ``DASH_SEED_DEMO=1`` explícito.
+
+    Antes o padrão era ligado fora de produção, e o uso local (``iniciar.bat`` sem ``-Rede``) não
+    é produção: telas de diagnóstico mostravam registros inventados ao lado dos dados do vendedor.
+    """
+    return _flag("DASH_SEED_DEMO", False)
 
 
 def docs_enabled() -> bool:
@@ -96,7 +101,9 @@ def inbox_dir() -> Path | None:
         return None
     if raw:
         return Path(raw)
-    return None if is_production() else Path("data") / "entrada"
+    # Relativo à raiz do projeto, como o banco (local_db.DEFAULT_DB_PATH), e não à pasta de onde
+    # o servidor foi iniciado.
+    return None if is_production() else Path(__file__).resolve().parents[3] / "data" / "entrada"
 
 
 def inbox_interval_minutes() -> float:

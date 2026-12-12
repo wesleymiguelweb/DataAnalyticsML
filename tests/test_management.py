@@ -76,18 +76,15 @@ def test_summary_compares_periods_and_lists_gaps_and_actions(client: TestClient)
     assert body["kpis"]["faturamento_bruto"]["basis"] == "media_diaria"
     assert body["kpis"]["ticket_medio"].get("basis") is None
     assert body["kpis"]["cancelamento_pct"]["change_pp"] == "0.00"
-    assert body["ads"]["spend"] == "42.00" and body["ads"]["tacos"] == "12.00"
-    # Repasse 315 − Ads 42 = 273, antes do custo do produto.
-    assert body["margin"]["left_after_ads_before_cost"] == "273.00"
-    assert [x["listing_id"] for x in body["spend_without_sales"]] == ["MLB77"]
+    # Ads cobrem 01 a 30/11 e as vendas só até 12/11: gasto do mês ÷ vendas de 12 dias não é TACOS. O gasto
+    # continua visível; TACOS, sobra após Ads e "gasto sem venda" (sem vendas não se sabe se vendeu) ficam fora.
+    assert body["ads"]["spend"] == "42.00" and body["ads"]["tacos"] is None
+    assert body["margin"]["left_after_ads_before_cost"] is None
+    assert body["spend_without_sales"] == []
+    assert body["sales_scope"]["current"]["complete"] is False
+    assert body["sales_scope"]["current"]["days_covered"] == 12
     # Vendas vão até 12/11 e o período até 30/11: a comparação avisa que faltam vendas.
     assert {g["id"] for g in body["data_gaps"]} == {"custo_produto", "imposto", "vendas_atualizadas", "anterior_parcial"}
-    # Gasto sem venda só vira "tirar dos Ads" com cliques que fariam esperar 2+ vendas; com poucos cliques a ação
-    # diz para acompanhar, não para pausar.
-    without = body["spend_without_sales"][0]
-    expected = "gasto_sem_venda" if without["enough_clicks"] else "gasto_sem_venda_amostra"
-    assert any(a["id"] == expected for a in body["actions"])
-    assert body["spend_without_sales_judged_count"] == (1 if without["enough_clicks"] else 0)
     assert body["products"]["gains"][0]["listing_id"] == "MLB1"
 
     # Semana dentro de novembro: o relatório mensal de Ads não entra e vira pendência com o período sugerido.
@@ -95,6 +92,34 @@ def test_summary_compares_periods_and_lists_gaps_and_actions(client: TestClient)
     assert week["ads"]["spend"] is None
     gap = next(g for g in week["data_gaps"] if g["id"] == "ads_periodo")
     assert gap["suggested_period"] == {"from": "2026-11-01", "to": "2026-11-30"}
+
+
+def test_summary_crosses_ads_and_sales_only_with_full_sales_coverage(client: TestClient) -> None:
+    rows = [
+        sale("1", "1 de novembro de 2026 10:00 hs.", "Entregue", 1, 100.0, -10.0, "", 90.0, listing="MLB1", price=100.0),
+        sale("2", "10 de novembro de 2026 10:00 hs.", "Entregue", 2, 300.0, -30.0, "", 270.0, listing="MLB1", price=150.0),
+        sale("3", "30 de novembro de 2026 10:00 hs.", "Entregue", 1, 50.0, -5.0, "", 45.0, listing="MLB2", price=50.0),
+    ]
+    assert publish(client, workbook(rows), "vendas.xlsx").status_code == 201
+    ads = ads_workbook([
+        ads_row("Campanha A", "MLB1", spend="30.00", revenue="300.00", direct_revenue="300.00", indirect_revenue="0"),
+        ads_row("Campanha A", "MLB77", spend="15.00", revenue="0", direct_revenue="0", indirect_revenue="0",
+                direct_orders=0, total_orders=0),
+    ])
+    assert publish(client, ads, "ads.xlsx").status_code == 201
+
+    body = client.get("/api/v1/management/summary?period_from=2026-11-01&period_to=2026-11-30").json()
+    assert body["sales_scope"]["current"]["complete"] is True
+    # Gasto 45 ÷ faturamento 450 = 10%. Repasse 405 − Ads 45 = 360, antes do custo do produto.
+    assert body["ads"]["spend"] == "45.00" and body["ads"]["tacos"] == "10.00"
+    assert body["margin"]["left_after_ads_before_cost"] == "360.00"
+    assert [x["listing_id"] for x in body["spend_without_sales"]] == ["MLB77"]
+    # Gasto sem venda só vira "tirar dos Ads" com cliques que fariam esperar 2+ vendas; com poucos cliques a ação
+    # diz para acompanhar, não para pausar.
+    without = body["spend_without_sales"][0]
+    expected = "gasto_sem_venda" if without["enough_clicks"] else "gasto_sem_venda_amostra"
+    assert any(a["id"] == expected for a in body["actions"])
+    assert "vendas_incompletas" not in {g["id"] for g in body["data_gaps"]}
 
 
 def test_ads_budget_versions_status_and_projection(client: TestClient) -> None:
@@ -172,3 +197,19 @@ def test_full_months_compare_by_sum(client: TestClient) -> None:
     assert body["comparison"]["basis"] == "soma"
     assert body["kpis"]["faturamento_bruto"]["change_pct"] == "100.00"
     assert "anterior_parcial" not in {g["id"] for g in body["data_gaps"]}
+
+
+def test_same_content_ads_export_for_a_published_period_is_a_no_op(client: TestClient) -> None:
+    base = ads_row("Campanha A", "MLB1", spend="300.00", revenue="900.00", direct_revenue="900.00", indirect_revenue="0")
+    first = ads_period(date(2026, 11, 1), date(2026, 11, 30), base)
+    renamed = list(base)
+    renamed[3] = "Título editado"  # outro arquivo (outro título, outra hora de exportação), mesmos totais
+    again = ads_period(date(2026, 11, 1), date(2026, 11, 30), tuple(renamed))
+    assert publish(client, first, "ads_nov.xlsx").status_code == 201
+    preview = client.post("/api/v1/ml-reports/preview", files={"file": ("ads_nov_de_novo.xlsx", again)}).json()
+    assert "blocking" not in preview and preview["changes"]["same_content_already_published"] is True
+    assert any("Publicar não muda nada" in w for w in preview["warnings"])
+    committed = publish(client, again, "ads_nov_de_novo.xlsx")
+    assert committed.status_code == 201 and committed.json()["idempotent"] is True and committed.json()["same_content"] is True
+    budget = client.get("/api/v1/management/ads-budget?month=2026-11").json()
+    assert budget["totals"]["spend"] == "300.00"  # nada contado em dobro

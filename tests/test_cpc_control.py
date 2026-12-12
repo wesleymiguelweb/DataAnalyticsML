@@ -108,6 +108,29 @@ def test_campaign_report_is_detected_and_parsed() -> None:
     assert not ml_campaign_report.detect(ads, "ads.xlsx")
 
 
+def test_same_week_and_placement_twice_in_one_file_is_summed_not_dropped(client: TestClient) -> None:
+    # Padrão do relatório real: a mesma campanha × semana × espaço em duas linhas seguidas, a primeira com gasto e a
+    # segunda zerada. Ficar com a última apagava o gasto; somar preserva o total do arquivo.
+    content = campaigns_workbook([
+        week("Rofer [A]", "Ativa", 74, 12, clicks=172, spend="42.31", revenue="300"),
+        week("Rofer [A]", "Ativa", 74, 12, clicks=0, spend="0", revenue="0"),
+        week("Rofer [A]", "Ativa", 74, 12, placement="Carrossel", clicks=20, spend="4.5"),
+    ])
+    report = ml_campaign_report.parse(content, "c.xlsx")
+    assert len(report.rows) == 2 and report.merged == {3: 2}
+    first = report.rows[0]
+    assert (first["clicks"], first["spend"], first["revenue"], first["impressions"]) == ("172", "42.31", "300", "2000")
+    assert first["merged_rows"] == [2, 3] and first["source_row"] == 2
+    summary = ml_campaign_report.summary(report)
+    assert summary["spend"] == "46.81" and summary["rows_read"] == 3 and summary["rows_merged"] == 1
+    assert any("linhas 2+3" in w and "R$ 42,31" in w for w in summary["warnings"])
+
+    publish(client, content, "c.xlsx")
+    store: LocalStore = app.state.local_store
+    rows = store.list_campaign_weeks("ws_principal", "loja_oficial", "2026-11-01", "2026-11-30")
+    assert sorted(r["spend"] for r in rows) == ["4.5", "42.31"]
+
+
 def test_republishing_same_weeks_replaces_instead_of_summing(client: TestClient) -> None:
     publish(client, campaigns_workbook([week("Rofer [A]", "Ativa", 74, 12, clicks=100, spend="30")]), "c1.xlsx")
     publish(client, campaigns_workbook([week("Rofer [A]", "Ativa", 80, 15, clicks=120, spend="36")]), "c2.xlsx")
