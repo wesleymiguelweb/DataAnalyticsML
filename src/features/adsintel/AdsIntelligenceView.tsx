@@ -6,8 +6,9 @@ import { QueryBoundary } from '../../design-system/QueryBoundary'
 import { FONTES } from '../../../frontend/contracts/glossary'
 import { api } from '../../lib/api'
 import { formatDate, formatDateTime } from '../../lib/format'
-import { AdsTable, type CutId } from './AdsTable'
-import { CampaignsSection, ConcentrationSection, CoverageSection, HowToRead, Kpis, ProfilesSection, Section, StorySection, TermsSection, VerdictsSection } from './sections'
+import { AdsTable } from './AdsTable'
+import type { CutId } from './cuts'
+import { CampaignsSection, ConcentrationSection, CoverageSection, HowToRead, Kpis, ProfilesSection, ReconciliationNote, Section, StorySection, TermsSection, VerdictsSection } from './sections'
 import { intelligenceSchema, isPanel, parseWith, type Panel } from './schema'
 
 const BASE = '/api/v1/management/ads-intelligence'
@@ -88,14 +89,14 @@ export function AdsIntelligenceView({ onNavigate }: { onNavigate?: (view: string
               />
             )
           }
-          return <PanelBody panel={data} report={report} cut={cut} campaign={campaign} onCutChange={openCut} onCampaignChange={setCampaign} onOpenCampaign={openCampaign} />
+          return <PanelBody panel={data} report={report} cut={cut} campaign={campaign} onCutChange={openCut} onCampaignChange={setCampaign} onOpenCampaign={openCampaign} onNavigate={onNavigate} />
         }}
       </QueryBoundary>
     </div>
   )
 }
 
-function PanelBody({ panel, report, cut, campaign, onCutChange, onCampaignChange, onOpenCampaign }: {
+function PanelBody({ panel, report, cut, campaign, onCutChange, onCampaignChange, onOpenCampaign, onNavigate }: {
   panel: Panel
   report: string | null
   cut: CutId
@@ -103,6 +104,7 @@ function PanelBody({ panel, report, cut, campaign, onCutChange, onCampaignChange
   onCutChange: (cut: CutId) => void
   onCampaignChange: (campaign: string | null) => void
   onOpenCampaign: (campaign: string) => void
+  onNavigate?: (view: string) => void
 }) {
   return (
     <>
@@ -111,6 +113,7 @@ function PanelBody({ panel, report, cut, campaign, onCutChange, onCampaignChange
         {panel.period.days ? ` (${panel.period.days} dias)` : ''}: um período fechado, por isso o recorte de período do topo não muda este painel.
       </p>
       <Kpis panel={panel} />
+      <ReconciliationNote panel={panel} onNavigate={onNavigate} />
       <StorySection panel={panel} onOpenCut={onCutChange} onGoTo={goTo} />
       <ConcentrationSection panel={panel} />
       <VerdictsSection panel={panel} onOpenCut={onCutChange} />

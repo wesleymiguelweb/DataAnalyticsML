@@ -51,6 +51,19 @@ def parse_period(value: str | None) -> tuple[str, str] | None:
     return start, end
 
 
+def campaign_reference(weeks: list[dict[str, Any]], period: tuple[str | None, str | None] | None) -> dict[str, tuple[Decimal, Decimal]] | None:
+    """Gasto e receita por campanha do relatório de campanha que cobre **exatamente** o mesmo período; ``None`` sem ele."""
+    if not period or not all(period):
+        return None
+    totals: dict[str, list[Decimal]] = {}
+    for row in weeks:
+        if (row.get("week_from"), row.get("week_to")) == tuple(period):
+            entry = totals.setdefault(row["campaign_name"], [Decimal(0), Decimal(0)])
+            entry[0] += Decimal(str(row.get("spend") or 0))
+            entry[1] += Decimal(str(row.get("revenue") or 0))
+    return {name: (spend, revenue) for name, (spend, revenue) in totals.items()} or None
+
+
 def analysis(store: LocalStore, workspace_id: str, profile_id: str, period: tuple[str, str] | None = None) -> dict[str, Any]:
     """Painel completo (com a tabela de anúncios) do período; o mais recente quando ``period`` é ``None``."""
     key = (workspace_id, profile_id, store.data_version(workspace_id, profile_id), period)
@@ -66,7 +79,8 @@ def analysis(store: LocalStore, workspace_id: str, profile_id: str, period: tupl
         finally:
             reset_period(token)
         history = len({(w["week_from"], w["week_to"]) for w in weeks if not w.get("partial_week")})
-        result = ai.build(ai.rows_from_facts(facts), period=period, history_weeks=history)
+        items = ai.rows_from_facts(facts)
+        result = ai.build(items, period=period, history_weeks=history, reference=campaign_reference(weeks, ai.chosen_period(items, period)))
         result["workspace_id"], result["profile_id"] = workspace_id, profile_id
         result["data_as_of"] = (result.get("period") or {}).get("to")
         result["calculated_at"] = datetime.now(UTC).isoformat()

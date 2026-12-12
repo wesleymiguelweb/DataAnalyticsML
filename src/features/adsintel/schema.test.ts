@@ -21,6 +21,17 @@ describe('contrato da inteligência de anúncios', () => {
     expect(panel.coverage.map((c) => c.type)).toContain('preditiva')
   })
 
+  it('a conferência com o relatório de campanha traz os totais, as diferenças e as campanhas de um lado só', () => {
+    const panel = parseWith(intelligenceSchema, fixture.panel, 'o painel')
+    if (!isPanel(panel)) throw new Error('painel esperado')
+    const check = panel.reconciliation
+    expect(check.status).toBe('diverge')
+    expect(check.campaigns_only_in_ads).toEqual(['C'])
+    expect(check.spend?.gap_pct).not.toBeNull()
+    expect(check.largest_gaps?.length).toBeGreaterThan(0)
+    expect(check.message).toContain('Os arquivos não dizem o motivo')
+  })
+
   it('cada página da tabela passa no schema, com o envelope de paginação', () => {
     for (const page of [fixture.page, fixture.highlights_page]) {
       const parsed = parseWith(adsPageSchema, page, 'a página de anúncios')

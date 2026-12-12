@@ -76,15 +76,22 @@ export function profilesOption(profiles: Panel['profiles']): EChartsOption {
         const data = (input as { data?: { point?: (typeof points)[number] } }).data?.point
         if (!data) return ''
         return [`<strong>${escapeHtml(data.title ?? data.ad_id)}</strong>`, escapeHtml(data.campaign), `Gasto: ${formatMoney(String(data.spend.toFixed(2)))}`,
-          `ROAS encolhido: ${data.roas == null ? '—' : pt(data.roas, 2)}`, `Cliques: ${data.clicks}`].join('<br/>')
+          `ROAS ajustado: ${data.roas == null ? '—' : pt(data.roas, 2)}`, `Cliques: ${data.clicks}`].join('<br/>')
       },
     },
-    legend: { bottom: 28, type: 'scroll', itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 12 } },
-    grid: { left: 12, right: 20, top: 16, bottom: 74, containLabel: true },
-    dataZoom: [{ type: 'inside', xAxisIndex: 0 }, { type: 'inside', yAxisIndex: 0 }],
+    // Legenda comum (não "scroll"): os nomes dos perfis são longos e ela quebra em linhas em vez de cortar o nome.
+    legend: { bottom: 0, type: 'plain', left: 12, right: 12, itemWidth: 10, itemHeight: 10, itemGap: 16, textStyle: { color: '#64748b', fontSize: 12 } },
+    grid: { left: 12, right: 20, top: 34, bottom: 118, containLabel: true },
+    // A roda do mouse rola a página; o zoom pede Ctrl. Sem isso, passar o mouse pelo gráfico ao rolar dava zoom sem querer
+    // e os pontos "sumiam". O ícone do canto desfaz o zoom.
+    dataZoom: [
+      { type: 'inside', xAxisIndex: 0, zoomOnMouseWheel: 'ctrl', moveOnMouseWheel: false },
+      { type: 'inside', yAxisIndex: 0, zoomOnMouseWheel: 'ctrl', moveOnMouseWheel: false },
+    ],
+    toolbox: { right: 8, top: 0, itemSize: 14, feature: { restore: { title: 'Desfazer o zoom' } } },
     xAxis: { type: 'log', name: 'Gasto do anúncio (R$, escala log)', nameLocation: 'middle', nameGap: 26, nameTextStyle: { color: AXIS, fontSize: 12 },
       axisLabel: { color: AXIS, fontSize: 12 }, splitLine: { lineStyle: { color: GRID } }, min: 'dataMin' },
-    yAxis: { type: 'log', name: 'ROAS encolhido (escala log)', nameTextStyle: { color: AXIS, fontSize: 12 }, axisLabel: { color: AXIS, fontSize: 12 },
+    yAxis: { type: 'log', name: 'ROAS ajustado (escala log)', nameTextStyle: { color: AXIS, fontSize: 12, align: 'left' }, axisLabel: { color: AXIS, fontSize: 12 },
       splitLine: { lineStyle: { color: GRID } }, min: 'dataMin' },
     series: groups.map((group) => ({
       name: group.label, type: 'scatter' as const, symbolSize: 7, itemStyle: { color: CLUSTER_COLORS[group.cluster % CLUSTER_COLORS.length], opacity: 0.75 },
@@ -110,14 +117,17 @@ export function termsOption(items: Panel['terms']['items'], accountRoas: string 
           `ROAS ${formatDecimal(row.roas, 2)} (95%: ${ci})`].join('<br/>')
       },
     },
-    grid: { left: 12, right: 24, top: 12, bottom: 28, containLabel: true },
-    xAxis: { type: 'value', name: 'ROAS', nameTextStyle: { color: AXIS, fontSize: 12 }, axisLabel: { color: AXIS, fontSize: 12 }, splitLine: { lineStyle: { color: GRID } } },
+    grid: { left: 12, right: 24, top: 30, bottom: 48, containLabel: true },
+    xAxis: {
+      type: 'value', name: 'ROAS do termo', nameLocation: 'middle', nameGap: 28, nameTextStyle: { color: AXIS, fontSize: 12 },
+      axisLabel: { color: AXIS, fontSize: 12 }, splitLine: { lineStyle: { color: GRID } },
+    },
     yAxis: { type: 'category', inverse: true, data: rows.map((r) => r.term), axisLabel: { color: '#475569', fontSize: 12, width: 130, overflow: 'truncate' } },
     series: [{
       type: 'bar', barMaxWidth: 14,
       data: rows.map((r) => ({ value: Number(r.roas), itemStyle: { color: color[r.signal] } })),
       markLine: reference == null ? undefined : {
-        symbol: 'none', label: { formatter: `Conta: ${pt(reference, 1)}`, color: '#64748b', fontSize: 12 },
+        symbol: 'none', label: { formatter: `Conta: ${pt(reference, 1)}`, color: '#64748b', fontSize: 12, position: 'start' },
         lineStyle: { color: INK, type: 'dashed' }, data: [{ xAxis: reference }],
       },
     }],
