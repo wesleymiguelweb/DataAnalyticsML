@@ -4,7 +4,13 @@ Cockpit operacional para análise financeira de vendedores do Mercado Livre. O m
 
 ## Executar em desenvolvimento
 
-Instale as dependências Python do projeto (Python 3.12 a 3.14; o 3.15 ainda não tem pacotes prontos) e as dependências JavaScript (`npm install`). Em terminais separados:
+Instale as dependências Python do projeto (Python 3.12 a 3.14; o 3.15 ainda não tem pacotes prontos) e as dependências JavaScript (`npm install`). Com tudo instalado, **um comando só** sobe backend e frontend (espera a API responder em `/health` antes de abrir o Vite, e encerra os dois com Ctrl+C):
+
+```powershell
+npm run dev:all
+```
+
+Ou, em terminais separados:
 
 ```powershell
 python -m uvicorn backend.app.main:app --reload --port 8000

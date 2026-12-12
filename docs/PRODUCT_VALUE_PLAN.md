@@ -76,6 +76,19 @@ assim, elas dependem das bases publicadas e declaram `unavailable` quando a
 origem não contém cada componente — não substituem a prova de integridade do
 pipeline (Bronze/Silver/Gold) nem a conexão oficial.
 
+## Fora do catálogo até existir fonte declarada
+
+As telas **Ferramentas** e **Estratégias** listam só o que abre e lê base importada. Os itens abaixo saíram do catálogo (não são telas quebradas: dependem de uma fonte que as planilhas atuais não trazem) e só voltam quando o importador correspondente existir:
+
+| Item | Fonte que falta |
+|---|---|
+| Conciliação Mercado Pago (Ferramentas FIN-06) | Extrato do Mercado Pago / integração autorizada |
+| Análise de Full e reposição (VND-04; skill Full e estoque) | Snapshot de estoque (ERP/Full) publicado, com data |
+| Combos e kits (VND-05; skill de kits) | Histórico de co-compra no mesmo pedido tratado como fonte própria |
+| Analista de mercado / concorrência (PES-01; skill de mercado) | Concorrência, Buy Box e preço de mercado — não vêm de planilha do vendedor |
+| Central de promoção / cupons e afiliados (PES-02; skill de cupons) | Base de cupons, comissões e energia de dados declarada |
+| Revisão de títulos para busca (skill de SEO) | Termos de busca e texto completo dos anúncios; títulos importados sozinhos não sustentam promessa de ganho de busca |
+
 ## Critério de aceite comum
 
 Uma capacidade só pode ser divulgada como pronta quando cumprir todos estes pontos:
