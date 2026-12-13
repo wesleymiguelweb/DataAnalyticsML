@@ -52,13 +52,21 @@ POST /api/v1/intelligence/ask
 | Ferramenta | Fonte | Limite |
 |---|---|---|
 | `metric_definition` | `metrics/metric_catalog.yml` | não calcula; só explica fórmula, unidade, grão e nulos |
-| `knowledge_search` | catálogos de métricas, análises e entrada manual | BM25 lexical; sem embeddings e sem dados do vendedor |
+| `knowledge_search` | catálogos de métricas, análises e entrada manual + contratos (`docs/contracts/*.md`) + execuções salvas do mesmo workspace/perfil | RAG documental BM25: recupera trecho citável; sem embeddings, sem modelo generativo e sem linhas do vendedor |
 | `data_coverage` | `silver_facts` + `ads_metrics_daily` | até 50.000 linhas por dataset; truncamento explícito |
 | `cockpit_summary` | `build_cockpit` | agrega fatos publicados; TACOS exige receita total aprovada |
 | `ads_profitability` | `build_ad_profitability` | grão de anúncio; sem custos, contribuição fica indeterminada |
 | `forecast` | `build_forecast` | métricas e horizonte allowlisted; validação temporal; pode retornar `insufficient_history` |
 
 Nenhuma ferramenta aceita SQL, Python, shell, URL, caminho de arquivo, tabela arbitrária ou escrita. Argumentos desconhecidos são recusados.
+
+### RAG documental local sobre o corpus aprovado
+
+A recuperação (`backend/app/analytics/knowledge_service.py`) é a camada **R** de um RAG sem modelo generativo:
+
+- **Corpus:** documentos dos três catálogos semânticos (uma entrada por métrica/template/campo) + contratos de dataset/tela fatiados por seção e parágrafo (`contract:<arquivo>:<seção>:<n>`, com citação `docs/contracts/<arquivo>.md#<seção>`). Match de um termo genérico sozinho não basta: exige dois termos da pergunta ou um termo de identificação do documento — acima disso, o resultado é `insufficient_context`, nunca uma resposta plausível sem fonte.
+- **Análises durante períodos:** execuções já salvas (`analysis_runs`) entram como documentos extras **somente do mesmo workspace/perfil** (`saved_run_documents`), para recuperar conclusões anteriores com a mesma pergunta. Execução sem escopo declarado nunca entra (fail closed); o endpoint público `/api/v1/analytics/knowledge/query` não recebe execuções, só o corpus global aprovado.
+- **Geração:** continua determinística — a resposta cita apenas observações das ferramentas. Um adaptador local de embeddings/geração (ex.: PrivateGPT instalado na máquina) pode ocupar o ponto de recuperação atrás da mesma interface no futuro; enquanto não estiver configurado, avaliado e testado, fica desligado. Em nenhuma fase dado do vendedor sai da máquina por esta camada.
 
 ## 5. Papéis e Skills
 
