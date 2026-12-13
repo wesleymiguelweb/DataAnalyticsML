@@ -30,6 +30,12 @@ test('importar bases alimenta o sistema até o plano de verba salvo', async ({ p
   await expect(page.getByText('História do mês', { exact: true }).first()).toBeVisible({ timeout: 60_000 })
   await expect(page.getByText(/Não foi possível/i)).toHaveCount(0)
 
+  // 2b) Painel do vendedor no Painel completo: KPIs e barras das campanhas importadas.
+  await page.goto('/painel')
+  await expect(page.getByRole('heading', { name: 'Painel do vendedor' })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByText('Gasto × receita por campanha')).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByText('R$ 1.470,00')).toBeVisible({ timeout: 60_000 })
+
   // 3) Verba por marca: definir o teto da Toyng pela aba Regras.
   await page.goto('/ads/marcas')
   await expect(page.getByRole('heading', { name: /Verba por marca — dezembro de 2026/ })).toBeVisible({ timeout: 60_000 })
