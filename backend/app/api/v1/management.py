@@ -17,6 +17,7 @@ from backend.app.analytics import (
     brand_plan,
     campaign_diagnosis,
     cpc_control,
+    dashboard,
     general_costs,
     management,
     projection_service,
@@ -62,6 +63,26 @@ def management_summary(
     return management.summary(
         _store(request), period=current_period(), workspace_id=workspace_id, profile_id=profile_id,
         company_profile=company,
+    )
+
+
+@router.get("/dashboard")
+def get_seller_dashboard(
+    request: Request,
+    month: str | None = None,
+    brand: str | None = None,
+    campaign: str | None = None,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Painel do vendedor: KPIs, barras por campanha, tendência por bloco e tabela por marca do mês."""
+    authorize_workspace(request, workspace_id, principal)
+    if month is not None and not MONTH.match(month):
+        raise HTTPException(status_code=422, detail="Mês inválido: use AAAA-MM.")
+    return dashboard.build_dashboard(
+        _store(request), workspace_id=workspace_id, profile_id=profile_id,
+        month=month, brand=brand.strip() if brand else None, campaign=campaign.strip() if campaign else None,
     )
 
 

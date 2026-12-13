@@ -8,6 +8,7 @@ import { useAnalysisEditor } from '../analysis/useAnalysisEditor'
 import type { DeviationReport, ImportedSummary } from '../import/types'
 import { buildMarginChart, buildRevenueChart } from './charts'
 import { Overview } from './OverviewView'
+import { SellerDashboard } from './SellerDashboard'
 import type { Analysis } from './types'
 import { useConversionFunnel, useFunnelRange } from './useFunnel'
 
@@ -77,8 +78,10 @@ export function OverviewScreen({ onNavigate }: { onNavigate: (view: string) => v
   const marginChart = useMemo(() => buildMarginChart(analyses), [analyses])
 
   return (
-    <Overview
-      summary={summary}
+    <>
+      <SellerDashboard />
+      <Overview
+        summary={summary}
       analyses={analyses}
       company={company}
       companyProfit={companyDre.data?.totals.company_profit ?? null}
@@ -104,6 +107,7 @@ export function OverviewScreen({ onNavigate }: { onNavigate: (view: string) => v
       setClusterFilter={setClusterFilter}
       openEdit={editor.openEdit}
       deleteItem={(id) => remove.mutate(id)}
-    />
+      />
+    </>
   )
 }

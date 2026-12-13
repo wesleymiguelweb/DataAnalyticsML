@@ -1,0 +1,298 @@
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import ReactECharts from 'echarts-for-react'
+import { Callout, EmptyState, Skeleton, StatusPill, type Tone } from '../../design-system/primitives'
+import { api } from '../../lib/api'
+import { escapeHtml, formatDate, formatDateTime, formatDecimal, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
+
+type Kpis = { spend: string | null; revenue: string | null; roas: string | null; acos_pct: string | null; clicks: string | null; orders: string | null }
+type Bar = {
+  campaign: string; brand: string | null; kind: string
+  spend: string | null; revenue: string | null; roas: string | null
+  clicks: string | null; orders: string | null; lost_budget_pct: string | null; lost_rank_pct: string | null
+}
+type SellerDashboardData = {
+  status: string
+  month: string | null
+  months_available: string[]
+  brand: string | null
+  brands_available: string[]
+  campaign: string | null
+  campaigns_available: string[]
+  period: { from: string | null; to: string | null } | null
+  data_as_of: string | null
+  calculated_at?: string
+  kpis: Kpis
+  bars: Bar[]
+  trend: Array<{ from: string; to: string; spend: string | null; revenue: string | null; roas: string | null }>
+  brands: Array<{ brand: string; spend: string | null; revenue: string | null; roas: string | null; acos_pct: string | null; cap_amount: string | null; status: string | null }>
+  notes: string[]
+  source: string
+}
+
+const BRAND_STATUS: Record<string, { label: string; tone: Tone }> = {
+  dentro_da_regra: { label: 'Dentro da regra', tone: 'positive' },
+  abaixo_do_piso: { label: 'Abaixo do piso', tone: 'warning' },
+  vai_passar_do_teto: { label: 'Vai passar do teto', tone: 'warning' },
+  passou_do_teto: { label: 'Passou do teto', tone: 'negative' },
+  sem_regra: { label: 'Sem regra', tone: 'neutral' },
+  sem_gasto_publicado: { label: 'Sem gasto publicado', tone: 'neutral' },
+  sem_marca: { label: 'Informe a marca', tone: 'neutral' },
+}
+
+function monthLabel(month: string): string {
+  const names = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
+  return `${names[Number(month.slice(5, 7)) - 1]} de ${month.slice(0, 4)}`
+}
+
+const moneyAxis = (value: number) =>
+  `R$ ${new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 0 }).format(value)}`
+
+function CampaignBars({ bars }: { bars: Bar[] }) {
+  if (!bars.length) return null
+  const height = Math.max(200, bars.length * 46 + 74)
+  return (
+    <div role="img" aria-label="Gráfico de gasto e receita atribuída por campanha no mês">
+      <ReactECharts
+        style={{ height }}
+        option={{
+          animation: false,
+          legend: { data: ['Gasto em Ads', 'Receita atribuída'], textStyle: { color: '#475569', fontSize: 11 }, top: 0, left: 0 },
+          grid: { left: 150, right: 18, top: 34, bottom: 26 },
+          tooltip: {
+            trigger: 'axis',
+            axisPointer: { type: 'shadow' },
+            formatter: (params: Array<{ dataIndex: number }>) => {
+              const bar = bars[params[0].dataIndex]
+              return bar
+                ? `${escapeHtml(bar.campaign)}<br/>Gasto: ${escapeHtml(formatMoney(bar.spend, 'BRL', '—'))}<br/>Receita: ${escapeHtml(formatMoney(bar.revenue, 'BRL', '—'))}<br/>ROAS: ${escapeHtml(formatMultiple(bar.roas))}`
+                : ''
+            },
+          },
+          xAxis: {
+            type: 'value',
+            axisLabel: { color: '#64748b', fontSize: 11, formatter: moneyAxis },
+            splitLine: { lineStyle: { color: '#eef1f6' } },
+          },
+          yAxis: {
+            type: 'category',
+            inverse: true,
+            data: bars.map((bar) => bar.campaign),
+            axisLabel: { color: '#475569', fontSize: 11 },
+            axisLine: { lineStyle: { color: '#cbd2de' } },
+          },
+          series: [
+            {
+              name: 'Gasto em Ads',
+              type: 'bar',
+              barMaxWidth: 14,
+              // Valores só para desenhar; os números exibidos vêm do texto decimal da API.
+              data: bars.map((bar) => ({ value: bar.spend == null ? null : Number(bar.spend), itemStyle: { color: '#2f6fed', borderRadius: [0, 3, 3, 0] } })),
+            },
+            {
+              name: 'Receita atribuída',
+              type: 'bar',
+              barMaxWidth: 14,
+              data: bars.map((bar) => ({ value: bar.revenue == null ? null : Number(bar.revenue), itemStyle: { color: '#b7cbf7', borderRadius: [0, 3, 3, 0] } })),
+            },
+          ],
+        }}
+      />
+    </div>
+  )
+}
+
+function RoasTrend({ points }: { points: SellerDashboardData['trend'] }) {
+  if (!points.length) return null
+  return (
+    <div role="img" aria-label="Gráfico de tendência do ROAS por bloco do relatório">
+      <ReactECharts
+        style={{ height: 220 }}
+        option={{
+          animation: false,
+          grid: { left: 52, right: 16, top: 18, bottom: 30 },
+          tooltip: {
+            trigger: 'axis',
+            formatter: (params: Array<{ dataIndex: number }>) => {
+              const point = points[params[0].dataIndex]
+              return point
+                ? `${escapeHtml(formatDate(point.from))} a ${escapeHtml(formatDate(point.to))}<br/>ROAS: ${escapeHtml(formatMultiple(point.roas))}<br/>Gasto: ${escapeHtml(formatMoney(point.spend, 'BRL', '—'))}<br/>Receita: ${escapeHtml(formatMoney(point.revenue, 'BRL', '—'))}`
+                : ''
+            },
+          },
+          xAxis: {
+            type: 'category',
+            data: points.map((point) => `${formatDate(point.from).slice(0, 5)}–${formatDate(point.to).slice(0, 5)}`),
+            axisLabel: { color: '#64748b', fontSize: 11 },
+            axisLine: { lineStyle: { color: '#cbd2de' } },
+          },
+          yAxis: {
+            type: 'value',
+            axisLabel: { color: '#64748b', fontSize: 11, formatter: (value: number) => `${value}x` },
+            splitLine: { lineStyle: { color: '#eef1f6' } },
+          },
+          series: [{
+            name: 'ROAS',
+            type: 'line',
+            smooth: false,
+            symbolSize: 7,
+            lineStyle: { color: '#2f6fed', width: 2 },
+            itemStyle: { color: '#2f6fed' },
+            data: points.map((point) => (point.roas == null ? null : Number(point.roas))),
+          }],
+        }}
+      />
+    </div>
+  )
+}
+
+/**
+ * Painel do vendedor: KPIs do mês, gasto×receita por campanha, tendência do ROAS e tabela por marca.
+ * Tudo agregado no servidor (`GET /api/v1/management/dashboard`); esta seção só desenha e filtra.
+ */
+export function SellerDashboard() {
+  const [month, setMonth] = useState('')
+  const [brand, setBrand] = useState('')
+  const [campaign, setCampaign] = useState('')
+
+  const params = new URLSearchParams()
+  if (month) params.set('month', month)
+  if (brand) params.set('brand', brand)
+  if (campaign) params.set('campaign', campaign)
+  const queryString = params.toString()
+
+  const query = useQuery({
+    queryKey: ['seller-dashboard', month, brand, campaign],
+    queryFn: () => api<SellerDashboardData>(`/api/v1/management/dashboard${queryString ? `?${queryString}` : ''}`),
+  })
+  const data = query.data
+  const activeMonth = month || data?.month || ''
+
+  return (
+    <div className="content" style={{ paddingBottom: 0 }}>
+      <section className="mv-card" aria-label="Painel do vendedor">
+        <div className="ab-toolbar" style={{ marginBottom: 0 }}>
+          <div>
+            <h3 className="bp-heading">Painel do vendedor</h3>
+            <p className="mv-muted" style={{ margin: 0 }}>
+              Onde focar esta semana: gasto, retorno e marcas do mês, a partir do relatório de campanha importado.
+            </p>
+          </div>
+          <div className="bp-row-actions">
+            <label className="bp-field">
+              Mês
+              <select aria-label="Mês do painel" value={activeMonth} onChange={(event) => setMonth(event.target.value)}>
+                {(data?.months_available ?? []).map((item) => (
+                  <option key={item} value={item}>{monthLabel(item)}</option>
+                ))}
+              </select>
+            </label>
+            <label className="bp-field">
+              Marca
+              <select aria-label="Marca do painel" value={brand} onChange={(event) => { setBrand(event.target.value); setCampaign('') }}>
+                <option value="">Todas as marcas</option>
+                {(data?.brands_available ?? []).map((item) => (
+                  <option key={item} value={item}>{item}</option>
+                ))}
+              </select>
+            </label>
+            <label className="bp-field">
+              Campanha
+              <select aria-label="Campanha do painel" value={campaign} onChange={(event) => setCampaign(event.target.value)}>
+                <option value="">Todas as campanhas</option>
+                {(data?.campaigns_available ?? []).map((item) => (
+                  <option key={item} value={item}>{item}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
+
+        {query.isLoading && <Skeleton lines={6} />}
+        {query.isError && (
+          <Callout tone="negative" title="Não foi possível montar o painel">
+            {(query.error as Error | null)?.message ?? 'Erro.'}{' '}
+            <button type="button" className="link-button" onClick={() => void query.refetch()}>Tentar de novo</button>
+          </Callout>
+        )}
+
+        {data && data.status === 'unavailable' && (
+          <EmptyState
+            title="Sem relatório de campanha publicado"
+            description="Importe o Relatório de campanha (Mercado Ads › Campanhas) para montar o painel. Nenhum número é estimado sem a fonte."
+          />
+        )}
+
+        {data && data.status === 'ok' && (
+          <>
+            <div className="mv-tiles" aria-label="KPIs do mês" style={{ marginTop: 12 }}>
+              <article className="mv-tile">
+                <span className="mv-tile__label">Gasto em Ads</span>
+                <strong className="mv-tile__value">{formatMoney(data.kpis.spend, 'BRL', '—')}</strong>
+                <span className="mv-tile__foot">{formatDecimal(data.kpis.clicks, 0) ?? '—'} cliques</span>
+              </article>
+              <article className="mv-tile">
+                <span className="mv-tile__label">Receita atribuída</span>
+                <strong className="mv-tile__value">{formatMoney(data.kpis.revenue, 'BRL', '—')}</strong>
+                <span className="mv-tile__foot">{formatDecimal(data.kpis.orders, 0) ?? '—'} pedidos atribuídos</span>
+              </article>
+              <article className="mv-tile">
+                <span className="mv-tile__label">ROAS</span>
+                <strong className="mv-tile__value">{formatMultiple(data.kpis.roas)}</strong>
+                <span className="mv-tile__foot">receita ÷ gasto, no mês</span>
+              </article>
+              <article className="mv-tile">
+                <span className="mv-tile__label">ACOS</span>
+                <strong className="mv-tile__value">{formatPercent(data.kpis.acos_pct)}</strong>
+                <span className="mv-tile__foot">gasto ÷ receita atribuída</span>
+              </article>
+            </div>
+
+            <h4 className="bp-heading" style={{ marginTop: 16 }}>Gasto × receita por campanha</h4>
+            <CampaignBars bars={data.bars} />
+
+            <h4 className="bp-heading" style={{ marginTop: 16 }}>Tendência do ROAS por bloco do relatório</h4>
+            <RoasTrend points={data.trend} />
+
+            <h4 className="bp-heading" style={{ marginTop: 16 }}>Marcas no mês</h4>
+            <div className="table-wrap">
+              <table className="mv-table ab-table">
+                <thead>
+                  <tr>
+                    <th>Marca</th>
+                    <th className="num">Gasto</th>
+                    <th className="num">Receita de Ads</th>
+                    <th className="num">ROAS</th>
+                    <th className="num">Verba</th>
+                    <th>Situação</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.brands.map((row) => {
+                    const status = BRAND_STATUS[row.status ?? ''] ?? { label: row.status ?? '—', tone: 'neutral' as Tone }
+                    return (
+                      <tr key={row.brand}>
+                        <td><strong>{row.brand}</strong></td>
+                        <td className="num">{formatMoney(row.spend, 'BRL', '—')}</td>
+                        <td className="num">{formatMoney(row.revenue, 'BRL', '—')}</td>
+                        <td className="num">{formatMultiple(row.roas)}</td>
+                        <td className="num">{row.cap_amount ? formatMoney(row.cap_amount, 'BRL', '—') : 'Sem verba'}</td>
+                        <td><StatusPill tone={status.tone}>{status.label}</StatusPill></td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {data.notes.map((note) => <p key={note} className="mv-muted" style={{ margin: '6px 0 0' }}>{note}</p>)}
+            <p className="mv-muted" style={{ margin: '8px 0 0' }}>
+              Fonte: {data.source} · dados até {formatDate(data.data_as_of, 'não declarado')}
+              {data.calculated_at ? <> · calculado em {formatDateTime(data.calculated_at)}</> : null}
+            </p>
+          </>
+        )}
+      </section>
+    </div>
+  )
+}
