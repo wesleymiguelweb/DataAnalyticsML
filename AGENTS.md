@@ -44,6 +44,7 @@ Não instalar muitos MCPs “por garantia”. Cada servidor adicional aumenta su
 - Centralizar autenticação, refresh token, retry, rate limit, paginação e tratamento de erro no cliente/adaptador.
 - Processos demorados de importação, backfill, webhook e cálculo em lote devem rodar em worker; não bloquear requests HTTP.
 - Seguir os perfis de persistência da ADR 0002: SQLite local com schema versionado no modo padrão; PostgreSQL + Alembic no perfil hospedado. Nunca depender de `create_all` em produção.
+- Plataforma de deploy é adaptador, não arquitetura: perfis local, container/VPS, nuvem gerenciada com processo contínuo e front estático em CDN com API hospedada separada são permitidos (roteiros e limites em `docs/DEPLOY.md`). Trocar de plataforma exige conferir persistência, limite de upload/tempo de processamento e processos em background/backups antes de divulgar; função serverless como backend integral só com perfil hospedado implementado (PostgreSQL, arquivos e sessões fora do processo) e ADR própria. Nenhuma plataforma afrouxa Decimal, isolamento por workspace, autenticação em produção ou a proibição de SQL arbitrário e de escrita externa.
 - Implementar pipeline Bronze/Silver/Gold com contratos de dataset, mapeamento versionado, rastreabilidade por linha e catálogo semântico central.
 - Consultas grandes devem ser paginadas e agregadas no servidor. Não carregar 10.000+ registros no browser para filtrar localmente.
 - Manter versão nas rotas públicas da aplicação (`/api/v1`).
@@ -409,7 +410,7 @@ Regras adicionais obrigatórias:
 
 1. **Amostra antes do parser.** Ler `samples/README.md` e a amostra anonimizada do relatório; nunca inventar nome de coluna. Registrar o contrato em `docs/contracts/<dataset>.md` (grão, chave, aliases, moeda, nulos, reconciliação).
 2. **Uma capacidade por entrega.** Não pedir "o sistema completo"; cada fase tem contrato de dados, regra de cálculo e critério de aceite verificável.
-3. **Stack do repositório.** Polars/DuckDB para tabular (não Pandas), FastAPI + Pydantic, React/TS + design system + ECharts, SQLite local. Não introduzir segunda stack.
+3. **Stack do repositório.** Polars/DuckDB para tabular (não Pandas), FastAPI + Pydantic, React/TS + design system + ECharts, SQLite local no perfil local e PostgreSQL + Alembic no perfil hospedado (ADR 0002). Não introduzir segunda stack de aplicação sem ADR medido; plataforma de deploy (CDN, container, nuvem) é adaptador e não é segunda stack.
 4. **Vendas:** preservar todos os status; cancelado/devolvido/reembolsado não é receita líquida; tarifa, frete, imposto, desconto e CMV são componentes separados.
 5. **Ads:** grão nativo declarado (campanha/grupo/anúncio); janela e regra de atribuição por fato; TACOS usa receita total do mesmo perfil/período/moeda; gasto de campanha nunca é copiado para anúncio; resíduo não alocado permanece visível.
 6. **Saúde do anúncio:** semáforo Saudável/Em Risco/Prejuízo/Indeterminado só quando os componentes existirem; sem CMV/tarifa/frete, o estado é indeterminado com motivo.
