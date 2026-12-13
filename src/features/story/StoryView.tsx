@@ -5,6 +5,8 @@ import { ArrowRight, BookOpen, CircleAlert, Table2 } from 'lucide-react'
 import { Button } from '../../design-system/Button'
 import { cx } from '../../design-system/cx'
 import { Callout, Skeleton, Term } from '../../design-system/primitives'
+import { GridBackdrop } from '../../design-system/GridBackdrop'
+import { Reveal } from '../../design-system/Reveal'
 import { MEDIDAS } from '../../../frontend/contracts/glossary'
 import { api } from '../../lib/api'
 import { formatDate, formatDateTime, formatDecimal, formatMoney, formatPercent } from '../../lib/format'
@@ -130,28 +132,32 @@ function DataTableToggle({ caption, columns, rows }: { caption: string; columns:
 function Chapter({ id, index, title, lead, children, aside, wide = false }: { id: string; index: number; title: string; lead: string[]; children?: ReactNode; aside?: ReactNode; wide?: boolean }) {
   // Sem gráfico (dado indisponível), o texto ocupa a largura toda em vez de deixar meia tela vazia.
   return (
-    <section id={id} className={cx(CARD, 'grid scroll-mt-24 gap-6 p-5 lg:p-6', !wide && 'lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]')} aria-labelledby={`${id}-title`}>
-      <div className={cx('flex flex-col items-start gap-2.5', wide && 'max-w-4xl')}>
-        <span className="text-xs font-extrabold tracking-widest text-brand-ink">{String(index).padStart(2, '0')}</span>
-        <h2 id={`${id}-title`} className="m-0 text-lg font-bold text-ink">{title}</h2>
-        {lead.map((sentence) => <p key={sentence} className="m-0 text-base leading-relaxed text-text">{sentence}</p>)}
-        {aside}
-      </div>
-      {children && <div className="flex min-w-0 flex-col gap-1.5">{children}</div>}
-    </section>
+    <Reveal delay={Math.min(index, 3) * 60}>
+      <section id={id} className={cx(CARD, 'grid scroll-mt-24 gap-6 p-5 lg:p-6', !wide && 'lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]')} aria-labelledby={`${id}-title`}>
+        <div className={cx('flex flex-col items-start gap-2.5', wide && 'max-w-4xl')}>
+          <span className="text-xs font-extrabold tracking-widest text-brand-ink">{String(index).padStart(2, '0')}</span>
+          <h2 id={`${id}-title`} className="m-0 text-lg font-bold text-ink">{title}</h2>
+          {lead.map((sentence) => <p key={sentence} className="m-0 text-base leading-relaxed text-text">{sentence}</p>)}
+          {aside}
+        </div>
+        {children && <div className="flex min-w-0 flex-col gap-1.5">{children}</div>}
+      </section>
+    </Reveal>
   )
 }
 
 /** Indicador do topo. Sem valor por falta de dado, diz o porquê em vez de um traço. */
 function KpiCard({ label, about, value, delta, note, incomplete }: { label: string; about?: string; value: string; delta?: ReactNode; note?: ReactNode; incomplete?: boolean }) {
   return (
-    <div className={cx(CARD, 'flex flex-col gap-1 px-4 py-3', incomplete && 'border-dashed bg-surface-subtle')}>
-      <span className="text-xs font-semibold tracking-wide text-muted uppercase"><Term name={label} description={about} /></span>
-      {incomplete
-        ? <strong className="text-lg font-bold text-muted">Indisponível</strong>
-        : <strong className="text-xl font-bold text-ink tabular-nums">{value}</strong>}
-      {incomplete ? <small className="text-xs text-muted">vendas do mês incompletas</small> : <>{delta}{note && <small className="text-xs text-faint">{note}</small>}</>}
-    </div>
+    <Reveal className="h-full">
+      <div className={cx(CARD, 'flex h-full flex-col gap-1 px-4 py-3', incomplete && 'border-dashed bg-surface-subtle')}>
+        <span className="text-xs font-semibold tracking-wide text-muted uppercase"><Term name={label} description={about} /></span>
+        {incomplete
+          ? <strong className="text-lg font-bold text-muted">Indisponível</strong>
+          : <strong className="text-xl font-bold text-ink tabular-nums">{value}</strong>}
+        {incomplete ? <small className="text-xs text-muted">vendas do mês incompletas</small> : <>{delta}{note && <small className="text-xs text-faint">{note}</small>}</>}
+      </div>
+    </Reveal>
   )
 }
 
@@ -363,7 +369,9 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
 
   return (
     <div className="content flex flex-col gap-4 font-sans">
-      <header className={cx(CARD, 'flex flex-col gap-2.5 px-6 py-5', !complete && 'border-warning')}>
+      <header className={cx(CARD, 'relative overflow-hidden px-6 py-5', !complete && 'border-warning')}>
+        <GridBackdrop />
+        <div className="relative z-10 flex flex-col gap-2.5">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <span className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wider text-brand-ink uppercase">
             <BookOpen size={14} aria-hidden /> História de {story.label}
@@ -407,6 +415,7 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
             {story.calculated_at && <> · calculado {formatDateTime(story.calculated_at)}</>}
           </p>
         )}
+        </div>
       </header>
 
       <nav aria-label="Capítulos" className="sticky top-0 z-10 -mx-1 flex flex-wrap gap-1 rounded-full border border-line bg-surface/95 p-1 shadow-sm">

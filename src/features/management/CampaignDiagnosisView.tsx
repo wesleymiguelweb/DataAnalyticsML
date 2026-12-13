@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { EmptyState, SourceNote, StatusPill, type Tone } from '../../design-system/primitives'
 import { QueryBoundary } from '../../design-system/QueryBoundary'
+import { GridBackdrop } from '../../design-system/GridBackdrop'
+import { Reveal } from '../../design-system/Reveal'
 import { api } from '../../lib/api'
 import { formatDate, formatDateTime, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
 
@@ -100,12 +102,13 @@ export function CampaignDiagnosisView({ onNavigate }: { onNavigate?: (view: stri
 
   return (
     <div className="content ab">
-      <header className="ab-head">
-        <div>
+      <header className="ab-head relative overflow-hidden">
+        <GridBackdrop />
+        <div className="relative z-10">
           <h2>Diagnóstico de campanhas</h2>
           <p>Para cada campanha: quanto gastou, quanto voltou e o que fazer, com a evidência ao lado.</p>
         </div>
-        <label className="ab-month">
+        <label className="ab-month relative z-10">
           Semanas analisadas
           <select value={weeks} onChange={(event) => setWeeks(Number(event.target.value))}>
             {WEEK_OPTIONS.map((n) => <option key={n} value={n}>{n}</option>)}
@@ -144,6 +147,7 @@ function Content({ data, totals, onNavigate }: {
         </p>
       )}
 
+      <Reveal delay={0}>
       <section className="mv-tiles" aria-label="Resumo do período">
         <article className="mv-tile">
           <span className="mv-tile__label">Gasto em Ads</span>
@@ -161,7 +165,9 @@ function Content({ data, totals, onNavigate }: {
           <span className="mv-tile__foot">ACOS {formatPercent(totals.acos_percent, { decimals: 2 })} · retorno de mídia, não é lucro</span>
         </article>
       </section>
+      </Reveal>
 
+      <Reveal delay={60}>
       <section className="mv-card cd-panel" aria-label="O que fazer primeiro">
         <h3>O que fazer primeiro</h3>
         <ul className="cd-verdicts">
@@ -174,6 +180,7 @@ function Content({ data, totals, onNavigate }: {
           ))}
         </ul>
       </section>
+      </Reveal>
 
       <ShareBlock share={data.share} />
 
@@ -238,13 +245,16 @@ function Content({ data, totals, onNavigate }: {
 function ShareBlock({ share }: { share: Diagnosis['share'] }) {
   if (share.rows_with_share === 0) {
     return (
+      <Reveal delay={120}>
       <section className="mv-card cd-panel" aria-label="Por que perdem impressões">
         <h3>Por que perdem impressões</h3>
         <p className="cd-muted">O Mercado Livre ainda não calculou a participação de impressões nessas semanas; ela fica indisponível, não zero.</p>
       </section>
+      </Reveal>
     )
   }
   return (
+    <Reveal delay={120}>
     <section className="mv-card cd-panel" aria-label="Por que perdem impressões">
       <h3>Por que perdem impressões</h3>
       <ul className="cd-verdicts">
@@ -257,5 +267,6 @@ function ShareBlock({ share }: { share: Diagnosis['share'] }) {
       </ul>
       <small className="cd-muted">Cada campanha-período é classificada pelos próprios percentuais; não há média entre campanhas.</small>
     </section>
+    </Reveal>
   )
 }

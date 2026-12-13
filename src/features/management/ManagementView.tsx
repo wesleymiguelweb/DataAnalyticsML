@@ -1,6 +1,8 @@
 import { Chart } from '../../design-system/Chart'
 import { ArrowRight, CircleAlert, TrendingDown, TrendingUp } from 'lucide-react'
 import { Callout, EmptyState, Skeleton, StatusPill, type Tone } from '../../design-system/primitives'
+import { GridBackdrop } from '../../design-system/GridBackdrop'
+import { Reveal } from '../../design-system/Reveal'
 import { MEDIDAS } from '../../../frontend/contracts/glossary'
 import { decimalSign, formatDate, formatDecimal, formatMoney, formatPercent } from '../../lib/format'
 import { setPeriod } from '../../lib/period'
@@ -25,7 +27,7 @@ function Change({ kpi, inverse = false }: { kpi: Kpi; inverse?: boolean }) {
   )
 }
 
-function KpiTile({ label, kpi, kind, inverse, hint, partial }: { label: string; kpi: Kpi | undefined; kind: 'money' | 'count' | 'percent'; inverse?: boolean; hint?: string; partial?: boolean }) {
+function KpiTile({ label, kpi, kind, inverse, hint, partial, delay = 0 }: { label: string; kpi: Kpi | undefined; kind: 'money' | 'count' | 'percent'; inverse?: boolean; hint?: string; partial?: boolean; delay?: number }) {
   if (!kpi) return null
   const value = kind === 'money'
     ? formatMoney(kpi.current, 'BRL', '—')
@@ -38,13 +40,15 @@ function KpiTile({ label, kpi, kind, inverse, hint, partial }: { label: string; 
       ? formatPercent(kpi.previous, { decimals: 1, unavailable: '—' })
       : formatDecimal(kpi.previous, 0) ?? '—'
   return (
-    <article className="mv-tile" title={kpi.basis === 'media_diaria'
-      ? `${hint ? `${hint} ` : ''}Período anterior incompleto na base: variação pela média por dia coberto.`
-      : hint}>
-      <span className="mv-tile__label">{label}{partial && <> <StatusPill tone="warning" title="As vendas importadas não cobrem o período: o valor é de um recorte.">Parcial</StatusPill></>}</span>
-      <strong className="mv-tile__value">{value}</strong>
-      <span className="mv-tile__foot"><Change kpi={kpi} inverse={inverse} /> <span className="mv-tile__prev">antes {previous}</span></span>
-    </article>
+    <Reveal delay={delay} className="h-full">
+      <article className="mv-tile h-full" title={kpi.basis === 'media_diaria'
+        ? `${hint ? `${hint} ` : ''}Período anterior incompleto na base: variação pela média por dia coberto.`
+        : hint}>
+        <span className="mv-tile__label">{label}{partial && <> <StatusPill tone="warning" title="As vendas importadas não cobrem o período: o valor é de um recorte.">Parcial</StatusPill></>}</span>
+        <strong className="mv-tile__value">{value}</strong>
+        <span className="mv-tile__foot"><Change kpi={kpi} inverse={inverse} /> <span className="mv-tile__prev">antes {previous}</span></span>
+      </article>
+    </Reveal>
   )
 }
 
@@ -111,8 +115,9 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
 
   return (
     <div className="content mv">
-      <header className="mv-head">
-        <div>
+      <header className="mv-head relative overflow-hidden">
+        <GridBackdrop />
+        <div className="relative z-10">
           <h2>Resumo de {data.period.label}</h2>
           <p>
             Comparado a {data.previous_period.label}.
@@ -132,30 +137,37 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
       )}
 
       <section className="mv-tiles" aria-label="Vendas do período">
-        <KpiTile label={MEDIDAS.faturamento_bruto.nome} kpi={k.faturamento_bruto} kind="money" partial={partial} hint={MEDIDAS.faturamento_bruto.descricao} />
-        <KpiTile label={MEDIDAS.pedidos.nome} kpi={k.pedidos} kind="count" partial={partial} hint={MEDIDAS.pedidos.descricao} />
-        <KpiTile label={MEDIDAS.ticket_pedido.nome} kpi={k.ticket_medio} kind="money" partial={partial} hint={MEDIDAS.ticket_pedido.descricao} />
-        <KpiTile label="Cancelado/devolvido" kpi={k.cancelamento_pct} kind="percent" inverse partial={partial} hint="Vendas brutas das vendas canceladas ou devolvidas ÷ vendas brutas da planilha." />
-        <KpiTile label="Repasse do ML" kpi={k.repasse_pct} kind="percent" partial={partial} hint="Total que o Mercado Livre informa repassar ÷ vendas brutas da planilha (depois de tarifa, frete, cancelamentos e bônus)." />
+        <KpiTile delay={0} label={MEDIDAS.faturamento_bruto.nome} kpi={k.faturamento_bruto} kind="money" partial={partial} hint={MEDIDAS.faturamento_bruto.descricao} />
+        <KpiTile delay={60} label={MEDIDAS.pedidos.nome} kpi={k.pedidos} kind="count" partial={partial} hint={MEDIDAS.pedidos.descricao} />
+        <KpiTile delay={120} label={MEDIDAS.ticket_pedido.nome} kpi={k.ticket_medio} kind="money" partial={partial} hint={MEDIDAS.ticket_pedido.descricao} />
+        <KpiTile delay={180} label="Cancelado/devolvido" kpi={k.cancelamento_pct} kind="percent" inverse partial={partial} hint="Vendas brutas das vendas canceladas ou devolvidas ÷ vendas brutas da planilha." />
+        <KpiTile delay={240} label="Repasse do ML" kpi={k.repasse_pct} kind="percent" partial={partial} hint="Total que o Mercado Livre informa repassar ÷ vendas brutas da planilha (depois de tarifa, frete, cancelamentos e bônus)." />
       </section>
 
       <section className="mv-tiles mv-tiles--ads" aria-label="Ads e margem">
-        <article className="mv-tile">
+        <Reveal delay={0} className="h-full">
+        <article className="mv-tile h-full">
           <span className="mv-tile__label">Gasto em Ads</span>
           <strong className="mv-tile__value">{formatMoney(data.ads.spend, 'BRL', '—')}</strong>
           <span className="mv-tile__foot">ACOS {formatPercent(data.ads.acos, { unavailable: '—' })}</span>
         </article>
-        <article className="mv-tile" title="Gasto em Ads ÷ faturamento bruto, nos mesmos dias.">
+        </Reveal>
+        <Reveal delay={60} className="h-full">
+        <article className="mv-tile h-full" title="Gasto em Ads ÷ faturamento bruto, nos mesmos dias.">
           <span className="mv-tile__label">TACOS</span>
           <strong className="mv-tile__value">{formatPercent(data.ads.tacos, { decimals: 1, unavailable: '—' })}</strong>
           <span className="mv-tile__foot">gasto ÷ faturamento</span>
         </article>
-        <article className="mv-tile" title={data.margin.note}>
+        </Reveal>
+        <Reveal delay={120} className="h-full">
+        <article className="mv-tile h-full" title={data.margin.note}>
           <span className="mv-tile__label">Sobra após Ads</span>
           <strong className="mv-tile__value">{formatMoney(data.margin.left_after_ads_before_cost, 'BRL', '—')}</strong>
           <span className="mv-tile__foot">{formatPercent(data.margin.left_after_ads_before_cost_pct, { unavailable: '—' })} do bruto · antes do custo e imposto</span>
         </article>
-        <article className="mv-tile mv-tile--link" onClick={() => onNavigate('ads-budget')} role="button" tabIndex={0}
+        </Reveal>
+        <Reveal delay={180} className="h-full">
+        <article className="mv-tile mv-tile--link h-full" onClick={() => onNavigate('ads-budget')} role="button" tabIndex={0}
           onKeyDown={(event) => { if (event.key === 'Enter') onNavigate('ads-budget') }}>
           <span className="mv-tile__label">Verba de Ads de {data.budget.month.slice(5, 7)}/{data.budget.month.slice(0, 4)}</span>
           <strong className="mv-tile__value">{formatMoney(data.budget.totals.budget, 'BRL', 'Sem teto')}</strong>
@@ -164,6 +176,7 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
             {data.budget.totals.pct_used && <> {formatPercent(data.budget.totals.pct_used, { decimals: 0 })} usado</>}
           </span>
         </article>
+        </Reveal>
       </section>
 
       {!data.ads.aligned && data.ads.excluded_periods.length > 0 && (

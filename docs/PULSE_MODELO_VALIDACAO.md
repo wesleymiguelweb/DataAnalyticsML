@@ -91,6 +91,36 @@ calculada no servidor:
 - Painel da loja: `Reveal` na escada macro→micro e no gráfico de gasto × receita por campanha
   (os tiles de KPI já o recebiam pela fatia 2, via `Sparkline` animada).
 
+**Fatia 5 entregue** — reaplicação das primitivas absorvidas em outras telas (só apresentação):
+
+- Evolução da conta: `GridBackdrop` atrás do cabeçalho; `Reveal` nos painéis locais e nos cards de
+  variação (stagger de 60ms).
+- Painel da loja: `Reveal` na escada macro→micro e no gráfico de gasto × receita por campanha
+  (os tiles de KPI já entravam pela fatia 2, via `Sparkline` animada).
+
+**Fatia 6 entregue** — mesma reaplicação em Mês atual e Resumo:
+
+- Mês atual (`StoryView`): `GridBackdrop` atrás da manchete; `Reveal` nos capítulos (stagger pelo
+  índice, teto de 180ms) e nos cards de KPI do mês.
+- Resumo (`ManagementView`): `GridBackdrop` atrás do cabeçalho `mv-head`; `Reveal` nos tiles de
+  vendas (0–240ms) e nos tiles de Ads/margem/verba.
+
+**Fatia 6 entregue** — reaplicação em Mês atual e Resumo:
+
+- Mês atual (`StoryView`): `GridBackdrop` atrás da manchete; `Reveal` nos capítulos (stagger pelo
+  índice, teto de 180ms) e nos cards de KPI do mês.
+- Resumo (`ManagementView`): `GridBackdrop` atrás do cabeçalho `mv-head`; `Reveal` nos tiles de
+  vendas (0–240ms) e nos tiles de Ads/margem/verba.
+
+**Fatia 7 entregue** — Cockpit e Diagnóstico, sem reveal em tabelas longas:
+
+- Funil de Ads (`CockpitView`): `GridBackdrop` no cabeçalho do estado principal; `Reveal` nas cinco
+  primeiras seções (destaques, KPIs, tendências, gráficos, insights). Tabela de período, divisão,
+  árvore e avisos ficam sem reveal — seção alta demais animando em fade-up prejudica a leitura.
+- Diagnóstico de campanhas: `GridBackdrop` no cabeçalho; `Reveal` no resumo do período, em
+  "O que fazer primeiro" e nos dois estados de "Por que perdem impressões". A tabela de campanhas
+  fica sem reveal pelo mesmo motivo.
+
 Counters animados ficam fora (regra de não operar dinheiro com `Number`) e pricing/hero de marketing
 não têm equivalente no produto. Novas telas só recebem as primitivas quando a entrada beneficiar a
 leitura — nunca como decoração obrigatória em toda a árvore.

@@ -24,6 +24,9 @@ describe('StoryView', () => {
     const onNavigate = vi.fn()
     render(wrap(<StoryView onNavigate={onNavigate} />))
     expect(await screen.findByRole('heading', { level: 1, name: 'Novembro: as vendas importadas não cobrem o mês' })).toBeInTheDocument()
+    // grade decorativa atrás da manchete (canvas aria-hidden) e capítulos/cartões com Reveal
+    expect(document.querySelector('canvas[aria-hidden="true"]')).not.toBeNull()
+    expect(document.querySelectorAll('[data-reveal="in"]').length).toBeGreaterThanOrEqual(1)
     const kpis = screen.getByRole('region', { name: 'Números do mês' })
     expect(within(kpis).getAllByText('Indisponível').length).toBeGreaterThanOrEqual(4)
     expect(within(kpis).queryByText(/R\$\s?\d/)).toBeNull()
