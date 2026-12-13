@@ -43,6 +43,12 @@ WIDE = ("0001-01-01", "9999-12-31")  # explícito: o período do topo da tela n�
 MONTH_ABBR = ("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez")
 COUNTS = ("visits_unique", "visits_total", "likes", "intent_visitors", "sales_count", "buyers", "units", "gross")
 SOURCE_LABEL = "Relatório Métricas do desempenho dos seus produtos (Mercado Livre)"
+BUSINESS_LABEL = "Relatório Evolução do negócio (Mercado Livre)"
+# A evolução do negócio traz as mesmas contagens do desempenho dos produtos para os meses em que as duas
+# existem (conferido: visitas, vendas, unidades e vendas brutas coincidem), com duas diferenças: arredonda as
+# vendas brutas ao real e não traz visitas totais, curtidas nem intenção de compra. Serve, então, para os meses
+# que o relatório de desempenho não cobre — sem ela, um mês inteiro desaparecia da série.
+BUSINESS_FIELDS = {"visits_unique": "visits", "sales_count": "sales_count", "units": "units", "gross": "gross"}
 
 FACTOR_LABELS = {  # nomes do glossário onde a medida existe lá
     "visits": glossary.measure("visitas").nome,
@@ -106,19 +112,39 @@ def _sum_field(rows: list[dict[str, Any]], name: str) -> Decimal | None:
     return sum((v for v in values if v is not None), ZERO)
 
 
+def _business_note(months: list[str]) -> str:
+    quais = ", ".join(_label(m) for m in months)
+    return (f"{quais}: mês que o relatório de desempenho não cobre, preenchido com o relatório de evolução do "
+            "negócio — ele arredonda as vendas brutas ao real e não traz visitas totais, curtidas nem intenção.")
+
+
+def _from_business(row: dict[str, Any]) -> dict[str, Any]:
+    """Contagens do mês vindas da evolução do negócio; o que o relatório não traz fica em branco, nunca zero."""
+    return {name: _d(row.get(BUSINESS_FIELDS[name])) if name in BUSINESS_FIELDS else None for name in COUNTS}
+
+
+def _business_months(store: LocalStore, workspace_id: str, profile_id: str) -> dict[str, dict[str, Any]]:
+    return {str(r["period_date"])[:7]: r for r in store.list_business(workspace_id, profile_id, "month")
+            if r.get("period_date")}
+
+
 def _base_rows(store: LocalStore, workspace_id: str, profile_id: str) -> list[dict[str, Any]]:
     monthly = {r["period_date"][:7]: r for r in store.list_traffic(workspace_id, profile_id, "month", *WIDE)}
     daily: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in store.list_traffic(workspace_id, profile_id, "day", *WIDE):
         daily[row["period_date"][:7]].append(row)
+    business = _business_months(store, workspace_id, profile_id)
     out: list[dict[str, Any]] = []
-    for month in sorted(set(monthly) | set(daily)):
+    for month in sorted(set(monthly) | set(daily) | set(business)):
         first, last = _month_bounds(month)
         days_in_month = (last - first).days + 1
         m_row = monthly.get(month)
         m_complete = bool(m_row) and not m_row.get("partial") and int(m_row.get("days_covered") or 0) == days_in_month
         days = daily.get(month, [])
         complete_days = [r for r in days if not r.get("partial")]
+        b_row = business.get(month)
+        b_covered = int(b_row.get("days_covered") or 0) if b_row else 0
+        b_complete = bool(b_row) and not b_row.get("partial") and b_covered == days_in_month
         record: dict[str, Any] = {"month": month, "label": _label(month), "days_in_month": days_in_month}
         if m_row and m_complete:
             record.update(source="mes", complete=True, days_covered=days_in_month, partial_reason=None,
@@ -126,6 +152,9 @@ def _base_rows(store: LocalStore, workspace_id: str, profile_id: str) -> list[di
         elif len(complete_days) == days_in_month:
             record.update(source="dia", complete=True, days_covered=days_in_month, partial_reason=None,
                           **{name: _sum_field(complete_days, name) for name in COUNTS})
+        elif b_complete and b_row is not None:
+            record.update(source="negocio", complete=True, days_covered=days_in_month, partial_reason=None,
+                          **_from_business(b_row))
         elif m_row:
             covered = int(m_row.get("days_covered") or 0)
             if covered < days_in_month:
@@ -135,6 +164,11 @@ def _base_rows(store: LocalStore, workspace_id: str, profile_id: str) -> list[di
                           "exportação. Exporte de novo com data final de hoje para fechar o mês.")
             record.update(source="mes", complete=False, days_covered=covered, partial_reason=reason, export_day=True,
                           **{name: _d(m_row.get(name)) for name in COUNTS})
+        elif b_row is not None:
+            record.update(source="negocio", complete=False, days_covered=b_covered,
+                          partial_reason=(f"Só o relatório de evolução do negócio cobre este mês, e em "
+                                          f"{b_covered} de {days_in_month} dias."),
+                          **_from_business(b_row))
         else:
             record.update(source="dia", complete=False, days_covered=len(complete_days),
                           partial_reason=f"O relatório por dia tem {len(complete_days)} de {days_in_month} dias completos.",
@@ -144,8 +178,25 @@ def _base_rows(store: LocalStore, workspace_id: str, profile_id: str) -> list[di
 
 
 def account_months(store: LocalStore, workspace_id: str, profile_id: str) -> list[dict[str, Any]]:
-    """Meses do relatório da conta com contagens em Decimal (para conferências, sem a parte de apresentação)."""
-    return _base_rows(store, workspace_id, profile_id)
+    """Meses do relatório da conta com contagens e razões em Decimal (sem a parte de apresentação).
+
+    Já traz conversão, ticket, unidades por venda e preço por unidade pela mesma regra da tela — mês incompleto
+    fica sem conversão. Quem só quer as contagens cruas ignora essas chaves.
+    """
+    rows = _base_rows(store, workspace_id, profile_id)
+    break_index = _intent_break(rows)
+    for index, row in enumerate(rows):
+        _derive(row, break_index, index)
+    return rows
+
+
+def ads_months(store: LocalStore, workspace_id: str, profile_id: str,
+               months: list[str]) -> dict[str, dict[str, Any] | None]:
+    """Gasto e receita de Ads por mês, só de relatórios inteiros dentro do mês — a mesma regra da série.
+
+    Quem precisa de Ads por mês chama isto, para não existirem duas definições de "Ads deste mês" no sistema.
+    """
+    return _ads_by_month(store, workspace_id, profile_id, months)
 
 
 def _intent_break(rows: list[dict[str, Any]]) -> int | None:
@@ -461,7 +512,7 @@ def _insights(rows: list[dict[str, Any]], from_peak: dict[str, Any] | None, last
         lead = "no máximo " if ads.get("bound") == "upper" else ""
         out.append({"id": f"ads-{row['month']}", "tone": "neutral",
                     "text": f"Em {row['label']}, Ads gastou {money(Decimal(ads['spend']))}: {lead}"
-                            f"{pct(ads['tacos_gross'], 2)} das vendas brutas (TACOS sobre vendas brutas). A receita "
+                            f"{pct(ads['tacos_gross'], 2)} das vendas brutas (TACOS bruto). A receita "
                             f"atribuída a Ads equivale a {lead}{pct(ads['ads_share_pct'])} delas: atribuição, não "
                             "venda a mais."})
     for row in rows:
@@ -510,6 +561,7 @@ def build_account_trend(store: LocalStore, *, workspace_id: str, profile_id: str
     sales_c = sum((r["sales_count"] or ZERO for r in complete), ZERO)
     gross_c = sum((r["gross"] or ZERO for r in complete), ZERO) if all(r.get("gross") is not None for r in complete) else None
     insights = _insights(rows, from_peak, last_cmp, break_index)
+    from_business = [r["month"] for r in rows if r.get("source") == "negocio"]
     first_last, end_last = _month_bounds(rows[-1]["month"])
     data_as_of = end_last if rows[-1]["complete"] else first_last.replace(day=max(1, int(rows[-1]["days_covered"])))
     return {
@@ -518,9 +570,10 @@ def build_account_trend(store: LocalStore, *, workspace_id: str, profile_id: str
         "calculated_at": calculated_at,
         "data_as_of": data_as_of.isoformat(),
         "source": {
-            "label": SOURCE_LABEL,
+            "label": (f"{SOURCE_LABEL} + {BUSINESS_LABEL}" if from_business else SOURCE_LABEL),
             "note": ("Dado agregado do Mercado Livre: vendas brutas incluem canceladas e devolvidas e não vêm da "
-                     "planilha de vendas. O período do topo da tela não recorta esta série."),
+                     "planilha de vendas. O período do topo da tela não recorta esta série."
+                     + (f" {_business_note(from_business)}" if from_business else "")),
         },
         "coverage": {
             "from": rows[0]["month"], "to": rows[-1]["month"], "months": len(rows), "complete": len(complete),

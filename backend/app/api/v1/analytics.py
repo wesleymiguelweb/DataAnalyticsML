@@ -43,7 +43,9 @@ from backend.app.analytics.imported_facts import summarize_imported_facts
 from backend.app.analytics.indicator_review import build_indicator_review
 from backend.app.analytics.order_dre import build_order_dre, trim_for_screen
 from backend.app.analytics.period_dre import build_period_dre
+from backend.app.analytics.business_intelligence import build_business_intelligence
 from backend.app.analytics.planning_context import load_planning
+from backend.app.analytics.source_reconciliation import build_source_reconciliation
 from backend.app.analytics.visuals import METRIC_LABELS, METRIC_UNITS, ROUTINE_QUESTIONS
 from backend.app.company.profile import CompanyProfile
 from backend.app.core.auth import Principal, authorize_workspace, get_principal
@@ -306,6 +308,36 @@ def get_account_trend(
         raise HTTPException(status_code=503, detail="Persistência local indisponível.")
     return _with_mask(request, build_account_trend(store, workspace_id=workspace_id, profile_id=profile_id,
                                                    base=base, target=target))
+
+
+@router.get("/business-intelligence")
+def get_business_intelligence(
+    request: Request,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Inteligência comercial: faturamento por mês, concentração, vazamentos e foco, com o que falta declarado."""
+    authorize_workspace(request, workspace_id, principal)
+    store = getattr(request.app.state, "local_store", None)
+    if store is None:
+        raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    return _with_mask(request, build_business_intelligence(store, workspace_id=workspace_id, profile_id=profile_id))
+
+
+@router.get("/source-reconciliation")
+def get_source_reconciliation(
+    request: Request,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Conferência de fontes: onde os relatórios do Mercado Livre divergem entre si e por quê."""
+    authorize_workspace(request, workspace_id, principal)
+    store = getattr(request.app.state, "local_store", None)
+    if store is None:
+        raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    return _with_mask(request, build_source_reconciliation(store, workspace_id=workspace_id, profile_id=profile_id))
 
 
 @router.get("/account-health")

@@ -1241,3 +1241,270 @@ export const routineSchema = z.object({
 });
 
 export type RoutineResponse = z.infer<typeof routineSchema>;
+
+// ---------------------------------------------------------------------------
+// Inteligência comercial (GET /api/v1/analytics/business-intelligence)
+// ---------------------------------------------------------------------------
+
+const biMonth = z.object({
+  month: z.string(),
+  label: z.string(),
+  source: z.string().nullable(),
+  complete: z.boolean(),
+  partial_reason: z.string().nullable(),
+  days_covered: z.number().int().nullable(),
+  days_in_month: z.number().int().nullable(),
+  gross: decimalString.nullable(),
+  sales_count: decimalString.nullable(),
+  units: decimalString.nullable(),
+  ticket: decimalString.nullable(),
+  visits: decimalString.nullable(),
+  conversion_pct: decimalString.nullable(),
+  canceled_value: decimalString.nullable(),
+  canceled_count: decimalString.nullable(),
+  returned_value: decimalString.nullable(),
+  returned_count: decimalString.nullable(),
+  new_buyers: decimalString.nullable(),
+  existing_buyers: decimalString.nullable(),
+  ads_status: z.string().nullable(),
+  ads_spend: decimalString.nullable(),
+  ads_revenue: decimalString.nullable(),
+  ads_note: z.string().nullable(),
+  media_margin: decimalString.nullable(),
+  tacos_gross: decimalString.nullable(),
+  closed_with_ads: z.boolean(),
+  change_pct: decimalString.nullable(),
+  change_from: z.string().nullable(),
+  comparable: z.boolean(),
+});
+
+const biShareRow = z.object({
+  key: z.string(),
+  label: z.string(),
+  gross: decimalString.nullable(),
+  share_pct: decimalString.nullable(),
+  buyers: decimalString.nullable(),
+  buyers_pct: decimalString.nullable(),
+  conversion_pct: decimalString.nullable(),
+  gross_per_buyer: decimalString.nullable(),
+  sales_share_pct: decimalString.nullable(),
+});
+
+const biMissingComponent = z.object({
+  id: z.string(),
+  label: z.string(),
+  short: z.string(),
+  why: z.string(),
+  how_to_fix: z.string(),
+});
+
+const biProductRow = z.object({
+  position: z.number().int(),
+  sold_id: z.string(),
+  title: z.string().nullable(),
+  revenue: decimalString.nullable(),
+  orders: decimalString.nullable(),
+  ticket: decimalString.nullable(),
+  share_pct: decimalString.nullable(),
+  orders_share_pct: decimalString.nullable(),
+  cumulative_pct: decimalString.nullable(),
+  months: z.array(z.string()),
+  margin: decimalString.nullable(),
+  margin_status: z.string(),
+});
+
+const biSeasonality = z.object({
+  status: z.enum(["ok", "insufficient_history"]),
+  months_complete: z.number().int(),
+  months_needed: z.number().int(),
+  reason: z.string(),
+  how_to_fix: z.string(),
+});
+
+export const businessIntelligenceSchema = z.object({
+  status: z.enum(["ok", "empty"]),
+  message: z.string().optional(),
+  currency: z.string().length(3).optional(),
+  calculated_at: z.string(),
+  data_as_of: z.string().optional(),
+  coverage: z.object({
+    from: z.string(),
+    to: z.string(),
+    months: z.number().int(),
+    complete: z.number().int(),
+    partial: z.array(z.string()),
+    sources: z.array(z.string()),
+  }).optional(),
+  months: z.array(biMonth),
+  result: z.object({
+    status: z.enum(["partial", "unavailable"]),
+    basis: z.string(),
+    months: z.array(z.string()),
+    months_without_ads: z.array(z.string()),
+    gross: decimalString.nullable(),
+    ads_spend: decimalString.nullable(),
+    media_margin: decimalString.nullable(),
+    media_margin_pct: decimalString.nullable(),
+    ads_share_pct: decimalString.nullable(),
+    ads_months: z.number().int(),
+    unavailable_components: z.array(biMissingComponent),
+    note: z.string(),
+  }).nullable(),
+  where_money_is: z.object({
+    status: z.enum(["ok", "unavailable"]),
+    reason: z.string().optional(),
+    period: z.object({ from: z.string().nullable(), to: z.string().nullable() }).optional(),
+    bands: z.array(biShareRow),
+    buyer_types: z.array(biShareRow),
+    note: z.string().optional(),
+  }).nullable(),
+  products: z.object({
+    status: z.enum(["partial_actual", "unavailable"]),
+    reason: z.string().optional(),
+    basis: z.string().optional(),
+    rows: z.array(biProductRow),
+    rows_by_orders: z.array(biProductRow).optional(),
+    best_sellers: z.object({
+      same_product: z.boolean(),
+      by_revenue: biProductRow.nullable(),
+      by_orders: biProductRow.nullable(),
+    }).nullable().optional(),
+    totals: z.object({
+      products: z.number().int(),
+      revenue: decimalString.nullable(),
+      orders: decimalString.nullable(),
+      shown: z.number().int(),
+      top10_pct: decimalString.nullable(),
+      products_to_80_pct: z.number().int().nullable(),
+    }).nullable(),
+    margin: z.object({
+      status: z.string(),
+      reason: z.string(),
+      how_to_fix: z.string(),
+    }).optional(),
+    note: z.string().optional(),
+  }).nullable(),
+  leaks: z.array(z.object({
+    id: z.string(),
+    severity: z.enum(["high", "medium", "low"]),
+    title: z.string(),
+    text: z.string(),
+    value: decimalString.nullable(),
+    unit: z.enum(["money", "percent", "count"]),
+    basis: z.enum(["observado", "estimado"]),
+    source: z.string(),
+    evidence: z.array(z.record(z.string(), z.unknown())),
+  })),
+  focus: z.array(z.object({
+    id: z.string(),
+    title: z.string(),
+    text: z.string(),
+    source: z.string(),
+  })),
+  trend: z.object({
+    status: z.enum(["ok", "insufficient_history"]),
+    months_complete: z.number().int(),
+    months_needed: z.number().int().optional(),
+    reason: z.string().optional(),
+    how_to_fix: z.string().optional(),
+    direction: z.enum(["alta", "baixa", "estável"]).optional(),
+    avg_change_pct: decimalString.nullable().optional(),
+    months_up: z.number().int().optional(),
+    months_down: z.number().int().optional(),
+    points: z.array(z.object({ month: z.string(), label: z.string(), gross: decimalString.nullable() })),
+    note: z.string().optional(),
+    seasonality: biSeasonality,
+  }).nullable(),
+  market_share: z.object({
+    status: z.literal("unavailable"),
+    reason: z.string(),
+    what_would_be_needed: z.array(z.string()),
+    do_not_confuse: z.string(),
+  }),
+  rules: z.record(z.string(), z.string()).optional(),
+});
+
+export type BusinessIntelligenceResponse = z.infer<typeof businessIntelligenceSchema>;
+export type BusinessIntelligenceMonth = z.infer<typeof biMonth>;
+export type BusinessIntelligenceShareRow = z.infer<typeof biShareRow>;
+
+// ---------------------------------------------------------------------------
+// Conferência de fontes (GET /api/v1/analytics/source-reconciliation)
+// ---------------------------------------------------------------------------
+
+const reconcileSide = z.object({
+  gross: decimalString.nullable(),
+  sales_count: decimalString.nullable(),
+  days_covered: z.number().int().nullable(),
+  days_in_period: z.number().int().nullable(),
+});
+
+export const sourceReconciliationSchema = z.object({
+  status: z.enum(["ok", "unavailable"]),
+  reason: z.string().optional(),
+  currency: z.string().length(3).optional(),
+  calculated_at: z.string(),
+  revenue: z.object({
+    status: z.enum(["ok", "unavailable"]),
+    reason: z.string().nullable(),
+    tolerance: z.string(),
+    notes: z.array(z.string()),
+    rows: z.array(z.object({
+      month: z.string(),
+      label: z.string(),
+      desempenho: reconcileSide.nullable(),
+      negocio: reconcileSide.nullable(),
+      diff: decimalString.nullable(),
+      diff_pct: decimalString.nullable(),
+      verdict: z.enum(["igual", "divergente", "uma_fonte"]),
+      only_in: z.enum(["desempenho", "negocio"]).nullable(),
+    })),
+  }),
+  ads: z.object({
+    status: z.enum(["ok", "unavailable"]),
+    reason: z.string().nullable(),
+    sources: z.array(z.object({
+      id: z.string(),
+      label: z.string(),
+      grain: z.string(),
+      definition: z.string(),
+      used_in: z.array(z.string()),
+    })),
+    fields: z.array(z.object({ id: z.string(), label: z.string(), unit: z.enum(["money", "count"]) })),
+    rows: z.array(z.object({
+      field: z.string(),
+      field_label: z.string(),
+      unit: z.enum(["money", "count"]),
+      month: z.string(),
+      label: z.string(),
+      partial: z.boolean(),
+      values: z.record(z.string(), decimalString),
+      spread_pct: decimalString.nullable(),
+      verdict: z.enum(["igual", "pequena", "relevante", "grande", "fonte_unica"]),
+    })),
+    worst: z.object({ field: z.string(), label: z.string(), spread_pct: decimalString }).nullable(),
+    notes: z.array(z.string()),
+  }),
+  internal: z.object({
+    status: z.enum(["ok", "unavailable"]),
+    reason: z.string().nullable(),
+    spread_pct: decimalString.nullable(),
+    note: z.string(),
+    rows: z.array(z.object({
+      block: z.string(),
+      label: z.string(),
+      parts: z.number().int(),
+      gross: decimalString.nullable(),
+      diff: decimalString.nullable(),
+      diff_pct: decimalString.nullable(),
+    })),
+  }),
+  verdicts: z.array(z.object({
+    id: z.string(),
+    tone: z.enum(["neutral", "positive", "negative", "warning"]),
+    text: z.string(),
+  })),
+  rules: z.record(z.string(), z.string()).optional(),
+});
+
+export type SourceReconciliationResponse = z.infer<typeof sourceReconciliationSchema>;
