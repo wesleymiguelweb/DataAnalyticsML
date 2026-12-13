@@ -6,6 +6,7 @@ import { QueryBoundary } from '../../design-system/QueryBoundary'
 import { api } from '../../lib/api'
 import { decimalSign, formatDate, formatDateTime, formatDecimal, formatInteger, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
 
+import { C } from '../../lib/chartTheme'
 type Unit = 'currency' | 'percent' | 'multiple' | 'count'
 type Tone = 'good' | 'bad' | 'neutral'
 type Indicator = {
@@ -302,13 +303,13 @@ function WeekChart({ data, indicator, regular }: { data: Weekly; indicator: Indi
         xAxis: {
           type: 'category',
           data: data.weeks.map((w) => formatDate(w.from).slice(0, 5)),
-          axisLabel: { color: '#64748b', fontSize: 11 },
-          axisLine: { lineStyle: { color: '#cbd2de' } },
+          axisLabel: { color: C.n500, fontSize: 12 },
+          axisLine: { lineStyle: { color: C.n300 } },
         },
         yAxis: {
           type: 'value',
-          splitLine: { lineStyle: { color: '#eef1f6' } },
-          axisLabel: { color: '#64748b', fontSize: 11, formatter: axis },
+          splitLine: { lineStyle: { color: C.n100 } },
+          axisLabel: { color: C.n500, fontSize: 12, formatter: axis },
         },
         series: [{
           type: 'bar',
@@ -316,7 +317,7 @@ function WeekChart({ data, indicator, regular }: { data: Weekly; indicator: Indi
           // Valores só para desenhar; os números exibidos vêm do texto decimal da API. Indisponível fica sem barra.
           data: series.map((value) => ({
             value: value == null ? null : Number(value),
-            itemStyle: { color: '#2f6fed', borderRadius: [4, 4, 0, 0] },
+            itemStyle: { color: C.blue, borderRadius: [4, 4, 0, 0] },
           })),
         }],
       }}

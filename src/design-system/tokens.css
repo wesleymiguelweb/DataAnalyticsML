@@ -1,22 +1,37 @@
+/*
+ * Tokens do design system (ADR 0022).
+ *
+ * Duas camadas, de propósito:
+ *   1. RAMPAS (--ds-n-*, --ds-green-*…): valores brutos, sem significado de produto. Só o tema e o
+ *      normalizador de CSS legado leem as rampas.
+ *   2. SEMÂNTICOS (--ds-text, --ds-line, --ds-positive…): o que a interface usa. Trocar a aparência do
+ *      app (ou um dia ligar o modo escuro) é reapontar os semânticos para outras rampas.
+ *
+ * Regras de legibilidade medidas (WCAG 2.2, contraste do texto sobre o fundo da página):
+ *   - texto nunca mais claro que n-500 (5,1:1); n-400 é só para borda, ícone e placeholder;
+ *   - lima da marca como TEXTO só na versão 700 (4,7:1); a versão 400 é preenchimento.
+ */
 :root {
   color-scheme: light;
 
-  --ds-font-sans: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --ds-font-sans: "Inter Variable", Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --ds-font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
 
-  --ds-text-2xs: 10px;
-  --ds-text-xs: 11px;
+  /* Escala de texto: nada abaixo de 12px (ADR 0014). Os nomes antigos 2xs/xs/sm foram mantidos porque
+     ~100 regras de tela os usam; todos valem 12px. */
+  --ds-text-2xs: 12px;
+  --ds-text-xs: 12px;
   --ds-text-sm: 12px;
   --ds-text-md: 13px;
   --ds-text-lg: 15px;
-  --ds-text-xl: 19px;
+  --ds-text-xl: 20px;
   --ds-text-2xl: 26px;
   --ds-text-3xl: 32px;
 
   --ds-weight-regular: 450;
-  --ds-weight-medium: 580;
-  --ds-weight-semibold: 650;
-  --ds-weight-bold: 740;
+  --ds-weight-medium: 550;
+  --ds-weight-semibold: 620;
+  --ds-weight-bold: 700;
 
   --ds-space-1: 4px;
   --ds-space-2: 8px;
@@ -27,60 +42,141 @@
   --ds-space-7: 32px;
   --ds-space-8: 40px;
 
-  --ds-radius-xs: 5px;
+  --ds-radius-xs: 6px;
   --ds-radius-sm: 8px;
   --ds-radius-md: 10px;
   --ds-radius-lg: 14px;
   --ds-radius-xl: 18px;
   --ds-radius-pill: 999px;
 
-  --ds-canvas: #f7f8fa;
-  --ds-surface: #ffffff;
-  --ds-surface-subtle: #f4f5f7;
-  --ds-surface-raised: #ffffff;
-  --ds-overlay: rgba(15, 23, 42, 0.36);
+  /* ── RAMPAS ─────────────────────────────────────────────────────────────── */
+  /* Neutros (cinza azulado). */
+  --ds-n-0: #ffffff;
+  --ds-n-25: #fbfcfe;
+  --ds-n-50: #f6f8fb;
+  --ds-n-100: #eef2f7;
+  --ds-n-150: #e6ebf2;
+  --ds-n-200: #dde3ec;
+  --ds-n-300: #c5cedb;
+  --ds-n-400: #94a3b8;
+  --ds-n-500: #5b6b82;
+  --ds-n-600: #475569;
+  --ds-n-700: #334155;
+  --ds-n-800: #1e293b;
+  --ds-n-900: #0f172a;
 
-  --ds-text-strong: #111827;
-  --ds-text: #374151;
-  --ds-text-muted: #6b7280;
-  --ds-text-faint: #9ca3af;
-  --ds-text-inverse: #ffffff;
+  /* Lima (marca). */
+  --ds-lime-50: #f7fee7;
+  --ds-lime-100: #ecfccb;
+  --ds-lime-200: #d9f99d;
+  --ds-lime-300: #bef264;
+  --ds-lime-400: #a3e635;
+  --ds-lime-500: #84cc16;
+  --ds-lime-600: #65a30d;
+  --ds-lime-700: #4d7c0f;
+  --ds-lime-800: #3f6212;
+  --ds-lime-950: #1a2e05;
 
-  --ds-line: #e5e7eb;
-  --ds-line-strong: #d1d5db;
-  --ds-line-subtle: #f1f3f5;
+  /* Verde (positivo). */
+  --ds-green-50: #f0fdf4;
+  --ds-green-100: #dcfce7;
+  --ds-green-200: #bbf7d0;
+  --ds-green-500: #22c55e;
+  --ds-green-600: #16a34a;
+  --ds-green-700: #15803d;
+  --ds-green-800: #166534;
 
-  /* Cargoos signature lime-green + ink palette */
-  --ds-lime: #a3e635;
-  --ds-lime-strong: #8ed921;
-  --ds-lime-soft: #e6f9c8;
-  --ds-lime-pill: #d9f99d;
-  --ds-lime-ink: #1a2e05;
-  --ds-lime-border: #bef264;
+  /* Vermelho (negativo). */
+  --ds-red-50: #fef2f2;
+  --ds-red-100: #fee2e2;
+  --ds-red-200: #fecaca;
+  --ds-red-500: #ef4444;
+  --ds-red-600: #dc2626;
+  --ds-red-700: #b91c1c;
+  --ds-red-800: #991b1b;
 
-  --ds-brand: #65a30d;
-  --ds-brand-strong: #4d7c0f;
-  --ds-brand-soft: #ecfccb;
-  --ds-brand-ink: #1a2e05;
+  /* Âmbar (atenção). */
+  --ds-amber-50: #fffbeb;
+  --ds-amber-100: #fef3c7;
+  --ds-amber-200: #fde68a;
+  --ds-amber-500: #f59e0b;
+  --ds-amber-600: #d97706;
+  --ds-amber-700: #b45309;
+  --ds-amber-800: #92400e;
+  --ds-amber-900: #78350f;
 
-  --ds-positive: #15803d;
-  --ds-positive-strong: #166534;
-  --ds-positive-soft: #dcfce7;
-  --ds-negative: #dc2626;
-  --ds-negative-strong: #b91c1c;
-  --ds-negative-soft: #fee2e2;
-  --ds-warning: #b45309;
-  --ds-warning-soft: #fef3c7;
-  --ds-info: #2563eb;
-  --ds-info-soft: #eff6ff;
-  --ds-violet: #6d4fc4;
-  --ds-violet-soft: #f3f0ff;
-  --ds-neutral-soft: #f3f4f6;
+  /* Azul (informação, links, foco, seleção). */
+  --ds-blue-50: #eff6ff;
+  --ds-blue-100: #dbeafe;
+  --ds-blue-200: #bfdbfe;
+  --ds-blue-500: #3b82f6;
+  --ds-blue-600: #2563eb;
+  --ds-blue-700: #1d4ed8;
+  --ds-blue-800: #1e40af;
 
-  --ds-shadow-1: 0 1px 2px rgba(17, 24, 39, 0.03);
-  --ds-shadow-2: 0 6px 20px rgba(17, 24, 39, 0.06);
-  --ds-shadow-3: 0 20px 50px rgba(17, 24, 39, 0.14);
+  /* Azul-petróleo: só para a 5ª série categórica dos gráficos (precisa se distinguir do azul). */
+  --ds-teal-500: #14b8a6;
 
-  --ds-focus-ring: 0 0 0 3px rgba(163, 230, 53, 0.35);
-  --ds-transition: 150ms ease;
+  /* Violeta (selo de destaque e série de gráfico; não é cor de ação). */
+  --ds-violet-50: #f5f3ff;
+  --ds-violet-100: #ede9fe;
+  --ds-violet-500: #8b5cf6;
+  --ds-violet-600: #7c3aed;
+  --ds-violet-700: #6d28d9;
+
+  /* ── SEMÂNTICOS ─────────────────────────────────────────────────────────── */
+  --ds-canvas: var(--ds-n-50);
+  --ds-surface: var(--ds-n-0);
+  --ds-surface-subtle: var(--ds-n-25);
+  --ds-surface-raised: var(--ds-n-0);
+  --ds-overlay: rgb(15 23 42 / 0.4);
+
+  --ds-text-strong: var(--ds-n-900);
+  --ds-text: var(--ds-n-700);
+  --ds-text-muted: var(--ds-n-500);
+  --ds-text-faint: var(--ds-n-500);
+  --ds-text-inverse: var(--ds-n-0);
+  --ds-placeholder: var(--ds-n-400);
+
+  --ds-line: var(--ds-n-150);
+  --ds-line-strong: var(--ds-n-300);
+  --ds-line-subtle: var(--ds-n-100);
+
+  --ds-ink: var(--ds-n-900);
+  --ds-ink-soft: var(--ds-n-800);
+
+  /* Marca: lima como acento, grafite como ação. */
+  --ds-lime: var(--ds-lime-400);
+  --ds-lime-strong: var(--ds-lime-500);
+  --ds-lime-soft: var(--ds-lime-100);
+  --ds-lime-pill: var(--ds-lime-200);
+  --ds-lime-ink: var(--ds-lime-950);
+  --ds-lime-border: var(--ds-lime-300);
+
+  --ds-brand: var(--ds-lime-600);
+  --ds-brand-strong: var(--ds-lime-700);
+  --ds-brand-soft: var(--ds-lime-100);
+  --ds-brand-ink: var(--ds-lime-950);
+
+  --ds-positive: var(--ds-green-700);
+  --ds-positive-strong: var(--ds-green-800);
+  --ds-positive-soft: var(--ds-green-100);
+  --ds-negative: var(--ds-red-600);
+  --ds-negative-strong: var(--ds-red-700);
+  --ds-negative-soft: var(--ds-red-100);
+  --ds-warning: var(--ds-amber-700);
+  --ds-warning-soft: var(--ds-amber-100);
+  --ds-info: var(--ds-blue-600);
+  --ds-info-soft: var(--ds-blue-50);
+  --ds-violet: var(--ds-violet-600);
+  --ds-violet-soft: var(--ds-violet-50);
+  --ds-neutral-soft: var(--ds-n-100);
+
+  /* Elevação em três níveis: cartão, elemento flutuante, modal. */
+  --ds-shadow-1: 0 1px 2px rgb(15 23 42 / 0.04), 0 1px 3px rgb(15 23 42 / 0.03);
+  --ds-shadow-2: 0 4px 8px -2px rgb(15 23 42 / 0.06), 0 14px 28px -10px rgb(15 23 42 / 0.14);
+  --ds-shadow-3: 0 28px 64px -16px rgb(15 23 42 / 0.32);
+
+  --ds-focus-ring: 0 0 0 3px rgb(132 204 22 / 0.38);
+  --ds-transition: 150ms cubic-bezier(0.2, 0.7, 0.2, 1);
 }

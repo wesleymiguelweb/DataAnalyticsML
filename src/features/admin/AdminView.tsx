@@ -329,7 +329,7 @@ export function AdminView() {
             )
           )}
           <button type="button" className="secondary-button" onClick={() => void downloadBackup()}><Download size={14} /> Baixar backup</button>
-          <label className={`${LABEL} my-2.5`}><span className={LABEL_TEXT}>Arquivo `.zip`</span><input className={INPUT} type="file" accept=".zip" onChange={(event) => setFile(event.target.files?.[0] ?? null)} /></label>
+          <label className={`${LABEL} my-2.5 min-w-0`}><span className={LABEL_TEXT}>Arquivo `.zip`</span><input className={`${INPUT} w-full min-w-0`} type="file" accept=".zip" onChange={(event) => setFile(event.target.files?.[0] ?? null)} /></label>
           <label className={`${LABEL} my-2.5`}><span className={LABEL_TEXT}>Confirmação (digite RESTORE)</span><input className={INPUT} value={confirm} onChange={(event) => setConfirm(event.target.value)} /></label>
           <button type="button" className="primary-button" onClick={() => void restore()}><Upload size={14} /> Restaurar</button>
           {message && <Callout tone="info" title="Resultado">{message}</Callout>}

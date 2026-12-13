@@ -12,6 +12,7 @@ import {
 import { ProfilePanel } from './ProfilePanel'
 import './lab.css'
 
+import { C } from '../../lib/chartTheme'
 const DEFAULT_SQL = `SELECT semana,
        count(DISTINCT pedido) AS pedidos,
        sum(valor_linha)       AS faturamento_bruto
@@ -50,15 +51,15 @@ function ResultChart({ result }: { result: LabResult }) {
           xAxis: {
             type: 'category',
             data: result.rows.map((row) => formatCell(row[plan.x], result.columns[plan.x])),
-            axisLabel: { color: '#64748b', fontSize: 11 },
-            axisLine: { lineStyle: { color: '#cbd2de' } },
+            axisLabel: { color: C.n500, fontSize: 12 },
+            axisLine: { lineStyle: { color: C.n300 } },
           },
-          yAxis: { type: 'value', splitLine: { lineStyle: { color: '#eef1f6' } }, axisLabel: { color: '#64748b', fontSize: 11 } },
+          yAxis: { type: 'value', splitLine: { lineStyle: { color: C.n100 } }, axisLabel: { color: C.n500, fontSize: 12 } },
           // Valores só para desenhar: o número exibido na tabela vem do texto decimal da API.
           series: [{
             type: plan.kind, name: column.name, connectNulls: false, symbolSize: 7, barMaxWidth: 36,
             data: result.rows.map((row) => (row[y] === null ? null : Number(row[y]))),
-            itemStyle: { color: '#2f6fed' }, lineStyle: { width: 2 },
+            itemStyle: { color: C.blue }, lineStyle: { width: 2 },
           }],
         }}
       />

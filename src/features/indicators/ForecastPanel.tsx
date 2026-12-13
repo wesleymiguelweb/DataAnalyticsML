@@ -19,6 +19,7 @@ import {
 } from '../../design-system/primitives'
 import './ForecastPanel.css'
 
+import { C, alpha } from '../../lib/chartTheme'
 const METRIC_OPTIONS: Array<{ id: ForecastMetric; label: string }> = [
   { id: 'units_sold', label: 'Unidades vendidas' },
   { id: 'net_revenue', label: 'Receita líquida' },
@@ -95,25 +96,25 @@ export function ForecastPanel() {
       },
       legend: {
         top: 4,
-        textStyle: { fontSize: 10, color: '#64748b' },
+        textStyle: { fontSize: 12, color: C.n500 },
         data: ['Observado', 'Previsão', 'Faixa de 80%'],
       },
       xAxis: {
         type: 'category',
         data: dates,
-        axisLabel: { fontSize: 9, color: '#94a3b8' },
-        axisLine: { lineStyle: { color: '#e2e8f0' } },
+        axisLabel: { fontSize: 12, color: C.n400 },
+        axisLine: { lineStyle: { color: C.n150 } },
       },
       yAxis: {
         type: 'value',
         axisLabel: {
-          fontSize: 9,
-          color: '#94a3b8',
+          fontSize: 12,
+          color: C.n400,
           formatter: (value: number) => (data.unit === 'currency'
             ? formatMoney(String(value), currency)
             : formatInteger(value)),
         },
-        splitLine: { lineStyle: { color: '#eef2f7' } },
+        splitLine: { lineStyle: { color: C.n100 } },
       },
       series: [
         {
@@ -121,19 +122,19 @@ export function ForecastPanel() {
           type: 'line',
           data: [...historyValues, ...forecastDates.map(() => null)],
           showSymbol: false,
-          lineStyle: { width: 2, color: '#6366f1' },
-          itemStyle: { color: '#6366f1' },
+          lineStyle: { width: 2, color: C.blue },
+          itemStyle: { color: C.blue },
         },
         {
           name: 'Previsão',
           type: 'line',
           data: [...historyDates.map(() => null), ...forecastValues],
           showSymbol: false,
-          lineStyle: { width: 2, type: 'dashed', color: '#0ea5a4' },
-          itemStyle: { color: '#0ea5a4' },
+          lineStyle: { width: 2, type: 'dashed', color: C.teal },
+          itemStyle: { color: C.teal },
           markArea: {
             silent: true,
-            itemStyle: { color: 'rgba(14,165,164,0.10)' },
+            itemStyle: { color: alpha(C.teal, 0.1) },
             data: band,
           },
         },
@@ -142,8 +143,8 @@ export function ForecastPanel() {
           type: 'line',
           data: pad(upper),
           showSymbol: false,
-          lineStyle: { width: 1, type: 'dotted', color: 'rgba(14,165,164,0.55)' },
-          itemStyle: { color: 'rgba(14,165,164,0.55)' },
+          lineStyle: { width: 1, type: 'dotted', color: alpha(C.teal, 0.55) },
+          itemStyle: { color: alpha(C.teal, 0.55) },
           silent: true,
         },
         {
@@ -151,8 +152,8 @@ export function ForecastPanel() {
           type: 'line',
           data: pad(lower),
           showSymbol: false,
-          lineStyle: { width: 1, type: 'dotted', color: 'rgba(14,165,164,0.55)' },
-          itemStyle: { color: 'rgba(14,165,164,0.55)' },
+          lineStyle: { width: 1, type: 'dotted', color: alpha(C.teal, 0.55) },
+          itemStyle: { color: alpha(C.teal, 0.55) },
           silent: true,
           legendHoverLink: false,
         },

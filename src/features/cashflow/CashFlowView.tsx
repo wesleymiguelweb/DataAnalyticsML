@@ -17,6 +17,7 @@ import {
 } from '../../design-system/primitives'
 import './CashFlowView.css'
 
+import { C } from '../../lib/chartTheme'
 type Props = { onNavigate: (view: string) => void }
 
 export function CashFlowView({ onNavigate }: Props) {
@@ -39,34 +40,34 @@ export function CashFlowView({ onNavigate }: Props) {
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'shadow' as const },
-        backgroundColor: '#172033',
+        backgroundColor: C.n800,
         borderWidth: 0,
-        textStyle: { color: '#ffffff', fontSize: 11 },
+        textStyle: { color: C.white, fontSize: 12 },
         valueFormatter: (value: unknown) => (
           value == null ? '—' : formatMoney(String(value), currency)
         ),
       },
-      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 10 } },
+      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: C.n500, fontSize: 12 } },
       grid: { left: 12, right: 16, top: 22, bottom: 36, containLabel: true },
       xAxis: {
         type: 'category',
         data: rows.map((row) => row.label),
-        axisLabel: { color: '#64748b', fontSize: 9, interval: 0, rotate: rows.length > 6 ? 20 : 0 },
+        axisLabel: { color: C.n500, fontSize: 12, interval: 0, rotate: rows.length > 6 ? 20 : 0 },
       },
       yAxis: {
         type: 'value',
         axisLabel: {
-          color: '#94a3b8',
-          fontSize: 10,
+          color: C.n400,
+          fontSize: 12,
           formatter: (value: number) => formatMoney(String(value), currency),
         },
-        splitLine: { lineStyle: { color: '#edf1f7' } },
+        splitLine: { lineStyle: { color: C.n100 } },
       },
       series: [
-        { name: 'Entradas', type: 'bar', data: rows.map((row) => row.inflow), itemStyle: { color: '#32b98a' } },
-        { name: 'Saídas conhecidas', type: 'bar', data: rows.map((row) => row.outflow), itemStyle: { color: '#ef6a75' } },
-        { name: 'Ads', type: 'bar', data: rows.map((row) => row.ads_spend), itemStyle: { color: '#e7a64c' } },
-        { name: 'Resultado depois da mídia', type: 'line', data: rows.map((row) => row.result_after_ads), itemStyle: { color: '#5b5ce2' }, symbolSize: 6 },
+        { name: 'Entradas', type: 'bar', data: rows.map((row) => row.inflow), itemStyle: { color: C.green } },
+        { name: 'Saídas conhecidas', type: 'bar', data: rows.map((row) => row.outflow), itemStyle: { color: C.red } },
+        { name: 'Ads', type: 'bar', data: rows.map((row) => row.ads_spend), itemStyle: { color: C.amber } },
+        { name: 'Resultado depois da mídia', type: 'line', data: rows.map((row) => row.result_after_ads), itemStyle: { color: C.blue }, symbolSize: 6 },
       ],
     }
   }, [data, currency])

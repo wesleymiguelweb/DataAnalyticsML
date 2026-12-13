@@ -9,8 +9,10 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   size?: Size
 }
 
+// Primário em lima com texto grafite (10:1 de contraste): é o mesmo desenho do legado `.primary-button`, então
+// os dois nunca aparecem lado a lado em estilos diferentes. Trocar a identidade é mexer em `--ds-lime*`.
 const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-ink text-white border-ink hover:bg-text',
+  primary: 'bg-lime text-lime-ink border-lime-border shadow-sm hover:bg-lime-strong',
   secondary: 'bg-surface text-ink border-line-strong hover:bg-surface-subtle',
   ghost: 'bg-transparent text-text border-transparent hover:bg-surface-subtle',
 }

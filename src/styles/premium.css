@@ -1,0 +1,157 @@
+/*
+ * Classes compartilhadas refinadas com Tailwind (@apply), na camada `components` (ADR 0022).
+ *
+ * São o vocabulário que 20+ telas ainda usam por nome (cartão, tile, tabela, botões, campos). Redefini-las
+ * uma vez aqui eleva todas as telas ao mesmo tempo, sem tocar no TSX. Como esta camada vem DEPOIS de
+ * `legacy`, estas regras vencem o CSS antigo por camada (não por especificidade), então podem ser simples.
+ * Só definem aparência (superfície, cor, borda, tipografia); padding e layout continuam com a tela.
+ *
+ * Quando uma tela migra para utilitários, deixa de depender destas classes; quando a última sair, o bloco
+ * correspondente é apagado (`scripts/tailwind_progress.py` mede o que ainda usa).
+ */
+
+/* ── 1. Superfícies ──────────────────────────────────────────────────────── */
+
+/* Cartão: um desenho só para todas as famílias de painel. */
+:where(
+    .mv-card, .mv-tile, .panel, .cg-panel, .cg-kpi-card, .ds-metric-card, .cockpit-panel, .ind-panel,
+    .an-panel, .budget-manager-panel, .budget-manager-toolbar, .ads-card, .ads-campaigns-card, .calc-card,
+    .cashflow-panel, .cmp-card, .decision-panel, .plan-card, .plan-summary-card, .product-card,
+    .sku-bento-card, .st-card, .weekly-journal, .today-actions, .marketplace-stages, .marketplace-trend
+  ) {
+  @apply surface-card;
+}
+
+/* Sub-cartão: item aninhado dentro de um cartão (sem sombra, fundo levemente recuado). */
+:where(
+    .calc-stat, .cmp-type, .cockpit-spark-card, .decision-card, .decision-panel__result, .sku-mini,
+    .today-action, .weekly-journal__entry, .weekly-journal__form, .cpc-sug, .query-preset
+  ) {
+  @apply rounded-md border border-line bg-surface-subtle shadow-none;
+}
+
+/* Título de cartão: um tamanho só. */
+:where(.mv-card, .pj-panel, .ind-panel, .cockpit-panel, .cg-panel, .an-panel) > :where(h3, h4),
+:where(.mv-card, .pj-panel, .ind-panel, .cockpit-panel, .cg-panel, .an-panel) h3 {
+  @apply text-base font-semibold tracking-tight text-ink;
+}
+
+/* ── 2. Indicador (KPI) ──────────────────────────────────────────────────── */
+
+:where(.mv-tile__label, .cg-kpi-card__head > span:first-child) {
+  @apply text-xs font-medium text-muted;
+}
+
+:where(.mv-tile__value, .cg-kpi-card__val) {
+  @apply tabular text-2xl font-bold tracking-tight text-ink;
+}
+
+:where(.mv-tile__foot) {
+  @apply text-xs text-muted;
+}
+
+/* ── 3. Tabelas ──────────────────────────────────────────────────────────── */
+
+:where(.mv-table, .ab-table, .ind-table, .data-table, .gc-table, .lab-table, .wi-table) {
+  @apply tabular;
+}
+
+:where(.mv-table, .ab-table, .ind-table, .data-table, .gc-table, .lab-table, .wi-table) thead th,
+:where(.mv-table, .ab-table, .ind-table, .data-table, .gc-table, .lab-table, .wi-table) > thead > tr > th {
+  @apply bg-surface-subtle text-xs font-semibold tracking-normal text-muted normal-case;
+  border-bottom: 1px solid var(--color-line);
+}
+
+:where(.mv-table, .ab-table, .ind-table, .data-table, .gc-table, .lab-table, .wi-table) tbody td {
+  @apply text-text;
+  border-bottom: 1px solid var(--color-line-subtle);
+}
+
+:where(.mv-table, .ab-table, .ind-table, .data-table, .gc-table, .lab-table, .wi-table) tbody tr {
+  @apply transition-colors;
+}
+
+:where(.mv-table, .ab-table, .ind-table, .data-table, .gc-table, .lab-table, .wi-table) tbody tr:hover > :where(td, th) {
+  background-color: var(--color-surface-subtle);
+}
+
+:where(.mv-table, .ab-table, .ind-table, .data-table, .gc-table, .lab-table, .wi-table) :where(td.num, th.num, .num) {
+  @apply tabular text-right;
+}
+
+/* Rolagem horizontal contida: a tabela larga rola dentro do cartão, nunca a página. */
+:where(.table-wrap) {
+  @apply overflow-x-auto;
+}
+
+/* ── 4. Botões (alinhados ao <Button> do design system) ──────────────────── */
+
+:where(.primary-button) {
+  @apply inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-md border border-lime-border bg-lime px-3.5 text-xs font-semibold whitespace-nowrap text-lime-ink shadow-sm transition-colors;
+}
+:where(.primary-button):hover:not(:disabled) {
+  @apply bg-lime-strong;
+}
+
+:where(.secondary-button) {
+  @apply inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-md border border-line-strong bg-surface px-3.5 text-xs font-semibold whitespace-nowrap text-ink transition-colors;
+}
+:where(.secondary-button):hover:not(:disabled) {
+  @apply bg-surface-subtle;
+}
+
+:where(.primary-button, .secondary-button, .icon-button):disabled {
+  @apply cursor-not-allowed opacity-50;
+}
+
+:where(.link-button) {
+  @apply cursor-pointer border-0 bg-transparent p-0 font-semibold text-info underline-offset-2 transition-colors;
+  text-decoration: none;
+}
+:where(.link-button):hover {
+  @apply text-brand-strong underline;
+}
+
+:where(.icon-button) {
+  @apply grid size-9 shrink-0 cursor-pointer place-items-center rounded-md border border-line-strong bg-surface text-muted transition-colors;
+}
+:where(.icon-button):hover {
+  @apply border-ink bg-surface-subtle text-ink;
+}
+
+/* ── 5. Campos de formulário ─────────────────────────────────────────────── */
+
+:where(
+    input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"]),
+    select,
+    textarea
+  ) {
+  @apply rounded-sm border-line-strong bg-surface text-ink transition-[border-color,box-shadow];
+  /* Campo nunca passa da largura do contêiner. Com `max-width` em porcentagem o navegador o trata como "comprimível" no
+     cálculo de grade/flex (largura mínima 0). Sem isto, a largura nativa do campo (que cresce com a fonte) empurrava
+     colunas e a página rolava na horizontal em notebooks de 1024 a 1250 px. */
+  max-width: 100%;
+}
+
+:where(
+    input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"]),
+    select,
+    textarea
+  ):focus-visible {
+  outline: none;
+  border-color: var(--color-ink);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-lime) 40%, transparent);
+}
+
+:where(input, select, textarea):disabled {
+  @apply cursor-not-allowed bg-neutral-soft text-muted;
+}
+
+/* ── 6. Títulos de página ────────────────────────────────────────────────── */
+
+:where(.ab-head, .cg-dash-head) h2 {
+  @apply text-xl font-bold tracking-tight text-ink;
+}
+:where(.ab-head, .cg-dash-head) p {
+  @apply text-sm text-muted;
+}

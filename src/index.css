@@ -1,22 +1,7 @@
-:root {
-  font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: #172033;
-  background: #f5f7fb;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  --ink: #172033;
-  --muted: #7a8699;
-  --line: #e8ecf3;
-  --primary: #5b5ce2;
-  --primary-dark: #4748c7;
-  --surface: #ffffff;
-  --background: #f5f7fb;
-}
-
+/* Reset mínimo. Tipografia, cor e foco globais ficam em styles/tailwind.css (camada base). */
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; min-width: 320px; min-height: 100vh; }
-body { background: var(--background); }
+body { background: var(--ds-canvas); }
 /* Em camada base: utilitários do Tailwind (camada utilities) precisam vencer este reset. */
 @layer base {
   button, input, select, textarea { font: inherit; }

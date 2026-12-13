@@ -5,7 +5,8 @@ import { escapeHtml, formatInteger, formatMoney, formatMultiple, formatPercent }
 import type { AnalysisVisual } from './schema'
 
 
-const PALETTE = ['#6366f1', '#22c55e', '#f97316', '#38bdf8', '#a78bfa', '#ef4444']
+import { C, alpha } from '../../lib/chartTheme'
+const PALETTE = [C.blue, C.green, C.amber, C.teal, C.violet, C.red]
 
 const KIND_LABEL: Record<string, string> = {
   hbar: 'Ranking',
@@ -49,9 +50,9 @@ function buildOption(visual: AnalysisVisual, currency: string): EChartsOption | 
   const tooltipBase = {
     trigger: 'axis' as const,
     confine: true,
-    backgroundColor: 'rgba(15, 23, 42, .94)',
+    backgroundColor: alpha(C.n900, 0.94),
     borderWidth: 0,
-    textStyle: { color: '#f8fafc', fontSize: 11 },
+    textStyle: { color: C.white, fontSize: 12 },
   }
   const grid = { left: 8, right: 18, top: 18, bottom: 8, containLabel: true }
 
@@ -71,24 +72,24 @@ function buildOption(visual: AnalysisVisual, currency: string): EChartsOption | 
       },
       grid: horizontal ? { ...grid, left: 8, right: 64 } : grid,
       xAxis: horizontal
-        ? { type: 'value', axisLabel: { color: '#94a3b8', fontSize: 10, formatter: axisLabel(visual.unit, currency) }, splitLine: { lineStyle: { color: '#edf1f7' } } }
-        : { type: 'category', data: categories, axisLabel: { color: '#64748b', fontSize: 10, interval: 0, rotate: labels.length > 6 ? 24 : 0 } },
+        ? { type: 'value', axisLabel: { color: C.n400, fontSize: 12, formatter: axisLabel(visual.unit, currency) }, splitLine: { lineStyle: { color: C.n100 } } }
+        : { type: 'category', data: categories, axisLabel: { color: C.n500, fontSize: 12, interval: 0, rotate: labels.length > 6 ? 24 : 0 } },
       yAxis: horizontal
-        ? { type: 'category', data: categories, inverse: true, axisLabel: { color: '#64748b', fontSize: 10, width: 160, overflow: 'truncate' } }
-        : { type: 'value', axisLabel: { color: '#94a3b8', fontSize: 10, formatter: axisLabel(visual.unit, currency) }, splitLine: { lineStyle: { color: '#edf1f7' } } },
+        ? { type: 'category', data: categories, inverse: true, axisLabel: { color: C.n500, fontSize: 12, width: 160, overflow: 'truncate' } }
+        : { type: 'value', axisLabel: { color: C.n400, fontSize: 12, formatter: axisLabel(visual.unit, currency) }, splitLine: { lineStyle: { color: C.n100 } } },
       series: [
         {
           type: 'bar',
           barMaxWidth: 26,
           data: values.map((value) => ({
             value,
-            itemStyle: { color: value < 0 ? '#ef4444' : '#6366f1', borderRadius: horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0] },
+            itemStyle: { color: value < 0 ? C.red : C.blue, borderRadius: horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0] },
           })),
           label: {
             show: true,
             position: horizontal ? 'right' : 'top',
-            color: '#475569',
-            fontSize: 10,
+            color: C.n600,
+            fontSize: 12,
             formatter: (params: unknown) => {
               const entry = params as { dataIndex?: number }
               const row = rows[entry.dataIndex ?? 0]
@@ -118,16 +119,16 @@ function buildOption(visual: AnalysisVisual, currency: string): EChartsOption | 
           ].join('<br/>')
         },
       },
-      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 10 } },
+      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: C.n500, fontSize: 12 } },
       grid: { ...grid, bottom: 28 },
-      xAxis: { type: 'category', data: labels, axisLabel: { color: '#64748b', fontSize: 10, interval: 0, rotate: labels.length > 5 ? 26 : 0 } },
+      xAxis: { type: 'category', data: labels, axisLabel: { color: C.n500, fontSize: 12, interval: 0, rotate: labels.length > 5 ? 26 : 0 } },
       yAxis: [
-        { type: 'value', axisLabel: { color: '#94a3b8', fontSize: 10, formatter: axisLabel(visual.unit, currency) }, splitLine: { lineStyle: { color: '#edf1f7' } } },
-        { type: 'value', min: 0, max: 100, axisLabel: { color: '#94a3b8', fontSize: 10, formatter: (value: number) => `${value}%` }, splitLine: { show: false } },
+        { type: 'value', axisLabel: { color: C.n400, fontSize: 12, formatter: axisLabel(visual.unit, currency) }, splitLine: { lineStyle: { color: C.n100 } } },
+        { type: 'value', min: 0, max: 100, axisLabel: { color: C.n400, fontSize: 12, formatter: (value: number) => `${value}%` }, splitLine: { show: false } },
       ],
       series: [
-        { name: String(visual.series[0]?.label ?? 'Valor'), type: 'bar', data: values, barMaxWidth: 34, itemStyle: { color: '#6366f1', borderRadius: [4, 4, 0, 0] } },
-        { name: 'Acumulado', type: 'line', yAxisIndex: 1, data: cumulative, smooth: true, symbolSize: 6, itemStyle: { color: '#f97316' }, lineStyle: { width: 2 } },
+        { name: String(visual.series[0]?.label ?? 'Valor'), type: 'bar', data: values, barMaxWidth: 34, itemStyle: { color: C.blue, borderRadius: [4, 4, 0, 0] } },
+        { name: 'Acumulado', type: 'line', yAxisIndex: 1, data: cumulative, smooth: true, symbolSize: 6, itemStyle: { color: C.amber }, lineStyle: { width: 2 } },
       ],
     }
     return option as unknown as EChartsOption
@@ -145,10 +146,10 @@ function buildOption(visual: AnalysisVisual, currency: string): EChartsOption | 
         },
       },
       grid,
-      xAxis: { type: 'category', data: labels, axisLabel: { color: '#64748b', fontSize: 10, interval: 0, rotate: labels.length > 5 ? 24 : 0 } },
-      yAxis: { type: 'value', minInterval: 1, axisLabel: { color: '#94a3b8', fontSize: 10 }, splitLine: { lineStyle: { color: '#edf1f7' } } },
+      xAxis: { type: 'category', data: labels, axisLabel: { color: C.n500, fontSize: 12, interval: 0, rotate: labels.length > 5 ? 24 : 0 } },
+      yAxis: { type: 'value', minInterval: 1, axisLabel: { color: C.n400, fontSize: 12 }, splitLine: { lineStyle: { color: C.n100 } } },
       series: [
-        { type: 'bar', data: values, barMaxWidth: 44, itemStyle: { color: '#6366f1', borderRadius: [4, 4, 0, 0] }, label: { show: true, position: 'top', color: '#475569', fontSize: 10 } },
+        { type: 'bar', data: values, barMaxWidth: 44, itemStyle: { color: C.blue, borderRadius: [4, 4, 0, 0] }, label: { show: true, position: 'top', color: C.n600, fontSize: 12 } },
       ],
     }
     return option as unknown as EChartsOption
@@ -177,22 +178,22 @@ function buildOption(visual: AnalysisVisual, currency: string): EChartsOption | 
       xAxis: {
         type: 'value',
         name: visual.series[0]?.label,
-        nameTextStyle: { color: '#94a3b8', fontSize: 10 },
-        axisLabel: { color: '#94a3b8', fontSize: 10, formatter: axisLabel(visual.unit, currency) },
-        splitLine: { lineStyle: { color: '#edf1f7' } },
+        nameTextStyle: { color: C.n400, fontSize: 12 },
+        axisLabel: { color: C.n400, fontSize: 12, formatter: axisLabel(visual.unit, currency) },
+        splitLine: { lineStyle: { color: C.n100 } },
       },
       yAxis: {
         type: 'value',
         name: visual.series[1]?.label,
-        nameTextStyle: { color: '#94a3b8', fontSize: 10 },
-        axisLabel: { color: '#94a3b8', fontSize: 10, formatter: axisLabel(visual.unit, currency) },
-        splitLine: { lineStyle: { color: '#edf1f7' } },
+        nameTextStyle: { color: C.n400, fontSize: 12 },
+        axisLabel: { color: C.n400, fontSize: 12, formatter: axisLabel(visual.unit, currency) },
+        splitLine: { lineStyle: { color: C.n100 } },
       },
       series: [
         {
           type: 'scatter',
           symbolSize: 9,
-          itemStyle: { color: '#6366f1', opacity: 0.78 },
+          itemStyle: { color: C.blue, opacity: 0.78 },
           data: points.map((point) => ({ value: [point.x, point.y], label: point.label })),
         },
       ],
@@ -225,8 +226,8 @@ function buildOption(visual: AnalysisVisual, currency: string): EChartsOption | 
           minSize: '26%',
           maxSize: '100%',
           gap: 2,
-          label: { position: 'inside', color: '#f8fafc', fontSize: 11, formatter: (params: unknown) => String((params as { name?: string }).name ?? '') },
-          itemStyle: { borderColor: '#fff', borderWidth: 1 },
+          label: { position: 'inside', color: C.white, fontSize: 12, formatter: (params: unknown) => String((params as { name?: string }).name ?? '') },
+          itemStyle: { borderColor: C.white, borderWidth: 1 },
           data: rows.map((row, index) => ({
             name: String(row.label ?? ''),
             value: values[index],
@@ -245,8 +246,8 @@ function buildOption(visual: AnalysisVisual, currency: string): EChartsOption | 
     const bases = rows.map((_, index) => (isTotal[index] ? Math.min(0, ends[index]) : Math.min(starts[index], ends[index])))
     const heights = rows.map((_, index) => (isTotal[index] ? Math.abs(ends[index]) : Math.abs(ends[index] - starts[index])))
     const colors = rows.map((_, index) => {
-      if (isTotal[index]) return '#334155'
-      return ends[index] >= starts[index] ? '#22c55e' : '#ef4444'
+      if (isTotal[index]) return C.n700
+      return ends[index] >= starts[index] ? C.green : C.red
     })
     const option = {
       tooltip: {
@@ -263,8 +264,8 @@ function buildOption(visual: AnalysisVisual, currency: string): EChartsOption | 
         },
       },
       grid: { ...grid, bottom: 34 },
-      xAxis: { type: 'category', data: labels, axisLabel: { color: '#64748b', fontSize: 10, interval: 0, rotate: labels.length > 4 ? 24 : 0 } },
-      yAxis: { type: 'value', axisLabel: { color: '#94a3b8', fontSize: 10, formatter: axisLabel(visual.unit, currency) }, splitLine: { lineStyle: { color: '#edf1f7' } } },
+      xAxis: { type: 'category', data: labels, axisLabel: { color: C.n500, fontSize: 12, interval: 0, rotate: labels.length > 4 ? 24 : 0 } },
+      yAxis: { type: 'value', axisLabel: { color: C.n400, fontSize: 12, formatter: axisLabel(visual.unit, currency) }, splitLine: { lineStyle: { color: C.n100 } } },
       series: [
         { type: 'bar', stack: 'bridge', silent: true, data: bases, itemStyle: { color: 'transparent' }, emphasis: { disabled: true } },
         {
@@ -275,8 +276,8 @@ function buildOption(visual: AnalysisVisual, currency: string): EChartsOption | 
           label: {
             show: true,
             position: 'top',
-            color: '#475569',
-            fontSize: 10,
+            color: C.n600,
+            fontSize: 12,
             formatter: (params: unknown) => {
               const entry = params as { dataIndex?: number }
               const row = rows[entry.dataIndex ?? 0]
@@ -306,10 +307,10 @@ function buildOption(visual: AnalysisVisual, currency: string): EChartsOption | 
           ].join('<br/>')
         },
       },
-      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 10 } },
+      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: C.n500, fontSize: 12 } },
       grid: { ...grid, bottom: 30 },
-      xAxis: { type: 'category', boundaryGap: false, data: labels, axisLabel: { color: '#64748b', fontSize: 10 } },
-      yAxis: { type: 'value', axisLabel: { color: '#94a3b8', fontSize: 10, formatter: axisLabel(visual.unit, currency) }, splitLine: { lineStyle: { color: '#edf1f7' } } },
+      xAxis: { type: 'category', boundaryGap: false, data: labels, axisLabel: { color: C.n500, fontSize: 12 } },
+      yAxis: { type: 'value', axisLabel: { color: C.n400, fontSize: 12, formatter: axisLabel(visual.unit, currency) }, splitLine: { lineStyle: { color: C.n100 } } },
       series: seriesKeys.map((key, index) => ({
         name: visual.series.find((item) => item.key === key)?.label ?? key,
         type: 'line',

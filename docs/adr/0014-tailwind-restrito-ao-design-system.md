@@ -4,6 +4,8 @@
 **Data:** 2026-12-09.  
 **Relacionado:** `AGENTS.md` §12 (TypeScript/React, visualizações) e §17.3 (não introduzir segunda stack); ADR 0012 (arquitetura do frontend); `frontend/STACK.md`.
 
+> **Ampliado pela [ADR 0022](0022-tailwind-motor-unico-de-estilo.md) (13/12/2026):** o Tailwind passou a ser o motor único de estilo do sistema, com camadas (`legacy` abaixo dos utilitários), tema espelhado nos gráficos e regras verificadas por teste. A migração tela a tela e o critério de saída abaixo continuam valendo.
+
 ## Contexto
 
 O dono do app pediu uma interface "moderna, profissional, data driven" com React, TypeScript e Tailwind. Medição do estado em 09/12/2026:

@@ -16,6 +16,7 @@ import { Callout, DataStateBadge, SectionHeading, Skeleton, SourceNote } from '.
 import { ForecastPanel } from './ForecastPanel'
 import './Indicators.css'
 
+import { C } from '../../lib/chartTheme'
 type Tab = 'weeks' | 'campaigns' | 'goals' | 'store' | 'ads' | 'forecast'
 
 const TABS: Array<{ id: Tab; label: string }> = [
@@ -164,12 +165,12 @@ export function IndicatorsView() {
                 animation: false,
                 grid: { left: 8, right: 8, top: 16, bottom: 18, containLabel: true },
                 tooltip: { trigger: 'axis' as const },
-                legend: { bottom: 0, itemWidth: 9, itemHeight: 9, textStyle: { color: '#64748b', fontSize: 9 } },
-                xAxis: { type: 'category' as const, data: campaign.weekly.map((week) => week.key), axisLabel: { color: '#94a3b8', fontSize: 9 } },
-                yAxis: { type: 'value' as const, axisLabel: { color: '#94a3b8', fontSize: 9, formatter: (value: number) => `${Math.round(value)}` }, splitLine: { lineStyle: { color: '#edf1f7' } } },
+                legend: { bottom: 0, itemWidth: 9, itemHeight: 9, textStyle: { color: C.n500, fontSize: 12 } },
+                xAxis: { type: 'category' as const, data: campaign.weekly.map((week) => week.key), axisLabel: { color: C.n400, fontSize: 12 } },
+                yAxis: { type: 'value' as const, axisLabel: { color: C.n400, fontSize: 12, formatter: (value: number) => `${Math.round(value)}` }, splitLine: { lineStyle: { color: C.n100 } } },
                 series: [
-                  { name: 'Receita Ads', type: 'bar' as const, data: campaign.weekly.map((week) => Number(week.attributed_revenue ?? 0)), itemStyle: { color: '#6366f1' }, barMaxWidth: 28 },
-                  { name: 'Investimento', type: 'line' as const, smooth: true, data: campaign.weekly.map((week) => Number(week.spend ?? 0)), itemStyle: { color: '#e7a64c' } },
+                  { name: 'Receita Ads', type: 'bar' as const, data: campaign.weekly.map((week) => Number(week.attributed_revenue ?? 0)), itemStyle: { color: C.blue }, barMaxWidth: 28 },
+                  { name: 'Investimento', type: 'line' as const, smooth: true, data: campaign.weekly.map((week) => Number(week.spend ?? 0)), itemStyle: { color: C.amber } },
                 ],
               }
               return (

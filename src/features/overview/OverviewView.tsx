@@ -16,6 +16,7 @@ import { type Analysis, type MarketplaceFunnel, type Summary } from './types'
 import '../ads/AdvertisingView.css'
 import '../planning/PlanningView.css'
 
+import { C } from '../../lib/chartTheme'
 export function Overview(props: {
   summary?: Summary
   analyses: Analysis[]
@@ -199,7 +200,7 @@ export function Overview(props: {
                   <p>Prontidão de dados e pendências abertas da operação</p>
                 </div>
                 {openDecisionCount > 0 && (
-                  <button type="button" className="secondary-button" style={{ height: 28, padding: '0 9px', fontSize: 11 }} onClick={() => setDashTab('decisions')}>
+                  <button type="button" className="secondary-button" style={{ height: 28, padding: '0 9px', fontSize: 12 }} onClick={() => setDashTab('decisions')}>
                     {openDecisionCount} pendências →
                   </button>
                 )}
@@ -448,20 +449,20 @@ export function MarketplaceFunnelPanel({
   const trendOption = {
     animation: false,
     tooltip: { trigger: 'axis' },
-    legend: { top: 4, textStyle: { color: '#69758a', fontSize: 10 } },
+    legend: { top: 4, textStyle: { color: C.n500, fontSize: 12 } },
     grid: { left: 58, right: 20, top: 38, bottom: 46 },
     xAxis: {
       type: 'category',
       data: trendRows.map((row) => row.label),
-      axisLabel: { color: '#8792a4', fontSize: 9, rotate: trendRows.length > 8 ? 25 : 0 },
-      axisLine: { lineStyle: { color: '#e8ebf2' } },
+      axisLabel: { color: C.n400, fontSize: 12, rotate: trendRows.length > 8 ? 25 : 0 },
+      axisLine: { lineStyle: { color: C.n150 } },
     },
     yAxis: {
       type: 'value',
       name: data?.paid.currency_code ?? '',
-      nameTextStyle: { color: '#8792a4', fontSize: 9 },
-      axisLabel: { color: '#8792a4', fontSize: 9 },
-      splitLine: { lineStyle: { color: '#f0f2f6' } },
+      nameTextStyle: { color: C.n400, fontSize: 12 },
+      axisLabel: { color: C.n400, fontSize: 12 },
+      splitLine: { lineStyle: { color: C.n100 } },
     },
     series: [
       { name: 'Receita atribuída a Ads', type: 'bar', data: trendRows.map((row) => row.attributed_revenue ?? '-') },

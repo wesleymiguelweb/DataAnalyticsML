@@ -1,43 +1,66 @@
 /*
- * Tailwind v4 restrito ao design system (ADR 0014).
+ * Tailwind v4 como motor de estilo do sistema inteiro (ADR 0022; amplia o escopo da ADR 0014).
  *
- * - Sem preflight: as telas ainda em CSS próprio dependem dos estilos atuais; o reset global
- *   entra só quando a última tela for migrada.
- * - Paleta, tipografia, raios e sombras do Tailwind são zerados e redefinidos a partir de
- *   tokens.css. Assim `bg-red-500` ou `text-[9px]` não existem como atalho: só o vocabulário
- *   do produto compila, e a menor fonte é 12px.
+ * Camadas (da mais fraca para a mais forte):
+ *   theme      variáveis do tema
+ *   base       tipografia, foco, seleção, rolagem (este arquivo)
+ *   legacy     CSS de tela ainda não migrado; todo arquivo .css em src/ fora do design system fica aqui dentro
+ *   components classes compartilhadas refinadas com @apply (premium.css)
+ *   utilities  utilitários do Tailwind: SEMPRE vencem o legado, então migrar uma tela é trocar classe por
+ *              utilitário sem briga de cascata
+ *
+ * - Sem preflight enquanto houver CSS legado dependendo dos padrões do navegador (ADR 0014 §3). O reset
+ *   mínimo que as telas já usam vive em `base`.
+ * - Paleta, tipografia, raios e sombras do Tailwind são zerados e redefinidos a partir de tokens.css.
+ *   Assim `bg-red-500` ou `text-[9px]` não existem como atalho: só o vocabulário do produto compila, e
+ *   a menor fonte é 12px.
  */
-@layer theme, base, components, utilities;
+@layer theme, base, legacy, components, utilities;
 
 @import "tailwindcss/theme.css" layer(theme);
+@import "./premium.css" layer(components);
 @import "tailwindcss/utilities.css" layer(utilities);
 
 @theme inline {
   --color-*: initial;
   --color-white: #ffffff;
   --color-transparent: transparent;
+  --color-current: currentColor;
   --color-canvas: var(--ds-canvas);
   --color-surface: var(--ds-surface);
   --color-surface-subtle: var(--ds-surface-subtle);
+  --color-overlay: var(--ds-overlay);
   --color-ink: var(--ds-text-strong);
+  --color-ink-soft: var(--ds-ink-soft);
   --color-text: var(--ds-text);
   --color-muted: var(--ds-text-muted);
   --color-faint: var(--ds-text-faint);
+  --color-placeholder: var(--ds-placeholder);
   --color-line: var(--ds-line);
   --color-line-strong: var(--ds-line-strong);
   --color-line-subtle: var(--ds-line-subtle);
+  --color-lime: var(--ds-lime);
+  --color-lime-strong: var(--ds-lime-strong);
+  --color-lime-soft: var(--ds-lime-soft);
+  --color-lime-pill: var(--ds-lime-pill);
+  --color-lime-ink: var(--ds-lime-ink);
+  --color-lime-border: var(--ds-lime-border);
   --color-brand: var(--ds-brand);
   --color-brand-strong: var(--ds-brand-strong);
   --color-brand-soft: var(--ds-brand-soft);
   --color-brand-ink: var(--ds-brand-ink);
   --color-positive: var(--ds-positive);
+  --color-positive-strong: var(--ds-positive-strong);
   --color-positive-soft: var(--ds-positive-soft);
   --color-negative: var(--ds-negative);
+  --color-negative-strong: var(--ds-negative-strong);
   --color-negative-soft: var(--ds-negative-soft);
   --color-warning: var(--ds-warning);
   --color-warning-soft: var(--ds-warning-soft);
   --color-info: var(--ds-info);
   --color-info-soft: var(--ds-info-soft);
+  --color-violet: var(--ds-violet);
+  --color-violet-soft: var(--ds-violet-soft);
   --color-neutral-soft: var(--ds-neutral-soft);
 
   --font-*: initial;
@@ -58,8 +81,11 @@
   --text-xl--line-height: 1.3;
   --text-2xl: 26px;
   --text-2xl--line-height: 1.2;
+  --text-3xl: 32px;
+  --text-3xl--line-height: 1.15;
 
   --radius-*: initial;
+  --radius-xs: var(--ds-radius-xs);
   --radius-sm: var(--ds-radius-sm);
   --radius-md: var(--ds-radius-md);
   --radius-lg: var(--ds-radius-lg);
@@ -70,4 +96,109 @@
   --shadow-sm: var(--ds-shadow-1);
   --shadow-md: var(--ds-shadow-2);
   --shadow-lg: var(--ds-shadow-3);
+
+  --ease-*: initial;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* Pontos de quebra do produto: menu só de ícones abaixo de 1100px, barra inferior abaixo de 760px. */
+  --breakpoint-*: initial;
+  --breakpoint-md: 760px;
+  --breakpoint-lg: 1100px;
+  --breakpoint-xl: 1440px;
+}
+
+@theme {
+  --animate-progress: progress 1.1s linear infinite;
+
+  @keyframes progress {
+    from {
+      background-position: 200% 0;
+    }
+    to {
+      background-position: 0 0;
+    }
+  }
+}
+
+/* ── Utilitários próprios do produto ─────────────────────────────────────── */
+
+/* Algarismos de mesma largura: colunas de dinheiro e percentual alinham pela vírgula. */
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Rótulo de seção em caixa alta (12px, nunca menor). */
+@utility eyebrow {
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+/* Elevação de cartão: borda de 1px + sombra suave. */
+@utility surface-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+/* ── Base ────────────────────────────────────────────────────────────────── */
+
+@layer base {
+  html {
+    font-family: var(--ds-font-sans);
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    /* Inter: a em um andar só e 1 sem serifa, mais legíveis em número e em tela. */
+    font-feature-settings: "cv11", "ss03";
+    color: var(--ds-text);
+    background: var(--ds-canvas);
+    scrollbar-width: thin;
+    scrollbar-color: var(--ds-n-300) transparent;
+  }
+
+  /* Botão sem classe não herda a moldura 3D do navegador (sem preflight, ela aparecia). Classes de tela
+     e utilitários, que vêm em camadas acima, continuam mandando. */
+  button {
+    background-color: transparent;
+    border: 0 solid;
+    padding: 0;
+    color: inherit;
+  }
+
+  /* Números de tabela sempre tabulares. */
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+
+  ::selection {
+    background: var(--ds-lime-200);
+    color: var(--ds-n-900);
+  }
+
+  /* Foco visível e acessível (azul 5,2:1): o anel lima sozinho não tem contraste suficiente. */
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--ds-blue-600);
+    outline-offset: 2px;
+  }
+
+  ::placeholder {
+    color: var(--ds-placeholder);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }
