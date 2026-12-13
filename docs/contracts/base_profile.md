@@ -38,7 +38,7 @@ fonte silenciosa de número financeiro.
 | `columns_ignored[]` | `{name, reason}`: colunas do arquivo que o app não usa e, quando conhecido, o motivo |
 | `parts[]` | Uma parte por grão; o relatório de evolução do negócio tem mês, faixa de preço e tipo de comprador |
 | `parts[].columns[]` | Uma entrada por campo (detalhe abaixo) |
-| `parts[].correlations[]` | `{a, a_label, b, b_label, n, r}`: Pearson em Decimal entre campos numéricos/percentuais (máx. 12 campos, mín. 8 pares completos), as 10 maiores em módulo; constante não correlaciona e ausente fica fora do par |
+| `parts[].correlations[]` | `{a, a_label, b, b_label, n, r}`: Pearson em Decimal entre campos numéricos/percentuais (máx. 12 campos, mín. 8 pares completos), as 10 maiores em módulo; constante não correlaciona, ausente fica fora do par e taxas recalculadas (CPC/CTR/CVR/ACOS/ROAS) ficam fora por serem razão das próprias variáveis |
 | `parts[].checks[]` | `{level: erro|aviso|info, code, message}` |
 | `issues` | Contagem de checagens por nível |
 

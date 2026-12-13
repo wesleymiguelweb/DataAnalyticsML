@@ -291,7 +291,10 @@ def _pearson(pairs: list[tuple[Decimal, Decimal]]) -> Decimal | None:
 
 def _correlations(rows: list[Mapping[str, Any]], columns: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Correlações de Pearson mais fortes entre campos numéricos, só com pares completos (ausente fora da conta)."""
-    numeric = [c for c in columns if c["kind"] in ("numero", "percentual")][:CORRELATION_MAX_FIELDS]
+    # Taxas que o app recalcula (CPC, CTR, CVR, ACOS, ROAS) ficam fora: correlação com a própria
+    # razão das variáveis seria mecânica, não descoberta.
+    numeric = [c for c in columns
+               if c["kind"] in ("numero", "percentual") and not _RATE_FIELD.match(c["field"])][:CORRELATION_MAX_FIELDS]
     if len(numeric) < 2:
         return []
     series = {c["field"]: [_as_number(row.get(c["field"])) for row in rows] for c in numeric}

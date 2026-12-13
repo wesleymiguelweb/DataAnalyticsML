@@ -144,12 +144,12 @@ def test_every_report_preview_and_batch_carry_the_profile(client: TestClient) ->
 
 def test_correlations_are_exact_decimal_over_complete_pairs_only() -> None:
     rows = [
-        {"spend": str(i), "revenue": str(2 * i), "orders": str(11 - i), "clicks": "5",
+        {"spend": str(i), "revenue": str(2 * i), "orders": str(11 - i), "clicks": "5", "roas": str(20 * i),
          "impressions": str(10 * i) if i % 3 else None}
         for i in range(1, 11)
     ]
     profile = base_profile.profile(rows, columns_read={"spend": "Investimento", "revenue": "Receita",
-                                                       "orders": "Pedidos", "clicks": "Cliques",
+                                                       "orders": "Pedidos", "clicks": "Cliques", "roas": "ROAS",
                                                        "impressions": "Impressões"})
     correlations = {(c["a"], c["b"]): c for c in profile["parts"][0]["correlations"]}
     assert correlations[("spend", "revenue")]["r"] == "1" and correlations[("spend", "revenue")]["n"] == 10
@@ -158,6 +158,8 @@ def test_correlations_are_exact_decimal_over_complete_pairs_only() -> None:
     assert not any("impressions" in (a, b) for a, b in correlations)
     # Constante não tem variância: nenhuma correlação com clicks.
     assert not any("clicks" in (a, b) for a, b in correlations)
+    # Taxa recalculada pelo app (ROAS) fica fora: correlação mecânica com as próprias variáveis.
+    assert not any("roas" in (a, b) for a, b in correlations)
 
 
 def test_sales_profile_names_buyer_columns_but_never_shows_their_values(client: TestClient) -> None:
