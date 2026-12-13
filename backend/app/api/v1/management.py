@@ -29,6 +29,10 @@ from backend.app.analytics import (
     weekly_indicators_service,
 )
 from backend.app.analytics.order_dre import _manual_cost_timeline
+from backend.app.analytics.product_calculator import (
+    InvalidCalculatorInput,
+    calculate_ad_minimum_roas,
+)
 from backend.app.company.profile import CompanyProfile
 from backend.app.core.auth import Principal, authorize_workspace, get_principal, require_role
 from backend.app.core.local_db import LocalStore
@@ -950,6 +954,56 @@ def save_ads_assumptions(
         items=[{"scope_key": cpc_control.ACCOUNT, "value": value}], author=principal.operator_id,
     )
     return {"saved": saved}
+
+
+class MinimumRoasRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sale_price: str | None = Field(default=None, max_length=14)
+    product_cost: str | None = Field(default=None, max_length=14)
+    commission_percent: str | None = Field(default=None, max_length=8)
+    freight_cost: str | None = Field(default=None, max_length=14)
+    tax_percent: str | None = Field(default=None, max_length=8)
+    other_costs: str | None = Field(default=None, max_length=14)
+    actual_roas: str | None = Field(default=None, max_length=14)
+    currency_code: str = "BRL"
+
+
+@router.post("/ads-minimum-roas")
+def calculate_minimum_roas(
+    request: Request,
+    body: MinimumRoasRequest,
+    workspace_id: str = "ws_principal",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """ROAS mínimo por venda atribuída a partir dos custos digitados (cenário, sem persistir).
+
+    Componente vazio fica indisponível no resultado, nunca vira zero; ``0,00``
+    digitado é premissa explícita. ``actual_roas`` é o ROAS apurado do
+    relatório, apenas comparado ao mínimo do cenário.
+    """
+    authorize_workspace(request, workspace_id, principal)
+    actual_roas: Decimal | None = None
+    if body.actual_roas not in (None, ""):
+        try:
+            actual_roas = Decimal(str(body.actual_roas).replace(" ", "").replace(",", "."))
+        except InvalidOperation as error:
+            raise HTTPException(status_code=422, detail="ROAS real: valor inválido.") from error
+        if actual_roas < 0:
+            raise HTTPException(status_code=422, detail="ROAS real não pode ser negativo.")
+    try:
+        return calculate_ad_minimum_roas(
+            sale_price=_money_text(body.sale_price, "Preço de venda"),
+            product_cost=_money_text(body.product_cost, "Custo do produto"),
+            platform_fee_percent=_money_text(body.commission_percent, "Comissão", max_value=Decimal(100)),
+            freight_cost=_money_text(body.freight_cost, "Frete/envio por venda"),
+            tax_rate_percent=_money_text(body.tax_percent, "Imposto", max_value=Decimal(100)),
+            other_costs=_money_text(body.other_costs, "Outros custos por venda"),
+            actual_roas=actual_roas,
+            currency_code=body.currency_code.upper(),
+        )
+    except InvalidCalculatorInput as error:
+        raise HTTPException(status_code=422, detail={"message": str(error)}) from error
 
 
 class CampaignType(BaseModel):
