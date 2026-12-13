@@ -208,7 +208,15 @@ export function ImportView({ onNavigate }: { onNavigate?: (view: string) => void
         <article className="panel import-step">
           <div className="step-heading"><span>1</span><div><h3>Selecionar relatório</h3><p>CSV ou XLSX · até 10 MB e 50 mil linhas</p></div></div>
           <label className="import-dropzone" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); handleFile(event.dataTransfer.files[0]) }}>
-            <input type="file" accept=".csv,.xlsx" onChange={(event) => handleFile(event.target.files?.[0])} />
+            <input
+            type="file"
+            accept=".csv,.xlsx"
+            onChange={(event) => {
+              const picked = event.target.files?.[0]
+              event.target.value = '' // escolher o mesmo arquivo de novo (corrigido no Excel) precisa reler
+              handleFile(picked)
+            }}
+          />
             <div className="upload-icon"><Upload size={24} /></div>
             <strong>{loading ? 'Lendo e perfilando arquivo...' : file?.name ?? 'Escolha ou arraste um arquivo'}</strong>
             <span>{profile ? `${profile.row_count.toLocaleString('pt-BR')} linhas · ${profile.headers.length} colunas` : 'CSV / XLSX. Não é necessário alterar os tipos no Excel.'}</span>
@@ -463,6 +471,8 @@ export function SpreadsheetSourcePicker({
           accept=".csv,.xlsx"
           onChange={(event) => {
             const file = event.target.files?.[0]
+            // O nome mostrado vem do estado; esvaziar o campo faz escolher o mesmo arquivo de novo (já corrigido) reler.
+            event.target.value = ''
             if (file) void inspectFile(file)
           }}
         />

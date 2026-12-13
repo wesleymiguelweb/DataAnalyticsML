@@ -46,6 +46,7 @@ from typing import Any
 from openpyxl import load_workbook
 
 from backend.app.imports import base_profile, xlsx_tables
+from backend.app.imports.quarantine import reasons as quarantine_reasons
 from backend.app.imports.report_hints import InputNeeded, ReportHints, fmt, resolve_period
 
 SOURCE_VERSION = "ml_desempenho_produtos/v1"
@@ -385,6 +386,7 @@ def summary(report: TrafficReport) -> dict[str, Any]:
         "rows_read": len(report.rows) + len(report.quarantine),
         "rows_valid": len(report.rows),
         "rows_quarantined": len(report.quarantine),
+        "quarantine_reasons": quarantine_reasons(report.quarantine),
         "visits_unique": str(visits),
         "sales_count": str(sales),
         "gross": str(sum(gross_values, Decimal(0))) if gross_values else None,

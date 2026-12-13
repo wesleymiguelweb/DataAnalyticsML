@@ -795,9 +795,10 @@ class LocalStore:
         )
 
     def list_audit(self, limit: int = 100) -> list[dict[str, Any]]:
+        """Mais recentes primeiro; no mesmo horário vale a ordem de gravação (`rowid`), não o ID aleatório."""
         with self._connection() as connection:
             rows = connection.execute(
-                "SELECT * FROM audit_log ORDER BY created_at DESC LIMIT ?", (max(1, min(limit, 500)),)
+                "SELECT * FROM audit_log ORDER BY created_at DESC, rowid DESC LIMIT ?", (max(1, min(limit, 500)),)
             ).fetchall()
         return [dict(row) for row in rows]
 
