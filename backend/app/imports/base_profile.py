@@ -8,6 +8,7 @@ Para cada coluna, o perfil traz:
 - tipo e linhas preenchidas;
 - valores distintos;
 - para números: mínimo, quartis, mediana, média, máximo, zeros, negativos e valores fora do padrão (regra do IQR);
+- padrões de ausência: quais campos faltam juntos na mesma linha (top 5) e quantas linhas estão completas;
 - correlações de Pearson entre campos numéricos mais fortes (só pares completos, mínimo de 8);
 - para datas: primeiro e último dia e dias sem linha;
 - para texto com poucas categorias: os valores mais comuns.
@@ -29,13 +30,14 @@ from decimal import Decimal, InvalidOperation
 from itertools import combinations, pairwise
 from typing import Any
 
-PROFILE_VERSION = "perfil_base/v2"
+PROFILE_VERSION = "perfil_base/v3"
 TOP_VALUES = 5
 CATEGORICAL_MAX = 12  # até 12 valores distintos o texto é tratado como categoria e mostra os mais comuns
 OUTLIER_MIN_ROWS = 8
 CORRELATION_MIN_PAIRS = 8
 CORRELATION_MAX_FIELDS = 12
 CORRELATION_TOP = 10
+MISSING_PATTERN_TOP = 5
 MISSING_WARN_PCT = Decimal(20)
 FOUR_PLACES = Decimal("0.0001")
 
@@ -316,6 +318,38 @@ def _correlations(rows: list[Mapping[str, Any]], columns: list[dict[str, Any]]) 
     return [item for _, item in scored[:CORRELATION_TOP]]
 
 
+def _missing_patterns(
+    rows: list[Mapping[str, Any]], columns: list[dict[str, Any]]
+) -> tuple[int, list[dict[str, Any]]]:
+    """Quais campos faltam juntos: contagem dos conjuntos de ausência por linha (top 5) e linhas completas.
+
+    Ausência é o mesmo critério das colunas (``None`` ou texto vazio). O padrão
+    completo (nenhum campo faltando) sai da lista e vira ``complete_rows``.
+    """
+    total = len(rows)
+    counts: Counter[tuple[str, ...]] = Counter()
+    complete = 0
+    for row in rows:
+        missing = tuple(
+            c["field"] for c in columns if row.get(c["field"]) is None or row.get(c["field"]) == ""
+        )
+        if missing:
+            counts[missing] += 1
+        else:
+            complete += 1
+    label_of = {c["field"]: c["label"] for c in columns}
+    patterns = [
+        {
+            "fields": list(fields),
+            "labels": [label_of[f] for f in fields],
+            "rows": count,
+            "pct": _plain((Decimal(count) * 100 / total).quantize(Decimal("0.1"))) if total else "0",
+        }
+        for fields, count in sorted(counts.items(), key=lambda item: (-item[1], ",".join(item[0])))[:MISSING_PATTERN_TOP]
+    ]
+    return complete, patterns
+
+
 def _part(rows: list[Mapping[str, Any]], labels: Mapping[str, str], label: str | None) -> dict[str, Any]:
     fields: list[str] = []
     for row in rows:
@@ -326,8 +360,10 @@ def _part(rows: list[Mapping[str, Any]], labels: Mapping[str, str], label: str |
     total = len(rows)
     columns = [_column(name, [row.get(name) for row in rows], total, labels.get(name)) for name in fields]
     columns.sort(key=lambda c: (not c["from_file"], fields.index(c["field"])))
+    complete_rows, missing_patterns = _missing_patterns(rows, columns)
     return {"label": label, "rows": total, "columns": columns, "checks": _checks(rows, columns),
-            "correlations": _correlations(rows, columns)}
+            "correlations": _correlations(rows, columns),
+            "complete_rows": complete_rows, "missing_patterns": missing_patterns}
 
 
 def profile(

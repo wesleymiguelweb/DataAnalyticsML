@@ -4,7 +4,7 @@ import { DataTable, type DataColumn } from '../../design-system/DataTable'
 import { StatusPill } from '../../design-system/primitives'
 import { formatDate, formatDecimal, formatInteger } from '../../lib/format'
 
-/** Tipos do perfil da base (backend/app/imports/base_profile.py, `perfil_base/v1`). Números chegam como texto decimal. */
+/** Tipos do perfil da base (backend/app/imports/base_profile.py, `perfil_base/v3`). Números chegam como texto decimal. */
 type Level = 'erro' | 'aviso' | 'info'
 type Kind = 'numero' | 'percentual' | 'data' | 'texto' | 'id' | 'sim_nao' | 'vazia' | 'misto'
 
@@ -34,13 +34,15 @@ export type ProfileColumn = {
 
 export type ProfileCorrelation = { a: string; a_label: string; b: string; b_label: string; n: number; r: string }
 
+export type MissingPattern = { fields: string[]; labels: string[]; rows: number; pct: string }
+
 export type BaseProfileData = {
   version: string
   rows: { read: number; valid: number; quarantined: number; merged: number }
   columns_in_file: number | null
   columns_read: number
   columns_ignored: Array<{ name: string; reason: string | null }>
-  parts: Array<{ label: string | null; rows: number; columns: ProfileColumn[]; correlations?: ProfileCorrelation[]; checks: Array<{ level: Level; code: string; message: string }> }>
+  parts: Array<{ label: string | null; rows: number; columns: ProfileColumn[]; correlations?: ProfileCorrelation[]; complete_rows?: number; missing_patterns?: MissingPattern[]; checks: Array<{ level: Level; code: string; message: string }> }>
   issues: Record<Level, number>
 }
 
@@ -169,6 +171,23 @@ export function BaseProfile({ profile }: { profile: BaseProfileData }) {
               {part.label && <b className="text-xs text-ink">{part.label} · {formatInteger(part.rows)} linhas</b>}
               <DataTable rows={part.columns} columns={columnsFor(part.rows)} getRowId={(c) => c.field} pageSize={50}
                 caption={part.label ? `Colunas — ${part.label}` : 'Colunas da base'} />
+              {part.missing_patterns && part.missing_patterns.length > 0 && (
+                <div className="grid gap-1 text-xs">
+                  <b className="text-ink">
+                    Ausências que se repetem{' '}
+                    <span className="text-muted">
+                      ({formatInteger(part.complete_rows ?? 0)} de {formatInteger(part.rows)} linhas completas)
+                    </span>
+                  </b>
+                  <ul className="m-0 pl-4 text-text" aria-label="Padrões de ausência da base">
+                    {part.missing_patterns.map((pattern) => (
+                      <li key={pattern.fields.join('|')}>
+                        Faltam {pattern.labels.join(', ')} em {formatInteger(pattern.rows)} linha(s) ({pattern.pct.replace('.', ',')}%)
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {part.correlations && part.correlations.length > 0 && (
                 <div className="grid gap-1 text-xs">
                   <b className="text-ink">Correlações mais fortes <span className="text-muted">(Pearson · associação, não causa)</span></b>

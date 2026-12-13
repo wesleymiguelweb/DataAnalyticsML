@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { BaseProfile, type BaseProfileData } from './BaseProfile'
 
 const PROFILE: BaseProfileData = {
-  version: 'perfil_base/v1',
+  version: 'perfil_base/v3',
   rows: { read: 671, valid: 661, quarantined: 0, merged: 10 },
   columns_in_file: 17,
   columns_read: 13,
@@ -34,6 +34,11 @@ const PROFILE: BaseProfileData = {
     ],
     correlations: [
       { a: 'spend', a_label: 'Investimento (Moeda local)', b: 'revenue', b_label: 'Receita (Moeda local)', n: 600, r: '0.98' },
+    ],
+    complete_rows: 597,
+    missing_patterns: [
+      { fields: ['revenue'], labels: ['Receita (Moeda local)'], rows: 61, pct: '9.2' },
+      { fields: ['revenue', 'spend'], labels: ['Receita (Moeda local)', 'Investimento (Moeda local)'], rows: 3, pct: '0.5' },
     ],
     checks: [
       { level: 'info', code: 'ausentes', message: '"Receita (Moeda local)": sem valor em 61 linha(s) (9,2%). O que falta fica faltando: nunca vira zero.' },
@@ -70,6 +75,8 @@ describe('BaseProfile — Raio-X da base', () => {
     expect(within(table).getByText('Receita (Moeda local)').closest('tr')).toHaveTextContent('600 de 661 (9,2% vazias)')
     expect(within(table).getByText(/· calculada/)).toBeInTheDocument()
     expect(screen.getByRole('list', { name: 'Correlações da base' })).toHaveTextContent('Investimento (Moeda local) × Receita (Moeda local): r 0,98 (600 pares)')
+    expect(screen.getByRole('list', { name: 'Padrões de ausência da base' })).toHaveTextContent('Faltam Receita (Moeda local) em 61 linha(s) (9,2%)')
+    expect(screen.getByRole('region', { name: 'Raio-X da base' })).toHaveTextContent('597 de 661 linhas completas')
     const unused = screen.getByRole('list', { name: 'Colunas não usadas' })
     expect(unused).toHaveTextContent('CPC (Custo por clique) — taxa pronta do arquivo')
     expect(unused).toHaveTextContent('Observação')

@@ -174,3 +174,22 @@ def test_sales_profile_names_buyer_columns_but_never_shows_their_values(client: 
     assert any(r == "dado do comprador: nunca é lido" for r in reasons.values())
     sale_fee = column(body["profile"], "sale_fee")
     assert not sale_fee["from_file"] and sale_fee["label"].startswith("Tarifa")
+
+
+def test_missing_patterns_group_absence_by_line() -> None:
+    complete = [{"spend": "10", "revenue": "20", "impressions": "100"}] * 4
+    no_impressions = [{"spend": "10", "revenue": "20", "impressions": None}] * 3
+    no_revenue_or_impressions = [{"spend": "10", "revenue": None, "impressions": ""}] * 2
+    no_spend = [{"spend": None, "revenue": "20", "impressions": "100"}]
+    rows = complete + no_impressions + no_revenue_or_impressions + no_spend
+    profile = base_profile.profile(rows, columns_read={"spend": "Investimento", "revenue": "Receita",
+                                                       "impressions": "Impressões"})
+
+    assert profile["version"] == "perfil_base/v3"
+    part = profile["parts"][0]
+    assert part["complete_rows"] == 4
+    assert part["missing_patterns"] == [
+        {"fields": ["impressions"], "labels": ["Impressões"], "rows": 3, "pct": "30"},
+        {"fields": ["revenue", "impressions"], "labels": ["Receita", "Impressões"], "rows": 2, "pct": "20"},
+        {"fields": ["spend"], "labels": ["Investimento"], "rows": 1, "pct": "10"},
+    ]

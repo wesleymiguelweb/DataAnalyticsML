@@ -9,12 +9,14 @@ na interface; ausência de relatório devolve estrutura vazia com `status: unava
 from __future__ import annotations
 
 import calendar
+import json
 from collections import defaultdict
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 from backend.app.analytics import brand_budget
 from backend.app.core.local_db import LocalStore
+from backend.app.imports.ml_sales_report import status_group
 
 ZERO = Decimal(0)
 
@@ -31,6 +33,98 @@ def _ratio(num: Decimal | None, den: Decimal | None) -> Decimal | None:
     if num is None or den is None or den == 0:
         return None
     return num / den
+
+
+STATUS_LABELS = {
+    "entregue": "Entregue",
+    "em_andamento": "Em andamento",
+    "cancelada": "Cancelada",
+    "devolvida": "Devolvida",
+    "nao_entregue": "Não entregue",
+    "em_reclamacao": "Em reclamação",
+    "nao_informado": "Não informado",
+}
+# Mesma regra do DRE por anúncio (listing_economics): cancelada/devolvida não são receita reconhecida.
+NOT_RECOGNIZED_GROUPS = {"cancelada", "devolvida"}
+
+
+def _fact_payload(row: dict[str, Any]) -> dict[str, Any]:
+    value = row.get("payload")
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except json.JSONDecodeError:
+            return row
+        return parsed if isinstance(parsed, dict) else row
+    return value if isinstance(value, dict) else row
+
+
+def sales_by_status(facts: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str | None]:
+    """Vendas por grupo de status a partir dos fatos do Relatório de Vendas (só bases importadas).
+
+    Pedidos são contados pelo ``order_id`` distinto (item não é pedido); receita
+    bruta soma ``line_amount`` só quando todas as linhas do grupo têm valor —
+    ausente nunca vira zero. Moedas diferentes no mês não são somadas: o bloco
+    volta vazio com a explicação. Cancelada/devolvida ficam fora da receita
+    reconhecida, mesma regra do DRE por anúncio.
+    """
+    groups: dict[str, dict[str, Any]] = {}
+    currencies: set[str] = set()
+    for fact in facts:
+        payload = _fact_payload(fact)
+        group = str(payload.get("status_group") or "") or status_group(
+            payload.get("order_status_original") or payload.get("order_status"))
+        acc = groups.setdefault(group, {
+            "order_ids": set(), "has_order_id": False, "items": 0,
+            "revenue": ZERO, "revenue_missing": 0,
+        })
+        acc["items"] += 1
+        order_id = payload.get("order_id")
+        if order_id not in (None, ""):
+            acc["has_order_id"] = True
+            acc["order_ids"].add(str(order_id))
+        currency = payload.get("currency_code") or payload.get("currency")
+        if currency:
+            currencies.add(str(currency))
+        amount = payload.get("line_amount")
+        try:
+            value = None if amount in (None, "") else Decimal(str(amount))
+        except InvalidOperation:
+            value = None
+        if value is None:
+            acc["revenue_missing"] += 1
+        else:
+            acc["revenue"] += value
+    if len(currencies) > 1:
+        return [], "Vendas por status: moedas diferentes na base do mês; nada foi somado sem conversão registrada."
+
+    def orders_of(acc: dict[str, Any]) -> int | None:
+        return len(acc["order_ids"]) if acc["has_order_id"] else None
+
+    total_orders = (
+        sum(o for o in (orders_of(a) for a in groups.values()) if o is not None)
+        if groups and all(orders_of(a) is not None for a in groups.values())
+        else None
+    )
+    rows = []
+    for group, acc in groups.items():
+        orders = orders_of(acc)
+        revenue = acc["revenue"] if acc["revenue_missing"] == 0 else None
+        rows.append({
+            "status_group": group,
+            "label": STATUS_LABELS.get(group, group),
+            "recognized": group not in NOT_RECOGNIZED_GROUPS,
+            "orders": str(orders) if orders is not None else None,
+            "items": acc["items"],
+            "gross_revenue": _s(revenue),
+            "avg_ticket": _s(_ratio(revenue, Decimal(orders) if orders else None)),
+            "share_pct": _s(_ratio(Decimal(orders) * 100, Decimal(total_orders))
+                            if orders is not None and total_orders else None),
+        })
+    rows.sort(key=lambda r: (r["gross_revenue"] is None,
+                             -Decimal(r["gross_revenue"]) if r["gross_revenue"] is not None else ZERO,
+                             r["label"]))
+    return rows, None
 
 
 def _month_bounds(month: str) -> tuple[str, str]:
@@ -65,6 +159,7 @@ def build_dashboard(
             "bars": [],
             "trend": [],
             "brands": [],
+            "sales_by_status": [],
             "notes": ["Nenhum relatório de campanha publicado: importe em Importar planilhas para montar o painel."],
             "source": "Relatório de campanha (Mercado Ads › Campanhas), importado das planilhas",
         }
@@ -178,7 +273,15 @@ def build_dashboard(
             "status": row.get("status"),
         })
 
+    sales_rows, sales_note = sales_by_status(store.list_order_facts_for_analysis(
+        workspace_id, profile_id=profile_id, date_from=start, date_to=end))
     notes = [f"KPIs e barras: {scope_label} (relatório de campanha). Tendência: conta inteira por bloco do relatório."]
+    if sales_note:
+        notes.append(sales_note)
+    elif sales_rows:
+        notes.append(
+            "Vendas por status: Relatório de Vendas importado no mês; canceladas e devolvidas ficam fora da receita "
+            "reconhecida.")
     if month_to and month_to < end:
         notes.append(f"Mês parcial: dados de Ads até {month_to}; meses fechados usam o relatório completo.")
     notes.append("Pedidos aqui são os atribuídos pelo Ads; DRE e lucro exigem Relatório de Vendas e custos importados.")
@@ -204,6 +307,8 @@ def build_dashboard(
         "bars": bars,
         "trend": trend,
         "brands": brand_rows,
+        "sales_by_status": sales_rows,
         "notes": notes,
-        "source": "Relatório de campanha (Mercado Ads › Campanhas) agregado no servidor; marcas pela verba por marca",
+        "source": "Relatório de campanha (Mercado Ads › Campanhas) agregado no servidor; marcas pela verba por marca; "
+                  "vendas por status do Relatório de Vendas importado",
     }
