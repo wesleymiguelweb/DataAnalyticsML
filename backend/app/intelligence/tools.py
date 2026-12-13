@@ -22,7 +22,11 @@ import yaml
 from backend.app.analytics.ad_profitability import build_ad_profitability
 from backend.app.analytics.cockpit import build_cockpit
 from backend.app.analytics.forecast import ForecastError, build_forecast
-from backend.app.analytics.knowledge_service import KnowledgeQueryError, retrieve_knowledge
+from backend.app.analytics.knowledge_service import (
+    KnowledgeQueryError,
+    retrieve_knowledge,
+    saved_run_documents,
+)
 from backend.app.intelligence.contracts import RunStatus
 
 CATALOG_PATH = Path(__file__).resolve().parents[3] / "metrics" / "metric_catalog.yml"
@@ -233,8 +237,17 @@ def _knowledge_search(context: ToolContext, arguments: Mapping[str, Any]) -> Too
     top_k = int(arguments.get("top_k", 3))
     if not 1 <= top_k <= 5:
         raise ToolArgumentError("top_k deve estar entre 1 e 5.")
+    # RAG documental: corpus global aprovado + execuções salvas só deste workspace/perfil.
+    list_runs = getattr(context.store, "list_analysis_runs", None)
+    extra: tuple = ()
+    if callable(list_runs):
+        try:
+            extra = saved_run_documents(
+                list_runs(50), workspace_id=context.workspace_id, profile_id=context.profile_id)
+        except Exception:  # noqa: BLE001 - contexto opcional: sem execuções legíveis, segue só o corpus global
+            extra = ()
     try:
-        result = retrieve_knowledge(query, top_k=top_k)
+        result = retrieve_knowledge(query, top_k=top_k, extra_documents=extra)
     except KnowledgeQueryError as exc:
         raise ToolArgumentError(str(exc)) from exc
     status: RunStatus = "ok" if result.get("sources") else "unavailable"
@@ -242,13 +255,14 @@ def _knowledge_search(context: ToolContext, arguments: Mapping[str, Any]) -> Too
         "answer": result.get("answer"),
         "sources": result.get("sources", []),
         "retrieval_method": result.get("retrieval_method"),
+        "saved_runs_in_corpus": len(extra),
     }
-    summary = f"{len(data['sources'])} trecho(s) recuperado(s) dos catálogos."
+    summary = f"{len(data['sources'])} trecho(s) recuperado(s) de catálogos, contratos e análises salvas do escopo."
     return ToolObservation(
         status=status,
         summary=summary,
         data=data,
-        source="metrics/*.yml (BM25)",
+        source="metrics/*.yml + docs/contracts + analysis_runs do escopo (BM25/RAG documental)",
     )
 
 

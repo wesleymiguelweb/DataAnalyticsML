@@ -1,4 +1,19 @@
-"""Local, catalog-grounded retrieval for explaining analytics concepts."""
+"""Recuperação documental local (RAG) sobre o corpus aprovado do projeto.
+
+O corpus reúne os catálogos semânticos (``metrics/*.yml``) e os contratos de
+dataset/tela (``docs/contracts/*.md``), fatiados por seção. A recuperação é
+BM25 determinística, sem rede e sem modelo generativo: o trecho devolvido é
+sempre citável por ``source_path`` e esta camada nunca calcula métrica nem
+analisa linhas do vendedor. Execuções de análise já salvas podem entrar como
+documentos extras **do mesmo workspace/perfil** (ver ``saved_run_documents``),
+para responder "o que já foi concluído neste período" apenas com evidência
+recuperada; execução sem escopo declarado nunca entra no corpus.
+
+Um adaptador de embeddings/generação local (ex.: PrivateGPT) pode ocupar este
+mesmo ponto de recuperação no futuro, atrás da mesma interface; enquanto não
+estiver configurado e testado, ele fica desligado e o BM25 local é o
+recuperador — nenhum dado sai da máquina em nenhuma das duas formas.
+"""
 
 from __future__ import annotations
 
@@ -19,6 +34,13 @@ CATALOGS = (
     ("metrics/analysis_catalog.yml", "analysis"),
     ("metrics/manual_input_catalog.yml", "manual_fields"),
 )
+CONTRACTS_DIR = ROOT / "docs" / "contracts"
+# Os catálogos semânticos são a definição normativa; contratos e execuções entram
+# como contexto. O bônus só ordena a seleção — o score BM25 reportado não muda.
+CATALOG_PRIOR = 2.0
+CATALOG_PREFIXES = ("metric:", "template:", "manual_field:")
+CONTRACT_MAX_BYTES = 200_000
+CONTRACT_CHUNK_CHARS = 900
 STOP_WORDS = {
     "a", "as", "ao", "aos", "com", "como", "da", "das", "de", "do", "dos",
     "e", "em", "eu", "o", "os", "para", "por", "que", "qual", "quais",
@@ -138,6 +160,111 @@ def _manual_documents(path: str, payload: dict[str, Any]) -> list[KnowledgeDocum
     return documents
 
 
+def _slug(text: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", _normalize(text)).strip("-")
+    return slug[:60] or "secao"
+
+
+def _markdown_documents(relative_path: str, text: str) -> list[KnowledgeDocument]:
+    """Fatia um contrato Markdown por seção (##/###) e parágrafo, sem perder a citação."""
+    stem = Path(relative_path).stem
+    document_title = stem
+    sections: list[tuple[str, list[str]]] = []
+    heading = ""
+    body: list[str] = []
+    for line in text.splitlines():
+        if line.startswith("# ") and not heading:
+            document_title = line[2:].strip() or document_title
+        elif line.startswith("##"):
+            sections.append((heading, body))
+            heading, body = line.lstrip("#").strip(), []
+        else:
+            body.append(line)
+    sections.append((heading, body))
+
+    documents: list[KnowledgeDocument] = []
+    for heading_text, lines in sections:
+        paragraphs = [re.sub(r"\s+", " ", chunk).strip()
+                      for chunk in "\n".join(lines).split("\n\n") if chunk.strip()]
+        chunks: list[str] = []
+        current = ""
+        for paragraph in paragraphs:
+            if current and len(current) + len(paragraph) + 1 > CONTRACT_CHUNK_CHARS:
+                chunks.append(current)
+                current = paragraph
+            else:
+                current = f"{current}\n{paragraph}".strip()
+        if current:
+            chunks.append(current)
+        for index, chunk in enumerate(chunks, start=1):
+            excerpt = chunk[:1600]
+            if len(excerpt) < 40:
+                continue
+            title = heading_text or document_title
+            slug = _slug(heading_text or document_title)
+            documents.append(KnowledgeDocument(
+                source_id=f"contract:{stem}:{slug}:{index}",
+                title=title,
+                source_path=f"{relative_path}#{slug}",
+                excerpt=excerpt,
+                tokens=Counter(_tokens(f"{title} {excerpt}")),
+            ))
+    return documents
+
+
+def _contract_documents() -> list[KnowledgeDocument]:
+    """Contratos de dataset/tela aprovados; arquivo ilegível ou grande demais fica fora, sem derrubar o resto."""
+    if not CONTRACTS_DIR.is_dir():
+        return []
+    documents: list[KnowledgeDocument] = []
+    for path in sorted(CONTRACTS_DIR.glob("*.md")):
+        try:
+            if path.stat().st_size > CONTRACT_MAX_BYTES:
+                continue
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        documents.extend(_markdown_documents(f"docs/contracts/{path.name}", text))
+    return documents
+
+
+def saved_run_documents(
+    runs: list[dict[str, Any]], *, workspace_id: str, profile_id: str
+) -> tuple[KnowledgeDocument, ...]:
+    """Execuções salvas do **mesmo** workspace/perfil viram documentos recuperáveis.
+
+    Sem escopo declarado no payload, a execução fica fora (fail closed): a lista
+    global de execuções não pode vazar contexto entre contas.
+    """
+    documents: list[KnowledgeDocument] = []
+    for payload in runs:
+        if str(payload.get("workspace_id") or "") != workspace_id:
+            continue
+        if str(payload.get("profile_id") or "") != profile_id:
+            continue
+        parts: list[str] = []
+        for key in ("question", "answer", "summary"):
+            value = payload.get(key)
+            if isinstance(value, str) and value.strip():
+                parts.append(value.strip())
+        result = payload.get("result")
+        if isinstance(result, dict) and isinstance(result.get("interpretation"), str):
+            parts.append(result["interpretation"].strip())
+        excerpt = " ".join(parts)[:1600]
+        if len(excerpt) < 40:
+            continue
+        question = str(payload.get("question") or payload.get("template_id") or "análise anterior")
+        run_id = str(payload.get("run_id") or payload.get("analysis_id") or "sem-id")
+        documents.append(KnowledgeDocument(
+            source_id=f"analysis_run:{run_id}",
+            title=f"Análise anterior: {question[:90]}",
+            source_path=f"analysis_runs#{run_id}",
+            excerpt=excerpt,
+            tokens=Counter(_tokens(f"{question} {excerpt}")),
+        ))
+    return tuple(documents)
+
+
 @lru_cache(maxsize=1)
 def _load_documents() -> tuple[KnowledgeDocument, ...]:
     documents: list[KnowledgeDocument] = []
@@ -155,6 +282,7 @@ def _load_documents() -> tuple[KnowledgeDocument, ...]:
             documents.extend(_analysis_documents(relative_path, payload))
         else:
             documents.extend(_manual_documents(relative_path, payload))
+    documents.extend(_contract_documents())
     return tuple(documents)
 
 
@@ -187,8 +315,13 @@ def _bm25_score(
     return score
 
 
-def retrieve_knowledge(question: str, top_k: int = 3) -> dict[str, Any]:
-    """Retrieve cited catalog passages; this function never analyzes seller rows."""
+def retrieve_knowledge(
+    question: str,
+    top_k: int = 3,
+    *,
+    extra_documents: tuple[KnowledgeDocument, ...] = (),
+) -> dict[str, Any]:
+    """Recupera trechos citáveis do corpus aprovado; nunca analisa linhas do vendedor."""
     normalized_question = question.strip()
     if len(normalized_question) < 3 or len(normalized_question) > 500:
         raise KnowledgeQueryError("A pergunta deve ter entre 3 e 500 caracteres.")
@@ -196,6 +329,7 @@ def retrieve_knowledge(question: str, top_k: int = 3) -> dict[str, Any]:
         raise KnowledgeQueryError("O limite de fontes deve estar entre 1 e 5.")
 
     query_tokens = Counter(_tokens(normalized_question))
+    query_terms = set(query_tokens)
     if not query_tokens:
         return {
             "status": "insufficient_context",
@@ -204,20 +338,30 @@ def retrieve_knowledge(question: str, top_k: int = 3) -> dict[str, Any]:
             "sources": [],
         }
 
-    documents = _load_documents()
+    documents = _load_documents() + tuple(extra_documents)
     document_frequencies: Counter[str] = Counter()
     for document in documents:
         document_frequencies.update(document.tokens.keys())
     average_length = sum(sum(doc.tokens.values()) for doc in documents) / max(len(documents), 1)
+
+    def _prior(document: KnowledgeDocument) -> float:
+        return CATALOG_PRIOR if document.source_id.startswith(CATALOG_PREFIXES) else 0.0
 
     ranked = sorted(
         (
             (_bm25_score(query_tokens, document, len(documents), average_length, document_frequencies), document)
             for document in documents
         ),
-        key=lambda item: (-item[0], item[1].source_id),
+        key=lambda item: (-(item[0] + _prior(item[1])), item[1].source_id),
     )
-    selected = [(score, document) for score, document in ranked if score > 0][:top_k]
+    def _relevant(document: KnowledgeDocument) -> bool:
+        # Com o corpus maior (contratos), um único termo genérico ("calcular") não basta:
+        # exige ao menos dois termos da pergunta ou um termo de identificação do documento.
+        matched = query_terms.intersection(document.tokens.keys())
+        identifying = matched.intersection(_tokens(f"{document.title} {document.source_id}"))
+        return len(matched) >= 2 or bool(identifying)
+
+    selected = [(score, document) for score, document in ranked if score > 0 and _relevant(document)][:top_k]
     if not selected:
         return {
             "status": "insufficient_context",
@@ -239,7 +383,7 @@ def retrieve_knowledge(question: str, top_k: int = 3) -> dict[str, Any]:
         }
         for score, document in selected
     ]
-    answer = "Trechos recuperados dos catálogos do projeto:\n" + "\n\n".join(
+    answer = "Trechos recuperados dos catálogos e contratos aprovados do projeto:\n" + "\n\n".join(
         f"{source['title']} ({source['source_path']}): {source['excerpt']}"
         for source in sources
     )
