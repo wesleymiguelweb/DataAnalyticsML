@@ -56,6 +56,21 @@ def test_analyses_survive_new_repository_and_write_audit(tmp_path) -> None:
     assert actions == ["analysis.delete", "analysis.update", "analysis.create"]
 
 
+def test_audit_trail_keeps_insertion_order_when_events_share_the_same_instant(tmp_path) -> None:
+    """Três eventos no mesmo horário (relógio grosso ou máquina sob carga) saem do mais novo para o mais antigo.
+
+    Os IDs são aleatórios e propositalmente fora de ordem: desempatar por ID embaralharia a trilha (o teste acima
+    chegou a falhar na suíte completa por isso). A ordem certa é a de gravação.
+    """
+    store = LocalStore(tmp_path / "app.db")
+    store.initialize()
+    instant = "2026-12-13T12:00:00.000000+00:00"
+    for audit_id, action in (("z-primeiro", "evento.1"), ("a-segundo", "evento.2"), ("m-terceiro", "evento.3")):
+        store.append_audit({"audit_id": audit_id, "action": action, "entity_type": "teste", "created_at": instant})
+
+    assert [row["action"] for row in store.list_audit()] == ["evento.3", "evento.2", "evento.1"]
+
+
 def test_budget_survive_new_service(tmp_path) -> None:
     store = LocalStore(tmp_path / "app.db")
     store.initialize()

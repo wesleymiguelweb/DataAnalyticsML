@@ -243,3 +243,103 @@ describe('MlReportImport — vendas por publicidade', () => {
     expect(screen.getByRole('button', { name: 'Publicar na base' })).toBeDisabled()
   })
 })
+
+describe('MlReportImport — vários arquivos de uma vez', () => {
+  const TRAFFIC_PREVIEW = {
+    detected: 'ml_traffic',
+    label: 'Desempenho dos produtos',
+    period: { from: '2026-09-12', to: '2026-12-11' },
+    rows_read: 4, rows_valid: 3, rows_quarantined: 1,
+    quarantine_reasons: [{
+      message: 'Setembro de 2026 ficou de fora: o relatório começa em 12/09/2026, no meio do mês. Exporte a partir do dia 1º para ter o mês inteiro.',
+      rows: 1,
+    }],
+    warnings: [],
+  }
+
+  const pickTwo = async () => {
+    const user = userEvent.setup()
+    render(wrap(<MlReportImport />))
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    await user.upload(input, [new File(['x'], 'a.xlsx'), new File(['x'], 'b.xlsx')])
+  }
+
+  it('a tabela mostra por que uma linha ficou em quarentena, em vez de só dizer "Pronto"', async () => {
+    stubServer(TRAFFIC_PREVIEW)
+    await pickTwo()
+    expect(await screen.findAllByText(/1 linha ficou em quarentena, fora dos totais/)).toHaveLength(2)
+    expect(screen.getAllByText(/Setembro de 2026 ficou de fora/)).toHaveLength(2)
+    expect(screen.getAllByText(/Exporte a partir do dia 1º/)).toHaveLength(2)
+  })
+
+  it('arquivo sem quarentena não ganha a nota', async () => {
+    stubServer({ ...TRAFFIC_PREVIEW, rows_quarantined: 0, quarantine_reasons: [] })
+    await pickTwo()
+    expect(await screen.findAllByText('Pronto para publicar')).toHaveLength(2)
+    expect(screen.queryByText(/em quarentena/)).not.toBeInTheDocument()
+  })
+
+  it('muitos motivos são resumidos: mostra os dois primeiros e quantos faltam', async () => {
+    stubServer({
+      ...TRAFFIC_PREVIEW,
+      rows_quarantined: 5,
+      quarantine_reasons: [
+        { message: 'Motivo A.', rows: 2 }, { message: 'Motivo B.', rows: 2 }, { message: 'Motivo C.', rows: 1 },
+      ],
+    })
+    await pickTwo()
+    expect((await screen.findAllByText(/5 linhas ficaram em quarentena, fora dos totais: Motivo A\. · Motivo B\. \(e mais 1 motivo\)/)))
+      .toHaveLength(2)
+    expect(screen.queryByText(/Motivo C/)).not.toBeInTheDocument()
+  })
+
+  it('sem motivo informado pelo servidor, ainda avisa que há linhas fora dos totais', async () => {
+    stubServer({ ...TRAFFIC_PREVIEW, quarantine_reasons: undefined })
+    await pickTwo()
+    expect(await screen.findAllByText('1 linha ficou em quarentena, fora dos totais.')).toHaveLength(2)
+  })
+})
+
+describe('MlReportImport — mesmo relatório duas vezes na lista', () => {
+  const preview = (label: string, period: { from: string; to: string }) => ({
+    detected: 'ml_business_evolution', label, period, rows_read: 10, rows_valid: 10, rows_quarantined: 0, warnings: [],
+  })
+
+  /** Devolve a prévia de acordo com o arquivo enviado, para os dois arquivos terem o mesmo relatório e período. */
+  const stubByFile = (period: { from: string; to: string }) => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(preview('Evolução do negócio', period)), {
+      status: 200, headers: { 'Content-Type': 'application/json' },
+    })))
+  }
+
+  const pickFiles = async (...names: string[]) => {
+    const user = userEvent.setup()
+    render(wrap(<MlReportImport />))
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    await user.upload(input, names.map((name) => new File(['x'], name)))
+  }
+
+  it('avisa qual arquivo substitui qual quando são o mesmo relatório e período', async () => {
+    stubByFile({ from: '2026-09-12', to: '2026-12-11' })
+    await pickFiles('evolucao (1).xlsx', 'evolucao.xlsx')
+    expect(await screen.findByText(/Mesmo relatório e período de evolucao\.xlsx, que vem depois na lista: ao publicar tudo, ele substitui este\./))
+      .toBeInTheDocument()
+    expect(screen.getByText(/Mesmo relatório e período de outro arquivo desta lista: ao publicar tudo, este substitui o anterior\./))
+      .toBeInTheDocument()
+    expect(screen.getAllByText(/Confira qual é a exportação mais recente\./)).toHaveLength(2)
+  })
+
+  it('não avisa quando os arquivos são relatórios ou períodos diferentes', async () => {
+    let call = 0
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      call += 1
+      const body = call === 1
+        ? preview('Evolução do negócio', { from: '2026-09-12', to: '2026-12-11' })
+        : preview('Evolução do negócio', { from: '2026-06-01', to: '2026-08-31' })
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    await pickFiles('a.xlsx', 'b.xlsx')
+    expect(await screen.findAllByText('Pronto para publicar')).toHaveLength(2)
+    expect(screen.queryByText(/Mesmo relatório e período/)).not.toBeInTheDocument()
+  })
+})

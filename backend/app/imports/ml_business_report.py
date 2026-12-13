@@ -39,6 +39,7 @@ from typing import Any
 from openpyxl import load_workbook
 
 from backend.app.imports import base_profile
+from backend.app.imports.quarantine import reasons as quarantine_reasons
 
 SOURCE_VERSION = "ml_evolucao_negocio/v1"
 MAX_BYTES = 20 * 1024 * 1024
@@ -366,6 +367,7 @@ def summary(report: BusinessReport) -> dict[str, Any]:
         "rows_read": len(report.rows) + len(report.quarantine),
         "rows_valid": len(report.rows),
         "rows_quarantined": len(report.quarantine),
+        "quarantine_reasons": quarantine_reasons(report.quarantine),
         "months": len(months),
         "price_bands": sum(1 for r in report.rows if r["grain"] == "price_band"),
         "buyer_types": sum(1 for r in report.rows if r["grain"] == "buyer_type"),

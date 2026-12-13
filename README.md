@@ -384,6 +384,10 @@ npm run test:e2e   # navegador real (Playwright), banco descartável: caminho de
                    # Na 1ª vez: npx playwright install chromium
 ```
 
+Com as suas planilhas reais (banco descartável, nada vai para o repositório): `$env:E2E_REAL_FILES_DIR = "D:\Download"; npm run test:e2e -- e2e/real-files-journey.spec.ts`.
+O passo a passo manual e o que cada etapa confere estão em [PASSO_A_PASSO_JORNADA_REAL.md](./docs/PASSO_A_PASSO_JORNADA_REAL.md).
+`python scripts/tailwind_progress.py` mostra o que ainda usa CSS legado (ADR 0022).
+
 `AUDIT_CLICKS=1 npm run test:e2e` também aciona os botões, abas e seletores de cada tela (passe "macaco", sem ações
 destrutivas). Para auditar uma base real descartável, suba o servidor com `LOCAL_DB_PATH` apontando para uma cópia e
 rode com `E2E_BASE_URL=http://127.0.0.1:<porta>` (o E2E não toca em banco nenhum nesse modo). O pytest também nunca

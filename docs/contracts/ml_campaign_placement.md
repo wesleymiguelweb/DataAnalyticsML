@@ -37,3 +37,6 @@ CPC, CTR, CVR e ACOS do arquivo não são guardados: são recalculados de somas 
 ## Reconciliação
 
 A soma de `spend` lida tem de ser igual à soma da coluna Investimento do arquivo, linhas da quarentena à parte.
+
+O motivo de cada linha em quarentena (`periodo_ilegivel`, `metricas_ausentes`) volta na prévia em `quarantine_reasons`
+(`[{message, rows}]`), que a tela de importação mostra (`tests/test_quarantine_reasons.py`).

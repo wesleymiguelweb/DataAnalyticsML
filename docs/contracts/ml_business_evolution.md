@@ -20,7 +20,7 @@ O período vem escrito na terceira linha de cada aba ("de 1 de janeiro de 2026 a
 
 * Taxa de recompra = compradores existentes ÷ compradores únicos × 100, recalculada: o arquivo a entrega arredondada a 2 casas (0,01 para 0,67%).
 * Linha de total da aba `Negócio` fica fora (soma taxas mensais e compradores de meses diferentes). Nas outras abas, rótulo vazio ou `0` é total e fica fora.
-* Mês depois do fim do período vem zerado: ignorado com aviso, nunca gravado como zero. Se trouxer valores, vai para quarentena.
+* Mês depois do fim do período vem zerado: ignorado com aviso, nunca gravado como zero. Se trouxer valores, vai para quarentena, e o motivo vai na prévia em `quarantine_reasons` (`[{message, rows}]`; `tests/test_quarantine_reasons.py`).
 * Mês com menos dias que o próprio mês no período fica `partial` e não substitui uma versão completa já publicada.
 * `Média de vendas por comprador` que repete `Valor médio por venda` em todos os meses não é gravada (aviso). Valor por comprador = `gross ÷ unique_buyers`.
 * Novos + existentes ≠ compradores únicos, ou conversão do arquivo ≠ vendas ÷ visitas (tolerância 0,05 p.p.): aviso por mês.

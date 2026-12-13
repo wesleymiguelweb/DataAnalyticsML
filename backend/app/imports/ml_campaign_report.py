@@ -22,6 +22,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from backend.app.imports import base_profile
+from backend.app.imports.quarantine import reasons as quarantine_reasons
 
 # v2: dias cobertos pela aba Ajuda. v3: linhas com a mesma campanha × semana × espaço são somadas (antes a última
 # linha do arquivo, quase sempre zerada, escondia a que tinha gasto).
@@ -302,6 +303,7 @@ def summary(report: CampaignReport) -> dict[str, Any]:
         "rows_merged": len(report.merged),
         "rows_valid": len(report.rows),
         "rows_quarantined": len(report.quarantine),
+        "quarantine_reasons": quarantine_reasons(report.quarantine),
         "campaigns": len(campaigns),
         "weeks": len({(r["week_from"], r["week_to"]) for r in report.rows}),
         "spend": str(spend.quantize(Decimal("0.01"))),

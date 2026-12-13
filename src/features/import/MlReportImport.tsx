@@ -165,8 +165,7 @@ export function MlReportImport({ onOpenQueries }: { onOpenQueries?: () => void }
     }
   }
 
-  const choose = async (files: FileList | null) => {
-    const list = files ? Array.from(files) : []
+  const choose = async (list: File[]) => {
     setItems(list.map((file) => ({ file, state: 'lendo' })))
     if (!list.length) return
     setBusy(true)
@@ -225,11 +224,22 @@ export function MlReportImport({ onOpenQueries }: { onOpenQueries?: () => void }
       <label className="ml-import__drop">
         <UploadCloud size={18} aria-hidden="true" />
         <span>{items.length > 1 ? `${items.length} arquivos` : single ? single.file.name : 'Escolher um ou mais arquivos .xlsx'}</span>
-        <input type="file" accept=".xlsx,.xlsm" multiple onChange={(event) => void choose(event.target.files)} />
+        <input
+          type="file"
+          accept=".xlsx,.xlsm"
+          multiple
+          onChange={(event) => {
+            const picked = Array.from(event.currentTarget.files ?? [])
+            // Esvazia o campo: o navegador só dispara `change` quando a seleção muda, então, sem isto, escolher os
+            // mesmos arquivos de novo (depois de "Limpar" ou para conferir o reenvio) não fazia nada.
+            event.currentTarget.value = ''
+            void choose(picked)
+          }}
+        />
       </label>
 
       {single && (
-        <SingleFile item={single} busy={busy} onPublish={() => void publish([0])} onCancel={() => void choose(null)}
+        <SingleFile item={single} busy={busy} onPublish={() => void publish([0])} onCancel={() => void choose([])}
           onInform={(hints) => void inform(0, hints)} onOpenQueries={onOpenQueries} />
       )}
 
@@ -249,6 +259,8 @@ export function MlReportImport({ onOpenQueries }: { onOpenQueries?: () => void }
                       <small className="ml-import__why">{item.error ?? item.preview?.blocking ?? item.preview?.message}</small>
                     )}
                     {item.result && <small className="ml-import__why">{item.result.idempotent ? 'Já estava publicado.' : `${formatInteger(item.result.rows_valid)} ${UNIT[item.result.kind]}.`}</small>}
+                    {item.preview && <QuarantineNote preview={item.preview} />}
+                    <TwinNote items={items} index={index} />
                     {item.state === 'falta_data' && item.preview?.needs && (
                       <div className="mt-2 grid gap-2">
                         <small className="ml-import__why">{item.preview.message}</small>
@@ -264,11 +276,52 @@ export function MlReportImport({ onOpenQueries }: { onOpenQueries?: () => void }
             <button type="button" className="primary-button" disabled={busy || ready.length === 0} onClick={() => void publish(ready)}>
               {busy ? 'Trabalhando…' : `Publicar ${ready.length} reconhecido${ready.length === 1 ? '' : 's'}`}
             </button>
-            <button type="button" className="secondary-button" disabled={busy} onClick={() => void choose(null)}>Limpar</button>
+            <button type="button" className="secondary-button" disabled={busy} onClick={() => void choose([])}>Limpar</button>
           </div>
         </div>
       )}
     </section>
+  )
+}
+
+/**
+ * Dois arquivos da mesma lista que são o mesmo relatório do mesmo período: ao publicar tudo, o que vem depois na lista
+ * substitui o anterior (a regra é "vale a exportação publicada por último"). O arquivo não diz qual é mais novo, então
+ * a tela avisa e deixa a conferência com quem exportou.
+ */
+function TwinNote({ items, index }: { items: Item[]; index: number }) {
+  const mine = items[index].preview
+  if (!mine?.detected || !mine.period) return null
+  const twins = items.flatMap((other, i) => {
+    const theirs = other.preview
+    const same = i !== index && theirs?.detected === mine.detected
+      && theirs.period?.from === mine.period?.from && theirs.period?.to === mine.period?.to
+    return same ? [i] : []
+  })
+  if (twins.length === 0) return null
+  const next = twins.find((i) => i > index)
+  return (
+    <small className="ml-import__why">
+      {next !== undefined
+        ? `Mesmo relatório e período de ${items[next].file.name}, que vem depois na lista: ao publicar tudo, ele substitui este.`
+        : 'Mesmo relatório e período de outro arquivo desta lista: ao publicar tudo, este substitui o anterior.'}
+      {' '}Confira qual é a exportação mais recente.
+    </small>
+  )
+}
+
+/** Linhas que ficaram fora dos totais, com o motivo. Sem isto a tabela de vários arquivos dizia "Pronto" e escondia a quarentena. */
+function QuarantineNote({ preview }: { preview: Preview }) {
+  const count = preview.rows_quarantined ?? 0
+  if (count === 0) return null
+  const reasons = preview.quarantine_reasons ?? []
+  const shown = reasons.slice(0, 2).map((reason) => reason.message).join(' · ')
+  const more = reasons.length - 2
+  return (
+    <small className="ml-import__why">
+      {formatInteger(count)} {count === 1 ? 'linha ficou' : 'linhas ficaram'} em quarentena, fora dos totais
+      {shown ? `: ${shown}${more > 0 ? ` (e mais ${more} motivo${more === 1 ? '' : 's'})` : ''}` : '.'}
+    </small>
   )
 }
 
@@ -483,7 +536,7 @@ function SingleFile({ item, busy, onPublish, onCancel, onInform, onOpenQueries }
         </ul>
       )}
       {preview.quarantine_reasons && preview.quarantine_reasons.length > 0 && (
-        <ul className="ml-import__reasons">
+        <ul className="ml-import__reasons" aria-label="Linhas em quarentena">
           {preview.quarantine_reasons.map((reason) => <li key={reason.message}>{reason.rows} linha(s): {reason.message}</li>)}
         </ul>
       )}

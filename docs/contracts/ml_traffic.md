@@ -57,6 +57,9 @@ avisa, e a decomposição cai para visitas × conversão × ticket quando só fa
   - não substitui uma versão completa já publicada.
 
   Uma exportação mais nova o completa.
+* **Motivo da quarentena na prévia.** O resumo devolve `quarantine_reasons` (`[{message, rows}]`, igual aos demais
+  relatórios) e a tela de importação mostra o motivo, inclusive na tabela de vários arquivos
+  (`backend/app/imports/quarantine.py`, `tests/test_quarantine_reasons.py`).
 * **Fora do período.** Linha com data fora do intervalo que o arquivo declara vai para a quarentena `fora_do_periodo`,
   com a data e o intervalo na mensagem. O caso mais comum é o **primeiro mês cortado pelo início do relatório** (período
   de 12/09 a 11/12 e uma linha de setembro): a linha do mês mistura dias de dentro e de fora, e o arquivo não diz se
