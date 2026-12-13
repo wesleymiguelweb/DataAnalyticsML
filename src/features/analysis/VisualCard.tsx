@@ -3,7 +3,7 @@ import type { EChartsOption } from 'echarts'
 import { Callout, StatusPill } from '../../design-system/primitives'
 import { escapeHtml, formatInteger, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
 import type { AnalysisVisual } from './schema'
-import './VisualCard.css'
+
 
 const PALETTE = ['#6366f1', '#22c55e', '#f97316', '#38bdf8', '#a78bfa', '#ef4444']
 
@@ -336,11 +336,11 @@ export function VisualCard({ visual, currency }: { visual: AnalysisVisual; curre
   const option = visual.status === 'ok' ? buildOption(visual, currency) : null
 
   return (
-    <article className="an-visual">
-      <header className="an-visual__head">
+    <article className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-3.5">
+      <header className="flex items-start justify-between gap-2.5">
         <div>
-          <span className="an-visual__kind">{KIND_LABEL[visual.kind] ?? visual.kind}</span>
-          <h3>{visual.title}</h3>
+          <span className="mb-0.5 block text-xs font-bold tracking-wide text-faint uppercase">{KIND_LABEL[visual.kind] ?? visual.kind}</span>
+          <h3 className="m-0 text-sm font-bold leading-tight text-text">{visual.title}</h3>
         </div>
         <StatusPill tone={TONE[visual.status] ?? 'neutral'}>{visual.status}</StatusPill>
       </header>
@@ -351,13 +351,13 @@ export function VisualCard({ visual, currency }: { visual: AnalysisVisual; curre
         </Callout>
       ) : (
         <>
-          {visual.headline && <p className="an-visual__headline">{visual.headline}</p>}
+          {visual.headline && <p className="m-0 text-xs font-semibold leading-normal text-text">{visual.headline}</p>}
           {option && (
-            <div className="an-visual__chart">
+            <div className="min-h-65">
               <ReactECharts option={option} style={{ height: 260 }} notMerge lazyUpdate />
             </div>
           )}
-          <p className="an-visual__reading">{visual.reading}</p>
+          <p className="m-0 text-xs leading-normal text-muted">{visual.reading}</p>
           {visual.action && (
             <Callout tone="info" title="Próxima ação">
               {visual.action}
@@ -366,11 +366,11 @@ export function VisualCard({ visual, currency }: { visual: AnalysisVisual; curre
         </>
       )}
 
-      <details className="an-visual__guide">
-        <summary>Como ler este gráfico</summary>
-        <p><strong>Quando usar:</strong> {visual.guide.when_to_use}</p>
-        <p><strong>Exemplo:</strong> {visual.guide.example}</p>
-        <p><strong>Evitar:</strong> {visual.guide.avoid}</p>
+      <details className="mt-0.5 border-t border-dashed border-line pt-2 text-xs leading-normal text-muted">
+        <summary className="cursor-pointer font-semibold">Como ler este gráfico</summary>
+        <p className="m-0 mt-1.5"><strong>Quando usar:</strong> {visual.guide.when_to_use}</p>
+        <p className="m-0 mt-1.5"><strong>Exemplo:</strong> {visual.guide.example}</p>
+        <p className="m-0 mt-1.5"><strong>Evitar:</strong> {visual.guide.avoid}</p>
       </details>
     </article>
   )
@@ -379,12 +379,12 @@ export function VisualCard({ visual, currency }: { visual: AnalysisVisual; curre
 export function VisualsPanel({ visuals, currency }: { visuals: AnalysisVisual[]; currency: string }) {
   if (visuals.length === 0) return null
   return (
-    <section className="an-visuals" aria-label="Visuais da análise">
+    <section className="flex flex-col gap-2.5" aria-label="Visuais da análise">
       <div className="an-panel__head">
         <h2>Leitura visual do recorte</h2>
         <span>{visuals.length} visual(is) calculado(s) no servidor</span>
       </div>
-      <div className="an-visuals__grid">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(340px,1fr))] gap-3">
         {visuals.map((visual) => (
           <VisualCard key={visual.visual_id} visual={visual} currency={currency} />
         ))}
