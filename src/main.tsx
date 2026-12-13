@@ -13,6 +13,10 @@ import './design-system/primitives.css'
 import './index.css'
 import App from './App.tsx'
 import { AuthGate } from './features/auth/AuthGate'
+import { initTheme } from './lib/theme'
+
+// Tema antes do primeiro render: evita a tela aparecer clara e piscar para o escuro.
+initTheme()
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : 'Falha inesperada.')
 

@@ -27,7 +27,7 @@ test('importar bases alimenta o sistema até o plano de verba salvo', async ({ p
 
   // 2) A tela inicial lê a base publicada sem erro.
   await page.goto('/historia')
-  await expect(page.getByText('História do mês', { exact: true }).first()).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByText('Mês atual', { exact: true }).first()).toBeVisible({ timeout: 60_000 })
   await expect(page.getByText(/Não foi possível/i)).toHaveCount(0)
 
   // 2b) Painel do vendedor no Painel completo: KPIs e barras das campanhas importadas.

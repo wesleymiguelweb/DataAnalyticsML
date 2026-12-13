@@ -18,8 +18,8 @@
   background: var(--ds-surface); color: var(--ds-text); font: inherit; font-size: var(--ds-text-sm); cursor: pointer;
 }
 .lp-chips button span { color: var(--ds-text-muted); font-variant-numeric: tabular-nums; }
-.lp-chips button.is-active { background: var(--ds-lime-soft); border-color: var(--ds-lime-border); color: var(--ds-lime-ink); font-weight: var(--ds-weight-semibold); }
-.lp-chips button.is-active span { color: var(--ds-lime-ink); }
+.lp-chips button.is-active { background: var(--ds-lime-soft); border-color: var(--ds-lime-border); color: var(--ds-brand-ink); font-weight: var(--ds-weight-semibold); }
+.lp-chips button.is-active span { color: var(--ds-brand-ink); }
 .lp-hint { margin: 0; color: var(--ds-text-muted); font-size: var(--ds-text-sm); max-width: 90ch; line-height: 1.5; }
 
 .lp-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--ds-space-3); }

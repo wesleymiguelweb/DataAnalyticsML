@@ -40,9 +40,9 @@ export function CashFlowView({ onNavigate }: Props) {
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'shadow' as const },
-        backgroundColor: C.n800,
+        backgroundColor: C.tooltipBg,
         borderWidth: 0,
-        textStyle: { color: C.white, fontSize: 12 },
+        textStyle: { color: C.tooltipInk, fontSize: 12 },
         valueFormatter: (value: unknown) => (
           value == null ? '—' : formatMoney(String(value), currency)
         ),

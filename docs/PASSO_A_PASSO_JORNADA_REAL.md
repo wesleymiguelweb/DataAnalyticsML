@@ -45,7 +45,7 @@ O Playwright sobe um servidor próprio com banco e pasta de entrada descartávei
 2. **Publicar.** Cada reconhecido vira "Publicado". Toda linha deixada de fora (quarentena) tem o **motivo escrito** na tabela.
 3. **Reenvio.** Clicar em *Limpar* e escolher **os mesmos arquivos de novo** relê tudo; publicar de novo diz "Já estava publicado" (nada duplica).
 4. **Conferência independente.** Para cada planilha de Mercado Ads, o total (investimento, receita, cliques, impressões, vendas) lido pelo app tem de ser igual à soma calculada direto do XLSX por um script separado (`e2e/support/source_totals.py`).
-5. **Telas principais** (Painel completo, Verba por marca, Campanhas, Anúncios, Funil, Diagnóstico, Evolução da conta, Importar) abrem com dados, sem erro de JavaScript, sem erro 5xx e sem texto quebrado (`undefined`, `NaN`, `[object Object]`).
+5. **Telas principais** (Painel da loja, Verba por marca, Campanhas, Anúncios, Funil de Ads, Diagnóstico, Evolução da conta, Importar) abrem com dados, sem erro de JavaScript, sem erro 5xx e sem texto quebrado (`undefined`, `NaN`, `[object Object]`).
 6. **Administração.** Auditoria registra as publicações; reverter um lote o tira das telas e grava o motivo; reimportar recria só aquele lote; backup → reverter → restaurar devolve exatamente o estado anterior; confirmação errada do restore é recusada.
 
 Sem `E2E_REAL_FILES_DIR`, esse arquivo é **pulado** (não falha).
@@ -70,7 +70,7 @@ Abra `http://127.0.0.1:8000` (o backend serve a interface já compilada).
 
 ### B2. Estado vazio
 
-- **Como estou › Painel completo:** sem dados, a tela diz o que falta em vez de mostrar zeros.
+- **Visão geral › Painel da loja:** sem dados, a tela diz o que falta em vez de mostrar zeros.
 - **Dados › Importar planilhas:** tela de envio sem nada publicado.
 
 ### B3. Importar os 7 arquivos de uma vez
@@ -95,7 +95,7 @@ python -I e2e\support\source_totals.py (Get-ChildItem "D:\Download\*.xlsx").Full
 Imprime, por planilha de Mercado Ads, o investimento, a receita, os cliques, as impressões e as vendas **somados direto do arquivo**. Compare com:
 
 - a prévia de cada arquivo em **Importar planilhas** (arquivo escolhido sozinho mostra o resumo);
-- **Como estou › Painel completo** (usa o relatório de **campanhas**; o mês escolhido deve somar o mesmo que as linhas daquele mês no arquivo).
+- **Visão geral › Painel da loja** (usa o relatório de **campanhas**; o mês escolhido deve somar o mesmo que as linhas daquele mês no arquivo).
 
 > **Não estranhe:** as três exportações de Mercado Ads (anúncios, campanhas e campanhas por espaço) dão totais **um pouco diferentes** para o mesmo período, porque cada uma é um recorte gerado em hora diferente. É da fonte. Cada tela diz de qual relatório vem o número, e o app avisa quando "os totais não batem com o relatório de campanha".
 
@@ -103,10 +103,10 @@ Imprime, por planilha de Mercado Ads, o investimento, a receita, os cliques, as 
 
 | Onde | O que fazer | O que observar |
 | --- | --- | --- |
-| Como estou › **Evolução da conta** | Ler "O que os números dizem" | Mês incompleto marcado como incompleto; conta de TACOS sobre vendas brutas explicada |
-| Onde investir › **Verba por marca** | Aba *Regras*: defina um teto para uma marca; **Simular**; **Salvar regras** | Piso efetivo, projeção até o fim do mês, situação por marca; gasto sem marca aparece à parte |
-| Onde investir › Verba por marca › **Plano do mês** | ACOS alvo → **Simular plano** → **Salvar plano** | Plano versionado ("Plano v1 salvo") e o registro de ações aplicadas |
-| Onde investir › **Teto por campanha**, **CPC e ROAS objetivo**, **Campanhas**, **Anúncios**, **Funil**, **Diagnóstico** | Navegar e filtrar | Estado "indisponível/parcial/estimado" onde faltar dado; nunca zero no lugar de ausente |
+| Visão geral › **Evolução da conta** | Ler "O que os números dizem" | Mês incompleto marcado como incompleto; conta de TACOS bruto explicada |
+| Publicidade › **Verba por marca** | Aba *Regras*: defina um teto para uma marca; **Simular**; **Salvar regras** | Piso efetivo, projeção até o fim do mês, situação por marca; gasto sem marca aparece à parte |
+| Publicidade › Verba por marca › **Plano do mês** | ACOS alvo → **Simular plano** → **Salvar plano** | Plano versionado ("Plano v1 salvo") e o registro de ações aplicadas |
+| Publicidade › **Teto por campanha**, **CPC e ROAS objetivo**, **Campanhas**, **Anúncios**, **Funil de Ads**, **Diagnóstico** | Navegar e filtrar | Estado "indisponível/parcial/estimado" onde faltar dado; nunca zero no lugar de ausente |
 | Dados › **Custos e despesas**, **Configurações** (Imposto e margem) | Cadastrar um custo e um imposto de teste | O resultado recalcula; o valor anterior permanece no histórico |
 | Dados › **Consulta livre**, **Laboratório SQL** | Filtrar, exportar, consultar | Só leitura; a exportação traz filtros e fonte |
 

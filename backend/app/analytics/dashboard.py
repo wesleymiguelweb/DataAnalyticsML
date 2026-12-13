@@ -169,6 +169,131 @@ def _month_bounds(month: str) -> tuple[str, str]:
     return f"{month}-01", f"{month}-{last:02d}"
 
 
+def _tacos_block(
+    store: LocalStore,
+    *,
+    workspace_id: str,
+    profile_id: str,
+    month: str,
+    start: str,
+    account_spend: Decimal,
+    sales_rows: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """TACOS da conta no mês: gasto total ÷ receita total do mesmo perfil/mês/moeda.
+
+    O denominador vem da fonte mais completa publicada para o mês, nesta ordem, e o payload DIZ qual foi:
+    1. receita bruta reconhecida do Relatório de Vendas (cancelada/devolvida fora; todos os grupos com valor);
+    2. vendas brutas do relatório Desempenho dos produtos — aí o nome é "TACOS bruto", como na
+       tela Evolução da conta, e nunca o TACOS sobre receita líquida do catálogo.
+    Sem nenhuma das duas, o valor fica indisponível com o motivo (nunca estimado a partir da receita de Ads).
+    """
+    base: dict[str, Any] = {
+        "tacos_pct": None,
+        "basis": None,
+        "basis_label": None,
+        "spend": _s(account_spend),
+        "denominator": None,
+        "denominator_source": None,
+        "partial": False,
+        "note": ("TACOS indisponível neste mês: falta a receita total da conta (Relatório de Vendas) e as vendas "
+                 "brutas (Desempenho dos produtos). O gasto de Ads sozinho não vira TACOS."),
+    }
+    recognized = [r for r in sales_rows if r.get("recognized")]
+    if recognized and all(r.get("gross_revenue") not in (None, "") for r in recognized):
+        denominator = sum((Decimal(str(r["gross_revenue"])) for r in recognized), ZERO)
+        if denominator > 0:
+            return {
+                **base,
+                "tacos_pct": _s(_ratio(account_spend * 100, denominator)),
+                "basis": "sales_report_recognized",
+                "basis_label": "receita reconhecida do Relatório de Vendas",
+                "denominator": _s(denominator),
+                "denominator_source": (
+                    f"Relatório de Vendas importado (receita bruta reconhecida, sem canceladas/devolvidas), mês {month}"
+                ),
+                "note": "TACOS = gasto total de Ads da conta ÷ receita reconhecida total, mesmo mês e moeda.",
+            }
+    traffic_row = next(
+        (r for r in store.list_traffic(workspace_id, profile_id, "month", start, start)
+         if str(r.get("period_date") or "")[:7] == month),
+        None,
+    )
+    if traffic_row is not None and traffic_row.get("partial"):
+        # Mês da exportação: o relatório de visitas para no meio do caminho e as vendas do mês parcial não são
+        # comparáveis às dos meses fechados. Dividir o gasto do bloco por esse denominador fabricaria um TACOS
+        # de dezenas de pontos percentuais. Mesma regra da Evolução da conta.
+        return {
+            **base,
+            "partial": True,
+            "denominator_source": (
+                f"Desempenho dos produtos (Métricas › Exportar), mês {month} parcial "
+                f"({traffic_row.get('days_covered')} de {traffic_row.get('days_in_period')} dias)"
+            ),
+            "note": (
+                f"TACOS indisponível em {month}: o mês está parcial no relatório de visitas "
+                f"({traffic_row.get('days_covered')} de {traffic_row.get('days_in_period')} dias) e o gasto do bloco "
+                "não é comparável a ele. Escolha um mês fechado ou importe o Relatório de Vendas."
+            ),
+        }
+    if traffic_row is not None and traffic_row.get("gross") not in (None, ""):
+        denominator = _dec(traffic_row.get("gross"))
+        if denominator > 0:
+            partial = False
+            return {
+                **base,
+                "tacos_pct": _s(_ratio(account_spend * 100, denominator)),
+                "basis": "gross_traffic",
+                "basis_label": "vendas brutas do Desempenho dos produtos",
+                "denominator": _s(denominator),
+                "denominator_source": (
+                    f"Desempenho dos produtos (Métricas › Exportar), vendas brutas do mês {month}"
+                    + (" (mês parcial: exportado no último dia)" if partial else "")
+                ),
+                "partial": partial,
+                "note": ("TACOS bruto = gasto total de Ads ÷ vendas brutas do mês. Vendas brutas incluem "
+                         "canceladas e devolvidas; não é o TACOS sobre receita líquida."),
+            }
+    return base
+
+
+def _top_ad_level(
+    store: LocalStore, *, workspace_id: str, profile_id: str, start: str, end: str
+) -> dict[str, Any] | None:
+    """Anúncio com maior gasto no mês (relatório por anúncio), para o nível micro da escada macro→micro."""
+    ads = store.list_ads_metrics(
+        workspace_id=workspace_id, profile_id=profile_id, grain="ad", start_date=start, end_date=end,
+    )
+    if not ads:
+        return None
+    grouped: dict[str, dict[str, Any]] = {}
+    for row in ads:
+        key = str(row.get("ad_id") or row.get("entity_id") or "")
+        if not key:
+            continue
+        acc = grouped.setdefault(key, {
+            "spend": ZERO, "revenue": ZERO,
+            "title": str(row.get("listing_title") or key),
+            "campaign": str(row.get("campaign_name") or ""),
+        })
+        acc["spend"] += _dec(row.get("spend"))
+        acc["revenue"] += _dec(row.get("total_attributed_revenue"))
+    if not grouped:
+        return None
+    total_spend = sum((a["spend"] for a in grouped.values()), ZERO)
+    top = max(grouped.values(), key=lambda acc: acc["spend"])
+    return {
+        "level": "ad",
+        "label": "Anúncio líder",
+        "name": top["title"],
+        "detail": top["campaign"] or None,
+        "spend": _s(top["spend"]),
+        "revenue": _s(top["revenue"]),
+        "share_pct": _s(_ratio(top["spend"] * 100, total_spend)),
+        "share_label": "dos anúncios",
+        "source": "Relatório por anúncio (Mercado Ads › Relatórios › Anúncios patrocinados)",
+    }
+
+
 def build_dashboard(
     store: LocalStore,
     *,
@@ -191,7 +316,15 @@ def build_dashboard(
             "brands_available": [],
             "campaign": campaign,
             "campaigns_available": [],
-            "kpis": {"spend": None, "revenue": None, "roas": None, "acos_pct": None, "clicks": None, "orders": None},
+            "kpis": {"spend": None, "revenue": None, "roas": None, "acos_pct": None, "tacos_pct": None,
+                     "clicks": None, "orders": None},
+            "tacos": {
+                "tacos_pct": None, "basis": None, "basis_label": None, "spend": None, "denominator": None,
+                "denominator_source": None, "partial": False,
+                "note": "Sem relatório de campanha publicado não há gasto de Ads; TACOS fica indisponível.",
+            },
+            "levels": [],
+            "prev_kpis": {"month": None, "spend": None, "revenue": None, "roas": None, "acos_pct": None, "tacos_pct": None},
             "bars": [],
             "trend": [],
             "brands": [],
@@ -333,6 +466,91 @@ def build_dashboard(
         notes.append(f"Mês parcial: dados de Ads até {month_to}; meses fechados usam o relatório completo.")
     notes.append("Pedidos aqui são os atribuídos pelo Ads; DRE e lucro exigem Relatório de Vendas e custos importados.")
 
+    # TACOS da conta (macro) e escada macro→micro. O TACOS usa o gasto da conta inteira no mês, sem o filtro
+    # de marca/campanha da tela: ele responde "quanto do faturamento o Ads comeu", e a troca de filtro não muda
+    # o denominador. Cada nível declara a própria fonte; participações são calculadas dentro da mesma fonte.
+    account_spend = total("spend", month_rows)
+    tacos = _tacos_block(
+        store, workspace_id=workspace_id, profile_id=profile_id, month=chosen,
+        start=start, account_spend=account_spend, sales_rows=sales_rows,
+    )
+    # Mês anterior (mesma fonte e mesmo escopo da conta para o TACOS): é a referência das variações dos cartões.
+    # Sem bloco no mês anterior, os campos ficam nulos e a tela simplesmente não mostra variação.
+    prev_year, prev_mon = (int(chosen[:4]) - 1, 12) if chosen[5:7] == "01" else (int(chosen[:4]), int(chosen[5:7]) - 1)
+    prev_month = f"{prev_year:04d}-{prev_mon:02d}"
+    prev_start, prev_end = _month_bounds(prev_month)
+    prev_rows = [r for r in all_rows
+                 if prev_start <= str(r.get("week_from") or "") and str(r.get("week_to") or "") <= prev_end]
+    prev_spend = total("spend", prev_rows)
+    prev_revenue = total("revenue", prev_rows)
+    prev_sales_rows, _ = sales_by_status(store.list_order_facts_for_analysis(
+        workspace_id, profile_id=profile_id, date_from=prev_start, date_to=prev_end))
+    prev_tacos = _tacos_block(
+        store, workspace_id=workspace_id, profile_id=profile_id, month=prev_month,
+        start=prev_start, account_spend=prev_spend, sales_rows=prev_sales_rows,
+    ) if prev_rows else None
+    prev_kpis = {
+        "month": prev_month,
+        "spend": _s(prev_spend) if prev_rows else None,
+        "revenue": _s(prev_revenue) if prev_rows else None,
+        "roas": _s(_ratio(prev_revenue, prev_spend)) if prev_rows else None,
+        "acos_pct": _s((_ratio(prev_spend, prev_revenue) or ZERO) * 100 if prev_revenue else None) if prev_rows else None,
+        "tacos_pct": prev_tacos["tacos_pct"] if prev_tacos else None,
+    }
+
+    period_block = {"from": month_start, "to": month_to}
+    levels: list[dict[str, Any]] = [{
+        "level": "account",
+        "label": "Conta",
+        "name": f"Mês de {chosen}",
+        "detail": "gasto total de Ads ÷ receita total",
+        "spend": _s(account_spend),
+        "revenue": tacos["denominator"],
+        "share_pct": None,
+        "share_label": None,
+        "source": (
+            "Relatório de campanha (gasto) + " + tacos["denominator_source"]
+            if tacos["denominator_source"]
+            else "Relatório de campanha (Mercado Ads › Campanhas)"
+        ),
+        "period": period_block,
+    }]
+    brand_spend_total = sum((_dec(r["spend"]) for r in brand_rows if r.get("spend") is not None), ZERO)
+    brand_leader = max(
+        (r for r in brand_rows if r.get("spend") is not None),
+        key=lambda r: _dec(r["spend"]), default=None,
+    )
+    if brand_leader is not None:
+        levels.append({
+            "level": "brand",
+            "label": "Marca líder",
+            "name": brand_leader["brand"],
+            "detail": "maior gasto no mês",
+            "spend": brand_leader["spend"],
+            "revenue": brand_leader["revenue"],
+            "share_pct": _s(_ratio(_dec(brand_leader["spend"]) * 100, brand_spend_total)),
+            "share_label": "das marcas",
+            "source": "Relatório por anúncio (Mercado Ads › Relatórios), via verba por marca",
+            "period": period_block,
+        })
+    if bars_all:
+        leader = bars_all[0]
+        levels.append({
+            "level": "campaign",
+            "label": "Campanha líder",
+            "name": leader["campaign"],
+            "detail": "maior gasto no mês",
+            "spend": leader["spend"],
+            "revenue": leader["revenue"],
+            "share_pct": _s(_ratio(_dec(leader["spend"]) * 100, account_spend)),
+            "share_label": "da conta",
+            "source": "Relatório de campanha (Mercado Ads › Campanhas)",
+            "period": period_block,
+        })
+    ad_level = _top_ad_level(store, workspace_id=workspace_id, profile_id=profile_id, start=start, end=end)
+    if ad_level is not None:
+        levels.append({**ad_level, "period": period_block})
+
     return {
         "status": "ok",
         "month": chosen,
@@ -348,9 +566,13 @@ def build_dashboard(
             "revenue": _s(kpi_revenue),
             "roas": _s(_ratio(kpi_revenue, kpi_spend)),
             "acos_pct": _s((_ratio(kpi_spend, kpi_revenue) or ZERO) * 100 if kpi_revenue else None),
+            "tacos_pct": tacos["tacos_pct"],
             "clicks": _s(total("clicks", scope_rows)),
             "orders": _s(total("orders", scope_rows)) if any(r.get("orders") not in (None, "") for r in scope_rows) else None,
         },
+        "tacos": tacos,
+        "prev_kpis": prev_kpis,
+        "levels": levels,
         "bars": bars,
         "trend": trend,
         "brands": brand_rows,

@@ -137,7 +137,7 @@ export function PeriodDreView({ onNavigate }: Props) {
   const heading = (
     <header className="flex flex-wrap items-end justify-between gap-4">
       <div className="max-w-3xl">
-        <span className="text-xs font-bold tracking-wider text-brand-ink uppercase">Quanto sobra</span>
+        <span className="text-xs font-bold tracking-wider text-brand-ink uppercase">Financeiro</span>
         <h2 className="m-0 mt-1 text-xl font-bold text-ink">DRE {GRANULARITY_LABEL[granularity].toLowerCase()}</h2>
         <p className="m-0 mt-1 text-sm text-muted">Quanto entrou, quanto saiu e quanto sobrou em cada período. Nenhum componente ausente virou zero.</p>
       </div>
@@ -146,7 +146,7 @@ export function PeriodDreView({ onNavigate }: Props) {
           <button key={key} type="button" aria-pressed={granularity === key}
             onClick={() => { setGranularity(key); setSelected(null) }}
             className={cx('h-8 cursor-pointer rounded-full border-0 px-3 font-sans text-xs font-semibold transition-colors',
-              granularity === key ? 'bg-ink text-white' : 'bg-transparent text-muted hover:text-ink')}>
+              granularity === key ? 'bg-ink text-on-strong' : 'bg-transparent text-muted hover:text-ink')}>
             {GRANULARITY_LABEL[key]}
           </button>
         ))}

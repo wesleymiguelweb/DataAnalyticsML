@@ -48,9 +48,18 @@ describe('navegação: uma fonte só para menu, rotas e telas', () => {
     expect(viewOfPath('/nao-existe')).toBeNull()
   })
 
-  it('o menu segue as perguntas do dono da loja, em 5 áreas', () => {
-    expect(navAreas.map((area) => area.label)).toEqual(['Como estou', 'O que vender', 'Onde investir', 'Quanto sobra', 'Dados'])
-    expect(navAreas.map((area) => area.id)).toEqual(['month', 'sales', 'ads', 'result', 'data'])
+  it('o menu segue os assuntos da loja, em 6 áreas nomeadas pelo que a tela faz', () => {
+    expect(navAreas.map((area) => area.label)).toEqual(['Visão geral', 'Produtos', 'Publicidade', 'Financeiro', 'Análises', 'Dados'])
+    expect(navAreas.map((area) => area.id)).toEqual(['month', 'sales', 'ads', 'result', 'analyses', 'data'])
+  })
+
+  it('Análises tem uma aba por tipo, e a descritiva preserva o endereço antigo da bancada', () => {
+    const analyses = navAreas.find((area) => area.id === 'analyses')!
+    expect(analyses.tabs.map((tab) => tab.label)).toEqual(['Descritiva', 'Exploratória', 'Diagnóstica', 'Preditiva'])
+    expect(analyses.tabs.map((tab) => tab.view)).toEqual(['analysis', 'analysis-exploratory', 'analysis-diagnostic', 'analysis-predictive'])
+    expect(pathOf('analysis')).toBe('/ferramentas/analise')
+    expect(viewOfPath('/analises/preditiva')).toBe('analysis-predictive')
+    expect(areaOf('analysis').id).toBe('analyses')
   })
 
   it('nenhuma das telas anteriores à reorganização sumiu, e nenhum endereço mudou (favoritos e F5 continuam valendo)', () => {
@@ -73,31 +82,31 @@ describe('navegação: uma fonte só para menu, rotas e telas', () => {
     }
   })
 
-  it('previsão, estratégias e tendências ficam em "Como estou", a um clique, e não 3 níveis abaixo de "Ferramentas"', () => {
+  it('previsão, estratégias e tendências ficam em "Visão geral", a um clique, e não 3 níveis abaixo de "Ferramentas"', () => {
     for (const view of ['skills', 'indicators']) expect(areaOf(view).id).toBe('month')
   })
 
-  it('projeção e meta ficam em "Como estou", logo depois do resumo', () => {
+  it('projeção e meta ficam em "Visão geral", logo depois do resumo', () => {
     const month = navAreas.find((area) => area.id === 'month')!
     expect(month.tabs.map((tab) => tab.view).slice(0, 3)).toEqual(['story', 'month', 'projection'])
     expect(month.tabs[2]).toMatchObject({ label: 'Projeção e meta', path: '/projecao' })
   })
 
-  it('a evolução da conta fica em "Como estou", depois da projeção, com endereço próprio', () => {
+  it('a evolução da conta fica em "Visão geral", depois da projeção, com endereço próprio', () => {
     const month = navAreas.find((area) => area.id === 'month')!
     expect(month.tabs[3]).toMatchObject({ view: 'account-trend', label: 'Evolução da conta', path: '/conta/evolucao' })
     expect(viewOfPath('/conta/evolucao')).toBe('account-trend')
   })
 
-  it('a rotina de análise (diário, semanal, 30/60/90) fica em "Como estou", depois da evolução da conta', () => {
+  it('a rotina (diário, semanal, 30/60/90) fica em "Visão geral", depois da evolução da conta', () => {
     const month = navAreas.find((area) => area.id === 'month')!
-    expect(month.tabs[4]).toMatchObject({ view: 'routine', label: 'Rotina de análise', path: '/rotina' })
+    expect(month.tabs[4]).toMatchObject({ view: 'routine', label: 'Rotina semanal', path: '/rotina' })
     expect(viewOfPath('/rotina')).toBe('routine')
   })
 
-  it('os indicadores semanais usam os dados importados; a tela antiga de tendências fica em "Dados"', () => {
+  it('os indicadores por período usam os dados importados; a tela antiga de tendências fica em "Dados"', () => {
     const month = navAreas.find((area) => area.id === 'month')!
-    expect(month.tabs.find((tab) => tab.view === 'indicators')).toMatchObject({ label: 'Indicadores semanais', path: '/ferramentas/tendencias' })
+    expect(month.tabs.find((tab) => tab.view === 'indicators')).toMatchObject({ label: 'Indicadores por período', path: '/ferramentas/tendencias' })
     expect(areaOf('indicators-legacy').id).toBe('data')
     expect(pathOf('indicators-legacy')).toBe('/ferramentas/tendencias-antigo')
   })
@@ -108,13 +117,13 @@ describe('navegação: uma fonte só para menu, rotas e telas', () => {
     expect(tabs.find((tab) => tab.view === 'budget')?.label).toMatch(/avançado/i)
   })
 
-  it('"Onde investir" abre pelo diagnóstico das campanhas, não por uma tabela de verba para digitar', () => {
+  it('"Publicidade" abre pelo diagnóstico das campanhas, não por uma tabela de verba para digitar', () => {
     const ads = navAreas.find((area) => area.id === 'ads')!
     expect(ads.tabs[0]).toMatchObject({ view: 'ads-diagnosis', label: 'Diagnóstico', path: '/ads/diagnostico' })
     expect(ads.tabs.map((tab) => tab.view)).toContain('ads-budget')
   })
 
-  it('a verba por marca fica em "Onde investir" no mesmo endereço de antes, com o plano dentro da página', () => {
+  it('a verba por marca fica em "Publicidade" no mesmo endereço de antes, com o plano dentro da página', () => {
     const ads = navAreas.find((area) => area.id === 'ads')!
     expect(ads.tabs.find((tab) => tab.view === 'ads-brand')).toMatchObject({ label: 'Verba por marca', path: '/ads/marcas' })
     expect(pathOf('ads-brand')).toBe('/ads/marcas')

@@ -80,7 +80,7 @@ const FLOW_LABELS: Record<string, string> = {
 const n = (value: string | number | null | undefined, places = 0) => formatDecimal(value == null ? null : String(value), places) ?? '—'
 const short = (text: string | null, size = 34) => (!text ? '' : text.length > size ? `${text.slice(0, size - 1)}…` : text)
 const axisText = { color: P.ink2, fontSize: 12 }
-const tooltipBase = { trigger: 'axis' as const, backgroundColor: C.n800, borderWidth: 0, textStyle: { color: C.white, fontSize: 12 } }
+const tooltipBase = { trigger: 'axis' as const, backgroundColor: C.tooltipBg, borderWidth: 0, textStyle: { color: C.tooltipInk, fontSize: 12 } }
 
 function Delta({ value, unit = '%', invert = false }: { value: string | null | undefined; unit?: string; invert?: boolean }) {
   if (value == null) return null
@@ -240,7 +240,7 @@ function moversOption(gains: Mover[], drops: Mover[]) {
 function paretoOption(points: Array<{ spend_pct: string; revenue_pct: string }>, marker: { spend_pct: string; revenue_pct: string } | null) {
   return {
     grid: { left: 8, right: 16, top: 24, bottom: 28, containLabel: true },
-    tooltip: { trigger: 'item' as const, backgroundColor: C.n800, borderWidth: 0, textStyle: { color: C.white, fontSize: 12 }, formatter: ({ value }: { value: [number, number] }) => `${n(value[0], 0)}% do investimento<br/>${n(value[1], 0)}% da receita atribuída` },
+    tooltip: { trigger: 'item' as const, backgroundColor: C.tooltipBg, borderWidth: 0, textStyle: { color: C.tooltipInk, fontSize: 12 }, formatter: ({ value }: { value: [number, number] }) => `${n(value[0], 0)}% do investimento<br/>${n(value[1], 0)}% da receita atribuída` },
     xAxis: { type: 'value', min: 0, max: 100, name: '% do investimento acumulado', nameLocation: 'middle', nameGap: 26, nameTextStyle: axisText, axisLabel: { ...axisText, formatter: '{value}%' }, splitLine: { lineStyle: { color: P.grid } } },
     yAxis: { type: 'value', min: 0, max: 100, axisLabel: { ...axisText, formatter: '{value}%' }, splitLine: { lineStyle: { color: P.grid } } },
     series: [

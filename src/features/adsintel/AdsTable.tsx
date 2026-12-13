@@ -40,7 +40,7 @@ function Chip({ active, title, onClick, children }: { active: boolean; title?: s
       className={cx(
         'inline-flex h-8 cursor-pointer items-center gap-2 rounded-full border px-3 font-sans text-xs font-semibold transition-colors',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
-        active ? 'border-ink bg-ink text-white' : 'border-line bg-surface text-muted hover:text-ink',
+        active ? 'border-ink bg-ink text-on-strong' : 'border-line bg-surface text-muted hover:text-ink',
       )}
     >
       {children}

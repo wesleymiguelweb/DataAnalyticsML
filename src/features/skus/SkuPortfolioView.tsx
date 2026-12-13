@@ -105,9 +105,9 @@ function riskMapOption(items: SkuPortfolioItem[], currency: string) {
   return {
     tooltip: {
       trigger: 'item',
-      backgroundColor: C.n800,
+      backgroundColor: C.tooltipBg,
       borderWidth: 0,
-      textStyle: { color: C.white, fontSize: 12 },
+      textStyle: { color: C.tooltipInk, fontSize: 12 },
       formatter: (input: unknown) => {
         const params = Array.isArray(input) ? input[0] : input
         const raw = (params as { data?: { raw?: RiskPoint } })?.data?.raw

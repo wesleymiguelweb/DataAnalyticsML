@@ -380,7 +380,7 @@
   text-transform: uppercase;
   line-height: 1.4;
 }
-.cg-badge--lime { background: var(--ds-lime-pill); color: var(--ds-lime-ink); }
+.cg-badge--lime { background: var(--ds-lime-pill); color: var(--ds-brand-ink); }
 .cg-badge--neutral { background: var(--ds-neutral-soft); color: var(--ds-text-muted); }
 .cg-badge--positive { background: var(--ds-positive-soft); color: var(--ds-positive-strong); }
 .cg-badge--warning { background: var(--ds-warning-soft); color: var(--ds-warning); }

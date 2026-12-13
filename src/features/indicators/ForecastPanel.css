@@ -63,7 +63,7 @@
 
 .forecast-scope button.active {
   background: var(--ds-n-800);
-  color: var(--ds-n-0);
+  color: var(--ds-text-inverse);
 }
 
 .forecast-scope button:disabled {

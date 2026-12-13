@@ -22,7 +22,20 @@ const payload = () => ({
   period: { from: '2026-12-01', to: '2026-12-21' },
   data_as_of: '2026-12-21',
   calculated_at: '2026-12-12T12:00:00+00:00',
-  kpis: { spend: '240.00', revenue: '1470.00', roas: '6.13', acos_pct: '16.33', clicks: '600.00', orders: '24.00' },
+  kpis: { spend: '240.00', revenue: '1470.00', roas: '6.13', acos_pct: '16.33', tacos_pct: '5.00', clicks: '600.00', orders: '24.00' },
+  tacos: {
+    tacos_pct: '5.00', basis: 'gross_traffic', basis_label: 'vendas brutas do Desempenho dos produtos',
+    spend: '240.00', denominator: '4800.00',
+    denominator_source: 'Desempenho dos produtos (Métricas › Exportar), vendas brutas do mês 2026-12',
+    partial: false, note: 'TACOS sobre vendas brutas = gasto total de Ads ÷ vendas brutas do mês.',
+  },
+  prev_kpis: { month: '2026-11', spend: '70.00', revenue: '700.00', roas: '10.00', acos_pct: '10.00', tacos_pct: '4.00' },
+  levels: [
+    { level: 'account', label: 'Conta', name: 'Mês de 2026-12', detail: 'gasto total de Ads ÷ receita total', spend: '240.00', revenue: '4800.00', share_pct: null, share_label: null, source: 'Relatório de campanha (gasto) + Desempenho dos produtos (Métricas › Exportar), vendas brutas do mês 2026-12', period: { from: '2026-12-01', to: '2026-12-21' } },
+    { level: 'brand', label: 'Marca líder', name: 'Toyng', detail: 'maior gasto no mês', spend: '240.00', revenue: '2670.00', share_pct: '100.00', share_label: 'das marcas', source: 'Relatório por anúncio (Mercado Ads › Relatórios), via verba por marca', period: { from: '2026-12-01', to: '2026-12-21' } },
+    { level: 'campaign', label: 'Campanha líder', name: 'Toyng [A]', detail: 'maior gasto no mês', spend: '150.00', revenue: '1200.00', share_pct: '62.50', share_label: 'da conta', source: 'Relatório de campanha (Mercado Ads › Campanhas)', period: { from: '2026-12-01', to: '2026-12-21' } },
+    { level: 'ad', label: 'Anúncio líder', name: 'Carrinho de compras infantil', detail: 'Toyng [A]', spend: '120.00', revenue: '900.00', share_pct: '50.00', share_label: 'dos anúncios', source: 'Relatório por anúncio (Mercado Ads › Relatórios › Anúncios patrocinados)', period: { from: '2026-12-01', to: '2026-12-21' } },
+  ],
   bars: [
     { campaign: 'Toyng [A]', brand: 'Toyng', kind: 'own', spend: '150.00', revenue: '1200.00', roas: '8.00', clicks: '300.00', orders: '12.00', lost_budget_pct: '0.00', lost_rank_pct: '97.00' },
     { campaign: 'Toyng [B]', brand: 'Toyng', kind: 'own', spend: '90.00', revenue: '270.00', roas: '3.00', clicks: '300.00', orders: '12.00', lost_budget_pct: '0.00', lost_rank_pct: '96.00' },
@@ -63,11 +76,27 @@ describe('SellerDashboard (painel do vendedor)', () => {
     mockFetch([])
     render(wrap(<SellerDashboard />))
 
-    expect(await screen.findByRole('heading', { name: 'Painel do vendedor' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: /Gasto de R\$ 240,00 em Ads/ })).toBeTruthy()
+    expect(screen.getByText(/com retorno 6,13x/)).toBeTruthy()
+    expect(screen.getByText('Painel do vendedor')).toBeTruthy()
     expect((await screen.findAllByText('R$ 240,00')).length).toBeGreaterThan(0)
     expect(screen.getByText('R$ 1.470,00')).toBeTruthy()
     expect(screen.getByText('6,13x')).toBeTruthy()
     expect(screen.getByText('16,3%')).toBeTruthy()
+    // TACOS da conta no topo, com o denominador e a base declarados — nunca gasto ÷ receita de Ads.
+    expect(screen.getByText('TACOS da conta')).toBeTruthy()
+    expect(screen.getByText('5,0%')).toBeTruthy()
+    expect(screen.getByText(/gasto da conta ÷ R\$ 4\.800,00/)).toBeTruthy()
+    // Escada macro→micro: cada nível diz de qual relatório veio.
+    expect(screen.getByText(/1\. Conta/)).toBeTruthy()
+    expect(screen.getByText(/Anúncio líder/)).toBeTruthy()
+    expect(screen.getByText(/Fonte: Relatório por anúncio \(Mercado Ads › Relatórios › Anúncios patrocinados\)/)).toBeTruthy()
+    expect(screen.getByText(/62,5% do gasto da conta/)).toBeTruthy()
+    expect(screen.getByText(/50,0% do gasto dos anúncios/)).toBeTruthy()
+    // Variações contra novembro e minigráficos dos blocos nos cartões.
+    expect(screen.getByText(/242,9%/)).toBeTruthy()
+    expect(screen.getAllByText(/vs nov\/2026/).length).toBeGreaterThan(0)
+    expect(document.querySelectorAll('.mv-tile svg').length).toBeGreaterThanOrEqual(3)
     expect(screen.getAllByTestId('chart')).toHaveLength(2)
     expect(screen.getAllByText('Toyng').length).toBeGreaterThan(0)
     expect(screen.getByText('Sem verba')).toBeTruthy()
@@ -93,5 +122,10 @@ describe('SellerDashboard (painel do vendedor)', () => {
 
     await userEvent.selectOptions(screen.getByLabelText('Marca do painel'), 'Toyng')
     await waitFor(() => expect(calls.some((call) => call.url.includes('brand=Toyng'))).toBe(true))
+
+    // O filtro aplicado vira chip removível; remover volta à consulta sem a marca.
+    expect(screen.getByText('Marca: Toyng')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Remover filtro Marca: Toyng' }))
+    await waitFor(() => expect(screen.queryByText('Marca: Toyng')).toBeNull())
   })
 })

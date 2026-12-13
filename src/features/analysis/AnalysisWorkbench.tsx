@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Play, RefreshCw } from 'lucide-react'
+import { Link } from 'react-router'
+import { BarChart3, Play, RefreshCw, Search, Stethoscope, TrendingUp } from 'lucide-react'
+import { pathOf } from '../../app/navigation'
 import { api } from '../../lib/api'
 import {
   formatDate,
@@ -24,11 +26,18 @@ import { VisualsPanel } from './VisualCard'
 import { QuickAnalysis } from './QuickAnalysis'
 import './AnalysisWorkbench.css'
 
-const TYPES: Array<{ id: AnalysisType; label: string; hint: string }> = [
-  { id: 'descriptive', label: 'Descrever', hint: 'O que aconteceu no recorte' },
-  { id: 'exploratory', label: 'Explorar', hint: 'Padrões e segmentos; sem causalidade' },
-  { id: 'diagnostic', label: 'Diagnosticar', hint: 'Fatores observacionais da diferença' },
-  { id: 'predictive', label: 'Prever', hint: 'Exige histórico validado' },
+const TYPES: Array<{
+  id: AnalysisType
+  label: string
+  hint: string
+  icon: typeof BarChart3
+  /** Tela dedicada que já processa os dados importados neste modo (os templates rodam sobre as análises cadastradas). */
+  dedicated: { view: string; label: string }
+}> = [
+  { id: 'descriptive', label: 'Descritiva', hint: 'O que aconteceu no recorte: totais, rankings e evolução.', icon: BarChart3, dedicated: { view: 'overview', label: 'Painel da loja' } },
+  { id: 'exploratory', label: 'Exploratória', hint: 'Padrões e segmentos; hipótese, nunca causalidade.', icon: Search, dedicated: { view: 'cockpit', label: 'Funil de Ads' } },
+  { id: 'diagnostic', label: 'Diagnóstica', hint: 'Quais fatores explicam a diferença entre períodos.', icon: Stethoscope, dedicated: { view: 'ads-diagnosis', label: 'Diagnóstico de campanhas' } },
+  { id: 'predictive', label: 'Preditiva', hint: 'Projeção com histórico validado; sem base, diz que falta.', icon: TrendingUp, dedicated: { view: 'projection', label: 'Projeção e meta' } },
 ]
 
 const PREFERRED_TEMPLATE: Record<AnalysisType, string> = {
@@ -82,8 +91,8 @@ function ContextLine({ run }: { run: AnalysisRun }) {
   )
 }
 
-export function AnalysisWorkbench() {
-  const [analysisType, setAnalysisType] = useState<AnalysisType>('descriptive')
+export function AnalysisWorkbench({ initialType = 'descriptive' }: { initialType?: AnalysisType }) {
+  const [analysisType, setAnalysisType] = useState<AnalysisType>(initialType)
   const [templateId, setTemplateId] = useState('')
   const [grain, setGrain] = useState<(typeof GRAINS)[number]['id']>('sku')
   const [sku, setSku] = useState('')
@@ -174,18 +183,45 @@ export function AnalysisWorkbench() {
       <QuickAnalysis />
 
       <section className="an-controls" aria-label="Controles da análise">
-        <div className="an-tabs" role="group" aria-label="Tipo de análise">
-          {TYPES.map((type) => (
-            <button
-              key={type.id}
-              type="button"
-              className={analysisType === type.id ? 'is-active' : ''}
-              title={type.hint}
-              onClick={() => { setAnalysisType(type.id); setTemplateId(''); setRun(null) }}
-            >
-              {type.label}
-            </button>
-          ))}
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4" role="group" aria-label="Tipo de análise">
+          {TYPES.map((type) => {
+            const Icon = type.icon
+            const active = analysisType === type.id
+            const count = allTemplates.filter((item) => item.analysis_type === type.id).length
+            return (
+              <div
+                key={type.id}
+                className={
+                  'rounded-lg border p-3 transition-colors ' +
+                  (active
+                    ? 'border-brand bg-brand-soft text-ink shadow-sm'
+                    : 'border-line bg-surface text-muted hover:border-line-strong')
+                }
+              >
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => { setAnalysisType(type.id); setTemplateId(''); setRun(null) }}
+                  className="block w-full cursor-pointer text-left"
+                >
+                  <span className={`flex items-center gap-2 text-sm font-bold ${active ? 'text-ink' : 'text-text'}`}>
+                    <Icon size={17} aria-hidden="true" className={active ? 'text-brand-strong' : 'text-faint'} />
+                    Análise {type.label.toLowerCase()}
+                  </span>
+                  <span className="mt-1 block text-xs leading-normal">{type.hint}</span>
+                  <span className="mt-2 block text-xs font-semibold">
+                    {count > 0 ? `${count} modelo${count === 1 ? '' : 's'} pronto${count === 1 ? '' : 's'}` : 'carregando modelos…'}
+                  </span>
+                </button>
+                <Link
+                  to={pathOf(type.dedicated.view)}
+                  className="mt-2 inline-block text-xs font-semibold text-info underline-offset-2 hover:underline"
+                >
+                  Ver em {type.dedicated.label} →
+                </Link>
+              </div>
+            )
+          })}
         </div>
         <label>
           <span>Template</span>

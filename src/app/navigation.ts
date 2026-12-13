@@ -1,4 +1,4 @@
-import { BarChart3, Boxes, Database, LayoutDashboard, Megaphone } from 'lucide-react'
+import { BarChart3, Boxes, Database, FlaskConical, LayoutDashboard, Megaphone } from 'lucide-react'
 
 export type NavTab = { view: string; label: string; path: string }
 
@@ -11,47 +11,53 @@ export type NavArea = {
 
 /**
  * Fonte única da navegação: o menu lateral, as abas, o breadcrumb e o roteador leem daqui.
- * As áreas respondem às perguntas de quem toca a loja (como estou, o que vender, onde investir, quanto sobra);
- * o endereço de cada tela não depende da área, então mudar uma aba de lugar não quebra favorito nem F5.
+ * As áreas dizem de qual assunto a tela trata (a loja como um todo, os produtos, a publicidade, o financeiro,
+ * as análises por tipo e os dados); o endereço de cada tela não depende da área, então mudar uma aba de
+ * lugar não quebra favorito nem F5.
  * Cada aba tem um id de tela (`view`, usado pelos atalhos `onNavigate`) e um endereço (`path`),
  * então voltar/avançar do navegador, favoritos e F5 mantêm a tela aberta.
  */
 export const navAreas: NavArea[] = [
-  { id: 'month', label: 'Como estou', icon: LayoutDashboard, tabs: [
-    { view: 'story', label: 'História do mês', path: '/historia' },
+  { id: 'month', label: 'Visão geral', icon: LayoutDashboard, tabs: [
+    { view: 'story', label: 'Mês atual', path: '/historia' },
     { view: 'month', label: 'Resumo', path: '/resumo' },
     { view: 'projection', label: 'Projeção e meta', path: '/projecao' },
     { view: 'account-trend', label: 'Evolução da conta', path: '/conta/evolucao' },
-    { view: 'routine', label: 'Rotina de análise', path: '/rotina' },
-    { view: 'overview', label: 'Painel completo', path: '/painel' },
-    { view: 'indicators', label: 'Indicadores semanais', path: '/ferramentas/tendencias' },
+    { view: 'routine', label: 'Rotina semanal', path: '/rotina' },
+    { view: 'overview', label: 'Painel da loja', path: '/painel' },
+    { view: 'indicators', label: 'Indicadores por período', path: '/ferramentas/tendencias' },
     { view: 'skills', label: 'Estratégias', path: '/ferramentas/estrategias' },
   ] },
-  { id: 'sales', label: 'O que vender', icon: Boxes, tabs: [
+  { id: 'sales', label: 'Produtos', icon: Boxes, tabs: [
     { view: 'sales-products', label: 'Produtos e SKUs', path: '/vendas/produtos' },
     { view: 'sales-listings', label: 'Funil por anúncio', path: '/vendas/funil-anuncios' },
-    { view: 'analysis', label: 'Análise de produtos', path: '/ferramentas/analise' },
     { view: 'skus', label: 'Produtos cadastrados', path: '/ferramentas/produtos' },
     { view: 'promotions', label: 'Promoções', path: '/ferramentas/promocoes' },
-    { view: 'sales-period', label: 'Por mês', path: '/vendas/mes' },
+    { view: 'sales-period', label: 'Vendas por mês', path: '/vendas/mes' },
     { view: 'sales-cancel', label: 'Cancelamentos', path: '/vendas/cancelamentos' },
   ] },
-  { id: 'ads', label: 'Onde investir', icon: Megaphone, tabs: [
+  { id: 'ads', label: 'Publicidade', icon: Megaphone, tabs: [
     { view: 'ads-diagnosis', label: 'Diagnóstico', path: '/ads/diagnostico' },
     { view: 'ads-budget', label: 'Teto por campanha', path: '/ads/verba' },
     { view: 'ads-brand', label: 'Verba por marca', path: '/ads/marcas' },
     { view: 'ads-cpc', label: 'CPC e ROAS objetivo', path: '/ads/cpc' },
     { view: 'ads-campaigns', label: 'Campanhas', path: '/ads/campanhas' },
     { view: 'ads-listings', label: 'Anúncios', path: '/ads/anuncios' },
-    { view: 'cockpit', label: 'Funil', path: '/ads/funil' },
-    { view: 'advertising', label: 'Publicidade (detalhe)', path: '/ads/publicidade' },
+    { view: 'cockpit', label: 'Funil de Ads', path: '/ads/funil' },
+    { view: 'advertising', label: 'Detalhe publicitário', path: '/ads/publicidade' },
   ] },
-  { id: 'result', label: 'Quanto sobra', icon: BarChart3, tabs: [
+  { id: 'result', label: 'Financeiro', icon: BarChart3, tabs: [
     { view: 'dre-monthly', label: 'DRE do mês', path: '/resultado/dre-mes' },
-    { view: 'dre', label: 'Por pedido e SKU', path: '/resultado/pedido-sku' },
+    { view: 'dre', label: 'DRE por pedido e SKU', path: '/resultado/pedido-sku' },
     { view: 'cashflow', label: 'Fluxo de caixa', path: '/resultado/fluxo-de-caixa' },
     { view: 'company-dre', label: 'DRE da empresa', path: '/resultado/dre-empresa' },
     { view: 'calculator', label: 'Calculadora de preço', path: '/ferramentas/calculadora' },
+  ] },
+  { id: 'analyses', label: 'Análises', icon: FlaskConical, tabs: [
+    { view: 'analysis', label: 'Descritiva', path: '/ferramentas/analise' },
+    { view: 'analysis-exploratory', label: 'Exploratória', path: '/analises/exploratoria' },
+    { view: 'analysis-diagnostic', label: 'Diagnóstica', path: '/analises/diagnostica' },
+    { view: 'analysis-predictive', label: 'Preditiva', path: '/analises/preditiva' },
   ] },
   { id: 'data', label: 'Dados', icon: Database, tabs: [
     { view: 'import', label: 'Importar planilhas', path: '/dados/importar' },
@@ -59,7 +65,7 @@ export const navAreas: NavArea[] = [
     { view: 'settings', label: 'Configurações', path: '/dados/configuracoes' },
     { view: 'query', label: 'Consulta livre', path: '/vendas/consulta' },
     { view: 'lab', label: 'Laboratório SQL', path: '/dados/laboratorio' },
-    { view: 'tools', label: 'Todas as ferramentas', path: '/ferramentas/outras' },
+    { view: 'tools', label: 'Ferramentas', path: '/ferramentas/outras' },
     { view: 'indicators-legacy', label: 'Tendências (antigo)', path: '/ferramentas/tendencias-antigo' },
     { view: 'budget', label: 'Envelopes (avançado)', path: '/ferramentas/envelopes' },
   ] },

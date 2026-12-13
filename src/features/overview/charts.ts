@@ -13,9 +13,9 @@ export function buildRevenueChart(analyses: Analysis[]) {
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
-      backgroundColor: C.n800,
+      backgroundColor: C.tooltipBg,
       borderWidth: 0,
-      textStyle: { color: C.white, fontSize: 12 },
+      textStyle: { color: C.tooltipInk, fontSize: 12 },
       formatter: (input: unknown) => {
         const params = Array.isArray(input) ? input : [input]
         const item = chartable[(params[0] as { dataIndex?: number })?.dataIndex ?? 0]
@@ -75,9 +75,9 @@ export function buildMarginChart(analyses: Analysis[]) {
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
-      backgroundColor: C.n800,
+      backgroundColor: C.tooltipBg,
       borderWidth: 0,
-      textStyle: { color: C.white, fontSize: 12 },
+      textStyle: { color: C.tooltipInk, fontSize: 12 },
       formatter: (input: unknown) => {
         const params = Array.isArray(input) ? input : [input]
         const item = chartable[(params[0] as { dataIndex?: number })?.dataIndex ?? 0]

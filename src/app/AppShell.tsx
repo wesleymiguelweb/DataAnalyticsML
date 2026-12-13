@@ -1,7 +1,7 @@
-﻿import { useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate, useNavigation } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, HelpCircle, LogOut, PanelLeft, TrendingUp } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, HelpCircle, LogOut, Moon, PanelLeft, Sun, TrendingUp } from 'lucide-react'
 import { useCompanyProfile } from '../api/queries'
 import { AnalysisEditorProvider } from '../features/analysis/AnalysisEditor'
 import { useSession } from '../features/auth/session'
@@ -12,6 +12,7 @@ import { IconButton } from '../design-system/IconButton'
 import { cx } from '../design-system/cx'
 import { setMaskSensitiveCosts } from '../lib/api'
 import { subscribeEvents } from '../lib/events'
+import { toggleThemeMode, useThemeMode } from '../lib/theme'
 import { areaOf, navAreas, pathOf, viewOfPath } from './navigation'
 import { useViewNavigation } from './useViewNavigation'
 
@@ -35,6 +36,7 @@ export function AppShell() {
   const queryClient = useQueryClient()
   const session = useSession()
   const company = useCompanyProfile().data
+  const theme = useThemeMode()
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [showHelp, setShowHelp] = useState(false)
   const [privacyMode, setPrivacyMode] = useState(false)
@@ -59,7 +61,8 @@ export function AppShell() {
     <div
       data-collapsed={sidebarCollapsed}
       className={cx(
-        'group/shell grid min-h-screen grid-cols-[var(--sidebar-w)_minmax(0,1fr)] bg-canvas',
+        // `--ds-grid-fade` é a névoa do tema escuro (no claro é `transparent`, então nada muda).
+        'group/shell grid min-h-screen grid-cols-[var(--sidebar-w)_minmax(0,1fr)] bg-canvas bg-fixed [background-image:var(--ds-grid-fade)]',
         '[--sidebar-w:240px] max-lg:[--sidebar-w:76px] data-[collapsed=true]:[--sidebar-w:76px]',
         'max-md:grid-cols-1 print:block print:min-h-0 print:bg-white',
       )}
@@ -75,7 +78,7 @@ export function AppShell() {
 
       <aside
         className={cx(
-          'sticky top-0 z-20 flex h-screen flex-col border-r border-line bg-surface px-3 pt-4 pb-3',
+          'sticky top-0 z-20 flex h-screen flex-col border-r border-line bg-surface px-3 pt-4 pb-3 dark:glass dark:border-line',
           'max-lg:px-2 group-data-[collapsed=true]/shell:px-2',
           'max-md:fixed max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:h-16 max-md:w-full max-md:flex-row max-md:border-t max-md:border-r-0 max-md:p-1.5',
           'print:hidden',
@@ -126,7 +129,7 @@ export function AppShell() {
               'max-lg:justify-center group-data-[collapsed=true]/shell:justify-center',
             )}
           >
-            <div className="grid size-9 shrink-0 place-items-center rounded-sm bg-ink text-xs font-bold text-white">ML</div>
+            <div className="grid size-9 shrink-0 place-items-center rounded-sm bg-ink text-xs font-bold text-on-strong">ML</div>
             <div className={cx('min-w-0 flex-1 leading-tight', HIDE_WHEN_NARROW)}>
               <strong className="block truncate text-xs font-semibold text-ink">Loja Principal</strong>
               <span className="block truncate text-xs text-muted">{company?.tax_regime_label ?? 'Sem regime'}</span>
@@ -152,7 +155,7 @@ export function AppShell() {
       <main className="min-w-0 print:min-h-0">
         <header
           className={cx(
-            'sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-line bg-surface/85 px-7 backdrop-blur-md',
+            'sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-line bg-surface/85 px-7 backdrop-blur-md dark:glass',
             'max-md:h-auto max-md:min-h-14 max-md:flex-wrap max-md:px-3.5 max-md:py-2',
             'print:hidden',
           )}
@@ -189,6 +192,13 @@ export function AppShell() {
               className="max-md:hidden"
             >
               {privacyMode ? <Eye size={16} /> : <EyeOff size={16} />}
+            </IconButton>
+            <IconButton
+              label={theme === 'dark' ? 'Usar tema claro' : 'Usar tema escuro'}
+              onClick={() => toggleThemeMode()}
+              className="max-md:hidden"
+            >
+              {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
             </IconButton>
             <Button variant="secondary" onClick={() => setShowHelp((h) => !h)} aria-expanded={showHelp}>
               <HelpCircle size={15} /> Ajuda

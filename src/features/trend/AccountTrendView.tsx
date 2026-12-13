@@ -273,7 +273,7 @@ export function AccountTrendView({ onNavigate }: Props) {
   const heading = (
     <header className="flex flex-wrap items-end justify-between gap-4">
       <div className="max-w-3xl">
-        <span className="text-xs font-bold tracking-wider text-brand-ink uppercase">Como estou</span>
+        <span className="text-xs font-bold tracking-wider text-brand-ink uppercase">Visão geral</span>
         <h2 className="m-0 mt-1 text-xl font-bold text-ink">Evolução da conta</h2>
         <p className="m-0 mt-1 text-sm text-muted">Vendas brutas, visitas e conversão mês a mês, e o que explica cada variação: mais ou menos gente, conversão, unidades por venda ou preço.</p>
       </div>
