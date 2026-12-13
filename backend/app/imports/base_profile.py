@@ -8,6 +8,7 @@ Para cada coluna, o perfil traz:
 - tipo e linhas preenchidas;
 - valores distintos;
 - para números: mínimo, quartis, mediana, média, máximo, zeros, negativos e valores fora do padrão (regra do IQR);
+- correlações de Pearson entre campos numéricos mais fortes (só pares completos, mínimo de 8);
 - para datas: primeiro e último dia e dias sem linha;
 - para texto com poucas categorias: os valores mais comuns.
 
@@ -25,13 +26,16 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from itertools import pairwise
+from itertools import combinations, pairwise
 from typing import Any
 
-PROFILE_VERSION = "perfil_base/v1"
+PROFILE_VERSION = "perfil_base/v2"
 TOP_VALUES = 5
 CATEGORICAL_MAX = 12  # até 12 valores distintos o texto é tratado como categoria e mostra os mais comuns
 OUTLIER_MIN_ROWS = 8
+CORRELATION_MIN_PAIRS = 8
+CORRELATION_MAX_FIELDS = 12
+CORRELATION_TOP = 10
 MISSING_WARN_PCT = Decimal(20)
 FOUR_PLACES = Decimal("0.0001")
 
@@ -273,6 +277,42 @@ def _checks(rows: list[Mapping[str, Any]], columns: list[dict[str, Any]]) -> lis
     return checks
 
 
+def _pearson(pairs: list[tuple[Decimal, Decimal]]) -> Decimal | None:
+    """Pearson exato em Decimal sobre pares completos; variância zero (constante) não tem correlação."""
+    n = Decimal(len(pairs))
+    mean_x = sum((x for x, _ in pairs), Decimal(0)) / n
+    mean_y = sum((y for _, y in pairs), Decimal(0)) / n
+    numerator = sum(((x - mean_x) * (y - mean_y) for x, y in pairs), Decimal(0))
+    var_x = sum(((x - mean_x) * (x - mean_x) for x, _ in pairs), Decimal(0))
+    var_y = sum(((y - mean_y) * (y - mean_y) for _, y in pairs), Decimal(0))
+    denominator = (var_x * var_y).sqrt()
+    return None if denominator == 0 else numerator / denominator
+
+
+def _correlations(rows: list[Mapping[str, Any]], columns: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Correlações de Pearson mais fortes entre campos numéricos, só com pares completos (ausente fora da conta)."""
+    numeric = [c for c in columns if c["kind"] in ("numero", "percentual")][:CORRELATION_MAX_FIELDS]
+    if len(numeric) < 2:
+        return []
+    series = {c["field"]: [_as_number(row.get(c["field"])) for row in rows] for c in numeric}
+    labels = {c["field"]: c["label"] for c in numeric}
+    scored: list[tuple[Decimal, dict[str, Any]]] = []
+    for first, second in combinations((c["field"] for c in numeric), 2):
+        pairs = [(x, y) for x, y in zip(series[first], series[second], strict=True)
+                 if x is not None and y is not None]
+        if len(pairs) < CORRELATION_MIN_PAIRS:
+            continue
+        value = _pearson(pairs)
+        if value is None:
+            continue
+        scored.append((abs(value), {
+            "a": first, "a_label": labels[first], "b": second, "b_label": labels[second],
+            "n": len(pairs), "r": _short(value),
+        }))
+    scored.sort(key=lambda item: -item[0])
+    return [item for _, item in scored[:CORRELATION_TOP]]
+
+
 def _part(rows: list[Mapping[str, Any]], labels: Mapping[str, str], label: str | None) -> dict[str, Any]:
     fields: list[str] = []
     for row in rows:
@@ -283,7 +323,8 @@ def _part(rows: list[Mapping[str, Any]], labels: Mapping[str, str], label: str |
     total = len(rows)
     columns = [_column(name, [row.get(name) for row in rows], total, labels.get(name)) for name in fields]
     columns.sort(key=lambda c: (not c["from_file"], fields.index(c["field"])))
-    return {"label": label, "rows": total, "columns": columns, "checks": _checks(rows, columns)}
+    return {"label": label, "rows": total, "columns": columns, "checks": _checks(rows, columns),
+            "correlations": _correlations(rows, columns)}
 
 
 def profile(

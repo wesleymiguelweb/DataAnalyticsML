@@ -32,6 +32,9 @@ const PROFILE: BaseProfileData = {
         n: 661, missing: 0, missing_pct: '0', distinct: 2, yes: 40, no: 621,
       },
     ],
+    correlations: [
+      { a: 'spend', a_label: 'Investimento (Moeda local)', b: 'revenue', b_label: 'Receita (Moeda local)', n: 600, r: '0.98' },
+    ],
     checks: [
       { level: 'info', code: 'ausentes', message: '"Receita (Moeda local)": sem valor em 61 linha(s) (9,2%). O que falta fica faltando: nunca vira zero.' },
       { level: 'aviso', code: 'negativo', message: '"Cliques": 1 valor(es) negativo(s) numa medida que não pode ser negativa.' },
@@ -66,6 +69,7 @@ describe('BaseProfile — Raio-X da base', () => {
     expect(spend).toHaveTextContent('31 acima de 47,25 (fora do padrão)')
     expect(within(table).getByText('Receita (Moeda local)').closest('tr')).toHaveTextContent('600 de 661 (9,2% vazias)')
     expect(within(table).getByText(/· calculada/)).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Correlações da base' })).toHaveTextContent('Investimento (Moeda local) × Receita (Moeda local): r 0,98 (600 pares)')
     const unused = screen.getByRole('list', { name: 'Colunas não usadas' })
     expect(unused).toHaveTextContent('CPC (Custo por clique) — taxa pronta do arquivo')
     expect(unused).toHaveTextContent('Observação')

@@ -142,6 +142,24 @@ def test_every_report_preview_and_batch_carry_the_profile(client: TestClient) ->
         assert json.loads(batch["manifest"])["profile"]["version"] == base_profile.PROFILE_VERSION, name
 
 
+def test_correlations_are_exact_decimal_over_complete_pairs_only() -> None:
+    rows = [
+        {"spend": str(i), "revenue": str(2 * i), "orders": str(11 - i), "clicks": "5",
+         "impressions": str(10 * i) if i % 3 else None}
+        for i in range(1, 11)
+    ]
+    profile = base_profile.profile(rows, columns_read={"spend": "Investimento", "revenue": "Receita",
+                                                       "orders": "Pedidos", "clicks": "Cliques",
+                                                       "impressions": "Impressões"})
+    correlations = {(c["a"], c["b"]): c for c in profile["parts"][0]["correlations"]}
+    assert correlations[("spend", "revenue")]["r"] == "1" and correlations[("spend", "revenue")]["n"] == 10
+    assert correlations[("spend", "orders")]["r"] == "-1"
+    # Impressões ausentes saem do par (só 7 pares completos < mínimo de 8): nunca viram zero na conta.
+    assert not any("impressions" in (a, b) for a, b in correlations)
+    # Constante não tem variância: nenhuma correlação com clicks.
+    assert not any("clicks" in (a, b) for a, b in correlations)
+
+
 def test_sales_profile_names_buyer_columns_but_never_shows_their_values(client: TestClient) -> None:
     from tests.test_ml_sales_report import default_rows
     from tests.test_ml_sales_report import workbook as sales_workbook
