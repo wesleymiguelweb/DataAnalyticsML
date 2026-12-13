@@ -1,4 +1,4 @@
-# Contrato do perfil da base (`perfil_base/v2`)
+# Contrato do perfil da base (`perfil_base/v3`)
 
 Cada arquivo anexado em **Dados › Importar** passa por um perfil antes de ser publicado: o equivalente ao `info()` e ao
 `describe()` do pandas. Código: `backend/app/imports/base_profile.py`. Tela: `src/features/import/BaseProfile.tsx`
@@ -24,6 +24,13 @@ cru com `float` e, no caso do xberg, trariam um segundo motor (ONNX/OCR) incompa
 segunda stack. PDF tabular futuro usa `pdfplumber` com prévia e validação humana, sem OCR automático — nunca como
 fonte silenciosa de número financeiro.
 
+Métodos de skills externas entram só como método adaptado, nunca como dependência: a auditoria de ausência
+(padrões de campos faltando juntos, sem imputação) vem da skill `exploratory-data-analysis`; o bloco “Vendas por
+status” do painel (`backend/app/analytics/dashboard.py`, do Relatório de Vendas importado) usa a semântica de
+status da skill `mercado-livre` (receita só de pagos/enviados/entregues; aqui, pela regra já existente do DRE,
+canceladas/devolvidas fora da receita reconhecida) **sem nenhuma conexão com a conta** — nenhum endpoint da API
+do Mercado Livre é chamado e nenhum roteiro da skill é executado.
+
 ## Onde aparece
 
 - **Prévia** (`POST /api/v1/ml-reports/preview`): campo `profile`, em todos os oito relatórios lidos.
@@ -39,6 +46,8 @@ fonte silenciosa de número financeiro.
 | `parts[]` | Uma parte por grão; o relatório de evolução do negócio tem mês, faixa de preço e tipo de comprador |
 | `parts[].columns[]` | Uma entrada por campo (detalhe abaixo) |
 | `parts[].correlations[]` | `{a, a_label, b, b_label, n, r}`: Pearson em Decimal entre campos numéricos/percentuais (máx. 12 campos, mín. 8 pares completos), as 10 maiores em módulo; constante não correlaciona, ausente fica fora do par e taxas recalculadas (CPC/CTR/CVR/ACOS/ROAS) ficam fora por serem razão das próprias variáveis |
+| `parts[].complete_rows` | Linhas sem nenhum campo ausente na parte |
+| `parts[].missing_patterns[]` | `{fields, labels, rows, pct}`: os 5 conjuntos de campos que faltam juntos na mesma linha (auditoria de ausência sem imputação, método da skill `exploratory-data-analysis` adaptado ao Decimal e às linhas tratadas; nenhum valor é preenchido) |
 | `parts[].checks[]` | `{level: erro|aviso|info, code, message}` |
 | `issues` | Contagem de checagens por nível |
 

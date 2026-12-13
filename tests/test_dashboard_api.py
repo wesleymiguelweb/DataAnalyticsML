@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from backend.app.analytics.dashboard import sales_by_status
 from backend.app.core.local_db import LocalStore
 from backend.app.main import app
 from tests.test_brand_plan_api import summary_row, summary_workbook
@@ -73,6 +74,8 @@ def test_dashboard_default_month_reconciles_kpis_bars_and_trend(client: TestClie
     # Tendência: blocos nov (1) + dez (3 semanas do arquivo).
     assert [t["from"] for t in body["trend"]] == ["2026-11-02", "2026-12-01", "2026-12-08", "2026-12-15"]
     assert body["trend"][0]["roas"] == "10.00"
+    # Sem Relatório de Vendas publicado neste banco, o bloco nasce vazio (nunca zero disfarçado).
+    assert body["sales_by_status"] == []
 
 
 def test_dashboard_brand_and_campaign_filters_narrow_the_scope(client: TestClient) -> None:
@@ -104,3 +107,35 @@ def test_dashboard_validates_month_and_empty_base_is_unavailable(tmp_path: Path,
     assert body["calculated_at"]  # bloco de contexto mesmo sem dados
 
     assert empty_client.get("/api/v1/management/dashboard?month=2026-13").status_code == 422
+
+
+def fact(order_id: str, group: str, amount: str | None, currency: str = "BRL") -> dict:
+    return {"order_id": order_id, "status_group": group, "line_amount": amount, "currency_code": currency}
+
+
+def test_sales_by_status_groups_orders_and_keeps_missing_out() -> None:
+    rows, note = sales_by_status([
+        fact("10", "entregue", "60.00"), fact("10", "entregue", "40.00"),  # 1 pedido, 2 itens
+        fact("11", "em_andamento", "50.00"),
+        fact("12", "cancelada", "30.00"),
+        fact("13", "devolvida", None),  # sem valor: receita do grupo fica indisponível, não zero
+    ])
+
+    assert note is None
+    by_group = {r["status_group"]: r for r in rows}
+    entregue = by_group["entregue"]
+    assert entregue["label"] == "Entregue" and entregue["recognized"] is True
+    assert entregue["orders"] == "1" and entregue["items"] == 2
+    assert entregue["gross_revenue"] == "100.00" and entregue["avg_ticket"] == "100.00"
+    assert entregue["share_pct"] == "25.00"
+    assert by_group["cancelada"]["recognized"] is False
+    assert by_group["devolvida"]["gross_revenue"] is None and by_group["devolvida"]["avg_ticket"] is None
+    # Ordenação: maior receita reconhecida primeiro; grupo sem receita por último.
+    assert [r["status_group"] for r in rows][-1] == "devolvida"
+
+
+def test_sales_by_status_refuses_mixed_currencies() -> None:
+    rows, note = sales_by_status([fact("1", "entregue", "10.00"), fact("2", "entregue", "9.00", "USD")])
+
+    assert rows == []
+    assert note and "moedas diferentes" in note

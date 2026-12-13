@@ -6,6 +6,10 @@ import { api } from '../../lib/api'
 import { escapeHtml, formatDate, formatDateTime, formatDecimal, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
 
 type Kpis = { spend: string | null; revenue: string | null; roas: string | null; acos_pct: string | null; clicks: string | null; orders: string | null }
+type SalesStatusRow = {
+  status_group: string; label: string; recognized: boolean
+  orders: string | null; items: number; gross_revenue: string | null; avg_ticket: string | null; share_pct: string | null
+}
 type Bar = {
   campaign: string; brand: string | null; kind: string
   spend: string | null; revenue: string | null; roas: string | null
@@ -26,6 +30,7 @@ type SellerDashboardData = {
   bars: Bar[]
   trend: Array<{ from: string; to: string; spend: string | null; revenue: string | null; roas: string | null }>
   brands: Array<{ brand: string; spend: string | null; revenue: string | null; roas: string | null; acos_pct: string | null; cap_amount: string | null; status: string | null }>
+  sales_by_status?: SalesStatusRow[]
   notes: string[]
   source: string
 }
@@ -284,6 +289,42 @@ export function SellerDashboard() {
                 </tbody>
               </table>
             </div>
+
+            <h4 className="bp-heading" style={{ marginTop: 16 }}>Vendas por status</h4>
+            {data.sales_by_status && data.sales_by_status.length > 0 ? (
+              <div className="table-wrap">
+                <table className="mv-table ab-table">
+                  <caption className="text-left text-xs text-muted">Pedidos do Relatório de Vendas importado, no mês do painel</caption>
+                  <thead>
+                    <tr>
+                      <th>Status</th>
+                      <th className="num">Pedidos</th>
+                      <th className="num">Receita bruta</th>
+                      <th className="num">Ticket por pedido</th>
+                      <th className="num">% dos pedidos</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.sales_by_status.map((row) => (
+                      <tr key={row.status_group}>
+                        <td>
+                          <strong>{row.label}</strong>{' '}
+                          <span className="text-xs text-muted">
+                            {row.recognized ? '· receita reconhecida' : '· fora da receita reconhecida'}
+                          </span>
+                        </td>
+                        <td className="num">{formatDecimal(row.orders, 0) ?? '—'}</td>
+                        <td className="num">{formatMoney(row.gross_revenue, 'BRL', '—')}</td>
+                        <td className="num">{formatMoney(row.avg_ticket, 'BRL', '—')}</td>
+                        <td className="num">{formatPercent(row.share_pct, { decimals: 1 })}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="mv-muted" style={{ margin: 0 }}>Vendas por status: sem Relatório de Vendas publicado neste mês.</p>
+            )}
 
             {data.notes.map((note) => <p key={note} className="mv-muted" style={{ margin: '6px 0 0' }}>{note}</p>)}
             <p className="mv-muted" style={{ margin: '8px 0 0' }}>
