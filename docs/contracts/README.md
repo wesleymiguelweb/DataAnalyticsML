@@ -19,6 +19,7 @@ Esta pasta registra, por dataset e por análise, grão, chave, aliases, nulos, r
 - `ads_intelligence.md` — Anúncios de Ads: achados, evidência por anúncio (binomial com correção de múltiplos testes), regra de parada, decomposição do ROAS, perfis e termos dos títulos.
 - `campaign_diagnosis.md` — Diagnóstico de campanhas: retorno contra o ROAS objetivo e a causa da perda de impressões.
 - `brand_plan.md` — Plano de verba por marca: verba mensal distribuída nas campanhas próprias (prova por histórico semanal, capacidade por impressões perdidas), planos salvos versionados e diário de ações.
+- `minimum_roas.md` — ROAS mínimo por anúncio: preço e custos digitados viram contribuição pré-Ads e ROAS mínimo da venda atribuída, comparado ao ROAS real do relatório (card no detalhe do anúncio).
 - `projection.md` — Projeção e meta do mês.
 - `weekly_indicators.md` — Indicadores por semana.
 - `routine.md` — Rotina de análise por janela (diário, semanal, 30/60/90 dias): cobertura por fonte, leituras e o que exportar.

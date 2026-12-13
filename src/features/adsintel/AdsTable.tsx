@@ -9,6 +9,7 @@ import { StatusPill, type Tone } from '../../design-system/primitives'
 import { MEDIDAS } from '../../../frontend/contracts/glossary'
 import { formatDecimal, formatInteger, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
 import { CUT_ORDER, CUTS, cutOf, type Cut, type CutId, type SortId } from './cuts'
+import { MinimumRoasCard } from './MinimumRoasCard'
 import { adsPageSchema, parseWith, VERDICT_TONE, type AdRow, type AdsPage, type Panel } from './schema'
 
 /** O que a rota devolve além do envelope de paginação (que já está em `Page`). */
@@ -97,6 +98,7 @@ function AdDetail({ ad, onClose }: { ad: AdRow; onClose: () => void }) {
             : 'Este anúncio já passou desse limite.'}
         </p>
       )}
+      <MinimumRoasCard key={ad.key} initialSalePrice={ad.ticket} actualRoas={ad.roas} />
     </article>
   )
 }

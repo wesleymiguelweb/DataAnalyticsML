@@ -210,6 +210,34 @@ export const SIGNAL_LABEL: Record<Signal, string> = {
   acima: 'Acima da conta', abaixo: 'Abaixo da conta', indistinguivel: 'Sem diferença relevante', indisponivel: 'Indisponível',
 }
 
+/** Resultado do cenário de ROAS mínimo por venda atribuída (POST ads-minimum-roas): dinheiro e razões como texto decimal. */
+export const minimumRoasResultSchema = z.object({
+  status: z.string(),
+  minimum_roas_status: z.string(),
+  verdict_vs_actual: z.string(),
+  value_origin: z.string(),
+  currency_code: z.string(),
+  calculated_at: z.string(),
+  inputs: z.object({
+    sale_price: decimal.nullable(), product_cost: decimal.nullable(), platform_fee_percent: decimal.nullable(),
+    freight_cost: decimal.nullable(), tax_rate_percent: decimal.nullable(), other_costs: decimal.nullable(),
+    actual_roas: decimal.nullable(),
+  }),
+  breakdown: z.array(z.object({
+    id: z.string(), label: z.string(), amount: decimal.nullable(), direction: z.string(), status: z.string(),
+  })),
+  results: z.object({
+    total_costs_before_ads: decimal.nullable(), contribution_before_ads: decimal.nullable(),
+    margin_before_ads_percent: decimal.nullable(), minimum_roas: decimal.nullable(),
+    break_even_acos_percent: decimal.nullable(), max_spend_per_sale: decimal.nullable(), actual_roas: decimal.nullable(),
+  }),
+  unavailable_components: z.array(z.string()),
+  missing_labels: z.array(z.string()),
+  warnings: z.array(z.string()),
+  formula: z.record(z.string(), z.string()),
+})
+export type MinimumRoasResult = z.infer<typeof minimumRoasResultSchema>
+
 export const VERDICT_TONE: Record<string, 'negative' | 'warning' | 'neutral' | 'positive' | 'info'> = {
   sem_venda_forte: 'negative', sem_venda_provavel: 'warning', sem_venda_aguardar: 'neutral', abaixo_do_esperado: 'warning',
   acima_do_esperado: 'positive', dentro_do_esperado: 'neutral', sem_cliques: 'neutral', sem_base: 'neutral',

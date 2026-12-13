@@ -34,7 +34,7 @@ Definições (percentuais em pontos percentuais; dinheiro ``Decimal``):
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
@@ -56,6 +56,8 @@ MISSING_LABELS = {
     "flex_bonus_amount": "Bônus do Flex",
     "shipping_subsidy_amount": "Subsídio/bônus do frete",
     "fixed_fee_amount": "Custo fixo do Flex",
+    "freight_cost": "Frete/envio por venda",
+    "other_costs": "Outros custos por venda",
 }
 
 # Premissa de referência 2026 para o custo fixo do Flex por unidade
@@ -465,5 +467,180 @@ def calculate_product_scenario(
             "profit_after_ads": "lucro pré-Ads − preço × TACOS% / 100",
             "minimum_price_before_ads": "custos fixos informados / (1 − comissão% − imposto%)",
             "minimum_roas": "preço × participação/100 / lucro pré-Ads (somente com lucro pré-Ads positivo)",
+        },
+    }
+
+
+def calculate_ad_minimum_roas(
+    *,
+    sale_price: Decimal | None,
+    product_cost: Decimal | None,
+    platform_fee_percent: Decimal | None,
+    freight_cost: Decimal | None,
+    tax_rate_percent: Decimal | None,
+    other_costs: Decimal | None,
+    actual_roas: Decimal | None = None,
+    currency_code: str = "BRL",
+) -> dict[str, Any]:
+    """ROAS mínimo por venda atribuída a Ads, a partir dos custos digitados.
+
+    Leitura direta do cenário, sem participação de Ads: numa venda atribuída,
+    a receita é o preço e o gasto máximo tolerável é a contribuição pré-Ads
+    por unidade. Logo ``ROAS mínimo = preço / contribuição pré-Ads`` e o ACOS
+    máximo é a própria margem pré-Ads. Exemplo: preço 100, custos antes dos
+    Ads 75, contribuição 25 → margem 25% e ROAS mínimo 4,00×; abaixo disso a
+    venda atribuída não cobre os custos declarados.
+
+    Difere de ``minimum_roas`` de :func:`calculate_product_scenario`, que é o
+    ROAS do cenário com participação de Ads (preço × participação / lucro).
+    Aqui o grão é a venda atribuída, o mesmo do ROAS apurado no relatório.
+    Componente não informado fica ``unavailable`` (nunca zero); ``0,00``
+    digitado é premissa explícita do usuário.
+    """
+    for name, value in (
+        ("sale_price", sale_price),
+        ("product_cost", product_cost),
+        ("freight_cost", freight_cost),
+        ("other_costs", other_costs),
+        ("actual_roas", actual_roas),
+    ):
+        _check_non_negative(name, value)
+    for name, value in (
+        ("platform_fee_percent", platform_fee_percent),
+        ("tax_rate_percent", tax_rate_percent),
+    ):
+        _check_percent(name, value)
+    if len(currency_code) != 3:
+        raise InvalidCalculatorInput("Moeda deve ter 3 letras (ex.: BRL).")
+
+    missing: list[str] = []
+    if sale_price is None or sale_price <= ZERO:
+        missing.append("sale_price")
+    if product_cost is None:
+        missing.append("product_cost")
+    if platform_fee_percent is None:
+        missing.append("platform_fee_percent")
+    if freight_cost is None:
+        missing.append("freight_cost")
+    if tax_rate_percent is None:
+        missing.append("tax_rate_percent")
+    if other_costs is None:
+        missing.append("other_costs")
+
+    commission = (
+        sale_price * platform_fee_percent / HUNDRED
+        if sale_price is not None and platform_fee_percent is not None
+        else None
+    )
+    tax_amount = (
+        sale_price * tax_rate_percent / HUNDRED
+        if sale_price is not None and tax_rate_percent is not None
+        else None
+    )
+    components = [product_cost, commission, freight_cost, tax_amount, other_costs]
+    total_before_ads = (
+        sum((value for value in components if value is not None), ZERO)
+        if all(value is not None for value in components)
+        else None
+    )
+    contribution = (
+        sale_price - total_before_ads
+        if sale_price is not None and total_before_ads is not None
+        else None
+    )
+    margin_percent = (
+        contribution / sale_price * HUNDRED
+        if contribution is not None and sale_price not in (None, ZERO)
+        else None
+    )
+
+    minimum_roas: Decimal | None = None
+    minimum_roas_status = "unavailable"
+    if contribution is not None and sale_price is not None:
+        if contribution <= ZERO:
+            minimum_roas_status = "no_space"
+        else:
+            minimum_roas = sale_price / contribution
+            minimum_roas_status = "ok"
+
+    verdict_vs_actual = "unavailable"
+    if minimum_roas is not None and actual_roas is not None:
+        if actual_roas > minimum_roas:
+            verdict_vs_actual = "above_minimum"
+        elif actual_roas == minimum_roas:
+            verdict_vs_actual = "at_minimum"
+        else:
+            verdict_vs_actual = "below_minimum"
+
+    if "sale_price" in missing:
+        status = "unavailable"
+    elif missing:
+        status = "partial"
+    elif minimum_roas_status == "no_space":
+        status = "no_space"
+    else:
+        status = "ok"
+
+    def _line(line_id: str, label: str, amount: Decimal | None) -> dict[str, Any]:
+        return {
+            "id": line_id,
+            "label": label,
+            "amount": _money(amount),
+            "direction": "debit",
+            "status": "available" if amount is not None else "unavailable",
+        }
+
+    return {
+        "status": status,
+        "minimum_roas_status": minimum_roas_status,
+        "verdict_vs_actual": verdict_vs_actual,
+        "value_origin": "scenario_user_declared",
+        "currency_code": currency_code.upper(),
+        "calculated_at": datetime.now(UTC).isoformat(),
+        "inputs": {
+            "sale_price": _money(sale_price),
+            "product_cost": _money(product_cost),
+            "platform_fee_percent": _pct(platform_fee_percent),
+            "freight_cost": _money(freight_cost),
+            "tax_rate_percent": _pct(tax_rate_percent),
+            "other_costs": _money(other_costs),
+            "actual_roas": _pct(actual_roas),
+        },
+        "breakdown": [
+            _line("product_cost", "Custo do produto", product_cost),
+            _line(
+                "commission",
+                f"Comissão ({_pct(platform_fee_percent) or '—'}%)",
+                commission,
+            ),
+            _line("freight", "Frete/envio por venda", freight_cost),
+            _line("tax", f"Imposto ({_pct(tax_rate_percent) or '—'}%)", tax_amount),
+            _line("other_costs", "Outros custos por venda", other_costs),
+        ],
+        "results": {
+            "total_costs_before_ads": _money(total_before_ads),
+            "contribution_before_ads": _money(contribution),
+            "margin_before_ads_percent": _pct(margin_percent),
+            "minimum_roas": _pct(minimum_roas),
+            "break_even_acos_percent": _pct(margin_percent),
+            "max_spend_per_sale": _money(contribution) if minimum_roas_status == "ok" else None,
+            "actual_roas": _pct(actual_roas),
+        },
+        "unavailable_components": sorted(set(missing)),
+        "missing_labels": [MISSING_LABELS[name] for name in sorted(set(missing))],
+        "warnings": [
+            "Cenário por venda atribuída com valores digitados: nenhum custo é confirmado pelo Mercado Livre nesta tela.",
+            "O ROAS mínimo compara com o ROAS apurado do relatório importado; associação não é prova de causa nem de lucro incremental.",
+        ]
+        + (
+            ["Sem contribuição positiva antes dos Ads não há espaço para investir: ROAS mínimo indisponível."]
+            if minimum_roas_status == "no_space"
+            else []
+        ),
+        "formula": {
+            "contribution_before_ads": "preço − custo do produto − comissão − frete/envio − imposto − outros custos",
+            "minimum_roas": "preço / contribuição pré-Ads (somente com contribuição positiva)",
+            "break_even_acos_percent": "contribuição pré-Ads / preço × 100",
+            "max_spend_per_sale": "contribuição pré-Ads (gasto máximo tolerável na venda atribuída)",
         },
     }
