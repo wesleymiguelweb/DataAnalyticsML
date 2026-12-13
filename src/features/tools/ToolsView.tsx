@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Megaphone, ShoppingBag, Wallet, type LucideIcon } from 'lucide-react'
-import { EmptyState, SectionHeading } from '../../design-system/primitives'
-import './Tools.css'
+import { EmptyState, SectionHeading, SegmentedControl } from '../../design-system/primitives'
 
 type Module = {
   code: string
@@ -58,27 +57,29 @@ export function ToolsView({ onNavigate }: Props) {
   }
 
   return (
-    <div className="tools-view">
+    <div className="flex flex-col gap-4 font-sans">
       <SectionHeading
         eyebrow="Operação"
         title="Ferramentas"
         description={`${MODULES.length} módulos prontos para ler seus números, alimentados pelas bases importadas.`}
       />
 
-      <div className="tools-filters">
-        <div className="tools-chips" role="group" aria-label="Categoria">
-          {CATEGORIES.map((item) => {
-            const count = item === 'Todas' ? MODULES.length : MODULES.filter((module) => module.category === item).length
-            return (
-              <button key={item} className={category === item ? 'active' : ''} onClick={() => setCategory(item)}>
-                {item === 'Todas' ? 'Todas' : item} <span>{count}</span>
-              </button>
-            )
-          })}
-        </div>
-        <label className="tools-search">
-          <span>Buscar por nome ou código…</span>
-          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Ex.: DRE-02" />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SegmentedControl<(typeof CATEGORIES)[number]>
+          value={category}
+          onChange={setCategory}
+          ariaLabel="Categoria"
+          options={CATEGORIES.map((item) => ({
+            value: item,
+            label: `${item} ${item === 'Todas' ? MODULES.length : MODULES.filter((module) => module.category === item).length}`,
+          }))}
+        />
+        <label className="flex min-w-56 flex-col gap-1">
+          <span className="text-xs text-muted">Buscar por nome ou código…</span>
+          <input
+            className="h-9 rounded-md border border-line bg-surface px-2.5 text-sm text-ink outline-none focus:border-brand"
+            value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Ex.: DRE-02"
+          />
         </label>
       </div>
 
@@ -88,20 +89,20 @@ export function ToolsView({ onNavigate }: Props) {
           description="Tente outro nome, código ou categoria."
         />
       ) : (
-        <div className="tools-grid">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3">
           {filtered.map((module) => {
             const ModuleIcon = CATEGORY_ICONS[module.category]
             return (
-              <article key={module.code} className="tools-card">
-                <div className="tools-card__top">
-                  <span className="tools-card__icon"><ModuleIcon size={16} aria-hidden="true" /></span>
-                  <span className="tools-card__category">{module.category}</span>
+              <article key={module.code} className="flex min-h-44 flex-col rounded-lg border border-line bg-surface p-4 transition hover:shadow-md">
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="grid size-8 place-items-center rounded-md bg-brand-soft text-brand-ink"><ModuleIcon size={16} aria-hidden="true" /></span>
+                  <span className="text-xs font-semibold tracking-wide text-faint uppercase">{module.category}</span>
                 </div>
-                <h3>{module.name}</h3>
-                <p>{module.description}</p>
-                <div className="tools-card__footer">
-                  <span className="tools-card__code">{module.code}</span>
-                  <button className="tools-card__link" onClick={() => module.view && onNavigate(module.view)}>
+                <h3 className="m-0 mb-1.5 text-sm font-bold text-ink">{module.name}</h3>
+                <p className="m-0 flex-1 text-xs leading-normal text-muted">{module.description}</p>
+                <div className="mt-3.5 flex items-center justify-between border-t border-line pt-2.5">
+                  <span className="text-xs tracking-wide text-faint">{module.code}</span>
+                  <button type="button" className="cursor-pointer border-0 bg-transparent text-xs font-semibold text-brand-ink hover:underline" onClick={() => module.view && onNavigate(module.view)}>
                     Abrir <span aria-hidden="true">→</span>
                   </button>
                 </div>
