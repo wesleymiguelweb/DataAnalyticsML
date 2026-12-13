@@ -486,7 +486,7 @@ export function IndicatorsView() {
                   <h2>{ad.listing_title ?? ad.ad_id}</h2>
                   <p>{ad.campaign_name ?? ad.campaign_id ?? 'Sem campanha'} · {ad.ad_group_name ?? ad.ad_group_id ?? 'Sem grupo'}</p>
                 </div>
-                <button className="ind-drawer__close" onClick={() => setSelectedAdId(null)} aria-label="Fechar painel">×</button>
+                <button className="ind-drawer__close" autoFocus onClick={() => setSelectedAdId(null)} aria-label="Fechar painel">×</button>
               </div>
 
               <div className="ind-drawer__metrics">

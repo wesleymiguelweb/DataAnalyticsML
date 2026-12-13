@@ -385,7 +385,7 @@ export function QueryView({ onNavigate, initialPreset, fixed = false }: {
       {chartRows.length > 1 && chartMeta && (
         <div className="cg-panel query-chart">
           <div className="query-chart__head">
-            <strong>{chartMeta.label} por {result?.dimensions[0]?.label.toLowerCase()}</strong>
+            <h3 className="m-0">{chartMeta.label} por {result?.dimensions[0]?.label.toLowerCase()}</h3>
             <select value={chartMetricId} onChange={(event) => setChartMetric(event.target.value)} aria-label="Métrica do gráfico">
               {result?.metrics.map((metric) => <option key={metric.id} value={metric.id}>{metric.label}</option>)}
             </select>

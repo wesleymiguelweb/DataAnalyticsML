@@ -208,11 +208,17 @@ export function Callout({
   title,
   children,
   icon,
+  alert = false,
 }: {
   tone?: Tone
   title: string
   children: ReactNode
   icon?: ReactNode
+  /**
+   * `role="alert"` para falha que exige ação (erro de carregamento/execução). Opt-in de propósito:
+   * o tom negativo também carrega insights ("gasto em anúncios que não venderam"), que não são erro.
+   */
+  alert?: boolean
 }) {
   const fallback = tone === 'positive'
     ? <CheckCircle2 size={16} />
@@ -220,7 +226,7 @@ export function Callout({
       ? <AlertTriangle size={16} />
       : <Info size={16} />
   return (
-    <div className={`ds-callout ds-callout--${tone}`}>
+    <div className={`ds-callout ds-callout--${tone}`} role={alert ? 'alert' : undefined}>
       <span className="ds-callout__icon">{icon ?? fallback}</span>
       <div>
         <strong className="ds-callout__title">{title}</strong>

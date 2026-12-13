@@ -385,12 +385,12 @@ export function AnalysisWorkbench({ initialType = 'descriptive' }: { initialType
 
       {templatesQuery.isLoading && <Skeleton lines={3} />}
       {templatesQuery.isError && (
-        <Callout tone="negative" title="Não foi possível carregar os templates">
+        <Callout tone="negative" alert title="Não foi possível carregar os templates">
           {templatesQuery.error instanceof Error ? templatesQuery.error.message : 'Falha desconhecida.'}
         </Callout>
       )}
       {mutation.isError && (
-        <Callout tone="negative" title="A execução falhou">
+        <Callout tone="negative" alert title="A execução falhou">
           {mutation.error instanceof Error ? mutation.error.message : 'Falha desconhecida.'}
         </Callout>
       )}

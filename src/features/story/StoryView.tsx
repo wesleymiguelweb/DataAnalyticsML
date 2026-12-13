@@ -317,11 +317,23 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
 
   if (query.isLoading) return <div className="content"><Skeleton lines={10} /></div>
   if (query.isError || !story) {
-    return <div className="content"><Callout tone="negative" title="Não foi possível montar a história do mês">{(query.error as Error | null)?.message ?? 'Erro.'}</Callout></div>
+    return (
+      <div className="content flex flex-col gap-3">
+        <header>
+          <span className="text-xs font-bold tracking-wider text-brand-ink uppercase">Mês atual</span>
+          <h1 className="m-0 mt-1 text-2xl font-bold text-ink">História do mês</h1>
+        </header>
+        <Callout tone="negative" alert title="Não foi possível montar a história do mês">{(query.error as Error | null)?.message ?? 'Erro.'}</Callout>
+      </div>
+    )
   }
   if (story.status !== 'ok') {
     return (
       <div className="content flex flex-col gap-3">
+        <header>
+          <span className="text-xs font-bold tracking-wider text-brand-ink uppercase">Mês atual</span>
+          <h1 className="m-0 mt-1 text-2xl font-bold text-ink">História do mês</h1>
+        </header>
         <Callout tone="info" title="Ainda não há o que contar">{story.message ?? 'Importe as vendas do mês em Custos e dados › Importar planilhas.'}</Callout>
         {onNavigate && (
           <div className="flex flex-wrap gap-2">

@@ -77,10 +77,24 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
   const data = query.data
 
   if (query.isLoading) return <div className="content"><Skeleton lines={8} /></div>
-  if (query.isError) return <div className="content"><Callout tone="negative" title="Não foi possível montar o resumo">{(query.error as Error).message}</Callout></div>
+  if (query.isError) {
+    return (
+      <div className="content flex flex-col gap-3">
+        <header>
+          <span className="text-xs font-bold tracking-wider text-brand-ink uppercase">Visão geral</span>
+          <h1 className="m-0 mt-1 text-2xl font-bold text-ink">Resumo</h1>
+        </header>
+        <Callout tone="negative" alert title="Não foi possível montar o resumo">{(query.error as Error).message}</Callout>
+      </div>
+    )
+  }
   if (!data || data.status === 'empty') {
     return (
-      <div className="content">
+      <div className="content flex flex-col gap-3">
+        <header>
+          <span className="text-xs font-bold tracking-wider text-brand-ink uppercase">Visão geral</span>
+          <h1 className="m-0 mt-1 text-2xl font-bold text-ink">Resumo</h1>
+        </header>
         <EmptyState
           title="Nenhuma venda publicada"
           description={data?.message ?? 'Importe o relatório de vendas do Mercado Livre para começar.'}

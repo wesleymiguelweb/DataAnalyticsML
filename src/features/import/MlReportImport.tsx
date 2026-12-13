@@ -583,7 +583,7 @@ function ImpressionShareBlock({ share }: { share: NonNullable<Preview['impressio
           <div key={c.code}>
             <dt>{SHARE_CLASS_LABEL[c.code]}</dt>
             <dd>
-              {c.rows} de {share.rows_with_share} campanhas-semana
+              {c.rows} de {share.rows_with_share} campanhas-período
               {c.spend_pct != null && <> · {formatPercent(c.spend_pct)} do gasto</>}
             </dd>
           </div>

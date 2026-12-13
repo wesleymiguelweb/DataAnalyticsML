@@ -79,7 +79,7 @@ export function Promotions() {
   return (
     <div className="content">
       <section className="toolbar-card">
-        <div><h2>Simulador da Central de Promoções</h2><p>Teste margem, desconto e cofinanciamento antes da ativação</p></div>
+        <div><h2 className="m-0 text-xl font-bold text-ink">Simulador da Central de Promoções</h2><p>Teste margem, desconto e cofinanciamento antes da ativação</p></div>
         {result && <span className={`promotion-verdict ${result.verdict.toLowerCase()}`}>{result.verdict_badge}</span>}
       </section>
       <section className="promotion-layout">
