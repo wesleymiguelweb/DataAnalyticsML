@@ -1,0 +1,22 @@
+# Publicação da interface no Netlify (CDN). O backend NÃO roda em Netlify
+# Functions — ver "E o Netlify?" em docs/DEPLOY.md antes de divulgar o link.
+#
+# Para ligar a API hospedada (Render/Fly/VPS, docs/DEPLOY.md Opções A–C):
+# descomente o bloco abaixo, troque a URL pela do seu backend e mantenha
+# esta regra ANTES do fallback de SPA. Sem ela, a interface abre mas toda
+# chamada /api responde 404.
+
+# [[redirects]]
+#   from = "/api/*"
+#   to = "https://SEU-BACKEND.com/api/:splat"
+#   status = 200
+#   force = true
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

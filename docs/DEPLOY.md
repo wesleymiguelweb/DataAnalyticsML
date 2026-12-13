@@ -41,6 +41,7 @@ Em qualquer um dos dois, inicie com `iniciar.bat -Rede` para manter o login do a
 
 - **Render gratuito:** sem disco persistente; cada deploy ou reinício apaga importações, regras e usuários.
 - **Vercel:** disco efêmero e limite de 4,5 MB por envio (detalhes abaixo).
+- **Netlify Functions:** mesmo teto de função efêmera do item da Vercel, com limites próprios (detalhes em "E o Netlify?" abaixo). A interface publicada no Netlify com a API hospedada em outro lugar é viável; o backend integral em Functions, não.
 - **Oracle Cloud "Always Free":** em 2026 a Oracle reduziu os limites da máquina gratuita e desativou instâncias acima do novo limite; para os dados da loja, é um risco que não compensa.
 
 Se um dia precisar do app ligado 24 horas, as opções pagas estão a seguir.
@@ -131,6 +132,33 @@ Para este backend, como está, não serve. Conferido na documentação da Vercel
 | Funções sem processo contínuo | Backup automático e o limite de tentativas de login (que vive na memória do processo) não funcionam |
 
 Usar a Vercel exigiria trocar o SQLite por PostgreSQL (o perfil hospedado da ADR 0002), mandar as planilhas direto para um armazenamento de arquivos e guardar sessões e limite de login no banco. É uma reescrita da camada de dados, não uma configuração. Dá para pôr **só a interface** na Vercel e a API em outro lugar, mas isso traz CORS e cookie entre domínios sem ganho para um app de um vendedor.
+
+### E o Netlify? (interface sim; backend integral, não)
+
+Conferido na documentação oficial do Netlify (Context7, `/websites/netlify`) em 13/12/2026. Há duas leituras bem diferentes:
+
+**Viável hoje: só a interface no Netlify, com a API hospedada separada (Opções A–C).** O `netlify.toml` na raiz já publica o build (`npm run build` → `dist/`) com o fallback de SPA. Falta **uma** regra, que depende do endereço do seu backend: o proxy `/api/*` para a API hospedada (status 200), para o navegador ver uma origem só — sem CORS e com o cookie de sessão first-party do domínio do Netlify:
+
+```toml
+[[redirects]]
+  from = "/api/*"
+  to = "https://SEU-BACKEND.com/api/:splat"
+  status = 200
+  force = true
+```
+
+Essa regra precisa vir **antes** do fallback `/* → /index.html` no arquivo. Os envios de planilha passam pelo proxy direto ao backend (não por função), então valem os limites do servidor das Opções A–C, não os de função.
+
+**Não viável hoje: o backend inteiro em Netlify Functions.**
+
+| Limite da função (documentação oficial) | O que quebra aqui |
+|---|---|
+| Execução síncrona de até 60 s | Importação com quarentena/reconciliação e relatórios pesados passam disso nas planilhas reais |
+| Payload bufferizado de 6 MB (~4,5 MB efetivo com binário em base64) | As planilhas reais têm 6 a 9 MB: o upload falharia |
+| Memória padrão de 1.024 MB por função | Processo medido em ~275 MB no pico cabe, mas sem folga para picos |
+| Sem disco persistente garantido entre invocações; sem processo contínuo | SQLite, backups automáticos, memória da inteligência e o limite de tentativas de login (em processo) não funcionam |
+
+Usar Functions como backend integral exigiria o perfil hospedado real da ADR 0002 — que **ainda não está implementado** (só o extra `dbt-postgres` existe hoje): PostgreSQL no lugar do SQLite, arquivos/sessões/backups fora do processo e os limites acima tratados por desenho. É uma evolução possível com ADR própria, não uma configuração. Até lá, Netlify entra como CDN da interface com API nas Opções A–C — mesmo papel que a Vercel faria, com a vantagem do proxy `/api/*` documentado acima.
 
 ## Primeiro acesso
 
