@@ -68,6 +68,19 @@ export const agentAnswerSchema = z.object({
 })
 export type AgentAnswer = z.infer<typeof agentAnswerSchema>
 
+/** Entrada da memória append-only do copiloto (`GET /intelligence/memory`): só o que o trilho exibe. */
+export const memoryEntrySchema = z.object({
+  run_id: z.string(),
+  question: z.string(),
+  role: z.string(),
+  status: z.enum(['ok', 'partial', 'unavailable']),
+  coverage: z.string().optional(),
+  created_at: z.string(),
+})
+export type MemoryEntry = z.infer<typeof memoryEntrySchema>
+
+export const memoryResponseSchema = z.object({ entries: z.array(memoryEntrySchema) })
+
 /**
  * Playbook → papel + pergunta-modelo. As perguntas foram escritas para cair na intenção certa do
  * `detect_intent` (backend): cobertura antes de ads; previsão antes de cobertura; ads por último.

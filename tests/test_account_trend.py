@@ -18,7 +18,13 @@ from backend.app.core.local_db import LocalStore
 from backend.app.main import app
 from tests.test_management import ads_period
 from tests.test_ml_ads_report import _row as ads_row
+from tests.test_ml_business_report import business_xlsx
 from tests.test_ml_traffic_report import daily_xlsx, monthly_full_xlsx
+
+TRAFFIC_LIKE_FEB_MAR = [
+    (2, 12_000, 900, 540, 500, 700, "54000.00"),
+    (3, 8_000, 700, 320, 300, 420, "32000.00"),
+]
 
 # (mês, visitas, intenção, vendas, compradores, unidades, vendas brutas)
 SERIES = [
@@ -66,9 +72,13 @@ def test_series_comparison_and_partial_month(client: TestClient) -> None:
     assert june["status"] == "complete" and june["conversion_pct"] == "3.00" and june["ticket"] == "120.00"
     assert june["price_per_unit"] == "92.31" and june["units_per_sale"] == "1.300"
     assert june["index"]["visits"] == "100.0"
+    # intervalo de confiança de 95% (Wilson) da conversão: contém o ponto e não é simétrico por acidente
+    assert Decimal(june["conversion_ci_low_pct"]) < Decimal(june["conversion_pct"]) < Decimal(june["conversion_ci_high_pct"])
+    assert "conversion_ci" in body["rules"] and "Wilson" in body["rules"]["conversion_ci"]
     nov = months["2026-11"]
     # exportado no último dia: conversão fora (visitas e vendas param em horas diferentes), sem índice
     assert nov["status"] == "partial" and nov["conversion_pct"] is None and nov["index"] is None
+    assert nov["conversion_ci_low_pct"] is None and nov["conversion_ci_high_pct"] is None
     assert "data final de hoje" in nov["partial_reason"]
     assert body["totals"]["gross"] == "202400.00" and body["totals"]["includes_partial"] is True
     # conversão do período só com meses completos, razão de somas: 1460 ÷ 49700
@@ -90,6 +100,23 @@ def test_series_comparison_and_partial_month(client: TestClient) -> None:
     assert "O maior mês foi jul/26" in texts and "A decomposição separa as contas; não diz a causa." in texts
     # nov incompleto contra out: só limite inferior, sem razões nem decomposição
     assert "nov/26 (incompleto) já soma pelo menos" in texts
+
+
+def test_business_report_fills_the_month_the_traffic_report_does_not_cover(client: TestClient) -> None:
+    # evolução do negócio cobre jan–mar; o desempenho dos produtos, só fev–mar. Janeiro entra pela outra
+    # fonte, com a origem declarada — e o contrato da tela precisa aceitar source="negocio".
+    publish(client, business_xlsx(), "negocio.xlsx")
+    publish(client, monthly_full_xlsx(2026, TRAFFIC_LIKE_FEB_MAR, date(2026, 4, 1)), "desempenho.xlsx")
+    body = trend(client)
+    months = {m["month"]: m for m in body["months"]}
+    january = months["2026-01"]
+    assert january["source"] == "negocio" and january["status"] == "complete"
+    assert january["gross"] == "45000.00" and january["sales_count"] == "450"
+    assert january["conversion_pct"] == "4.50"
+    assert Decimal(january["conversion_ci_low_pct"]) < Decimal("4.50") < Decimal(january["conversion_ci_high_pct"])
+    assert months["2026-02"]["source"] == "mes"
+    assert "Evolução do negócio" in body["source"]["label"]
+    assert "jan/26" in body["source"]["note"]
 
 
 def test_comparison_with_partial_month_is_a_bound(client: TestClient) -> None:

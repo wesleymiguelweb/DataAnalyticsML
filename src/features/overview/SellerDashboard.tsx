@@ -4,6 +4,7 @@ import { Chart } from '../../design-system/Chart'
 import { ActiveFilters } from '../../design-system/ActiveFilters'
 import { Headline } from '../../design-system/Headline'
 import { Callout, EmptyState, Skeleton, StatusPill, type Tone } from '../../design-system/primitives'
+import { Reveal } from '../../design-system/Reveal'
 import { Sparkline } from '../../design-system/Sparkline'
 import { Variation } from '../../design-system/Variation'
 import { api } from '../../lib/api'
@@ -200,6 +201,7 @@ function RoasTrend({ points }: { points: SellerDashboardData['trend'] }) {
 function LevelLadder({ levels, tacosPct }: { levels: DashboardLevel[]; tacosPct?: string | null }) {
   if (!levels.length) return null
   return (
+    <Reveal delay={60}>
     <section aria-label="Do macro ao micro" className="mt-4">
       <h4 className="bp-heading">Do macro ao micro</h4>
       <p className="mv-muted" style={{ margin: '0 0 8px' }}>
@@ -232,6 +234,7 @@ function LevelLadder({ levels, tacosPct }: { levels: DashboardLevel[]; tacosPct?
         ))}
       </ol>
     </section>
+    </Reveal>
   )
 }
 
@@ -349,21 +352,26 @@ export function SellerDashboard() {
         {data && data.status === 'ok' && (
           <>
             <div className="mv-tiles" aria-label="KPIs do mês" style={{ marginTop: 12 }}>
-              <article className="mv-tile">
+              <Reveal delay={0} className="h-full">
+              <article className="mv-tile h-full">
                 <span className="mv-tile__label">Gasto em Ads</span>
                 <strong className="mv-tile__value">{formatMoney(data.kpis.spend, 'BRL', '—')}</strong>
                 <Variation current={data.kpis.spend} previous={prev?.spend} inverse suffix={prevLabel} />
                 <span className="mv-tile__foot">{formatDecimal(data.kpis.clicks, 0) ?? '—'} cliques</span>
                 <Sparkline points={trendNumbers('spend')} />
               </article>
-              <article className="mv-tile">
+              </Reveal>
+              <Reveal delay={60} className="h-full">
+              <article className="mv-tile h-full">
                 <span className="mv-tile__label">Receita de Ads</span>
                 <strong className="mv-tile__value">{formatMoney(data.kpis.revenue, 'BRL', '—')}</strong>
                 <Variation current={data.kpis.revenue} previous={prev?.revenue} suffix={prevLabel} />
                 <span className="mv-tile__foot">{formatDecimal(data.kpis.orders, 0) ?? '—'} pedidos atribuídos</span>
                 <Sparkline points={trendNumbers('revenue')} />
               </article>
-              <article className="mv-tile" title={data.tacos?.note}>
+              </Reveal>
+              <Reveal delay={120} className="h-full">
+              <article className="mv-tile h-full" title={data.tacos?.note}>
                 <span className="mv-tile__label">TACOS da conta</span>
                 <strong className="mv-tile__value">{formatPercent(data.tacos?.tacos_pct ?? data.kpis.tacos_pct ?? null)}</strong>
                 <Variation
@@ -381,14 +389,18 @@ export function SellerDashboard() {
                       : 'sem receita total neste mês'}
                 </span>
               </article>
-              <article className="mv-tile">
+              </Reveal>
+              <Reveal delay={180} className="h-full">
+              <article className="mv-tile h-full">
                 <span className="mv-tile__label">ROAS</span>
                 <strong className="mv-tile__value">{formatMultiple(data.kpis.roas)}</strong>
                 <Variation current={data.kpis.roas} previous={prev?.roas} suffix={prevLabel} />
                 <span className="mv-tile__foot">receita ÷ gasto, no mês</span>
                 <Sparkline points={trendNumbers('roas')} />
               </article>
-              <article className="mv-tile">
+              </Reveal>
+              <Reveal delay={240} className="h-full">
+              <article className="mv-tile h-full">
                 <span className="mv-tile__label">ACOS</span>
                 <strong className="mv-tile__value">{formatPercent(data.kpis.acos_pct)}</strong>
                 <Variation current={data.kpis.acos_pct} previous={prev?.acos_pct} kind="points" inverse suffix={prevLabel} />
@@ -401,6 +413,7 @@ export function SellerDashboard() {
                   )}
                 />
               </article>
+              </Reveal>
             </div>
 
             <LevelLadder levels={data.levels ?? []} tacosPct={data.tacos?.tacos_pct ?? data.kpis.tacos_pct ?? null} />
@@ -410,7 +423,9 @@ export function SellerDashboard() {
               Fonte: relatório de campanha (Mercado Ads › Campanhas)
               {data.period?.from ? <> · {formatDate(data.period.from)} a {formatDate(data.period.to)}</> : null}
             </p>
-            <CampaignBars bars={data.bars} />
+            <Reveal delay={120}>
+              <CampaignBars bars={data.bars} />
+            </Reveal>
 
             <h4 className="bp-heading" style={{ marginTop: 16 }}>Tendência do ROAS por bloco do relatório</h4>
             <p className="mv-muted" style={{ margin: '0 0 6px' }}>

@@ -67,4 +67,37 @@ describe('AccountTrendView', () => {
     expect(nov).toHaveTextContent('mês incompleto')
     expect(nov).toHaveTextContent('(impossível)')
   })
+
+  it('tabela mês a mês: conversão completa traz o intervalo de confiança ao lado do ponto', async () => {
+    apiMock.mockResolvedValue(TREND)
+    render(wrap(<AccountTrendView onNavigate={vi.fn()} />))
+    fireEvent.click(await screen.findByRole('button', { name: 'Ver tabela mês a mês' }))
+    const table = screen.getByRole('table')
+    const jun = within(table).getByRole('row', { name: /jun\/26/ })
+    // jun/26: 300 vendas em 10.000 visitas = 3,00%, IC de Wilson 95% entre 2,68% e 3,35%
+    expect(jun).toHaveTextContent('3,00%')
+    expect(jun).toHaveTextContent('(2,68%–3,35%)')
+    expect(screen.getByText(/intervalo de confiança de 95% \(Wilson\)/)).toBeInTheDocument()
+  })
+
+  it('mês vindo da evolução do negócio é aceito pelo contrato e mostra a origem', async () => {
+    const payload = JSON.parse(JSON.stringify(TREND)) as typeof TREND & { months: Array<{ source: string }> }
+    payload.months[0].source = 'negocio'
+    apiMock.mockResolvedValue(payload)
+    render(wrap(<AccountTrendView onNavigate={vi.fn()} />))
+    expect(await screen.findByText(/O maior mês foi jul\/26/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Ver tabela mês a mês' }))
+    const table = screen.getByRole('table')
+    expect(within(table).getByRole('row', { name: /jun\/26/ })).toHaveTextContent('evolução do negócio')
+    expect(screen.queryByText('Não foi possível montar a evolução da conta')).not.toBeInTheDocument()
+  })
+
+  it('cabeçalho tem grade decorativa e painéis entram com Reveal', async () => {
+    apiMock.mockResolvedValue(TREND)
+    const { container } = render(wrap(<AccountTrendView onNavigate={vi.fn()} />))
+    expect(await screen.findByText(/O maior mês foi jul\/26/)).toBeInTheDocument()
+    // grade de fundo é canvas decorativo (aria-hidden), não gráfico auditável
+    expect(container.querySelector('canvas[aria-hidden="true"]')).not.toBeNull()
+    expect(container.querySelectorAll('[data-reveal="in"]').length).toBeGreaterThanOrEqual(6)
+  })
 })

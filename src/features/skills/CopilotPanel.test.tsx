@@ -53,13 +53,32 @@ const ANSWER = {
   memory_ref: 'runs/run-teste-1234.md',
 }
 
+const MEMORY = {
+  entries: [
+    {
+      run_id: 'run-memory-1', question: 'Qual é a cobertura dos dados importados e o que está faltando?',
+      role: 'qualidade_dados', status: 'partial', coverage: 'partial',
+      created_at: '2026-12-13T12:00:00+00:00',
+    },
+    {
+      run_id: 'run-memory-2', question: 'Como está o gasto de Ads por campanha?',
+      role: 'diagnostico_ads', status: 'ok', coverage: 'complete',
+      created_at: '2026-12-12T09:30:00+00:00',
+    },
+  ],
+}
+
 type Call = { url: string; body: unknown }
 
 function mockFetch(calls: Call[]) {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const target = String(url)
     calls.push({ url: target, body: init?.body ? JSON.parse(String(init.body)) : null })
-    const body = target.includes('/intelligence/skills') ? PLAYBOOKS : ANSWER
+    const body = target.includes('/intelligence/skills')
+      ? PLAYBOOKS
+      : target.includes('/intelligence/memory')
+        ? MEMORY
+        : ANSWER
     return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
   }))
   return calls
@@ -101,6 +120,25 @@ describe('CopilotPanel (perguntar ao copiloto)', () => {
       profile_id: 'loja_oficial',
       question: expect.stringContaining('cobertura'),
     })
+  })
+
+  it('mostra o trilho de perguntas recentes da memória e atualiza após perguntar', async () => {
+    const calls = mockFetch([])
+    render(wrap(<CopilotPanel />))
+
+    expect(await screen.findByRole('heading', { name: 'Perguntas recentes' })).toBeTruthy()
+    expect(screen.getByText('Qual é a cobertura dos dados importados e o que está faltando?')).toBeTruthy()
+    expect(screen.getByText('Como está o gasto de Ads por campanha?')).toBeTruthy()
+    expect(screen.getAllByText('Parcial').length).toBeGreaterThan(0)
+
+    const memoryCalls = () => calls.filter((call) => call.url.includes('/intelligence/memory')).length
+    const before = memoryCalls()
+    expect(before).toBeGreaterThan(0)
+
+    await screen.findByText('Qualidade, cobertura e lacunas')
+    await userEvent.click(screen.getAllByRole('button', { name: 'Perguntar com este playbook' })[0])
+    expect(await screen.findByText(/Há lotes publicados, mas a planilha de vendas não cobre/)).toBeTruthy()
+    await waitFor(() => expect(memoryCalls()).toBeGreaterThan(before))
   })
 
   it('papel e pergunta vindos da URL (atalho da área Análises) preenchem o formulário', async () => {

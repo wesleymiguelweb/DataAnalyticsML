@@ -128,4 +128,12 @@ describe('SellerDashboard (painel do vendedor)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Remover filtro Marca: Toyng' }))
     await waitFor(() => expect(screen.queryByText('Marca: Toyng')).toBeNull())
   })
+
+  it('tiles e seções entram com Reveal (sem IntersectionObserver, já visíveis)', async () => {
+    mockFetch([])
+    const { container } = render(wrap(<SellerDashboard />))
+    await screen.findByRole('heading', { name: /Gasto de R\$ 240,00 em Ads/ })
+    // 5 tiles de KPI + escada macro→micro + gráfico de campanhas, todos revelados
+    expect(container.querySelectorAll('[data-reveal="in"]').length).toBeGreaterThanOrEqual(7)
+  })
 })

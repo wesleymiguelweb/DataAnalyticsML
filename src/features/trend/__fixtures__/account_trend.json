@@ -32,6 +32,8 @@
    "units": "390",
    "gross": "36000.00",
    "conversion_pct": "3.00",
+   "conversion_ci_low_pct": "2.68",
+   "conversion_ci_high_pct": "3.35",
    "ticket": "120.00",
    "units_per_sale": "1.300",
    "price_per_unit": "92.31",
@@ -62,6 +64,8 @@
    "units": "420",
    "gross": "39600.00",
    "conversion_pct": "3.00",
+   "conversion_ci_low_pct": "2.70",
+   "conversion_ci_high_pct": "3.34",
    "ticket": "120.00",
    "units_per_sale": "1.273",
    "price_per_unit": "94.29",
@@ -92,6 +96,8 @@
    "units": "400",
    "gross": "38400.00",
    "conversion_pct": "3.05",
+   "conversion_ci_low_pct": "2.74",
+   "conversion_ci_high_pct": "3.39",
    "ticket": "120.00",
    "units_per_sale": "1.250",
    "price_per_unit": "96.00",
@@ -122,6 +128,8 @@
    "units": "320",
    "gross": "27500.00",
    "conversion_pct": "2.78",
+   "conversion_ci_low_pct": "2.46",
+   "conversion_ci_high_pct": "3.14",
    "ticket": "110.00",
    "units_per_sale": "1.280",
    "price_per_unit": "85.94",
@@ -152,13 +160,25 @@
    "units": "330",
    "gross": "29900.00",
    "conversion_pct": "2.83",
+   "conversion_ci_low_pct": "2.51",
+   "conversion_ci_high_pct": "3.18",
    "ticket": "115.00",
    "units_per_sale": "1.269",
    "price_per_unit": "90.61",
    "intent_pct": "3.26",
    "intent_per_buyer": "1.25",
    "intent_status": "series_break",
-   "ads": null,
+   "ads": {
+    "status": "complete",
+    "days_covered": 31,
+    "spend": "598.00",
+    "attributed_revenue": "8970.00",
+    "acos": "6.67",
+    "note": null,
+    "bound": null,
+    "tacos_gross": "2.00",
+    "ads_share_pct": "30.00"
+   },
    "index": {
     "visits": "92.0",
     "conversion": "94.2",
@@ -182,6 +202,8 @@
    "units": "340",
    "gross": "31000.00",
    "conversion_pct": null,
+   "conversion_ci_low_pct": null,
+   "conversion_ci_high_pct": null,
    "ticket": "114.81",
    "units_per_sale": "1.259",
    "price_per_unit": "91.18",
@@ -286,7 +308,7 @@
    "factors": [
     {
      "id": "visits",
-     "label": "Visitas únicas",
+     "label": "Visitas",
      "effect": "630.43",
      "change_pct": "2.2"
     },
@@ -321,7 +343,7 @@
     },
     {
      "id": "visits",
-     "label": "Visitas únicas",
+     "label": "Visitas",
      "kind": "up",
      "value": "630.43",
      "start": "27500.00",
@@ -437,7 +459,7 @@
    "factors": [
     {
      "id": "visits",
-     "label": "Visitas únicas",
+     "label": "Visitas",
      "effect": "-6169.01",
      "change_pct": "-16.4"
     },
@@ -472,7 +494,7 @@
     },
     {
      "id": "visits",
-     "label": "Visitas únicas",
+     "label": "Visitas",
      "kind": "down",
      "value": "-6169.01",
      "start": "39600.00",
@@ -551,9 +573,14 @@
    "text": "A medida de intenção de compra muda a partir de out/26: a razão visitantes com intenção ÷ compradores cai abaixo de 75% da mediana dos meses anteriores e não volta. A conversão em intenção desses meses fica fora da leitura; a conversão em vendas não usa essa medida."
   },
   {
+   "id": "ads-2026-10",
+   "tone": "neutral",
+   "text": "Em out/26, Ads gastou R$ 598,00: 2,00% das vendas brutas (TACOS bruto). A receita atribuída a Ads equivale a 30,0% delas: atribuição, não venda a mais."
+  },
+  {
    "id": "ads-2026-11",
    "tone": "neutral",
-   "text": "Em nov/26, Ads gastou R$ 620,00: no máximo 2,00% das vendas brutas (TACOS sobre vendas brutas). A receita atribuída a Ads equivale a no máximo 30,0% delas: atribuição, não venda a mais."
+   "text": "Em nov/26, Ads gastou R$ 620,00: no máximo 2,00% das vendas brutas (TACOS bruto). A receita atribuída a Ads equivale a no máximo 30,0% delas: atribuição, não venda a mais."
   },
   {
    "id": "partial-2026-11",
@@ -562,10 +589,12 @@
   }
  ],
  "rules": {
-  "decomposition": "Vendas brutas = visitas únicas × conversão × unidades por venda × preço médio por unidade. Os efeitos (LMDI) somam a variação; separam contas, não causas.",
+  "decomposition": "Vendas brutas = visitas × conversão × unidades por venda × preço médio por unidade. Os efeitos (LMDI) somam a variação; separam contas, não causas.",
   "partial": "Mês incompleto não entra em conversão nem na decomposição. Na comparação, o valor do mês incompleto é um mínimo: a variação vira 'pelo menos' ou 'no máximo'.",
   "intent": "A intenção de compra quebra quando há menos visitantes com intenção do que compradores, ou quando a razão intenção ÷ compradores cai abaixo de 75% da mediana dos meses anteriores e não volta.",
-  "tacos_gross": "TACOS sobre vendas brutas = gasto de Ads ÷ vendas brutas do relatório do Mercado Livre, no mês inteiro. Vendas brutas incluem canceladas e devolvidas: não é o TACOS sobre receita líquida.",
-  "ads_share": "Receita atribuída a Ads ÷ vendas brutas. Atribuição do Mercado Ads (inclui vendas de outros produtos do anúncio clicado), não venda a mais por causa dos Ads."
- }
+  "tacos_gross": "TACOS bruto = gasto em Ads ÷ vendas brutas do relatório do Mercado Livre, no mês inteiro. Vendas brutas incluem canceladas e devolvidas: não é o TACOS sobre receita líquida.",
+  "ads_share": "Peso dos Ads nas vendas = receita de Ads ÷ vendas brutas. Atribuição do Mercado Ads (inclui vendas de outros produtos do anúncio clicado), não venda a mais por causa dos Ads.",
+  "conversion_ci": "O intervalo ao lado da conversão é de confiança de 95% (Wilson) sobre as visitas únicas do mês: quanto menor o volume, mais larga a faixa. Intervalos sobrepostos não provam que os meses são iguais — e um intervalo estreito não transforma a taxa em causa de nada."
+ },
+ "currency_code": "BRL"
 }

@@ -27,6 +27,7 @@ vendas por pedido. O que cada bloco pode e não pode responder:
 
 from __future__ import annotations
 
+from collections import defaultdict
 from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import pairwise
@@ -630,6 +631,63 @@ def _market_share() -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------------------------
+# Heatmap campanha × mês (gasto de Ads, só meses fechados)
+# --------------------------------------------------------------------------------------------
+
+HEATMAP_CAMPAIGN_ROWS = 12        # teto de linhas: a matriz é leitura, não dump do relatório
+
+
+def _campaign_heatmap(store: LocalStore, workspace_id: str, profile_id: str,
+                      months: list[dict[str, Any]]) -> dict[str, Any]:
+    """Gasto por campanha em cada mês fechado, para o heatmap campanha × mês.
+
+    Célula sem linha no relatório é `null` (ausência registrada), nunca zero calculado; mês parcial fica
+    fora das colunas — comparar gasto de mês parcial com fechado seria inventar ritmo. A participação da
+    célula no total da campanha já vem calculada, para a tela não operar dinheiro.
+    """
+    complete = [(m["month"], m["label"]) for m in months if m["complete"]]
+    month_field = [{"month": month, "label": label} for month, label in complete]
+    if not complete:
+        return {"status": "unavailable", "reason": "Nenhum mês fechado para montar o mapa campanha × mês.",
+                "months": month_field, "rows": []}
+    allowed = {month for month, _ in complete}
+    spend_by: dict[str, dict[str, Decimal]] = defaultdict(dict)
+    for row in store.list_campaign_summary_weeks(workspace_id, profile_id):
+        month = str(row.get("week_from") or "")[:7]
+        name = str(row.get("campaign_name") or "")
+        if month in allowed and name:
+            spend_by[name][month] = spend_by[name].get(month, ZERO) + (_d(row.get("spend")) or ZERO)
+    if not spend_by:
+        return {"status": "unavailable",
+                "reason": "Nenhum relatório de campanhas publicado cobre os meses fechados.",
+                "months": month_field, "rows": []}
+    totals = {name: sum(cells.values(), ZERO) for name, cells in spend_by.items()}
+    top = sorted(totals, key=lambda name: totals[name], reverse=True)[:HEATMAP_CAMPAIGN_ROWS]
+    rows: list[dict[str, Any]] = []
+    for name in top:
+        total = totals[name]
+        cells = []
+        for month, _label in complete:
+            if month in spend_by[name]:
+                spend = spend_by[name][month]
+                cells.append({"month": month, "spend": _q(spend),
+                              "share_pct": _q(_div(spend * HUNDRED, total), "0.1")})
+            else:
+                cells.append({"month": month, "spend": None, "share_pct": None})
+        rows.append({"campaign": name, "total": _q(total), "cells": cells})
+    return {
+        "status": "ok",
+        "basis": "gasto do relatório de campanhas",
+        "months": month_field,
+        "rows": rows,
+        "shown": len(rows),
+        "campaigns_total": len(spend_by),
+        "note": (f"Top {len(rows)} campanhas por gasto nos meses fechados (de {len(spend_by)} com gasto "
+                 "registrado). Célula vazia = sem linha daquela campanha no mês — ausência, não zero."),
+    }
+
+
+# --------------------------------------------------------------------------------------------
 # Montagem
 # --------------------------------------------------------------------------------------------
 
@@ -644,6 +702,9 @@ def build_business_intelligence(store: LocalStore, *, workspace_id: str, profile
             "message": ("Nenhum relatório da conta publicado. Exporte Métricas › Desempenho dos produtos e "
                         "Evolução do negócio e importe em Dados › Importar planilhas."),
             "months": [], "result": None, "where_money_is": None, "products": None,
+            "campaign_heatmap": {"status": "unavailable",
+                                  "reason": "Nenhum relatório da conta publicado.",
+                                  "months": [], "rows": []},
             "leaks": [], "focus": [], "trend": None, "market_share": _market_share(),
         }
     has_costs = bool(store.list_manual_cost_entries(workspace_id, profile_id=profile_id))
@@ -668,6 +729,7 @@ def build_business_intelligence(store: LocalStore, *, workspace_id: str, profile
         "result": _result(months, has_costs),
         "where_money_is": where,
         "products": products,
+        "campaign_heatmap": _campaign_heatmap(store, workspace_id, profile_id, months),
         "leaks": leaks,
         "focus": _focus(months, where, products),
         "trend": _trend(months),

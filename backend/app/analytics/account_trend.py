@@ -31,6 +31,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from backend.app.analytics.br_text import money, num, pct
+from backend.app.analytics.statistics import wilson_interval
 from backend.app.core.local_db import LocalStore
 from backend.app.semantic import glossary
 
@@ -75,6 +76,9 @@ RULES = {
                     "inteiro. Vendas brutas incluem canceladas e devolvidas: não é o TACOS sobre receita líquida."),
     "ads_share": ("Peso dos Ads nas vendas = receita de Ads ÷ vendas brutas. Atribuição do Mercado Ads (inclui vendas de outros "
                   "produtos do anúncio clicado), não venda a mais por causa dos Ads."),
+    "conversion_ci": ("O intervalo ao lado da conversão é de confiança de 95% (Wilson) sobre as visitas únicas do "
+                      "mês: quanto menor o volume, mais larga a faixa. Intervalos sobrepostos não provam que os "
+                      "meses são iguais — e um intervalo estreito não transforma a taxa em causa de nada."),
 }
 
 
@@ -256,6 +260,16 @@ def _derive(record: dict[str, Any], break_index: int | None, index: int) -> None
     visits, sales, units, gross = (record.get(k) for k in ("visits_unique", "sales_count", "units", "gross"))
     complete = record["complete"]
     record["conversion_pct"] = _div(sales * HUNDRED, visits) if complete and sales is not None else None
+    # Incerteza da taxa: Wilson sobre (vendas, visitas únicas). É estimador estatístico (float em
+    # statistics.py, por contrato daquele módulo); aqui volta a Decimal em pontos percentuais. Mês
+    # incompleto não tem conversão nem intervalo — a mesma regra do ponto.
+    if record["conversion_pct"] is not None and visits is not None and visits > 0 and sales is not None:
+        low, high = wilson_interval(float(sales), float(visits))
+        record["conversion_ci_low_pct"] = Decimal(str(low)) * HUNDRED
+        record["conversion_ci_high_pct"] = Decimal(str(high)) * HUNDRED
+    else:
+        record["conversion_ci_low_pct"] = None
+        record["conversion_ci_high_pct"] = None
     record["ticket"] = _div(gross, sales)
     record["units_per_sale"] = _div(units, sales)
     record["price_per_unit"] = _div(gross, units)
@@ -315,7 +329,10 @@ def _public(record: dict[str, Any]) -> dict[str, Any]:
         "visits_unique": _q(record.get("visits_unique"), "1"), "visits_total": _q(record.get("visits_total"), "1"),
         "sales_count": _q(record.get("sales_count"), "1"), "buyers": _q(record.get("buyers"), "1"),
         "units": _q(record.get("units"), "1"), "gross": _q(record.get("gross")),
-        "conversion_pct": _q(record.get("conversion_pct")), "ticket": _q(record.get("ticket")),
+        "conversion_pct": _q(record.get("conversion_pct")),
+        "conversion_ci_low_pct": _q(record.get("conversion_ci_low_pct")),
+        "conversion_ci_high_pct": _q(record.get("conversion_ci_high_pct")),
+        "ticket": _q(record.get("ticket")),
         "units_per_sale": _q(record.get("units_per_sale"), "0.001"), "price_per_unit": _q(record.get("price_per_unit")),
         "intent_pct": _q(record.get("intent_pct")), "intent_per_buyer": _q(record.get("intent_per_buyer")),
         "intent_status": record["intent_status"], "ads": record.get("ads"), "index": record.get("index"),
