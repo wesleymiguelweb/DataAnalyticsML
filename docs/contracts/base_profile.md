@@ -1,4 +1,4 @@
-# Contrato do perfil da base (`perfil_base/v1`)
+# Contrato do perfil da base (`perfil_base/v2`)
 
 Cada arquivo anexado em **Dados › Importar** passa por um perfil antes de ser publicado: o equivalente ao `info()` e ao
 `describe()` do pandas. Código: `backend/app/imports/base_profile.py`. Tela: `src/features/import/BaseProfile.tsx`
@@ -19,6 +19,11 @@ O perfil descreve exatamente o que vai ser publicado.
 Pandas não é usado: o projeto usa Polars e DuckDB. As estatísticas são calculadas em `Decimal`, sem float. Os quartis
 usam o mesmo método do pandas e do numpy (interpolação linear).
 
+Analisadores genéricos de Excel e extratores externos (xberg) não são dependência do projeto: eles operam sobre texto
+cru com `float` e, no caso do xberg, trariam um segundo motor (ONNX/OCR) incompatível com a regra de não introduzir
+segunda stack. PDF tabular futuro usa `pdfplumber` com prévia e validação humana, sem OCR automático — nunca como
+fonte silenciosa de número financeiro.
+
 ## Onde aparece
 
 - **Prévia** (`POST /api/v1/ml-reports/preview`): campo `profile`, em todos os oito relatórios lidos.
@@ -33,6 +38,7 @@ usam o mesmo método do pandas e do numpy (interpolação linear).
 | `columns_ignored[]` | `{name, reason}`: colunas do arquivo que o app não usa e, quando conhecido, o motivo |
 | `parts[]` | Uma parte por grão; o relatório de evolução do negócio tem mês, faixa de preço e tipo de comprador |
 | `parts[].columns[]` | Uma entrada por campo (detalhe abaixo) |
+| `parts[].correlations[]` | `{a, a_label, b, b_label, n, r}`: Pearson em Decimal entre campos numéricos/percentuais (máx. 12 campos, mín. 8 pares completos), as 10 maiores em módulo; constante não correlaciona e ausente fica fora do par |
 | `parts[].checks[]` | `{level: erro|aviso|info, code, message}` |
 | `issues` | Contagem de checagens por nível |
 

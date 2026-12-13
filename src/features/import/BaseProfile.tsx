@@ -32,13 +32,15 @@ export type ProfileColumn = {
   kinds?: Record<string, number>
 }
 
+export type ProfileCorrelation = { a: string; a_label: string; b: string; b_label: string; n: number; r: string }
+
 export type BaseProfileData = {
   version: string
   rows: { read: number; valid: number; quarantined: number; merged: number }
   columns_in_file: number | null
   columns_read: number
   columns_ignored: Array<{ name: string; reason: string | null }>
-  parts: Array<{ label: string | null; rows: number; columns: ProfileColumn[]; checks: Array<{ level: Level; code: string; message: string }> }>
+  parts: Array<{ label: string | null; rows: number; columns: ProfileColumn[]; correlations?: ProfileCorrelation[]; checks: Array<{ level: Level; code: string; message: string }> }>
   issues: Record<Level, number>
 }
 
@@ -167,6 +169,18 @@ export function BaseProfile({ profile }: { profile: BaseProfileData }) {
               {part.label && <b className="text-xs text-ink">{part.label} · {formatInteger(part.rows)} linhas</b>}
               <DataTable rows={part.columns} columns={columnsFor(part.rows)} getRowId={(c) => c.field} pageSize={50}
                 caption={part.label ? `Colunas — ${part.label}` : 'Colunas da base'} />
+              {part.correlations && part.correlations.length > 0 && (
+                <div className="grid gap-1 text-xs">
+                  <b className="text-ink">Correlações mais fortes <span className="text-muted">(Pearson · associação, não causa)</span></b>
+                  <ul className="m-0 pl-4 text-text" aria-label="Correlações da base">
+                    {part.correlations.map((correlation) => (
+                      <li key={`${correlation.a}-${correlation.b}`}>
+                        {correlation.a_label} × {correlation.b_label}: r {formatDecimal(correlation.r, 2)} ({formatInteger(correlation.n)} pares)
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           ))}
           {ignored.length > 0 && (
