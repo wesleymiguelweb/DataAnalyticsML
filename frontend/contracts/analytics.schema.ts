@@ -1050,7 +1050,7 @@ const accountTrendAds = z.object({
 const accountTrendMonth = z.object({
   month: z.string().regex(/^\d{4}-\d{2}$/),
   label: z.string(),
-  source: z.enum(["mes", "dia"]),
+  source: z.enum(["mes", "dia", "negocio"]),
   status: z.enum(["complete", "partial"]),
   partial_reason: z.string().nullable(),
   days_in_month: z.number().int(),
@@ -1062,6 +1062,8 @@ const accountTrendMonth = z.object({
   units: decimalString.nullable(),
   gross: decimalString.nullable(),
   conversion_pct: decimalString.nullable(),
+  conversion_ci_low_pct: decimalString.nullable(),
+  conversion_ci_high_pct: decimalString.nullable(),
   ticket: decimalString.nullable(),
   units_per_sale: decimalString.nullable(),
   price_per_unit: decimalString.nullable(),
@@ -1384,6 +1386,24 @@ export const businessIntelligenceSchema = z.object({
     }).optional(),
     note: z.string().optional(),
   }).nullable(),
+  campaign_heatmap: z.object({
+    status: z.enum(["ok", "unavailable"]),
+    reason: z.string().optional(),
+    basis: z.string().optional(),
+    note: z.string().optional(),
+    shown: z.number().int().optional(),
+    campaigns_total: z.number().int().optional(),
+    months: z.array(z.object({ month: z.string(), label: z.string() })),
+    rows: z.array(z.object({
+      campaign: z.string(),
+      total: decimalString.nullable(),
+      cells: z.array(z.object({
+        month: z.string(),
+        spend: decimalString.nullable(),
+        share_pct: decimalString.nullable(),
+      })),
+    })),
+  }),
   leaks: z.array(z.object({
     id: z.string(),
     severity: z.enum(["high", "medium", "low"]),

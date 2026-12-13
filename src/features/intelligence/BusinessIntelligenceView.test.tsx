@@ -84,6 +84,24 @@ const PAYLOAD = {
     margin: { status: 'unavailable', reason: 'Faltam o custo por SKU e o vínculo anúncio → SKU.', how_to_fix: 'Importe a planilha de vendas.' },
     note: 'Receita de Ads por produto: é atribuição do Mercado Ads.',
   },
+  campaign_heatmap: {
+    status: 'ok',
+    basis: 'gasto do relatório de campanhas',
+    note: 'Top 2 campanhas por gasto nos meses fechados.',
+    shown: 2,
+    campaigns_total: 2,
+    months: [{ month: '2026-10', label: 'out/26' }],
+    rows: [
+      {
+        campaign: 'Campanha Alfa', total: '3000.00',
+        cells: [{ month: '2026-10', spend: '2400.00', share_pct: '80.0' }],
+      },
+      {
+        campaign: 'Campanha Beta', total: '600.00',
+        cells: [{ month: '2026-10', spend: null, share_pct: null }],
+      },
+    ],
+  },
   leaks: [
     {
       id: 'ads-without-sales', severity: 'high', title: 'Anúncio que gastou sem venda atribuída',
@@ -189,11 +207,29 @@ describe('BusinessIntelligenceView (inteligência comercial)', () => {
     expect(screen.getByText('Venda total da categoria por período.')).toBeInTheDocument()
   })
 
+  it('heatmap campanha × mês mostra gasto e abre o detalhe da célula', async () => {
+    mockFetch(PAYLOAD)
+    render(wrap(<BusinessIntelligenceView onNavigate={() => {}} />))
+    const cell = await screen.findByRole('button', { name: /Campanha Alfa em out\/26: gasto/ })
+    expect(cell).toBeTruthy()
+    // célula sem registro não é botão: é ausência marcada, não zero clicável
+    expect(screen.queryByRole('button', { name: /Campanha Beta em out\/26/ })).toBeNull()
+
+    await userEvent.click(cell)
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toBeTruthy()
+    expect(screen.getByText('Campanha Alfa · out/26')).toBeInTheDocument()
+    expect(screen.getByText('Participação no gasto da campanha')).toBeInTheDocument()
+    expect(screen.getByText('80,0%')).toBeInTheDocument()
+  })
+
   it('base vazia manda importar, sem tela em branco', async () => {
     mockFetch({
       status: 'empty', calculated_at: '2026-12-13T12:00:00+00:00', months: [],
       message: 'Exporte Métricas › Desempenho dos produtos e Evolução do negócio.',
-      result: null, where_money_is: null, products: null, leaks: [], focus: [], trend: null,
+      result: null, where_money_is: null, products: null,
+      campaign_heatmap: { status: 'unavailable', reason: 'Nada publicado.', months: [], rows: [] },
+      leaks: [], focus: [], trend: null,
       market_share: PAYLOAD.market_share,
     })
     render(wrap(<BusinessIntelligenceView onNavigate={() => {}} />))

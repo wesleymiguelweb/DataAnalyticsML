@@ -7,6 +7,8 @@ import type { AccountTrendChange, AccountTrendComparison, AccountTrendMonth, Acc
 import { Button } from '../../design-system/Button'
 import { cx } from '../../design-system/cx'
 import { Callout, EmptyState, Skeleton, StatusPill, Term } from '../../design-system/primitives'
+import { GridBackdrop } from '../../design-system/GridBackdrop'
+import { Reveal } from '../../design-system/Reveal'
 import { MEDIDAS } from '../../../frontend/contracts/glossary'
 import { api } from '../../lib/api'
 import { decimalSign, formatDate, formatDateTime, formatDecimal, formatMoney, formatPercent, type DecimalString } from '../../lib/format'
@@ -56,29 +58,33 @@ function Delta({ change, points = false }: { change: AccountTrendChange | null |
   )
 }
 
-function ChangeCard({ label, about, value, change, points, hint, partial }: { label: string; about?: string; value: string; change: AccountTrendChange | null | undefined; points?: boolean; hint: string; partial?: boolean }) {
+function ChangeCard({ label, about, value, change, points, hint, partial, delay = 0 }: { label: string; about?: string; value: string; change: AccountTrendChange | null | undefined; points?: boolean; hint: string; partial?: boolean; delay?: number }) {
   return (
-    <article className={cx(CARD, 'flex flex-col gap-1 px-4 py-3', partial && 'border-dashed')}>
-      <span className="text-xs font-semibold tracking-wide text-muted uppercase"><Term name={label} description={about} /></span>
-      <strong className="text-xl font-bold text-ink tabular-nums">{value}</strong>
-      <Delta change={change} points={points} />
-      <small className="text-xs leading-normal text-faint">{hint}</small>
-    </article>
+    <Reveal delay={delay} className="h-full">
+      <article className={cx(CARD, 'flex h-full flex-col gap-1 px-4 py-3', partial && 'border-dashed')}>
+        <span className="text-xs font-semibold tracking-wide text-muted uppercase"><Term name={label} description={about} /></span>
+        <strong className="text-xl font-bold text-ink tabular-nums">{value}</strong>
+        <Delta change={change} points={points} />
+        <small className="text-xs leading-normal text-faint">{hint}</small>
+      </article>
+    </Reveal>
   )
 }
 
 function Panel({ title, lead, children, action }: { title: string; lead?: ReactNode; children: ReactNode; action?: ReactNode }) {
   return (
-    <section className={cx(CARD, 'flex flex-col gap-3 p-5')} aria-label={title}>
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex max-w-3xl flex-col gap-1">
-          <h3 className="m-0 text-base font-bold text-ink">{title}</h3>
-          {lead && <p className="m-0 text-sm leading-relaxed text-muted">{lead}</p>}
-        </div>
-        {action}
-      </header>
-      {children}
-    </section>
+    <Reveal>
+      <section className={cx(CARD, 'flex flex-col gap-3 p-5')} aria-label={title}>
+        <header className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex max-w-3xl flex-col gap-1">
+            <h3 className="m-0 text-base font-bold text-ink">{title}</h3>
+            {lead && <p className="m-0 text-sm leading-relaxed text-muted">{lead}</p>}
+          </div>
+          {action}
+        </header>
+        {children}
+      </section>
+    </Reveal>
   )
 }
 
@@ -108,12 +114,25 @@ function MonthTable({ months }: { months: AccountTrendMonth[] }) {
               {months.map((m) => (
                 <tr key={m.month} className="border-t border-line-subtle">
                   <th scope="row" className="px-3 py-1.5 text-left font-semibold text-ink">{m.label}</th>
-                  <td className="px-3 py-1.5 text-left">{m.status === 'complete' ? 'Completo' : 'Incompleto'}</td>
+                  <td className="px-3 py-1.5 text-left">
+                    {m.status === 'complete' ? 'Completo' : 'Incompleto'}
+                    {m.source === 'negocio' && <span className="text-faint"> · evolução do negócio</span>}
+                    {m.source === 'dia' && <span className="text-faint"> · por dia</span>}
+                  </td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{money(m.gross)}</td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{count(m.sales_count)}</td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{count(m.units)}</td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{count(m.visits_unique)}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums">{m.conversion_pct == null ? 'mês incompleto' : pct(m.conversion_pct)}</td>
+                  <td className="px-3 py-1.5 text-right tabular-nums">
+                    {m.conversion_pct == null ? 'mês incompleto' : (
+                      <>
+                        {pct(m.conversion_pct)}
+                        {m.conversion_ci_low_pct != null && m.conversion_ci_high_pct != null && (
+                          <span className="text-faint"> ({pct(m.conversion_ci_low_pct)}–{pct(m.conversion_ci_high_pct)})</span>
+                        )}
+                      </>
+                    )}
+                  </td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{money(m.ticket)}</td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{money(m.price_per_unit)}</td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{formatDecimal(m.units_per_sale, 2) ?? '—'}</td>
@@ -124,6 +143,10 @@ function MonthTable({ months }: { months: AccountTrendMonth[] }) {
               ))}
             </tbody>
           </table>
+          <p className="m-0 text-xs leading-normal text-faint">
+            Ao lado da conversão, entre parênteses, o intervalo de confiança de 95% (Wilson) sobre as visitas
+            únicas do mês: mês com pouco volume tem faixa mais larga. Mês incompleto não tem conversão nem intervalo.
+          </p>
         </div>
       )}
     </div>
@@ -271,13 +294,16 @@ export function AccountTrendView({ onNavigate }: Props) {
   }, [months])
 
   const heading = (
-    <header className="flex flex-wrap items-end justify-between gap-4">
-      <div className="max-w-3xl">
-        <span className="text-xs font-bold tracking-wider text-brand-ink uppercase">Visão geral</span>
-        <h2 className="m-0 mt-1 text-xl font-bold text-ink">Evolução da conta</h2>
-        <p className="m-0 mt-1 text-sm text-muted">Vendas brutas, visitas e conversão mês a mês, e o que explica cada variação: mais ou menos gente, conversão, unidades por venda ou preço.</p>
-      </div>
-    </header>
+    <div className="relative overflow-hidden rounded-xl border border-line bg-surface px-5 py-5">
+      <GridBackdrop />
+      <header className="relative z-10 flex flex-wrap items-end justify-between gap-4">
+        <div className="max-w-3xl">
+          <span className="text-xs font-bold tracking-wider text-brand-ink uppercase">Visão geral</span>
+          <h2 className="m-0 mt-1 text-xl font-bold text-ink">Evolução da conta</h2>
+          <p className="m-0 mt-1 text-sm text-muted">Vendas brutas, visitas e conversão mês a mês, e o que explica cada variação: mais ou menos gente, conversão, unidades por venda ou preço.</p>
+        </div>
+      </header>
+    </div>
   )
 
   if (query.isLoading) return <div className="flex flex-col gap-4 font-sans">{heading}<Skeleton lines={6} /></div>
@@ -374,12 +400,12 @@ export function AccountTrendView({ onNavigate }: Props) {
             </Callout>
           )}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
-            <ChangeCard label={MEDIDAS.vendas_brutas.nome} about={MEDIDAS.vendas_brutas.descricao} value={money(changes.gross.target)} change={changes.gross} hint={`${cmp.base_label}: ${money(changes.gross.base)}`} partial={targetMonth?.status === 'partial'} />
-            <ChangeCard label={MEDIDAS.vendas_ml.nome} about={MEDIDAS.vendas_ml.descricao} value={count(changes.sales_count.target)} change={changes.sales_count} hint="cada produto de um pacote conta uma venda" />
-            <ChangeCard label={MEDIDAS.visitas.nome} about={MEDIDAS.visitas.descricao} value={count(changes.visits_unique.target)} change={changes.visits_unique} hint={`${cmp.base_label}: ${count(changes.visits_unique.base)}`} />
-            <ChangeCard label={MEDIDAS.conversao.nome} about={MEDIDAS.conversao.descricao} value={changes.conversion_pct ? pct(changes.conversion_pct.target) : 'Indisponível'} change={changes.conversion_pct} points hint="quantidade de vendas ÷ visitas" />
-            <ChangeCard label={MEDIDAS.ticket_venda.nome} about={MEDIDAS.ticket_venda.descricao} value={changes.ticket ? money(changes.ticket.target) : money(targetMonth?.ticket)} change={changes.ticket} hint="vendas brutas ÷ quantidade de vendas" />
-            <ChangeCard label="Preço por unidade" value={changes.price_per_unit ? money(changes.price_per_unit.target) : money(targetMonth?.price_per_unit)} change={changes.price_per_unit} hint="preço e mix de produtos juntos" />
+            <ChangeCard delay={0} label={MEDIDAS.vendas_brutas.nome} about={MEDIDAS.vendas_brutas.descricao} value={money(changes.gross.target)} change={changes.gross} hint={`${cmp.base_label}: ${money(changes.gross.base)}`} partial={targetMonth?.status === 'partial'} />
+            <ChangeCard delay={60} label={MEDIDAS.vendas_ml.nome} about={MEDIDAS.vendas_ml.descricao} value={count(changes.sales_count.target)} change={changes.sales_count} hint="cada produto de um pacote conta uma venda" />
+            <ChangeCard delay={120} label={MEDIDAS.visitas.nome} about={MEDIDAS.visitas.descricao} value={count(changes.visits_unique.target)} change={changes.visits_unique} hint={`${cmp.base_label}: ${count(changes.visits_unique.base)}`} />
+            <ChangeCard delay={180} label={MEDIDAS.conversao.nome} about={MEDIDAS.conversao.descricao} value={changes.conversion_pct ? pct(changes.conversion_pct.target) : 'Indisponível'} change={changes.conversion_pct} points hint="quantidade de vendas ÷ visitas" />
+            <ChangeCard delay={240} label={MEDIDAS.ticket_venda.nome} about={MEDIDAS.ticket_venda.descricao} value={changes.ticket ? money(changes.ticket.target) : money(targetMonth?.ticket)} change={changes.ticket} hint="vendas brutas ÷ quantidade de vendas" />
+            <ChangeCard delay={300} label="Preço por unidade" value={changes.price_per_unit ? money(changes.price_per_unit.target) : money(targetMonth?.price_per_unit)} change={changes.price_per_unit} hint="preço e mix de produtos juntos" />
           </div>
           <Decomposition cmp={cmp} chart={waterfall} rule={data.rules.decomposition} />
         </section>

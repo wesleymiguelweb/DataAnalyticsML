@@ -48,6 +48,17 @@ describe('Sparkline', () => {
     const paths = container.querySelectorAll('svg path')
     expect(paths.length).toBe(2)
     expect(paths[0].getAttribute('d')).toContain('M')
+    // entrada desenhada (padrão Pulse): linha com pathLength normalizado e classe de animação
+    expect(paths[1].getAttribute('pathLength')).toBe('1')
+    expect(paths[1].classList.contains('spark-draw')).toBe(true)
+    expect(paths[0].classList.contains('spark-fade')).toBe(true)
+  })
+
+  it('com animated=false, desenha sem animação de entrada', () => {
+    const { container } = render(<Sparkline points={[3, 9, 6]} animated={false} />)
+    const line = container.querySelectorAll('svg path')[1]
+    expect(line.getAttribute('pathLength')).toBeNull()
+    expect(line.classList.contains('spark-draw')).toBe(false)
   })
 
   it('com menos de dois pontos válidos não inventa desenho', () => {

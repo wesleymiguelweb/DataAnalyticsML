@@ -121,8 +121,9 @@ async function textProblems(page: Page): Promise<string[]> {
 type ChartInfo = { w: number; h: number; painted: number; labeled: boolean; titled: boolean }
 
 async function chartsOf(page: Page): Promise<ChartInfo[]> {
+  // Canvas decorativo (aria-hidden, ex.: grade de fundo do cabeçalho) não é gráfico: não entra na auditoria.
   return page.evaluate(() =>
-    Array.from(document.querySelectorAll('main canvas'))
+    Array.from(document.querySelectorAll('main canvas:not([aria-hidden="true"])'))
       .map((node) => {
         const canvas = node as HTMLCanvasElement
         const rect = canvas.getBoundingClientRect()

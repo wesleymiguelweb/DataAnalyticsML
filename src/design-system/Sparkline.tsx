@@ -12,10 +12,13 @@ export function Sparkline({
   points,
   color = C.blue,
   height = 30,
+  animated = true,
 }: {
   points: Array<number | null>
   color?: string
   height?: number
+  /** Entrada desenhada (padrão Pulse): a linha se traça em ~900ms e a área entra logo depois. */
+  animated?: boolean
 }) {
   const valid = points.filter((p): p is number => p != null && Number.isFinite(p))
   if (valid.length < 2) return null
@@ -59,8 +62,18 @@ export function Sparkline({
       preserveAspectRatio="none"
       className="mt-1 h-[30px] w-full"
     >
-      <path d={area} fill={alpha(color, 0.16)} stroke="none" />
-      <path d={line} fill="none" stroke={color} strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+      <path d={area} fill={alpha(color, 0.16)} stroke="none" className={animated ? 'spark-fade' : undefined} />
+      <path
+        d={line}
+        fill="none"
+        stroke={color}
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+        vectorEffect="non-scaling-stroke"
+        pathLength={animated ? 1 : undefined}
+        className={animated ? 'spark-draw' : undefined}
+      />
     </svg>
   )
 }

@@ -1,0 +1,96 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: #0b0f1a;
+  color: #f1f5fb;
+  overflow-x: hidden;
+}
+
+::selection {
+  background: #f5c542;
+  color: #0b0f1a;
+}
+
+/* Visible focus everywhere (quality bar: keyboard navigation) */
+:focus-visible {
+  outline: 2px solid #f5c542;
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+/* Hero headline line reveal — wrappers clip, inner line travels up.
+   900ms cubic-bezier(0.22,1,0.36,1); stagger is applied inline (80ms steps). */
+.reveal-line {
+  display: block;
+  overflow: hidden;
+  padding-bottom: 0.08em;
+  margin-bottom: -0.08em;
+}
+.reveal-line > span {
+  display: block;
+  transform: translateY(112%);
+  animation: line-rise 900ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes line-rise {
+  to {
+    transform: translateY(0);
+  }
+}
+
+/* Bento tile entrance — triggered once by IntersectionObserver in MetricTile.
+   Only transform + opacity are animated (performance budget). */
+.tile-enter {
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 500ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 500ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.tile-enter.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Thin scrollbar for the live feed */
+.feed-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(241, 245, 251, 0.22) transparent;
+}
+.feed-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.feed-scroll::-webkit-scrollbar-thumb {
+  background: rgba(241, 245, 251, 0.22);
+  border-radius: 999px;
+}
+
+/* Reduced motion: freeze everything at its final state, no loops. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .reveal-line > span {
+    transform: translateY(0);
+  }
+  .tile-enter {
+    opacity: 1;
+    transform: none;
+  }
+}

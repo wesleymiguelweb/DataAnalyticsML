@@ -1,16 +1,18 @@
 import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { MessageCircleQuestion, Play, RefreshCw } from 'lucide-react'
 import { api } from '../../lib/api'
 import { formatDateTime, formatInteger } from '../../lib/format'
 import { Button } from '../../design-system/Button'
 import { Callout, Skeleton, StatusPill } from '../../design-system/primitives'
+import { EventRail } from '../../design-system/EventRail'
 import {
   PLAYBOOK_PRESETS,
   ROLE_LABELS,
   agentAnswerSchema,
   copilotRoleSchema,
+  memoryResponseSchema,
   playbookObjective,
   playbooksResponseSchema,
   type AgentAnswer,
@@ -41,6 +43,7 @@ const EVIDENCE_STATUS = {
 type AskInput = { question: string; role: CopilotRole }
 
 export function CopilotPanel() {
+  const queryClient = useQueryClient()
   const [searchParams] = useSearchParams()
   const initialRole = copilotRoleSchema.safeParse(searchParams.get('role'))
   const [question, setQuestion] = useState(searchParams.get('question') ?? '')
@@ -50,6 +53,16 @@ export function CopilotPanel() {
   const playbooks = useQuery({
     queryKey: ['intelligence-skills'],
     queryFn: async () => playbooksResponseSchema.parse(await api<unknown>('/api/v1/intelligence/skills')),
+  })
+
+  // Memória append-only do servidor: o trilho de perguntas recentes (padrão Pulse)
+  // mostra só o que já foi perguntado, com data — nunca uma fila inventada.
+  const recent = useQuery({
+    queryKey: ['copilot-memory', 'ws_principal', 'loja_oficial'],
+    queryFn: async () =>
+      memoryResponseSchema.parse(
+        await api<unknown>('/api/v1/intelligence/memory?workspace_id=ws_principal&profile_id=loja_oficial&limit=8'),
+      ),
   })
 
   const ask = useMutation({
@@ -66,6 +79,9 @@ export function CopilotPanel() {
           }),
         }),
       )
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['copilot-memory'] })
     },
   })
 
@@ -188,6 +204,22 @@ export function CopilotPanel() {
       )}
 
       {ask.data && <AnswerView answer={ask.data} />}
+
+      {recent.data && (
+        <EventRail
+          title="Perguntas recentes"
+          emptyText="Nenhuma pergunta registrada ainda. A próxima pergunta ao copiloto aparece aqui, com a data em que foi feita."
+          items={recent.data.entries.map((entry) => ({
+            id: entry.run_id,
+            label: (ROLE_LABELS as Record<string, string>)[entry.role] ?? 'Copiloto',
+            title: entry.question,
+            meta: ANSWER_STATUS[entry.status].label,
+            tone: entry.status === 'ok' ? 'mint' : entry.status === 'partial' ? 'accent' : 'neutral',
+            timeLabel: formatDateTime(entry.created_at),
+            timeIso: entry.created_at,
+          }))}
+        />
+      )}
     </section>
   )
 }

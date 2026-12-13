@@ -5,6 +5,9 @@ import { Chart } from '../../design-system/Chart'
 import { Button } from '../../design-system/Button'
 import { cx } from '../../design-system/cx'
 import { Callout, EmptyState, Skeleton, StatusPill } from '../../design-system/primitives'
+import { GridBackdrop } from '../../design-system/GridBackdrop'
+import { HeatmapMatrix, type HeatmapCellData } from '../../design-system/HeatmapMatrix'
+import { Reveal } from '../../design-system/Reveal'
 import {
   businessIntelligenceSchema,
   type BusinessIntelligenceMonth,
@@ -45,26 +48,30 @@ const SOURCE_LABEL: Record<string, string> = {
 
 function Panel({ title, lead, children, action }: { title: string; lead?: ReactNode; children: ReactNode; action?: ReactNode }) {
   return (
-    <section className={cx(CARD, 'flex flex-col gap-3 p-5')} aria-label={title}>
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex max-w-3xl flex-col gap-1">
-          <h3 className="m-0 text-base font-bold text-ink">{title}</h3>
-          {lead && <p className="m-0 text-sm leading-relaxed text-muted">{lead}</p>}
-        </div>
-        {action}
-      </header>
-      {children}
-    </section>
+    <Reveal>
+      <section className={cx(CARD, 'flex flex-col gap-3 p-5')} aria-label={title}>
+        <header className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex max-w-3xl flex-col gap-1">
+            <h3 className="m-0 text-base font-bold text-ink">{title}</h3>
+            {lead && <p className="m-0 text-sm leading-relaxed text-muted">{lead}</p>}
+          </div>
+          {action}
+        </header>
+        {children}
+      </section>
+    </Reveal>
   )
 }
 
-function Tile({ label, value, hint, tone = 'neutral' }: { label: string; value: ReactNode; hint?: ReactNode; tone?: 'neutral' | 'positive' | 'negative' | 'warning' }) {
+function Tile({ label, value, hint, tone = 'neutral', delay = 0 }: { label: string; value: ReactNode; hint?: ReactNode; tone?: 'neutral' | 'positive' | 'negative' | 'warning'; delay?: number }) {
   return (
-    <article className={cx(CARD, 'flex flex-col gap-1 px-4 py-3')}>
-      <span className="text-xs font-semibold tracking-wide text-muted uppercase">{label}</span>
-      <strong className={cx('text-xl font-bold tabular-nums', tone === 'negative' ? 'text-negative' : tone === 'positive' ? 'text-positive' : tone === 'warning' ? 'text-warning' : 'text-ink')}>{value}</strong>
-      {hint && <small className="text-xs leading-normal text-faint">{hint}</small>}
-    </article>
+    <Reveal delay={delay} className="h-full">
+      <article className={cx(CARD, 'flex h-full flex-col gap-1 px-4 py-3')}>
+        <span className="text-xs font-semibold tracking-wide text-muted uppercase">{label}</span>
+        <strong className={cx('text-xl font-bold tabular-nums', tone === 'negative' ? 'text-negative' : tone === 'positive' ? 'text-positive' : tone === 'warning' ? 'text-warning' : 'text-ink')}>{value}</strong>
+        {hint && <small className="text-xs leading-normal text-faint">{hint}</small>}
+      </article>
+    </Reveal>
   )
 }
 
@@ -233,13 +240,16 @@ export function BusinessIntelligenceView({ onNavigate }: Props) {
   }, [data])
 
   const heading = (
-    <header className="flex flex-wrap items-end justify-between gap-4">
-      <div className="max-w-3xl">
-        <span className="text-xs font-bold tracking-wider text-brand-ink uppercase">Financeiro</span>
-        <h2 className="m-0 mt-1 text-xl font-bold text-ink">Inteligência comercial</h2>
-        <p className="m-0 mt-1 text-sm text-muted">Faturamento mês a mês, onde o dinheiro está concentrado, onde ele vaza e onde focar — com o que as planilhas do Mercado Livre sustentam, e o que falta dito na cara.</p>
-      </div>
-    </header>
+    <div className="relative overflow-hidden rounded-xl border border-line bg-surface px-5 py-5">
+      <GridBackdrop />
+      <header className="relative z-10 flex flex-wrap items-end justify-between gap-4">
+        <div className="max-w-3xl">
+          <span className="text-xs font-bold tracking-wider text-brand-ink uppercase">Financeiro</span>
+          <h2 className="m-0 mt-1 text-xl font-bold text-ink">Inteligência comercial</h2>
+          <p className="m-0 mt-1 text-sm text-muted">Faturamento mês a mês, onde o dinheiro está concentrado, onde ele vaza e onde focar — com o que as planilhas do Mercado Livre sustentam, e o que falta dito na cara.</p>
+        </div>
+      </header>
+    </div>
   )
 
   if (query.isLoading) return <div className="flex flex-col gap-4 font-sans">{heading}<Skeleton lines={8} /></div>
@@ -270,6 +280,33 @@ export function BusinessIntelligenceView({ onNavigate }: Props) {
   const where = data.where_money_is
   const trend = data.trend
   const lastClosed = [...months].reverse().find((m) => m.complete)
+  const heatmap = data.campaign_heatmap
+  const heatMonthLabel = new Map(heatmap.months.map((m) => [m.month, m.label]))
+  // Number() aqui é só escala de desenho da intensidade (como nos gráficos); valores exibidos vêm do servidor.
+  const heatMax = Math.max(0, ...heatmap.rows.flatMap((row) => row.cells.map((cell) => (cell.spend == null ? 0 : Number(cell.spend)))))
+  const heatmapCells: HeatmapCellData[][] = heatmap.rows.map((row) =>
+    row.cells.map((cell) => {
+      const label = heatMonthLabel.get(cell.month) ?? cell.month
+      if (cell.spend == null) {
+        return {
+          valueLabel: '—', intensity: 0, empty: true,
+          ariaLabel: `${row.campaign} em ${label}: sem gasto registrado`,
+          detailTitle: `${row.campaign} · ${label}`, detailRows: [],
+        }
+      }
+      return {
+        valueLabel: money(cell.spend),
+        intensity: heatMax > 0 ? Number(cell.spend) / heatMax : 0,
+        ariaLabel: `${row.campaign} em ${label}: gasto ${money(cell.spend)}`,
+        detailTitle: `${row.campaign} · ${label}`,
+        detailRows: [
+          { label: 'Gasto no mês', value: money(cell.spend) },
+          { label: 'Participação no gasto da campanha', value: pct(cell.share_pct) },
+          { label: 'Gasto da campanha (meses fechados)', value: money(row.total) },
+        ],
+      }
+    }),
+  )
 
   return (
     <div className="flex flex-col gap-4 font-sans">
@@ -286,22 +323,26 @@ export function BusinessIntelligenceView({ onNavigate }: Props) {
 
       <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(190px,1fr))]">
         <Tile
+          delay={0}
           label="Faturamento (meses fechados)"
           value={money(result?.gross)}
           hint={result?.months.length ? `Soma de ${result.months.join(', ')}.` : 'Nenhum mês fechado com Ads do mês inteiro.'}
         />
         <Tile
+          delay={60}
           label="Gasto em Ads"
           value={money(result?.ads_spend)}
           hint={result?.ads_share_pct ? `${pct(result.ads_share_pct, 2)} do faturamento (TACOS bruto).` : 'Sem relatório de Ads cobrindo o mês inteiro.'}
         />
         <Tile
+          delay={120}
           label="Sobra depois dos Ads"
           value={money(result?.media_margin)}
           hint="Não é lucro: ainda falta CMV, tarifa, frete e imposto."
           tone="warning"
         />
         <Tile
+          delay={180}
           label={lastClosed ? `Último mês fechado (${lastClosed.label})` : 'Último mês fechado'}
           value={money(lastClosed?.gross)}
           hint={lastClosed ? <Change value={lastClosed.change_pct} from={lastClosed.change_from} /> : '—'}
@@ -365,6 +406,25 @@ export function BusinessIntelligenceView({ onNavigate }: Props) {
           <Callout tone="info" title="Sem corte por faixa de preço e tipo de comprador">{where.reason}</Callout>
         </Panel>
       )}
+
+      {heatmap.status === 'ok' && heatmap.rows.length > 0 ? (
+        <Panel title="Gasto de Ads por campanha × mês" lead={heatmap.note}>
+          <HeatmapMatrix
+            caption="Gasto de Ads por campanha em cada mês fechado"
+            rowHeaderLabel="Campanha"
+            rows={heatmap.rows.map((row) => row.campaign)}
+            columns={heatmap.months.map((month) => month.label)}
+            cells={heatmapCells}
+          />
+          <p className="m-0 text-xs leading-normal text-faint">
+            Fonte: {heatmap.basis}. Clique numa célula para o detalhe; célula tracejada = campanha sem gasto registrado no mês. Mês parcial fica fora do mapa.
+          </p>
+        </Panel>
+      ) : heatmap.status === 'unavailable' ? (
+        <Panel title="Gasto de Ads por campanha × mês">
+          <Callout tone="info" title="Sem mapa campanha × mês">{heatmap.reason}</Callout>
+        </Panel>
+      ) : null}
 
       {products && products.status === 'partial_actual' && (
         <Panel

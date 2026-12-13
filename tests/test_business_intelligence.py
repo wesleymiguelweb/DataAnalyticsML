@@ -203,6 +203,35 @@ def test_conversion_drop_between_closed_months_is_an_estimate(client: TestClient
     assert "daria cerca de" in drop["text"]
 
 
+def test_campaign_heatmap_matrix_uses_closed_months_and_null_for_absent(client: TestClient) -> None:
+    publish(client, business_xlsx(BUSINESS), "negocio.xlsx")
+    publish(client, summary_workbook([
+        summary_row(name="Camp A", start="2026-01-01", end="2026-01-31", spend="100.00",
+                    revenue="800.00", drev="600.00", irev="200.00"),
+        summary_row(name="Camp A", start="2026-02-01", end="2026-02-28", spend="300.00",
+                    revenue="2400.00", drev="1800.00", irev="600.00"),
+        summary_row(name="Camp B", start="2026-01-01", end="2026-01-31", spend="100.00",
+                    revenue="800.00", drev="600.00", irev="200.00"),
+        # abril não está entre os meses fechados da série: fica fora da matriz e do total
+        summary_row(name="Camp A", start="2026-04-01", end="2026-04-30", spend="999.00",
+                    revenue="7992.00", drev="5994.00", irev="1998.00"),
+    ]), "campanha.xlsx")
+    body = read(client)
+    heat = body["campaign_heatmap"]
+    assert heat["status"] == "ok" and heat["basis"] == "gasto do relatório de campanhas"
+    assert [m["month"] for m in heat["months"]] == ["2026-01", "2026-02", "2026-03"]
+    rows = {row["campaign"]: row for row in heat["rows"]}
+    assert rows["Camp A"]["total"] == "400.00"
+    cells_a = {c["month"]: c for c in rows["Camp A"]["cells"]}
+    assert cells_a["2026-01"] == {"month": "2026-01", "spend": "100.00", "share_pct": "25.0"}
+    assert cells_a["2026-02"]["share_pct"] == "75.0"
+    # sem linha em março: célula ausente (null), nunca zero calculado
+    assert cells_a["2026-03"]["spend"] is None and cells_a["2026-03"]["share_pct"] is None
+    cells_b = {c["month"]: c for c in rows["Camp B"]["cells"]}
+    assert cells_b["2026-02"]["spend"] is None
+    assert heat["campaigns_total"] == 2 and "ausência, não zero" in heat["note"]
+
+
 def test_market_share_and_seasonality_say_what_is_missing(client: TestClient) -> None:
     publish(client, business_xlsx(BUSINESS), "negocio.xlsx")
     body = read(client)

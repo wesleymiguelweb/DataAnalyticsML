@@ -1075,7 +1075,7 @@ export interface AccountTrendAds {
 export interface AccountTrendMonth {
   month: string;
   label: string;
-  source: "mes" | "dia";
+  source: "mes" | "dia" | "negocio";
   status: "complete" | "partial";
   partial_reason: string | null;
   days_in_month: number;
@@ -1087,6 +1087,9 @@ export interface AccountTrendMonth {
   units: DecimalString | null;
   gross: DecimalString | null;
   conversion_pct: DecimalString | null;
+  /** Intervalo de confiança de 95% (Wilson) da conversão, em pontos percentuais; nulo em mês incompleto. */
+  conversion_ci_low_pct: DecimalString | null;
+  conversion_ci_high_pct: DecimalString | null;
   ticket: DecimalString | null;
   units_per_sale: DecimalString | null;
   price_per_unit: DecimalString | null;
