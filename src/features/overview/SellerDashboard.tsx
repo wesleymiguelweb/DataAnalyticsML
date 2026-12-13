@@ -1,12 +1,47 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Chart } from '../../design-system/Chart'
+import { ActiveFilters } from '../../design-system/ActiveFilters'
+import { Headline } from '../../design-system/Headline'
 import { Callout, EmptyState, Skeleton, StatusPill, type Tone } from '../../design-system/primitives'
+import { Sparkline } from '../../design-system/Sparkline'
+import { Variation } from '../../design-system/Variation'
 import { api } from '../../lib/api'
+import { ChevronRight } from 'lucide-react'
 import { escapeHtml, formatDate, formatDateTime, formatDecimal, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
 
 import { C } from '../../lib/chartTheme'
-type Kpis = { spend: string | null; revenue: string | null; roas: string | null; acos_pct: string | null; clicks: string | null; orders: string | null }
+type Kpis = { spend: string | null; revenue: string | null; roas: string | null; acos_pct: string | null; tacos_pct?: string | null; clicks: string | null; orders: string | null }
+type PrevKpis = {
+  month: string | null
+  spend: string | null
+  revenue: string | null
+  roas: string | null
+  acos_pct: string | null
+  tacos_pct: string | null
+}
+type TacosBlock = {
+  tacos_pct: string | null
+  basis: 'sales_report_recognized' | 'gross_traffic' | null
+  basis_label: string | null
+  spend: string | null
+  denominator: string | null
+  denominator_source: string | null
+  partial: boolean
+  note: string
+}
+type DashboardLevel = {
+  level: 'account' | 'brand' | 'campaign' | 'ad'
+  label: string
+  name: string
+  detail?: string | null
+  spend: string | null
+  revenue: string | null
+  share_pct: string | null
+  share_label?: string | null
+  source: string
+  period?: { from: string | null; to: string | null } | null
+}
 type SalesStatusRow = {
   status_group: string; label: string; recognized: boolean
   orders: string | null; items: number; gross_revenue: string | null; avg_ticket: string | null; share_pct: string | null
@@ -28,6 +63,9 @@ type SellerDashboardData = {
   data_as_of: string | null
   calculated_at?: string
   kpis: Kpis
+  tacos?: TacosBlock | null
+  prev_kpis?: PrevKpis | null
+  levels?: DashboardLevel[]
   bars: Bar[]
   trend: Array<{ from: string; to: string; spend: string | null; revenue: string | null; roas: string | null }>
   brands: Array<{ brand: string; spend: string | null; revenue: string | null; roas: string | null; acos_pct: string | null; cap_amount: string | null; status: string | null }>
@@ -155,6 +193,49 @@ function RoasTrend({ points }: { points: SellerDashboardData['trend'] }) {
 }
 
 /**
+ * Escada macro→micro do mês: conta, marca líder, campanha líder e anúncio líder, cada um com a fonte de onde
+ * saiu. A participação é calculada dentro da mesma fonte do nível (o gasto da marca vem do relatório por
+ * anúncio; o da campanha, do relatório de campanha), então nenhum percentual mistura duas exportações.
+ */
+function LevelLadder({ levels, tacosPct }: { levels: DashboardLevel[]; tacosPct?: string | null }) {
+  if (!levels.length) return null
+  return (
+    <section aria-label="Do macro ao micro" className="mt-4">
+      <h4 className="bp-heading">Do macro ao micro</h4>
+      <p className="mv-muted" style={{ margin: '0 0 8px' }}>
+        Onde o mês se concentra, do total da conta até o anúncio que mais gastou. Cada cartão diz de qual relatório veio.
+      </p>
+      <ol className="m-0 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2 xl:grid-cols-4">
+        {levels.map((level, index) => (
+          <li
+            key={level.level}
+            className="relative rounded-lg border border-line bg-surface-subtle p-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold tracking-wide text-muted uppercase">{index + 1}. {level.label}</span>
+              {index < levels.length - 1 && (
+                <ChevronRight size={14} aria-hidden="true" className="shrink-0 text-faint max-xl:hidden" />
+              )}
+            </div>
+            <strong className="mt-1 block truncate text-sm text-ink" title={level.name}>{level.name}</strong>
+            <div className="tabular mt-1 text-xl font-bold tracking-tight text-ink">
+              {formatMoney(level.spend, 'BRL', '—')}
+              <span className="text-xs font-medium text-muted"> gasto</span>
+            </div>
+            <div className="mt-0.5 text-xs text-muted">
+              {level.share_pct ? <>{formatPercent(level.share_pct, { decimals: 1 })} do gasto {level.share_label ?? 'do nível'} · </> : null}
+              receita {formatMoney(level.revenue, 'BRL', '—')}
+              {level.level === 'account' && tacosPct ? <> · TACOS {formatPercent(tacosPct)}</> : null}
+            </div>
+            <p className="mt-1.5 text-xs text-faint">Fonte: {level.source}</p>
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+/**
  * Painel do vendedor: KPIs do mês, gasto×receita por campanha, tendência do ROAS e tabela por marca.
  * Tudo agregado no servidor (`GET /api/v1/management/dashboard`); esta seção só desenha e filtra.
  */
@@ -175,16 +256,40 @@ export function SellerDashboard() {
   })
   const data = query.data
   const activeMonth = month || data?.month || ''
+  const prev = data?.prev_kpis ?? null
+  const prevLabel = prev?.month
+    ? `${['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'][Number(prev.month.slice(5, 7)) - 1]}/${prev.month.slice(0, 4)}`
+    : undefined
+  const trendNumbers = (field: 'spend' | 'revenue' | 'roas') =>
+    (data?.trend ?? []).map((point) => (point[field] == null ? null : Number(point[field])))
 
   return (
     <div className="content" style={{ paddingBottom: 0 }}>
       <section className="mv-card" aria-label="Painel do vendedor">
         <div className="ab-toolbar" style={{ marginBottom: 0 }}>
           <div>
-            <h3 className="bp-heading">Painel do vendedor</h3>
-            <p className="mv-muted" style={{ margin: 0 }}>
-              Onde focar esta semana: gasto, retorno e marcas do mês, a partir do relatório de campanha importado.
-            </p>
+            {data?.status === 'ok' ? (
+              <Headline
+                eyebrow="Painel do vendedor"
+                lead={<>Gasto de {formatMoney(data.kpis.spend, 'BRL', '—')} em Ads</>}
+                rest={
+                  <>
+                    {' '}com retorno {formatMultiple(data.kpis.roas)}
+                    {data.tacos?.tacos_pct
+                      ? <> · TACOS {formatPercent(data.tacos.tacos_pct)} sobre {data.tacos.basis_label}</>
+                      : null}
+                  </>
+                }
+                description="Onde focar esta semana: gasto, retorno e marcas do mês, a partir do relatório de campanha importado."
+              />
+            ) : (
+              <>
+                <h3 className="bp-heading">Painel do vendedor</h3>
+                <p className="mv-muted" style={{ margin: 0 }}>
+                  Onde focar esta semana: gasto, retorno e marcas do mês, a partir do relatório de campanha importado.
+                </p>
+              </>
+            )}
           </div>
           <div className="bp-row-actions">
             <label className="bp-field">
@@ -216,6 +321,16 @@ export function SellerDashboard() {
           </div>
         </div>
 
+        <div style={{ marginTop: 10 }}>
+          <ActiveFilters
+            items={[
+              ...(brand ? [{ id: 'brand', label: `Marca: ${brand}`, onClear: () => { setBrand(''); setCampaign('') } }] : []),
+              ...(campaign ? [{ id: 'campaign', label: `Campanha: ${campaign}`, onClear: () => setCampaign('') }] : []),
+            ]}
+            onClearAll={() => { setBrand(''); setCampaign('') }}
+          />
+        </div>
+
         {query.isLoading && <Skeleton lines={6} />}
         {query.isError && (
           <Callout tone="negative" title="Não foi possível montar o painel">
@@ -237,32 +352,76 @@ export function SellerDashboard() {
               <article className="mv-tile">
                 <span className="mv-tile__label">Gasto em Ads</span>
                 <strong className="mv-tile__value">{formatMoney(data.kpis.spend, 'BRL', '—')}</strong>
+                <Variation current={data.kpis.spend} previous={prev?.spend} inverse suffix={prevLabel} />
                 <span className="mv-tile__foot">{formatDecimal(data.kpis.clicks, 0) ?? '—'} cliques</span>
+                <Sparkline points={trendNumbers('spend')} />
               </article>
               <article className="mv-tile">
                 <span className="mv-tile__label">Receita de Ads</span>
                 <strong className="mv-tile__value">{formatMoney(data.kpis.revenue, 'BRL', '—')}</strong>
+                <Variation current={data.kpis.revenue} previous={prev?.revenue} suffix={prevLabel} />
                 <span className="mv-tile__foot">{formatDecimal(data.kpis.orders, 0) ?? '—'} pedidos atribuídos</span>
+                <Sparkline points={trendNumbers('revenue')} />
+              </article>
+              <article className="mv-tile" title={data.tacos?.note}>
+                <span className="mv-tile__label">TACOS da conta</span>
+                <strong className="mv-tile__value">{formatPercent(data.tacos?.tacos_pct ?? data.kpis.tacos_pct ?? null)}</strong>
+                <Variation
+                  current={data.tacos?.tacos_pct ?? data.kpis.tacos_pct ?? null}
+                  previous={prev?.tacos_pct}
+                  kind="points"
+                  inverse
+                  suffix={prevLabel}
+                />
+                <span className="mv-tile__foot">
+                  {data.tacos?.denominator
+                    ? <>gasto da conta ÷ {formatMoney(data.tacos.denominator, 'BRL', '—')} ({data.tacos.basis_label})</>
+                    : data.tacos?.partial
+                      ? 'mês parcial no relatório de visitas'
+                      : 'sem receita total neste mês'}
+                </span>
               </article>
               <article className="mv-tile">
                 <span className="mv-tile__label">ROAS</span>
                 <strong className="mv-tile__value">{formatMultiple(data.kpis.roas)}</strong>
+                <Variation current={data.kpis.roas} previous={prev?.roas} suffix={prevLabel} />
                 <span className="mv-tile__foot">receita ÷ gasto, no mês</span>
+                <Sparkline points={trendNumbers('roas')} />
               </article>
               <article className="mv-tile">
                 <span className="mv-tile__label">ACOS</span>
                 <strong className="mv-tile__value">{formatPercent(data.kpis.acos_pct)}</strong>
+                <Variation current={data.kpis.acos_pct} previous={prev?.acos_pct} kind="points" inverse suffix={prevLabel} />
                 <span className="mv-tile__foot">gasto ÷ receita atribuída</span>
+                <Sparkline
+                  points={(data.trend ?? []).map((point) =>
+                    point.spend == null || point.revenue == null || Number(point.revenue) === 0
+                      ? null
+                      : (Number(point.spend) / Number(point.revenue)) * 100,
+                  )}
+                />
               </article>
             </div>
 
+            <LevelLadder levels={data.levels ?? []} tacosPct={data.tacos?.tacos_pct ?? data.kpis.tacos_pct ?? null} />
+
             <h4 className="bp-heading" style={{ marginTop: 16 }}>Gasto × receita por campanha</h4>
+            <p className="mv-muted" style={{ margin: '0 0 6px' }}>
+              Fonte: relatório de campanha (Mercado Ads › Campanhas)
+              {data.period?.from ? <> · {formatDate(data.period.from)} a {formatDate(data.period.to)}</> : null}
+            </p>
             <CampaignBars bars={data.bars} />
 
             <h4 className="bp-heading" style={{ marginTop: 16 }}>Tendência do ROAS por bloco do relatório</h4>
+            <p className="mv-muted" style={{ margin: '0 0 6px' }}>
+              Fonte: relatório de campanha, conta inteira, um ponto por bloco publicado
+            </p>
             <RoasTrend points={data.trend} />
 
             <h4 className="bp-heading" style={{ marginTop: 16 }}>Marcas no mês</h4>
+            <p className="mv-muted" style={{ margin: '0 0 6px' }}>
+              Fonte: relatório por anúncio (Mercado Ads › Relatórios › Anúncios patrocinados), via verba por marca
+            </p>
             <div className="table-wrap">
               <table className="mv-table ab-table">
                 <thead>

@@ -17,6 +17,9 @@
  */
 @layer theme, base, legacy, components, utilities;
 
+/* O `dark:` do Tailwind segue o atributo `data-theme` (o nosso tema), não a preferência do sistema. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
 @import "tailwindcss/theme.css" layer(theme);
 @import "./premium.css" layer(components);
 @import "tailwindcss/utilities.css" layer(utilities);
@@ -24,6 +27,9 @@
 @theme inline {
   --color-*: initial;
   --color-white: #ffffff;
+  /* Texto sobre superfície INVERTIDA (`bg-ink`, aba ativa cheia): acompanha a inversão do tema — escuro no
+     claro, claro no escuro. Use `text-on-strong`, nunca `text-white`, em cima de superfície invertida. */
+  --color-on-strong: var(--ds-text-inverse);
   --color-transparent: transparent;
   --color-current: currentColor;
   --color-canvas: var(--ds-canvas);
@@ -135,6 +141,17 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--color-muted);
+}
+
+/*
+ * Vidro líquido: superfície translúcida com blur e saturação por cima da aurora do tema escuro.
+ * Usar como `dark:glass` em barra lateral, topo e painéis flutuantes. No tema claro não é aplicado:
+ * o fundo claro não tem o que refratar e o contraste cairia.
+ */
+@utility glass {
+  background-color: color-mix(in srgb, var(--color-surface) 62%, transparent);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
 }
 
 /* Elevação de cartão: borda de 1px + sombra suave. */

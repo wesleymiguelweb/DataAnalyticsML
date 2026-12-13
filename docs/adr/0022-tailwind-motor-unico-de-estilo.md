@@ -3,6 +3,7 @@
 **Status:** Aceito.  
 **Data:** 2026-12-13.  
 **Amplia:** ADR 0014 (Tailwind restrito ao design system, migração tela a tela).  
+> **Atualização (ADR 0023, 13/12/2026):** o item "modo escuro fora do escopo" abaixo foi revisitado a pedido do dono e implementado — tema escuro líquido por tokens, TACOS e escada macro→micro no painel, menu renomeado e área Análises por tipo. O restante desta ADR continua valendo.
 **Relacionado:** ADR 0012 (arquitetura do frontend); `frontend/STACK.md`; `AGENTS.md` §12 e §17.3; `scripts/tailwind_progress.py`; `tests/test_style_rules.py`.
 
 ## Contexto

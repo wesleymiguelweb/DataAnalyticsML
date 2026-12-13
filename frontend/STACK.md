@@ -4,16 +4,17 @@
 
 Stack de referência: React + TypeScript estrito, contrato OpenAPI gerado (`openapi-typescript` ou ferramenta equivalente), Zod para validação runtime de payloads críticos, TanStack Query, TanStack Table, TanStack Virtual, Apache ECharts e `decimal.js` somente quando uma operação decimal no cliente for inevitável. Schemas de referência: `contracts/analytics.ts` e `contracts/analytics.schema.ts`.
 
-## Estilo (ADR 0014, ampliada pela ADR 0022)
+## Estilo (ADR 0014, ampliada pelas ADR 0022 e 0023)
 
 - **Tailwind v4 é o motor único de estilo** (`src/styles/tailwind.css`). Código novo usa utilitários; tela nova não cria `.css` próprio.
 - **Tema restrito aos tokens** (`src/design-system/tokens.css`): só cores semânticas, menor fonte 12 px, sem a paleta padrão do Tailwind.
 - **Camadas** (ordem fixa, declarada em `tailwind.css`): `theme, base, legacy, components, utilities`. O CSS antigo de cada tela fica dentro de `@layer legacy`, então qualquer utilitário vence por camada, não por especificidade. `src/styles/premium.css` (camada `components`) dá um desenho único às classes compartilhadas (cartão, indicador, tabela, botão, campo) com `@apply`.
 - **Fonte**: Inter, empacotada (`@fontsource-variable/inter`); sem requisição a CDN.
 - **Cor nunca à mão**: nada de `#hex` em CSS fora de `tokens.css`, nem em TS/TSX fora de `src/lib/chartTheme.ts`; nada de `rgba()` fora do tema (use `alpha(C.cor, n)`); nada de fonte abaixo de 12 px; sombra só pelos tokens `--ds-shadow-*`. `tests/test_style_rules.py` reprova a violação.
-- **Gráficos**: o ECharts desenha em canvas e não lê variável CSS. `src/lib/chartTheme.ts` espelha os tokens (`C.blue`, `C.n500`…) e `chartTheme.test.ts` falha se o espelho divergir de `tokens.css`. O `Chart` aplica o tema; a tela só passa dados e, quando precisa, `C.*`.
+- **Gráficos**: o ECharts desenha em canvas e não lê variável CSS. `src/lib/chartTheme.ts` espelha os tokens dos **dois** temas (`C.blue`, `C.n500`…; `C` acompanha o tema ativo) e `chartTheme.test.ts` falha se o espelho divergir de `tokens.css` ou se o contraste cair abaixo de 4,5:1. O `Chart` aplica o tema da interface e remonta ao trocar; a tela só passa dados e, quando precisa, `C.*` (dica de gráfico: `C.tooltipBg`/`C.tooltipInk`, nunca fundo fixo).
 - Botões só por `<Button>`/`<IconButton>` (`src/design-system/`). Margem da página: `.content` no componente ou `navPadded`/`plainPadded` em `src/app/screens.tsx`.
-- Sem modo escuro e sem preflight do Tailwind enquanto houver CSS legado (decisão registrada na ADR 0022).
+- **Tema claro/escuro** (`src/lib/theme.ts`, ADR 0023): atributo `data-theme` no `<html>`; o escuro redefine as **rampas** (a neutra inverte, as de cor clareiam os tons de texto), então o CSS legado acompanha sem regra por tema. Texto sobre superfície invertida usa `--ds-text-inverse` (nunca `text-white` sobre `bg-ink`); sobre lima suave, `--ds-brand-ink`; sobre lima sólida, `--ds-lime-ink`. Efeito líquido só no escuro: aurora (`--ds-grid-fade`), cartões translúcidos com blur (`premium.css`) e vidro em barra/top (`dark:glass`); no claro nada muda. Sem preflight do Tailwind enquanto houver CSS legado.
+- **Leitura de painel** (`src/design-system/`): `Headline` (título-frase com o número principal), `Variation` (variação vs. período anterior sobre strings decimais, via `variationMath.ts` — sem `Number` monetário), `Sparkline` (minigráfico decorativo; nulo quebra a linha) e `ActiveFilters` (chips dos filtros aplicados). Métrica de perfil (ex.: TACOS) declara a fonte do denominador no payload; participação de ranking é calculada dentro da mesma fonte do nível.
 - **Progresso e fila de migração**: `python scripts/tailwind_progress.py` (relatório) e `python scripts/tailwind_progress.py --check` (só as regras). Tela migrada perde o `.css` próprio; quando a última sair, apaga-se `@layer legacy` e liga-se o preflight.
 
 ## Padrão obrigatório de tela

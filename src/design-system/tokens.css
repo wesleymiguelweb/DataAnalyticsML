@@ -179,4 +179,120 @@
 
   --ds-focus-ring: 0 0 0 3px rgb(132 204 22 / 0.38);
   --ds-transition: 150ms cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* Dica do gráfico: contrasta com a página, então inverte no tema claro e escurece no tema escuro. */
+  --ds-tooltip-bg: #0f172a;
+  --ds-tooltip-ink: #f8fbff;
+
+  /* Brilho do tema escuro: zero no claro (nenhuma tela muda de aparência por causa dele). */
+  --ds-glow: none;
+  --ds-grid-fade: transparent;
+}
+
+/*
+ * ── TEMA ESCURO ───────────────────────────────────────────────────────────────
+ *
+ * Só redefine RAMPAS e alguns semânticos: nenhuma regra de tela precisa saber que o tema existe.
+ * A rampa neutra inverte o sentido (n-0 vira o painel, n-900 vira o texto), que é exatamente como o CSS
+ * legado já a usa (`background: var(--ds-n-0)`, `color: var(--ds-n-900)`).
+ * As rampas de cor não invertem: nelas o tom "escuro" (700/800) é texto e o "claro" (50/100) é fundo,
+ * então no tema escuro o 700 fica claro e o 100 fica um tingimento escuro.
+ * Contraste conferido por teste (`tokens.contrast.test.ts`): texto ≥ 4,5:1 sobre fundo e painel.
+ */
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Neutros: n-50 é o fundo da página (mais escuro), n-0 o painel, n-100/150/200 as camadas acima. */
+  --ds-n-0: #121b30;
+  --ds-n-25: #16203a;
+  --ds-n-50: #0b1120;
+  --ds-n-100: #1b2843;
+  --ds-n-150: #233152;
+  --ds-n-200: #2c3d63;
+  --ds-n-300: #3f5580;
+  --ds-n-400: #7286aa;
+  --ds-n-500: #a3b4d1;
+  --ds-n-600: #bccae1;
+  --ds-n-700: #d2dcee;
+  --ds-n-800: #e7eefb;
+  --ds-n-900: #f5f8ff;
+
+  /* Lima da marca: continua sendo o acento; o 600/700 (que viram texto) clareiam. */
+  --ds-lime-50: #16220a;
+  --ds-lime-100: #1d2f0c;
+  --ds-lime-200: #2a4411;
+  --ds-lime-300: #4d7c0f;
+  --ds-lime-400: #a3e635;
+  --ds-lime-500: #bef264;
+  --ds-lime-600: #a3e635;
+  --ds-lime-700: #bef264;
+  --ds-lime-800: #d9f99d;
+  --ds-lime-950: #0f1a06;
+
+  --ds-green-50: #0b2418;
+  --ds-green-100: #0f3121;
+  --ds-green-200: #17513a;
+  --ds-green-500: #34d399;
+  --ds-green-600: #4ade80;
+  --ds-green-700: #6ee7a8;
+  --ds-green-800: #a7f3c8;
+
+  --ds-red-50: #2b1118;
+  --ds-red-100: #3a151d;
+  --ds-red-200: #5c2029;
+  --ds-red-500: #f87171;
+  --ds-red-600: #fb8a8a;
+  --ds-red-700: #fca5a5;
+  --ds-red-800: #fecaca;
+
+  --ds-amber-50: #2a1e07;
+  --ds-amber-100: #38280a;
+  --ds-amber-200: #553c0c;
+  --ds-amber-500: #fbbf24;
+  --ds-amber-600: #fcd34d;
+  --ds-amber-700: #fcd34d;
+  --ds-amber-800: #fde68a;
+  --ds-amber-900: #fef3c7;
+
+  /* Azul/ciano: o acento de dado das telas escuras. */
+  --ds-blue-50: #0d1d36;
+  --ds-blue-100: #122844;
+  --ds-blue-200: #1c3b66;
+  --ds-blue-500: #60a5fa;
+  --ds-blue-600: #7cb6ff;
+  --ds-blue-700: #a5ccff;
+  --ds-blue-800: #c7e0ff;
+
+  --ds-teal-500: #2dd4bf;
+
+  --ds-violet-50: #1a1538;
+  --ds-violet-100: #221c48;
+  --ds-violet-500: #a78bfa;
+  --ds-violet-600: #b9a2ff;
+  --ds-violet-700: #cdbcff;
+
+  /* Semânticos que não são só "outra rampa". */
+  --ds-surface-raised: var(--ds-n-100);
+  --ds-overlay: rgb(2 6 16 / 0.66);
+  /* `--ds-text-inverse` continua sendo `--ds-n-0` nos dois temas, e é justamente isso que o torna correto:
+     a superfície invertida (`--ds-ink`) e o texto dela (`--ds-n-0`) trocam de lugar junto com o tema. */
+
+  /* Texto sobre lima SUAVE (pílula, selo, item de menu ativo): a lima suave fica escura no tema escuro,
+     então o texto clareia. O texto sobre lima SÓLIDA (botão primário) continua escuro: `--ds-lime-ink`. */
+  --ds-brand-ink: var(--ds-lime-800);
+
+  /* Sombra clara some no escuro: a elevação vem de um anel sutil + sombra preta. */
+  --ds-shadow-1: 0 1px 2px rgb(2 6 16 / 0.5), 0 0 0 1px rgb(148 178 255 / 0.06);
+  --ds-shadow-2: 0 10px 24px -8px rgb(2 6 16 / 0.7), 0 0 0 1px rgb(148 178 255 / 0.08);
+  --ds-shadow-3: 0 30px 70px -18px rgb(2 6 16 / 0.85), 0 0 0 1px rgb(148 178 255 / 0.1);
+
+  --ds-focus-ring: 0 0 0 3px rgb(163 230 53 / 0.4);
+  --ds-tooltip-bg: #16203a;
+  --ds-tooltip-ink: #f5f8ff;
+
+  /* Brilho discreto no topo dos cartões e névoa do fundo (o "futurista" das referências). */
+  --ds-glow: inset 0 1px 0 rgb(148 178 255 / 0.08);
+  --ds-grid-fade: radial-gradient(1100px 540px at 12% -8%, rgb(56 189 248 / 0.16), transparent 65%),
+    radial-gradient(900px 520px at 88% -4%, rgb(163 230 53 / 0.12), transparent 60%),
+    radial-gradient(1000px 700px at 55% 110%, rgb(139 92 246 / 0.1), transparent 65%);
 }

@@ -85,7 +85,7 @@ A rota **Calculadoras** abre a calculadora unitária estilo Cargoos: preço de v
 
 ## Cockpit de Product Ads
 
-A rota **Meu negócio** (antiga "Cockpit") reúne, em uma única leitura, KPIs do período, série semanal/mensal com deltas (WoW/MoM), quatro gráficos (receita Ads × orgânica, ACOS × TACOS, vendas diretas × indiretas, investido × participação orgânica), destaques acionáveis, funil de conversão e a árvore campanha → grupo → anúncio.
+A rota **Meu negócio** (antiga "Cockpit", hoje “Funil de Ads”) reúne, em uma única leitura, KPIs do período, série semanal/mensal com deltas (WoW/MoM), quatro gráficos (receita Ads × orgânica, ACOS × TACOS, vendas diretas × indiretas, investido × participação orgânica), destaques acionáveis, funil de conversão e a árvore campanha → grupo → anúncio.
 
 Os dados vêm de `GET /api/v1/analytics/cockpit` (contrato em `frontend/contracts/analytics.ts`, validação Zod em `frontend/contracts/analytics.schema.ts`). Toda métrica é calculada no backend; o React apenas apresenta. Regras do cockpit:
 
@@ -124,7 +124,7 @@ A rota **Laboratório** reúne o workbench dos quatro tipos de análise com um p
 
 O motor monta **waterfall** (ponte de resultado), **funil** (impressões → cliques → unidades), **histograma** (distribuição por faixa), **Pareto** (concentração), **dispersão**, **ranking** e **tendência**. Cada visual entrega `guide.when_to_use`, `guide.example` e `guide.avoid`; a tela mostra a orientação junto do gráfico. A ponte só é publicada quando as etapas reconciliam; o funil exige contagens do mesmo processo; a tendência exige dois ou mais períodos declarados. Pizza e mapa continuam fora — a primeira porque barra ordenada lê melhor, o segundo porque não há dado geográfico confiável.
 
-## Anúncios de Ads (Onde investir › Anúncios)
+## Anúncios de Ads (Publicidade › Anúncios)
 
 Do resultado à decisão, a partir do relatório de anúncios patrocinados (um ou vários períodos que não se sobrepõem; por padrão a tela soma todos e permite escolher um): **o que olhar primeiro** (achados em ordem de leitura, cada um com os números do painel e um botão que abre a tabela já no recorte), quem sustenta a receita (Pareto), como cada anúncio se comporta, **por que cada campanha rende o que rende** (ROAS = conversão do clique × ticket ÷ CPC, com intervalos de 95%), a tabela **anúncio por anúncio** com evidência e **regra de parada**, perfis de anúncio (K-means) e termos dos títulos. Cada anúncio é comparado com os **outros da mesma campanha, sem ele mesmo**, e a correção de múltiplos testes (Benjamini–Hochberg a 10%) impede apontar anúncio só porque se testaram milhares.
 
@@ -132,7 +132,7 @@ Do resultado à decisão, a partir do relatório de anúncios patrocinados (um o
 - Receita e pedidos são os atribuídos pelo Mercado Ads: não são lucro. Preditiva, coorte e sentimento aparecem como indisponíveis, com o motivo (os fatos vêm como blocos de período, sem série temporal nem texto de avaliações).
 - Contrato e métodos: `docs/contracts/ads_intelligence.md`; decisão: `docs/adr/0020-inteligencia-de-anuncios-de-ads.md`.
 
-## Verba por marca e plano do mês (Onde investir › Verba por marca)
+## Verba por marca e plano do mês (Publicidade › Verba por marca)
 
 A aba **Regras** mantém teto/piso por marca; a chave **Plano do mês** distribui a verba do mês (o teto da regra, que muda de mês para mês) nas campanhas próprias da marca. Modos **Retorno** (piso pelo ACOS alvo) e **Escala** (piso pelo ACOS máximo, com ACOS por campanha quando informado), prova de ROAS pelo histórico semanal com faixa de 80%, capacidade pelas impressões perdidas por orçamento, reserva das campanhas compartilhadas no ritmo da reta final e **sobra sem destino** visível quando não há destino provado acima do piso — nunca gasto forçado. Por campanha: planejados do mês/futuro/dia, cliques/vendas/receita esperados, cliques e orçamento por venda com faixa, ROAS objetivo sugerido, ROAS real necessário e o porquê em texto. Com meta de faturamento, o painel diz o ROAS/pedidos/cliques/verba necessários e se a meta é alcançável. Planos são salvos versionados (snapshot + comparação com o realizado; associação, não causa) e as ações aplicadas ficam num **diário manual**: nada é alterado no Mercado Livre. Contrato: `docs/contracts/brand_plan.md`; decisão: `docs/adr/0021-plano-de-verba-por-marca.md`.
 

@@ -179,7 +179,7 @@
 .plan-approve-btn {
   border: 1px solid var(--ds-lime-border);
   background: var(--ds-lime-soft);
-  color: var(--ds-lime-ink);
+  color: var(--ds-brand-ink);
   border-radius: var(--ds-radius-sm);
   padding: 5px 10px;
   font-size: var(--ds-text-xs);
@@ -297,7 +297,7 @@
 .cg-step-pill.is-done {
   background: var(--ds-lime-soft);
   border-color: var(--ds-lime-border);
-  color: var(--ds-lime-ink);
+  color: var(--ds-brand-ink);
 }
 .cg-accordion__content {
   padding: 0 16px 16px;

@@ -158,3 +158,66 @@ def test_sales_by_status_refuses_mixed_currencies() -> None:
 
     assert rows == []
     assert note and "moedas diferentes" in note
+
+def test_dashboard_tacos_uses_account_spend_over_the_month_gross_sales(client: TestClient) -> None:
+    """TACOS da conta em mês fechado: gasto total ÷ vendas brutas do mesmo mês (sem Relatório de Vendas).
+
+    Novembro tem gasto de R$ 70,00 (relatório de campanha) e, com vendas brutas de R$ 1.400,00, o TACOS é 5,00%.
+    Dezembro, parcial no relatório de visitas, fica indisponível com o motivo — nunca gasto ÷ receita de Ads.
+    """
+    from tests.test_ml_traffic_report import monthly_full_xlsx
+
+    assert client.get("/api/v1/management/dashboard?month=2026-11").json()["tacos"]["tacos_pct"] is None
+
+    traffic = monthly_full_xlsx(
+        2026,
+        [(11, 20000, 500, 600, 550, 700, "1400.00"), (12, 10000, 300, 400, 350, 430, "4800.00")],
+        date(2026, 12, 31),
+    )
+    published = client.post(
+        "/api/v1/ml-reports/commit",
+        files={"file": ("desempenho.xlsx", traffic)},
+        data={"confirm": "true"},
+    )
+    assert published.status_code == 201, published.text
+
+    november = client.get("/api/v1/management/dashboard?month=2026-11").json()
+    assert november["kpis"]["tacos_pct"] == "5.00"
+    tacos = november["tacos"]
+    assert tacos["basis"] == "gross_traffic"
+    assert tacos["spend"] == "70.00" and tacos["denominator"] == "1400.00"
+    assert "vendas brutas" in tacos["basis_label"]
+
+    december = client.get("/api/v1/management/dashboard").json()
+    assert december["month"] == "2026-12"
+    assert december["tacos"]["tacos_pct"] is None and december["tacos"]["partial"] is True
+    assert "parcial" in december["tacos"]["note"]
+
+    # Referência das variações: novembro fecha a conta (gasto de R$ 70,00 e TACOS de 5%); outubro não existe.
+    assert november["prev_kpis"] == {"month": "2026-10", "spend": None, "revenue": None,
+                                     "roas": None, "acos_pct": None, "tacos_pct": None}
+    assert december["prev_kpis"]["month"] == "2026-11"
+    assert december["prev_kpis"]["spend"] == "70.00"
+    assert december["prev_kpis"]["tacos_pct"] == "5.00"
+
+    # O TACOS é da conta: o filtro de campanha estreita os KPIs, não o denominador do TACOS.
+    by_campaign = client.get("/api/v1/management/dashboard?month=2026-11&campaign=Toyng%20%5BA%5D").json()
+    assert by_campaign["tacos"]["tacos_pct"] == "5.00"
+
+
+def test_dashboard_levels_walk_from_account_to_ad_each_with_its_source(client: TestClient) -> None:
+    body = client.get("/api/v1/management/dashboard").json()
+    levels = body["levels"]
+
+    assert [level["level"] for level in levels] == ["account", "brand", "campaign", "ad"]
+    account, brand, campaign, ad = levels
+    assert account["spend"] == "240.00" and account["share_pct"] is None
+    assert "Relatório de campanha" in account["source"]
+    assert brand["name"] == "Toyng" and brand["spend"] == "240.00" and brand["share_pct"] == "100.00"
+    assert "por anúncio" in brand["source"]
+    assert campaign["name"] == "Toyng [A]" and campaign["spend"] == "150.00"
+    assert campaign["share_pct"] == "62.50"  # dentro do relatório de campanha
+    assert campaign["source"] == "Relatório de campanha (Mercado Ads › Campanhas)"
+    assert ad["spend"] == "150.00" and ad["share_pct"] == "62.50"  # dentro do relatório por anúncio
+    assert "Anúncios patrocinados" in ad["source"]
+    assert all(level["period"]["from"] == "2026-12-01" for level in levels)

@@ -282,7 +282,7 @@ export function RoutineView({ onNavigate }: Props) {
   const heading = (
     <header className="flex flex-wrap items-end justify-between gap-4">
       <div className="max-w-3xl">
-        <span className="text-xs font-bold tracking-wider text-brand-ink uppercase">Como estou</span>
+        <span className="text-xs font-bold tracking-wider text-brand-ink uppercase">Visão geral</span>
         <h2 className="m-0 mt-1 text-xl font-bold text-ink">Rotina de análise</h2>
         <p className="m-0 mt-1 text-sm text-muted">Diário, semanal, 30, 60 e 90 dias: o que mudou contra a janela anterior comparável, com quais dados, e o que exportar para responder o resto.</p>
       </div>

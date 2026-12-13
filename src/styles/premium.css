@@ -12,6 +12,27 @@
 
 /* ── 1. Superfícies ──────────────────────────────────────────────────────── */
 
+/* Brilho de borda superior no tema escuro (no claro `--ds-glow` é `none`): dá volume ao cartão sem sombra clara. */
+:where(.mv-card, .mv-tile, .panel, .cg-panel, .cg-kpi-card, .ds-metric-card, .ads-card, .cashflow-panel, .plan-card, .st-card) {
+  box-shadow: var(--ds-shadow-1), var(--ds-glow);
+}
+
+/*
+ * Vidro líquido nos cartões, só no tema escuro: translúcido o bastante para a aurora do fundo aparecer e o
+ * blur ser visível ao rolar, opaco o bastante para o texto continuar legível (superfície a ~66%).
+ */
+[data-theme='dark']
+  :where(
+    .mv-card, .mv-tile, .panel, .cg-panel, .cg-kpi-card, .ds-metric-card, .cockpit-panel, .ind-panel,
+    .an-panel, .budget-manager-panel, .ads-card, .ads-campaigns-card, .calc-card, .cashflow-panel,
+    .cmp-card, .decision-panel, .plan-card, .plan-summary-card, .product-card, .sku-bento-card, .st-card
+  ) {
+  background-color: color-mix(in srgb, var(--ds-surface) 66%, transparent);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  border-color: color-mix(in srgb, var(--ds-n-300) 50%, transparent);
+}
+
 /* Cartão: um desenho só para todas as famílias de painel. */
 :where(
     .mv-card, .mv-tile, .panel, .cg-panel, .cg-kpi-card, .ds-metric-card, .cockpit-panel, .ind-panel,

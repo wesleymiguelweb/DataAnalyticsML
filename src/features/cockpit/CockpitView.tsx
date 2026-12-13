@@ -113,9 +113,9 @@ export function CockpitView({ onNavigate }: Props) {
     const baseTooltip = {
       trigger: 'axis',
       axisPointer: { type: 'shadow' as const },
-      backgroundColor: C.n800,
+      backgroundColor: C.tooltipBg,
       borderWidth: 0,
-      textStyle: { color: C.white, fontSize: 12 },
+      textStyle: { color: C.tooltipInk, fontSize: 12 },
     }
     const grid = { left: 12, right: 16, top: 24, bottom: 30, containLabel: true }
     const axisLabel = { color: C.n500, fontSize: 12, interval: 0 }
@@ -264,9 +264,9 @@ export function CockpitView({ onNavigate }: Props) {
     const funnel = {
       tooltip: {
         trigger: 'item',
-        backgroundColor: C.n800,
+        backgroundColor: C.tooltipBg,
         borderWidth: 0,
-        textStyle: { color: C.white, fontSize: 12 },
+        textStyle: { color: C.tooltipInk, fontSize: 12 },
         formatter: (input: unknown) => {
           const params = input as { name?: string; value?: number }
           return `<strong>${escapeHtml(params.name ?? '')}</strong><br/>${formatInteger(params.value ?? null)}`
@@ -290,9 +290,9 @@ export function CockpitView({ onNavigate }: Props) {
     const split = {
       tooltip: {
         trigger: 'item',
-        backgroundColor: C.n800,
+        backgroundColor: C.tooltipBg,
         borderWidth: 0,
-        textStyle: { color: C.white, fontSize: 12 },
+        textStyle: { color: C.tooltipInk, fontSize: 12 },
         formatter: (item: { name?: string; value?: number }) => `${item.name ?? ''}: ${item.value ?? 0}%`,
       },
       legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: C.n500, fontSize: 12 } },
