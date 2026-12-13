@@ -2,6 +2,7 @@ import { compareDecimals, decimalSign, escapeHtml } from '../../lib/format'
 import { chartLabel, compactMoney, money, percentPoints } from './helpers'
 import type { Analysis } from './types'
 
+import { C } from '../../lib/chartTheme'
 /** Opções ECharts do painel de análises. Funções puras: o gráfico só apresenta o que já foi calculado. */
 export function buildRevenueChart(analyses: Analysis[]) {
   const chartable = analyses
@@ -12,9 +13,9 @@ export function buildRevenueChart(analyses: Analysis[]) {
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
-      backgroundColor: '#172033',
+      backgroundColor: C.n800,
       borderWidth: 0,
-      textStyle: { color: '#ffffff', fontSize: 11 },
+      textStyle: { color: C.white, fontSize: 12 },
       formatter: (input: unknown) => {
         const params = Array.isArray(input) ? input : [input]
         const item = chartable[(params[0] as { dataIndex?: number })?.dataIndex ?? 0]
@@ -30,20 +31,20 @@ export function buildRevenueChart(analyses: Analysis[]) {
         ].join('<br/>')
       },
     },
-    legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 11 } },
+    legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: C.n500, fontSize: 12 } },
     grid: { left: 15, right: 15, top: 28, bottom: 62, containLabel: true },
     xAxis: {
       type: 'category',
       data: chartable.map(chartLabel),
-      axisLine: { lineStyle: { color: '#e2e8f0' } },
-      axisLabel: { color: '#64748b', fontSize: 10, interval: 0, rotate: chartable.length > 4 ? 28 : 0 },
+      axisLine: { lineStyle: { color: C.n150 } },
+      axisLabel: { color: C.n500, fontSize: 12, interval: 0, rotate: chartable.length > 4 ? 28 : 0 },
     },
     yAxis: {
       type: 'value',
       name: 'R$ milhares',
-      nameTextStyle: { color: '#94a3b8', fontSize: 10, align: 'left' },
-      axisLabel: { color: '#94a3b8', fontSize: 10, formatter: (value: number) => compactMoney(value) },
-      splitLine: { lineStyle: { color: '#edf1f7' } },
+      nameTextStyle: { color: C.n400, fontSize: 12, align: 'left' },
+      axisLabel: { color: C.n400, fontSize: 12, formatter: (value: number) => compactMoney(value) },
+      splitLine: { lineStyle: { color: C.n100 } },
     },
     series: [
       {
@@ -51,7 +52,7 @@ export function buildRevenueChart(analyses: Analysis[]) {
         type: 'bar',
         stack: 'receita',
         data: chartable.map((item) => item.organic_revenue),
-        itemStyle: { color: '#6366f1' },
+        itemStyle: { color: C.blue },
         barMaxWidth: 34,
       },
       {
@@ -59,7 +60,7 @@ export function buildRevenueChart(analyses: Analysis[]) {
         type: 'bar',
         stack: 'receita',
         data: chartable.map((item) => item.current_revenue),
-        itemStyle: { color: '#22c55e', borderRadius: [5, 5, 0, 0] },
+        itemStyle: { color: C.green, borderRadius: [5, 5, 0, 0] },
       },
     ],
   }
@@ -74,9 +75,9 @@ export function buildMarginChart(analyses: Analysis[]) {
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
-      backgroundColor: '#172033',
+      backgroundColor: C.n800,
       borderWidth: 0,
-      textStyle: { color: '#ffffff', fontSize: 11 },
+      textStyle: { color: C.white, fontSize: 12 },
       formatter: (input: unknown) => {
         const params = Array.isArray(input) ? input : [input]
         const item = chartable[(params[0] as { dataIndex?: number })?.dataIndex ?? 0]
@@ -92,26 +93,26 @@ export function buildMarginChart(analyses: Analysis[]) {
         ].join('<br/>')
       },
     },
-    legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 11 } },
+    legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: C.n500, fontSize: 12 } },
     grid: { left: 12, right: 12, top: 20, bottom: 44, containLabel: true },
     xAxis: {
       type: 'value',
       name: 'pontos percentuais',
-      nameTextStyle: { color: '#94a3b8', fontSize: 10 },
-      axisLabel: { color: '#94a3b8', formatter: (value: number) => `${value.toFixed(0)}%` },
-      splitLine: { lineStyle: { color: '#edf1f7' } },
+      nameTextStyle: { color: C.n400, fontSize: 12 },
+      axisLabel: { color: C.n400, formatter: (value: number) => `${value.toFixed(0)}%` },
+      splitLine: { lineStyle: { color: C.n100 } },
     },
     yAxis: {
       type: 'category',
       data: chartable.map(chartLabel),
-      axisLabel: { color: '#475569', fontSize: 10, width: 140, overflow: 'truncate' },
+      axisLabel: { color: C.n600, fontSize: 12, width: 140, overflow: 'truncate' },
     },
     series: [
       {
         name: 'ACOS real',
         type: 'bar',
         data: chartable.map((item) => item.current_acos_percent),
-        itemStyle: { color: '#6366f1', borderRadius: [0, 5, 5, 0] },
+        itemStyle: { color: C.blue, borderRadius: [0, 5, 5, 0] },
         barWidth: 10,
       },
       {
@@ -120,7 +121,7 @@ export function buildMarginChart(analyses: Analysis[]) {
         symbol: 'diamond',
         symbolSize: 12,
         data: chartable.map((item, index) => [item.break_even_acos_percent, index]),
-        itemStyle: { color: '#f97316' },
+        itemStyle: { color: C.amber },
       },
     ],
   }

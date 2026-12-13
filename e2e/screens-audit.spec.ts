@@ -1,4 +1,4 @@
-import fs from 'node:fs'
+﻿import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { navAreas } from '../src/app/navigation'
@@ -101,7 +101,7 @@ async function settle(page: Page, maxMs = 20_000): Promise<void> {
 }
 
 async function textProblems(page: Page): Promise<string[]> {
-  const text = await page.locator('main.main-area').innerText()
+  const text = await page.locator('main').innerText()
   const problems: string[] = []
   for (const [pattern, label] of BAD_TEXT) {
     const match = pattern.exec(text)
@@ -245,10 +245,10 @@ async function auditPath(page: Page, testInfo: TestInfo, screen: string, route: 
 
   await expect(page.locator('nav[aria-label="Áreas"]')).toBeVisible()
   if (expectedTab) {
-    await expect(page.locator('.topbar-breadcrumb strong')).toHaveText(expectedTab)
+    await expect(page.getByRole('navigation', { name: 'Trilha de navegação' }).locator('[aria-current="page"]')).toHaveText(expectedTab)
   }
 
-  const contentLength = (await page.locator('main.main-area').innerText()).replace(/\s+/g, ' ').trim().length
+  const contentLength = (await page.locator('main').innerText()).replace(/\s+/g, ' ').trim().length
   if (contentLength < 120) defects.push(`tela praticamente vazia (${contentLength} caracteres)`)
 
   defects.push(...(await textProblems(page)))
@@ -331,7 +331,7 @@ test('controle negativo: o detector reprova texto quebrado, alerta de erro e gr�
   await page.goto('/historia')
   await settle(page)
   await page.evaluate(() => {
-    const main = document.querySelector('main.main-area')
+    const main = document.querySelector('main')
     const alert = document.createElement('div')
     alert.setAttribute('role', 'alert')
     alert.textContent = 'Não foi possível montar o painel: valor undefined, NaN e [object Object]'
@@ -359,7 +359,7 @@ test('navegação: menu, abas, trilha, voltar/avançar e recarregar mantêm a te
   for (const area of navAreas) {
     await menu.getByRole('link', { name: area.label }).click()
     await settle(page, 8000)
-    await expect(page.locator('.topbar-breadcrumb span').first()).toHaveText(area.label)
+    await expect(page.getByRole('navigation', { name: 'Trilha de navegação' }).locator('li').first()).toHaveText(area.label)
     const labels = await page.locator(`nav[aria-label="Abas de ${area.label}"] a`).allInnerTexts()
     if (area.tabs.length > 1) expect(labels, `abas de ${area.label}`).toEqual(area.tabs.map((tab) => tab.label))
 
@@ -368,7 +368,7 @@ test('navegação: menu, abas, trilha, voltar/avançar e recarregar mantêm a te
       else await page.goto(tab.path)
       await settle(page, 8000)
       await expect(page).toHaveURL(new RegExp(`${tab.path}$`))
-      await expect(page.locator('.topbar-breadcrumb strong')).toHaveText(tab.label)
+      await expect(page.getByRole('navigation', { name: 'Trilha de navegação' }).locator('[aria-current="page"]')).toHaveText(tab.label)
       if (area.tabs.length > 1) {
         await expect(page.locator(`nav[aria-label="Abas de ${area.label}"] a[aria-current="page"]`)).toHaveText(tab.label)
       }
@@ -387,7 +387,7 @@ test('navegação: menu, abas, trilha, voltar/avançar e recarregar mantêm a te
   await page.reload()
   await settle(page, 8000)
   await expect(page).toHaveURL(/\/resultado\/dre-mes$/)
-  await expect(page.locator('.topbar-breadcrumb strong')).toHaveText('DRE do mês')
+  await expect(page.getByRole('navigation', { name: 'Trilha de navegação' }).locator('[aria-current="page"]')).toHaveText('DRE do mês')
 
   // Endereço inexistente: aviso claro e o menu continua de pé.
   await page.goto('/rota-que-nao-existe')

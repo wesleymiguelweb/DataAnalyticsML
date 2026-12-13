@@ -1,3 +1,4 @@
+@layer legacy {
 .weekly-journal {
   margin-bottom: 20px;
   padding: 18px;
@@ -154,4 +155,5 @@
   color: var(--ds-text-faint);
   font-size: var(--ds-text-2xs);
   line-height: 1.5;
+}
 }

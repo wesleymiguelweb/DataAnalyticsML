@@ -7,6 +7,7 @@ import {
   type DecimalString,
 } from '../lib/format'
 
+import { C } from '../lib/chartTheme'
 export type Tone = 'neutral' | 'positive' | 'negative' | 'warning' | 'info' | 'violet'
 
 export function Money({
@@ -222,7 +223,7 @@ export function Callout({
     <div className={`ds-callout ds-callout--${tone}`}>
       <span className="ds-callout__icon">{icon ?? fallback}</span>
       <div>
-        <strong>{title}</strong>
+        <strong className="ds-callout__title">{title}</strong>
         <div className="ds-callout__body">{children}</div>
       </div>
     </div>
@@ -328,7 +329,7 @@ export function FrostedEmpty({
 
 export function LollipopChart({
   points,
-  color = '#84cc16',
+  color = C.lime,
 }: {
   points: Array<{ label?: string; value: number | null }>
   color?: string
@@ -345,7 +346,7 @@ export function LollipopChart({
             <div className="cg-lollipop__stem" style={{ height: `${heightPct}%` }}>
               <span
                 className="cg-lollipop__dot"
-                style={{ background: point.value == null ? '#d1d5db' : color }}
+                style={{ background: point.value == null ? C.n300 : color }}
               />
             </div>
             <span className="cg-lollipop__bar" />

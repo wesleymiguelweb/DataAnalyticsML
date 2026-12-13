@@ -1,3 +1,4 @@
+@layer legacy {
 .lp { display: flex; flex-direction: column; gap: var(--ds-space-4); }
 .lp-head h2 { margin: 0; font-size: var(--ds-text-xl); color: var(--ds-text-strong); }
 .lp-head p { margin: 4px 0 0; color: var(--ds-text-muted); font-size: var(--ds-text-md); max-width: 70ch; }
@@ -91,11 +92,12 @@ button.lp-result:focus-visible { outline: 2px solid var(--ds-lime-border); outli
 .lp-cascade-row.is-unknown th, .lp-cascade-row.is-unknown td { color: var(--ds-text-muted); }
 .lp-cascade-heading th { padding-top: var(--ds-space-3); font-size: var(--ds-text-xs); font-weight: var(--ds-weight-bold); white-space: normal; }
 
-.lp-dialog-backdrop { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(15, 23, 42, 0.45); padding: var(--ds-space-4); }
-.lp-dialog { width: min(820px, 100%); max-height: 90vh; overflow: auto; border-radius: var(--ds-radius-md); background: var(--ds-surface); padding: var(--ds-space-4); box-shadow: 0 20px 50px rgba(15, 23, 42, 0.3); display: flex; flex-direction: column; gap: var(--ds-space-3); }
+.lp-dialog-backdrop { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--ds-n-900) 45%, transparent); padding: var(--ds-space-4); }
+.lp-dialog { width: min(820px, 100%); max-height: 90vh; overflow: auto; border-radius: var(--ds-radius-md); background: var(--ds-surface); padding: var(--ds-space-4); box-shadow: var(--ds-shadow-3); display: flex; flex-direction: column; gap: var(--ds-space-3); }
 .lp-dialog-head { display: flex; justify-content: space-between; gap: var(--ds-space-3); }
 .lp-dialog-head h3 { margin: 0; font-size: var(--ds-text-lg); }
 .lp-dialog-head p { margin: 2px 0 0; color: var(--ds-text-muted); font-size: var(--ds-text-sm); }
 .lp-dialog-close { align-self: flex-start; display: inline-flex; border: 1px solid var(--ds-line); border-radius: var(--ds-radius-sm); background: var(--ds-surface); padding: 6px; cursor: pointer; }
 .lp-dialog-close:focus-visible { outline: 2px solid var(--ds-lime-border); outline-offset: 1px; }
 .lp-dialog-notes { margin: 0; padding-left: 18px; color: var(--ds-text-muted); font-size: var(--ds-text-xs); display: flex; flex-direction: column; gap: 4px; }
+}

@@ -9,6 +9,7 @@ import { formatDate, formatDecimal, formatMoney, formatMultiple, formatPercent }
 import { setPeriod } from '../../lib/period'
 import { periodText, useDataRange, usePeriod } from '../period/usePeriod'
 
+import { C } from '../../lib/chartTheme'
 type Dataset = 'vendas' | 'ads' | 'vendas_x_ads'
 type Unit = 'money' | 'count' | 'percent' | 'ratio'
 
@@ -401,20 +402,20 @@ export function QueryView({ onNavigate, initialPreset, fixed = false }: {
               xAxis: {
                 type: 'category',
                 data: chartRows.map((row) => keyLabel(row.keys[spec.dimensions[0]], spec.dimensions[0])),
-                axisLine: { lineStyle: { color: '#cbd2de' } },
-                axisLabel: { color: '#64748b', fontSize: 11 },
+                axisLine: { lineStyle: { color: C.n300 } },
+                axisLabel: { color: C.n500, fontSize: 12 },
               },
               yAxis: {
                 type: 'value',
-                splitLine: { lineStyle: { color: '#eef1f6' } },
-                axisLabel: { color: '#64748b', fontSize: 11 },
+                splitLine: { lineStyle: { color: C.n100 } },
+                axisLabel: { color: C.n500, fontSize: 12 },
               },
               series: [{
                 type: spec.dimensions[0] === 'mes' ? 'bar' : 'line',
                 name: chartMeta.label,
                 // Valores só para desenhar: o número exibido vem do texto decimal da API.
                 data: chartRows.map((row) => (row.values[chartMetricId] == null ? null : Number(row.values[chartMetricId]))),
-                itemStyle: { color: '#2f6fed', borderRadius: [4, 4, 0, 0] },
+                itemStyle: { color: C.blue, borderRadius: [4, 4, 0, 0] },
                 lineStyle: { width: 2 },
                 symbolSize: 8,
                 barMaxWidth: 36,

@@ -55,6 +55,7 @@ import './SkuPortfolio.css'
 import '../ads/AdvertisingView.css'
 import '../planning/PlanningView.css'
 
+import { C } from '../../lib/chartTheme'
 const PAGE_SIZE = 25
 
 type SortOption = 'attention' | 'contribution' | 'revenue' | 'margin' | 'ads_dependence' | 'sku'
@@ -81,11 +82,11 @@ type RiskPoint = NonNullable<ReturnType<typeof riskPoint>>
 function riskMapOption(items: SkuPortfolioItem[], currency: string) {
   const points = items.map(riskPoint).filter((point): point is RiskPoint => point !== null)
   const colors: Record<SkuSignal, string> = {
-    pre_ads_deficit: '#b4233b',
-    post_ads_deficit: '#d4566a',
-    break_even: '#9a5b00',
-    no_media: '#6f7b8f',
-    profitable: '#0b7a5c',
+    pre_ads_deficit: C.redStrong,
+    post_ads_deficit: C.red,
+    break_even: C.amberStrong,
+    no_media: C.n500,
+    profitable: C.greenStrong,
   }
   const series = SIGNAL_ORDER.map((signal) => ({
     name: SIGNAL_META[signal].shortLabel,
@@ -97,16 +98,16 @@ function riskMapOption(items: SkuPortfolioItem[], currency: string) {
         raw: point,
       })),
     symbolSize: 15,
-    itemStyle: { color: colors[signal], borderColor: '#ffffff', borderWidth: 1.5 },
+    itemStyle: { color: colors[signal], borderColor: C.white, borderWidth: 1.5 },
     emphasis: { scale: 1.45 },
   }))
 
   return {
     tooltip: {
       trigger: 'item',
-      backgroundColor: '#172033',
+      backgroundColor: C.n800,
       borderWidth: 0,
-      textStyle: { color: '#ffffff', fontSize: 11 },
+      textStyle: { color: C.white, fontSize: 12 },
       formatter: (input: unknown) => {
         const params = Array.isArray(input) ? input[0] : input
         const raw = (params as { data?: { raw?: RiskPoint } })?.data?.raw
@@ -125,7 +126,7 @@ function riskMapOption(items: SkuPortfolioItem[], currency: string) {
       bottom: 0,
       itemWidth: 9,
       itemHeight: 9,
-      textStyle: { color: '#6f7b8f', fontSize: 11 },
+      textStyle: { color: C.n500, fontSize: 12 },
     },
     grid: { left: 12, right: 20, top: 18, bottom: 48, containLabel: true },
     xAxis: {
@@ -133,17 +134,17 @@ function riskMapOption(items: SkuPortfolioItem[], currency: string) {
       name: 'Dependência de Ads',
       nameLocation: 'middle',
       nameGap: 26,
-      nameTextStyle: { color: '#98a2b3', fontSize: 10 },
+      nameTextStyle: { color: C.n400, fontSize: 12 },
       min: 0,
-      axisLabel: { color: '#98a2b3', fontSize: 10, formatter: '{value}%' },
-      splitLine: { lineStyle: { color: '#eef1f6' } },
+      axisLabel: { color: C.n400, fontSize: 12, formatter: '{value}%' },
+      splitLine: { lineStyle: { color: C.n100 } },
     },
     yAxis: {
       type: 'value',
       name: 'Margem pós-Ads',
-      nameTextStyle: { color: '#98a2b3', fontSize: 10 },
-      axisLabel: { color: '#98a2b3', fontSize: 10, formatter: '{value}%' },
-      splitLine: { lineStyle: { color: '#eef1f6' } },
+      nameTextStyle: { color: C.n400, fontSize: 12 },
+      axisLabel: { color: C.n400, fontSize: 12, formatter: '{value}%' },
+      splitLine: { lineStyle: { color: C.n100 } },
     },
     series: [
       ...series,
@@ -154,12 +155,12 @@ function riskMapOption(items: SkuPortfolioItem[], currency: string) {
         markLine: {
           silent: true,
           symbol: 'none',
-          lineStyle: { color: '#98a2b3', type: 'dashed' },
+          lineStyle: { color: C.n400, type: 'dashed' },
           label: {
             formatter: 'margem zero',
             position: 'insideEndTop',
-            color: '#6f7b8f',
-            fontSize: 10,
+            color: C.n500,
+            fontSize: 12,
           },
           data: [{ yAxis: 0 }],
         },
@@ -522,9 +523,9 @@ export function SkuPortfolioView({
               <article className="sku-bento-card">
                 <span>Curva ABC</span>
                 <div className="ads-seg-bar" style={{ marginTop: 8 }}>
-                  <span style={{ width: `${Math.max(4, Number(data.abc.revenue.A.share_percent ?? 0))}%`, background: '#84cc16' }} />
-                  <span style={{ width: `${Math.max(4, Number(data.abc.revenue.B.share_percent ?? 0))}%`, background: '#3b82f6' }} />
-                  <span style={{ width: `${Math.max(4, Number(data.abc.revenue.C.share_percent ?? 0))}%`, background: '#a855f7' }} />
+                  <span style={{ width: `${Math.max(4, Number(data.abc.revenue.A.share_percent ?? 0))}%`, background: C.lime }} />
+                  <span style={{ width: `${Math.max(4, Number(data.abc.revenue.B.share_percent ?? 0))}%`, background: C.blue }} />
+                  <span style={{ width: `${Math.max(4, Number(data.abc.revenue.C.share_percent ?? 0))}%`, background: C.violet }} />
                 </div>
                 <small>
                   A ({data.abc.revenue.A.sku_count}) · B ({data.abc.revenue.B.sku_count}) · C ({data.abc.revenue.C.sku_count})
@@ -551,7 +552,7 @@ export function SkuPortfolioView({
                 <span
                   style={{
                     width: `${data.totals.sku_count > 0 ? (signalCount(data.totals, 'profitable') / data.totals.sku_count) * 100 : 0}%`,
-                    background: '#84cc16',
+                    background: C.lime,
                   }}
                 />
               </div>

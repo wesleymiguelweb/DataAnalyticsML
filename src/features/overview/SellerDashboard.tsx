@@ -5,6 +5,7 @@ import { Callout, EmptyState, Skeleton, StatusPill, type Tone } from '../../desi
 import { api } from '../../lib/api'
 import { escapeHtml, formatDate, formatDateTime, formatDecimal, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
 
+import { C } from '../../lib/chartTheme'
 type Kpis = { spend: string | null; revenue: string | null; roas: string | null; acos_pct: string | null; clicks: string | null; orders: string | null }
 type SalesStatusRow = {
   status_group: string; label: string; recognized: boolean
@@ -63,7 +64,7 @@ function CampaignBars({ bars }: { bars: Bar[] }) {
         style={{ height }}
         option={{
           animation: false,
-          legend: { data: ['Gasto em Ads', 'Receita de Ads'], textStyle: { color: '#475569', fontSize: 11 }, top: 0, left: 0 },
+          legend: { data: ['Gasto em Ads', 'Receita de Ads'], textStyle: { color: C.n600, fontSize: 12 }, top: 0, left: 0 },
           grid: { left: 150, right: 18, top: 34, bottom: 26 },
           tooltip: {
             trigger: 'axis',
@@ -77,15 +78,15 @@ function CampaignBars({ bars }: { bars: Bar[] }) {
           },
           xAxis: {
             type: 'value',
-            axisLabel: { color: '#64748b', fontSize: 11, formatter: moneyAxis },
-            splitLine: { lineStyle: { color: '#eef1f6' } },
+            axisLabel: { color: C.n500, fontSize: 12, formatter: moneyAxis },
+            splitLine: { lineStyle: { color: C.n100 } },
           },
           yAxis: {
             type: 'category',
             inverse: true,
             data: bars.map((bar) => bar.campaign),
-            axisLabel: { color: '#475569', fontSize: 11 },
-            axisLine: { lineStyle: { color: '#cbd2de' } },
+            axisLabel: { color: C.n600, fontSize: 12 },
+            axisLine: { lineStyle: { color: C.n300 } },
           },
           series: [
             {
@@ -93,7 +94,7 @@ function CampaignBars({ bars }: { bars: Bar[] }) {
               type: 'bar',
               barMaxWidth: 14,
               // A cor fica na série (não em cada barra): é dela que a legenda tira o quadradinho.
-              itemStyle: { color: '#2f6fed', borderRadius: [0, 3, 3, 0] },
+              itemStyle: { color: C.blue, borderRadius: [0, 3, 3, 0] },
               // Valores só para desenhar; os números exibidos vêm do texto decimal da API.
               data: bars.map((bar) => (bar.spend == null ? null : Number(bar.spend))),
             },
@@ -101,7 +102,7 @@ function CampaignBars({ bars }: { bars: Bar[] }) {
               name: 'Receita de Ads',
               type: 'bar',
               barMaxWidth: 14,
-              itemStyle: { color: '#b7cbf7', borderRadius: [0, 3, 3, 0] },
+              itemStyle: { color: C.blueSoft, borderRadius: [0, 3, 3, 0] },
               data: bars.map((bar) => (bar.revenue == null ? null : Number(bar.revenue))),
             },
           ],
@@ -131,21 +132,21 @@ function RoasTrend({ points }: { points: SellerDashboardData['trend'] }) {
           xAxis: {
             type: 'category',
             data: points.map((point) => `${formatDate(point.from).slice(0, 5)}–${formatDate(point.to).slice(0, 5)}`),
-            axisLabel: { color: '#64748b', fontSize: 11 },
-            axisLine: { lineStyle: { color: '#cbd2de' } },
+            axisLabel: { color: C.n500, fontSize: 12 },
+            axisLine: { lineStyle: { color: C.n300 } },
           },
           yAxis: {
             type: 'value',
-            axisLabel: { color: '#64748b', fontSize: 11, formatter: (value: number) => `${value}x` },
-            splitLine: { lineStyle: { color: '#eef1f6' } },
+            axisLabel: { color: C.n500, fontSize: 12, formatter: (value: number) => `${value}x` },
+            splitLine: { lineStyle: { color: C.n100 } },
           },
           series: [{
             name: 'ROAS',
             type: 'line',
             smooth: false,
             symbolSize: 7,
-            lineStyle: { color: '#2f6fed', width: 2 },
-            itemStyle: { color: '#2f6fed' },
+            lineStyle: { color: C.blue, width: 2 },
+            itemStyle: { color: C.blue },
             data: points.map((point) => (point.roas == null ? null : Number(point.roas))),
           }],
         }}

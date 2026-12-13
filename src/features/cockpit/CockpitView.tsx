@@ -27,6 +27,7 @@ import {
 import './CockpitView.css'
 import { Button } from '../../design-system/Button'
 
+import { C } from '../../lib/chartTheme'
 type Props = { onNavigate: (view: string) => void }
 
 const SEVERITY_TONE: Record<string, 'info' | 'warning' | 'negative' | 'neutral'> = {
@@ -48,7 +49,7 @@ const ADOPTION_LABEL: Record<string, string> = {
   indeterminate: 'Indeterminado',
 }
 
-function Sparkline({ values, color = '#6366f1' }: { values: Array<number | null>; color?: string }) {
+function Sparkline({ values, color = C.blue }: { values: Array<number | null>; color?: string }) {
   // Uma linha precisa de ao menos dois pontos com valor; com menos, o canvas sairia em branco.
   const drawable = values.filter((value) => value != null).length >= 2
   const option = useMemo(
@@ -112,22 +113,22 @@ export function CockpitView({ onNavigate }: Props) {
     const baseTooltip = {
       trigger: 'axis',
       axisPointer: { type: 'shadow' as const },
-      backgroundColor: '#172033',
+      backgroundColor: C.n800,
       borderWidth: 0,
-      textStyle: { color: '#ffffff', fontSize: 11 },
+      textStyle: { color: C.white, fontSize: 12 },
     }
     const grid = { left: 12, right: 16, top: 24, bottom: 30, containLabel: true }
-    const axisLabel = { color: '#64748b', fontSize: 10, interval: 0 }
+    const axisLabel = { color: C.n500, fontSize: 12, interval: 0 }
 
     const revenue = {
       tooltip: baseTooltip,
-      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 10 } },
+      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: C.n500, fontSize: 12 } },
       grid,
-      xAxis: { type: 'category', data: labels, axisLabel, axisLine: { lineStyle: { color: '#e2e8f0' } } },
+      xAxis: { type: 'category', data: labels, axisLabel, axisLine: { lineStyle: { color: C.n150 } } },
       yAxis: {
         type: 'value',
-        axisLabel: { color: '#94a3b8', fontSize: 10, formatter: (value: number) => formatMoney(String(value), currency) },
-        splitLine: { lineStyle: { color: '#edf1f7' } },
+        axisLabel: { color: C.n400, fontSize: 12, formatter: (value: number) => formatMoney(String(value), currency) },
+        splitLine: { lineStyle: { color: C.n100 } },
       },
       series: [
         {
@@ -135,7 +136,7 @@ export function CockpitView({ onNavigate }: Props) {
           type: 'bar',
           stack: 'receita',
           data: series.map((row) => row.attributed_revenue),
-          itemStyle: { color: '#6366f1' },
+          itemStyle: { color: C.blue },
           barMaxWidth: 38,
         },
         {
@@ -143,7 +144,7 @@ export function CockpitView({ onNavigate }: Props) {
           type: 'bar',
           stack: 'receita',
           data: series.map((row) => row.organic_revenue),
-          itemStyle: { color: '#22c55e', borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: C.green, borderRadius: [4, 4, 0, 0] },
           barMaxWidth: 38,
         },
       ],
@@ -164,13 +165,13 @@ export function CockpitView({ onNavigate }: Props) {
           ].join('<br/>')
         },
       },
-      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 10 } },
+      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: C.n500, fontSize: 12 } },
       grid,
       xAxis: { type: 'category', data: labels, axisLabel, boundaryGap: false },
       yAxis: {
         type: 'value',
-        axisLabel: { color: '#94a3b8', fontSize: 10, formatter: (value: number) => `${value}%` },
-        splitLine: { lineStyle: { color: '#edf1f7' } },
+        axisLabel: { color: C.n400, fontSize: 12, formatter: (value: number) => `${value}%` },
+        splitLine: { lineStyle: { color: C.n100 } },
       },
       series: [
         {
@@ -179,7 +180,7 @@ export function CockpitView({ onNavigate }: Props) {
           smooth: true,
           symbolSize: 7,
           data: series.map((row) => row.acos_percent),
-          itemStyle: { color: '#6366f1' },
+          itemStyle: { color: C.blue },
         },
         {
           name: 'TACOS',
@@ -187,24 +188,24 @@ export function CockpitView({ onNavigate }: Props) {
           smooth: true,
           symbolSize: 7,
           data: series.map((row) => row.tacos_percent),
-          itemStyle: { color: '#f97316' },
+          itemStyle: { color: C.amber },
         },
       ],
     }
 
     const units = {
       tooltip: baseTooltip,
-      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 10 } },
+      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: C.n500, fontSize: 12 } },
       grid,
       xAxis: { type: 'category', data: labels, axisLabel },
-      yAxis: { type: 'value', axisLabel: { color: '#94a3b8', fontSize: 10 }, splitLine: { lineStyle: { color: '#edf1f7' } } },
+      yAxis: { type: 'value', axisLabel: { color: C.n400, fontSize: 12 }, splitLine: { lineStyle: { color: C.n100 } } },
       series: [
         {
           name: 'Vendas diretas',
           type: 'bar',
           stack: 'vendas',
           data: series.map((row) => row.direct_orders),
-          itemStyle: { color: '#38bdf8' },
+          itemStyle: { color: C.teal },
           barMaxWidth: 38,
         },
         {
@@ -212,7 +213,7 @@ export function CockpitView({ onNavigate }: Props) {
           type: 'bar',
           stack: 'vendas',
           data: series.map((row) => row.indirect_orders),
-          itemStyle: { color: '#a78bfa', borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: C.violet, borderRadius: [4, 4, 0, 0] },
           barMaxWidth: 38,
         },
       ],
@@ -220,20 +221,20 @@ export function CockpitView({ onNavigate }: Props) {
 
     const investment = {
       tooltip: baseTooltip,
-      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 10 } },
+      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: C.n500, fontSize: 12 } },
       grid,
       xAxis: { type: 'category', data: labels, axisLabel },
       yAxis: [
         {
           type: 'value',
-          axisLabel: { color: '#94a3b8', fontSize: 10, formatter: (value: number) => formatMoney(String(value), currency) },
-          splitLine: { lineStyle: { color: '#edf1f7' } },
+          axisLabel: { color: C.n400, fontSize: 12, formatter: (value: number) => formatMoney(String(value), currency) },
+          splitLine: { lineStyle: { color: C.n100 } },
         },
         {
           type: 'value',
           min: 0,
           max: 100,
-          axisLabel: { color: '#94a3b8', fontSize: 10, formatter: (value: number) => `${value}%` },
+          axisLabel: { color: C.n400, fontSize: 12, formatter: (value: number) => `${value}%` },
           splitLine: { show: false },
         },
       ],
@@ -242,7 +243,7 @@ export function CockpitView({ onNavigate }: Props) {
           name: 'Investido',
           type: 'bar',
           data: series.map((row) => row.spend),
-          itemStyle: { color: '#6366f1', borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: C.blue, borderRadius: [4, 4, 0, 0] },
           barMaxWidth: 38,
         },
         {
@@ -252,7 +253,7 @@ export function CockpitView({ onNavigate }: Props) {
           smooth: true,
           symbolSize: 7,
           data: series.map((row) => row.organic_share_percent),
-          itemStyle: { color: '#22c55e' },
+          itemStyle: { color: C.green },
         },
       ],
     }
@@ -263,9 +264,9 @@ export function CockpitView({ onNavigate }: Props) {
     const funnel = {
       tooltip: {
         trigger: 'item',
-        backgroundColor: '#172033',
+        backgroundColor: C.n800,
         borderWidth: 0,
-        textStyle: { color: '#ffffff', fontSize: 11 },
+        textStyle: { color: C.white, fontSize: 12 },
         formatter: (input: unknown) => {
           const params = input as { name?: string; value?: number }
           return `<strong>${escapeHtml(params.name ?? '')}</strong><br/>${formatInteger(params.value ?? null)}`
@@ -278,10 +279,10 @@ export function CockpitView({ onNavigate }: Props) {
           width: '84%',
           sort: 'descending',
           gap: 4,
-          label: { position: 'inside', color: '#ffffff', fontSize: 11, formatter: (item: { name: string; value: number }) => `${item.name}: ${formatInteger(item.value)}` },
+          label: { position: 'inside', color: C.white, fontSize: 12, formatter: (item: { name: string; value: number }) => `${item.name}: ${formatInteger(item.value)}` },
           data: funnelRows.map((stage) => ({ name: stage.label, value: stage.value as number })),
-          itemStyle: { borderColor: '#ffffff', borderWidth: 2 },
-          color: ['#6366f1', '#818cf8', '#38bdf8', '#22c55e'],
+          itemStyle: { borderColor: C.white, borderWidth: 2 },
+          color: [C.blue, C.blue, C.teal, C.green],
         },
       ],
     }
@@ -289,28 +290,28 @@ export function CockpitView({ onNavigate }: Props) {
     const split = {
       tooltip: {
         trigger: 'item',
-        backgroundColor: '#172033',
+        backgroundColor: C.n800,
         borderWidth: 0,
-        textStyle: { color: '#ffffff', fontSize: 11 },
+        textStyle: { color: C.white, fontSize: 12 },
         formatter: (item: { name?: string; value?: number }) => `${item.name ?? ''}: ${item.value ?? 0}%`,
       },
-      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 10 } },
+      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: C.n500, fontSize: 12 } },
       series: [
         {
           type: 'pie',
           radius: ['46%', '72%'],
           center: ['50%', '44%'],
-          label: { color: '#475569', fontSize: 11, formatter: '{b}\n{d}%' },
+          label: { color: C.n600, fontSize: 12, formatter: '{b}\n{d}%' },
           data: [
             {
               name: 'Product Ads',
               value: Number(data?.revenue_split.paid_share_percent ?? 0),
-              itemStyle: { color: '#6366f1' },
+              itemStyle: { color: C.blue },
             },
             {
               name: 'Orgânico',
               value: Number(data?.revenue_split.organic_share_percent ?? 0),
-              itemStyle: { color: '#a78bfa' },
+              itemStyle: { color: C.violet },
             },
           ],
         },
@@ -330,14 +331,14 @@ export function CockpitView({ onNavigate }: Props) {
           axisLine: {
             lineStyle: {
               width: 10,
-              color: [[0.4, '#ef4444'], [0.7, '#f59e0b'], [1, '#22c55e']],
+              color: [[0.4, C.red], [0.7, C.amber], [1, C.green]],
             },
           },
           pointer: { show: false },
           axisTick: { show: false },
           splitLine: { show: false },
           axisLabel: { show: false },
-          detail: { formatter: '{value}', fontSize: 26, offsetCenter: [0, '2%'], color: '#1e293b' },
+          detail: { formatter: '{value}', fontSize: 26, offsetCenter: [0, '2%'], color: C.n800 },
           data: [{ value: Number(data?.health.score ?? 0) }],
         },
       ],
@@ -496,19 +497,19 @@ export function CockpitView({ onNavigate }: Props) {
       <section className="cockpit-spark-grid" aria-label="Tendência dos principais números">
         <article className="cockpit-spark-card">
           <div><span>Investido em Ads</span><strong>{money(kpis.spend as DecimalString | null)}</strong></div>
-          <Sparkline values={asChartValues(series.map((row) => row.spend))} color="#6366f1" />
+          <Sparkline values={asChartValues(series.map((row) => row.spend))} color={C.blue} />
         </article>
         <article className="cockpit-spark-card">
           <div><span>Vendas por Ads</span><strong>{money(kpis.attributed_revenue as DecimalString | null)}</strong></div>
-          <Sparkline values={asChartValues(series.map((row) => row.attributed_revenue))} color="#22c55e" />
+          <Sparkline values={asChartValues(series.map((row) => row.attributed_revenue))} color={C.green} />
         </article>
         <article className="cockpit-spark-card">
           <div><span>Unidades vendidas</span><strong>{formatInteger(kpis.attributed_orders as number | null)}</strong></div>
-          <Sparkline values={series.map((row) => row.attributed_orders ?? null)} color="#38bdf8" />
+          <Sparkline values={series.map((row) => row.attributed_orders ?? null)} color={C.teal} />
         </article>
         <article className="cockpit-spark-card">
           <div><span>Lucro depois da mídia</span><strong>{money(data.profit.last)}</strong></div>
-          <Sparkline values={asChartValues(data.profit.series.map((row) => row.lucro_liquido))} color="#facc15" />
+          <Sparkline values={asChartValues(data.profit.series.map((row) => row.lucro_liquido))} color={C.amber} />
         </article>
       </section>
 

@@ -7,6 +7,7 @@ import { setPeriod } from '../../lib/period'
 import { BUDGET_STATUS } from './budgetStatus'
 import { salesIncomplete, useManagementSummary, type Kpi, type Mover } from './summary'
 
+import { C } from '../../lib/chartTheme'
 function Change({ kpi, inverse = false }: { kpi: Kpi; inverse?: boolean }) {
   const pp = kpi.unit === 'percent'
   const raw = pp ? kpi.change_pp : kpi.change_pct
@@ -219,13 +220,13 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
               xAxis: {
                 type: 'category',
                 data: weeks.map((week) => `${formatDate(week.week_start).slice(0, 5)}${week.partial ? ` (${week.days}d)` : ''}`),
-                axisLabel: { color: '#64748b', fontSize: 11 },
-                axisLine: { lineStyle: { color: '#cbd2de' } },
+                axisLabel: { color: C.n500, fontSize: 12 },
+                axisLine: { lineStyle: { color: C.n300 } },
               },
               yAxis: {
                 type: 'value',
-                splitLine: { lineStyle: { color: '#eef1f6' } },
-                axisLabel: { color: '#64748b', fontSize: 11, formatter: (value: number) => `R$ ${new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 0 }).format(value)}` },
+                splitLine: { lineStyle: { color: C.n100 } },
+                axisLabel: { color: C.n500, fontSize: 12, formatter: (value: number) => `R$ ${new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 0 }).format(value)}` },
               },
               series: [{
                 type: 'bar',
@@ -233,7 +234,7 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
                 // Valores só para desenhar; os números exibidos vêm do texto decimal da API.
                 data: weeks.map((week) => ({
                   value: week.faturamento_bruto == null ? null : Number(week.faturamento_bruto),
-                  itemStyle: { color: week.partial ? '#b7cbf7' : '#2f6fed', borderRadius: [4, 4, 0, 0] },
+                  itemStyle: { color: week.partial ? C.blueSoft : C.blue, borderRadius: [4, 4, 0, 0] },
                 })),
               }],
             }}

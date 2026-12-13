@@ -4,10 +4,13 @@ import { MutationCache, QueryCache, QueryClient, QueryClientProvider, hashKey } 
 import { toast } from 'sonner'
 import { isClientError } from './lib/api'
 import { periodKey } from './lib/period'
+// Fonte empacotada (sem CDN): o mesmo desenho de letra em qualquer computador. Só o subconjunto usado é baixado.
+import '@fontsource-variable/inter/wght.css'
+// O tailwind.css vem primeiro: ele declara a ordem das camadas (theme, base, legacy, components, utilities).
+import './styles/tailwind.css'
 import './design-system/tokens.css'
 import './design-system/primitives.css'
 import './index.css'
-import './styles/tailwind.css'
 import App from './App.tsx'
 import { AuthGate } from './features/auth/AuthGate'
 

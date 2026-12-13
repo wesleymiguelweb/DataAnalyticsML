@@ -7,6 +7,7 @@ import { api } from '../../lib/api'
 import { formatDate, formatDateTime, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
 import { parseMoneyInput } from './budgetStatus'
 
+import { C } from '../../lib/chartTheme'
 type Method = 'dia_da_semana' | 'ritmo_do_mes' | 'mes_anterior'
 type Week = { from: string; to: string; days: number; partial: boolean; projected: string; required: string | null }
 type Goal = {
@@ -188,13 +189,13 @@ function MonthChart({ data }: { data: Projection }) {
           xAxis: {
             type: 'category',
             data: days.map((d) => d.date.slice(8, 10)),
-            axisLabel: { color: '#64748b', fontSize: 11 },
-            axisLine: { lineStyle: { color: '#cbd2de' } },
+            axisLabel: { color: C.n500, fontSize: 12 },
+            axisLine: { lineStyle: { color: C.n300 } },
           },
           yAxis: {
             type: 'value',
-            splitLine: { lineStyle: { color: '#eef1f6' } },
-            axisLabel: { color: '#64748b', fontSize: 11, formatter: (value: number) => `R$ ${new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 0 }).format(value)}` },
+            splitLine: { lineStyle: { color: C.n100 } },
+            axisLabel: { color: C.n500, fontSize: 12, formatter: (value: number) => `R$ ${new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 0 }).format(value)}` },
           },
           series: [{
             type: 'bar',
@@ -202,7 +203,7 @@ function MonthChart({ data }: { data: Projection }) {
             // Valores só para desenhar; os números exibidos vêm do texto decimal da API.
             data: days.map((d) => ({
               value: Number(d.value),
-              itemStyle: { color: d.projected ? '#b7cbf7' : '#2f6fed', borderRadius: [3, 3, 0, 0] },
+              itemStyle: { color: d.projected ? C.blueSoft : C.blue, borderRadius: [3, 3, 0, 0] },
             })),
           }],
         }}

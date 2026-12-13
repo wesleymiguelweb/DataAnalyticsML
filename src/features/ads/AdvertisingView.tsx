@@ -11,6 +11,7 @@ import './AdvertisingView.css'
 // Estilos de outras telas que este arquivo reaproveita (declarados aqui: cada tela baixa só o CSS que usa).
 import '../planning/PlanningView.css'
 
+import { C } from '../../lib/chartTheme'
 export type AdsAnalysisItem = {
   id: string
   title: string
@@ -122,9 +123,9 @@ export function AdvertisingView({
   // Aggregate active campaigns breakdown by cluster type from operational analyses when available
   const campaignGroups = useMemo(() => {
     const groups = [
-      { key: 'champion', label: 'Rentabilidade', color: '#84cc16', count: 0, orders: 0, rev: 0 },
-      { key: 'opportunity_budget', label: 'Crescimento', color: '#3b82f6', count: 0, orders: 0, rev: 0 },
-      { key: 'opportunity_rank', label: 'Visibilidade', color: '#a855f7', count: 0, orders: 0, rev: 0 },
+      { key: 'champion', label: 'Rentabilidade', color: C.lime, count: 0, orders: 0, rev: 0 },
+      { key: 'opportunity_budget', label: 'Crescimento', color: C.blue, count: 0, orders: 0, rev: 0 },
+      { key: 'opportunity_rank', label: 'Visibilidade', color: C.violet, count: 0, orders: 0, rev: 0 },
     ]
     let totalRev = 0
     for (const item of analyses) {
@@ -223,12 +224,12 @@ export function AdvertisingView({
                   <strong>{formatMoney(paid.spend, currency)}</strong>
                   <small>CPC {paid.cpc ? formatMoney(paid.cpc, currency) : 'Indisponível'}</small>
                 </div>
-                <LollipopChart points={spendPoints} color="#84cc16" />
+                <LollipopChart points={spendPoints} color={C.lime} />
               </>
             ) : (
               <>
                 <FrostedEmpty label={funnelLoading ? 'Carregando…' : 'Sem dados neste período'} />
-                <LollipopChart points={spendPoints} color="#d1d5db" />
+                <LollipopChart points={spendPoints} color={C.n300} />
               </>
             )}
           </article>
@@ -244,12 +245,12 @@ export function AdvertisingView({
                   <strong>{formatMoney(paid.attributed_revenue, currency)}</strong>
                   <small>{formatInteger(paid.attributed_orders)} pedidos atribuídos</small>
                 </div>
-                <LollipopChart points={revenuePoints} color="#22c55e" />
+                <LollipopChart points={revenuePoints} color={C.green} />
               </>
             ) : (
               <>
                 <FrostedEmpty label={funnelLoading ? 'Carregando…' : 'Sem dados neste período'} />
-                <LollipopChart points={revenuePoints} color="#d1d5db" />
+                <LollipopChart points={revenuePoints} color={C.n300} />
               </>
             )}
           </article>
@@ -278,7 +279,7 @@ export function AdvertisingView({
                 />
               ))
             ) : (
-              <span style={{ width: '100%', background: '#e5e7eb' }} />
+              <span style={{ width: '100%', background: C.n150 }} />
             )}
           </div>
 
@@ -367,7 +368,7 @@ export function AdvertisingView({
             </tbody>
           </table></div>
 
-          <LollipopChart points={roasPoints} color="#84cc16" />
+          <LollipopChart points={roasPoints} color={C.lime} />
         </article>
 
         {/* Col 4: Funil de conversão */}
@@ -384,17 +385,17 @@ export function AdvertisingView({
           <svg viewBox="0 0 260 110" className="ads-funnel-svg" aria-hidden="true">
             <defs>
               <linearGradient id="cgFunnelGrad" x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0%" stopColor="#e5e7eb" />
-                <stop offset="50%" stopColor="#d9f99d" />
-                <stop offset="100%" stopColor="#a3e635" />
+                <stop offset="0%" stopColor={C.n150} />
+                <stop offset="50%" stopColor={C.limeSoft} />
+                <stop offset="100%" stopColor={C.lime} />
               </linearGradient>
             </defs>
             <path
               d="M 8,14 C 70,14 90,34 130,38 C 170,42 200,48 252,50 L 252,60 C 200,62 170,68 130,72 C 90,76 70,96 8,96 Z"
-              fill={hasPaidData ? 'url(#cgFunnelGrad)' : '#f3f4f6'}
+              fill={hasPaidData ? 'url(#cgFunnelGrad)' : C.n100}
             />
-            <line x1="90" y1="8" x2="90" y2="104" stroke="#e5e7eb" strokeDasharray="3 3" />
-            <line x1="175" y1="8" x2="175" y2="104" stroke="#e5e7eb" strokeDasharray="3 3" />
+            <line x1="90" y1="8" x2="90" y2="104" stroke={C.n150} strokeDasharray="3 3" />
+            <line x1="175" y1="8" x2="175" y2="104" stroke={C.n150} strokeDasharray="3 3" />
           </svg>
 
           <div className="ads-funnel-stages">
@@ -514,7 +515,7 @@ export function AdvertisingView({
                       <td>{formatMultiple(item.current_roas_multiple)}</td>
                       <td>
                         <strong>{formatPercent(item.current_acos_percent)}</strong>{' '}
-                        <span style={{ color: '#9ca3af' }}>/ {formatPercent(item.break_even_acos_percent)}</span>
+                        <span style={{ color: C.n400 }}>/ {formatPercent(item.break_even_acos_percent)}</span>
                       </td>
                       <td>
                         <div className="row-actions">
@@ -577,7 +578,7 @@ export function AdvertisingView({
                       <tr key={item.id}>
                         <td>
                           <strong>{item.ad_title ?? item.title}</strong>
-                          <div style={{ fontSize: 10, color: '#9ca3af' }}>{item.sku ?? 'SKU não informado'}</div>
+                          <div style={{ fontSize: 12, color: C.n400 }}>{item.sku ?? 'SKU não informado'}</div>
                         </td>
                         <td>{formatPercent(item.current_acos_percent)}</td>
                         <td>{formatPercent(item.break_even_acos_percent)}</td>

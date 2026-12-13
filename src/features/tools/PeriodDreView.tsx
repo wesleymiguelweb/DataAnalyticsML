@@ -11,18 +11,19 @@ import { Callout, DataStateBadge, EmptyState, Skeleton, StatusPill } from '../..
 import { Button } from '../../design-system/Button'
 import { cx } from '../../design-system/cx'
 
+import { C } from '../../lib/chartTheme'
 type Props = { onNavigate: (view: string) => void }
 type Row = PeriodDrePayload['series'][number]
 
 const GRANULARITY_LABEL = { month: 'Mensal', quarter: 'Trimestral', year: 'Anual' } as const
 const CARD = 'rounded-xl border border-line bg-surface'
 // Cores do gráfico: tokens do design system (ECharts não lê variável CSS).
-const INK = '#20283a'
-const MUTED = '#64748b'
-const GRID = '#eef1f5'
-const BAR = '#475569'
-const BAR_PARTIAL = '#cbd5e1'
-const PROFIT = '#257de0'
+const INK = C.n800
+const MUTED = C.n500
+const GRID = C.n100
+const BAR = C.n600
+const BAR_PARTIAL = C.n300
+const PROFIT = C.blue
 
 function Delta({ value, points = false }: { value: DecimalString | null | undefined; points?: boolean }) {
   if (value == null) return <span className="text-sm text-faint">—</span>
@@ -109,7 +110,7 @@ export function PeriodDreView({ onNavigate }: Props) {
     return {
       tooltip: {
         trigger: 'axis', axisPointer: { type: 'shadow' as const }, backgroundColor: INK, borderWidth: 0,
-        textStyle: { color: '#ffffff', fontSize: 12 },
+        textStyle: { color: C.white, fontSize: 12 },
         formatter: (items: Array<{ dataIndex: number }>) => {
           const row = data.series[items[0].dataIndex]
           return `${row.label}${row.incomplete ? ' · vendas incompletas' : ''}<br/>Receita ${brl(row.faturamento)}<br/>Lucro ${row.lucro_liquido == null ? 'indisponível' : brl(row.lucro_liquido)}<br/>MC ${formatPercent(row.margem_contribuicao_percent ?? null, { decimals: 1 })}`

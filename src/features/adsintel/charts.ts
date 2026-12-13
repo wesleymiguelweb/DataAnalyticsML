@@ -2,12 +2,13 @@ import type { EChartsOption } from 'echarts'
 import { escapeHtml, formatDecimal, formatMoney } from '../../lib/format'
 import type { Panel } from './schema'
 
+import { C, alpha } from '../../lib/chartTheme'
 /** Opções ECharts da inteligência de anúncios. Funções puras: o gráfico só desenha o que o servidor já calculou. */
-export const CLUSTER_COLORS = ['#6366f1', '#22c55e', '#f97316', '#0ea5e9', '#a855f7', '#64748b']
-const INK = '#172033'
-const AXIS = '#94a3b8'
-const GRID = '#edf1f7'
-const tooltipBase = { backgroundColor: INK, borderWidth: 0, textStyle: { color: '#ffffff', fontSize: 12 } }
+export const CLUSTER_COLORS = [C.blue, C.green, C.amber, C.teal, C.violet, C.n500]
+const INK = C.n800
+const AXIS = C.n400
+const GRID = C.n100
+const tooltipBase = { backgroundColor: INK, borderWidth: 0, textStyle: { color: C.white, fontSize: 12 } }
 
 const pt = (value: number, places = 1) => value.toFixed(places).replace('.', ',')
 
@@ -25,7 +26,7 @@ export function paretoOption(curve: NonNullable<Panel['concentration']['curve']>
         return `Os ${pt(point.ads_pct)}% anúncios com mais receita<br/>concentram ${pt(point.revenue_pct)}% da receita<br/>e ${pt(point.spend_pct)}% do gasto`
       },
     },
-    legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 12 } },
+    legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: C.n500, fontSize: 12 } },
     grid: { left: 12, right: 18, top: 16, bottom: 44, containLabel: true },
     xAxis: {
       type: 'value', min: 0, max: 100, name: '% dos anúncios (do que mais para o que menos fatura)', nameLocation: 'middle', nameGap: 28,
@@ -33,8 +34,8 @@ export function paretoOption(curve: NonNullable<Panel['concentration']['curve']>
     },
     yAxis: { type: 'value', min: 0, max: 100, axisLabel: { color: AXIS, fontSize: 12, formatter: '{value}%' }, splitLine: { lineStyle: { color: GRID } } },
     series: [
-      { name: 'Receita acumulada', type: 'line', showSymbol: false, smooth: false, data: line('revenue_pct'), lineStyle: { width: 3, color: '#22c55e' }, itemStyle: { color: '#22c55e' }, areaStyle: { color: 'rgba(34,197,94,0.10)' } },
-      { name: 'Gasto acumulado', type: 'line', showSymbol: false, smooth: false, data: line('spend_pct'), lineStyle: { width: 2, color: '#6366f1' }, itemStyle: { color: '#6366f1' } },
+      { name: 'Receita acumulada', type: 'line', showSymbol: false, smooth: false, data: line('revenue_pct'), lineStyle: { width: 3, color: C.green }, itemStyle: { color: C.green }, areaStyle: { color: alpha(C.green, 0.1) } },
+      { name: 'Gasto acumulado', type: 'line', showSymbol: false, smooth: false, data: line('spend_pct'), lineStyle: { width: 2, color: C.blue }, itemStyle: { color: C.blue } },
       { name: 'Se todos fossem iguais', type: 'line', showSymbol: false, data: [[0, 0], [100, 100]], lineStyle: { width: 1, type: 'dashed', color: AXIS }, itemStyle: { color: AXIS }, silent: true },
     ],
   }
@@ -56,12 +57,12 @@ export function factorsOption(campaigns: Panel['campaigns']): EChartsOption {
         return row?.factors ? `<strong>${escapeHtml(row.campaign)}</strong><br/>${escapeHtml(row.factors.text)}` : ''
       },
     },
-    legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 12 } },
+    legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: C.n500, fontSize: 12 } },
     grid: { left: 12, right: 24, top: 16, bottom: 44, containLabel: true },
     xAxis: { type: 'value', name: 'efeito no ROAS contra a conta', nameLocation: 'middle', nameGap: 26, nameTextStyle: { color: AXIS, fontSize: 12 },
       axisLabel: { color: AXIS, fontSize: 12, formatter: '{value}%' }, splitLine: { lineStyle: { color: GRID } } },
-    yAxis: { type: 'category', inverse: true, data: names, axisLabel: { color: '#475569', fontSize: 12, width: 150, overflow: 'truncate' } },
-    series: [series('cvr', 'Conversão do clique', '#6366f1'), series('ticket', 'Ticket de Ads', '#22c55e'), series('cpc', 'Custo por clique', '#f97316')],
+    yAxis: { type: 'category', inverse: true, data: names, axisLabel: { color: C.n600, fontSize: 12, width: 150, overflow: 'truncate' } },
+    series: [series('cvr', 'Conversão do clique', C.blue), series('ticket', 'Ticket de Ads', C.green), series('cpc', 'Custo por clique', C.amber)],
   }
 }
 
@@ -80,7 +81,7 @@ export function profilesOption(profiles: Panel['profiles']): EChartsOption {
       },
     },
     // Legenda comum (não "scroll"): os nomes dos perfis são longos e ela quebra em linhas em vez de cortar o nome.
-    legend: { bottom: 0, type: 'plain', left: 12, right: 12, itemWidth: 10, itemHeight: 10, itemGap: 16, textStyle: { color: '#64748b', fontSize: 12 } },
+    legend: { bottom: 0, type: 'plain', left: 12, right: 12, itemWidth: 10, itemHeight: 10, itemGap: 16, textStyle: { color: C.n500, fontSize: 12 } },
     grid: { left: 12, right: 20, top: 34, bottom: 118, containLabel: true },
     // A roda do mouse rola a página; o zoom pede Ctrl. Sem isso, passar o mouse pelo gráfico ao rolar dava zoom sem querer
     // e os pontos "sumiam". O ícone do canto desfaz o zoom.
@@ -104,7 +105,7 @@ export function profilesOption(profiles: Panel['profiles']): EChartsOption {
 export function termsOption(items: Panel['terms']['items'], accountRoas: string | null): EChartsOption {
   const rows = items.filter((i) => i.roas != null).slice(0, 14)
   const reference = accountRoas == null ? null : Number(accountRoas)
-  const color = { acima: '#22c55e', abaixo: '#f97316', indistinguivel: '#94a3b8', indisponivel: '#cbd5e1' } as const
+  const color = { acima: C.green, abaixo: C.amber, indistinguivel: C.n400, indisponivel: C.n300 } as const
   return {
     tooltip: {
       ...tooltipBase, trigger: 'axis', axisPointer: { type: 'shadow' },
@@ -122,12 +123,12 @@ export function termsOption(items: Panel['terms']['items'], accountRoas: string 
       type: 'value', name: 'ROAS do termo', nameLocation: 'middle', nameGap: 28, nameTextStyle: { color: AXIS, fontSize: 12 },
       axisLabel: { color: AXIS, fontSize: 12 }, splitLine: { lineStyle: { color: GRID } },
     },
-    yAxis: { type: 'category', inverse: true, data: rows.map((r) => r.term), axisLabel: { color: '#475569', fontSize: 12, width: 130, overflow: 'truncate' } },
+    yAxis: { type: 'category', inverse: true, data: rows.map((r) => r.term), axisLabel: { color: C.n600, fontSize: 12, width: 130, overflow: 'truncate' } },
     series: [{
       type: 'bar', barMaxWidth: 14,
       data: rows.map((r) => ({ value: Number(r.roas), itemStyle: { color: color[r.signal] } })),
       markLine: reference == null ? undefined : {
-        symbol: 'none', label: { formatter: `Conta: ${pt(reference, 1)}`, color: '#64748b', fontSize: 12, position: 'start' },
+        symbol: 'none', label: { formatter: `Conta: ${pt(reference, 1)}`, color: C.n500, fontSize: 12, position: 'start' },
         lineStyle: { color: INK, type: 'dashed' }, data: [{ xAxis: reference }],
       },
     }],

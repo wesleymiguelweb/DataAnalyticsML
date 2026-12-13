@@ -20,6 +20,7 @@ import { SkuCostImport } from './SkuCostImport'
 import './PlanningView.css'
 import { ErrorState } from '../../design-system/QueryBoundary'
 
+import { C } from '../../lib/chartTheme'
 type RecordRow = Record<string, unknown> & { created_at: string; status?: string }
 type Catalogs = {
   metric_ids: string[]
@@ -37,14 +38,14 @@ type Catalogs = {
 type CostKind = 'fixo' | 'variavel' | 'pontual' | 'sku'
 
 const CATEGORIES = [
-  { id: 'Assinaturas', color: '#f59e0b' },
-  { id: 'Aluguel e Infraestrutura', color: '#3b82f6' },
-  { id: 'Funcionários', color: '#8b5cf6' },
-  { id: 'Contador / Fiscal', color: '#ec4899' },
-  { id: 'Embalagens', color: '#10b981' },
-  { id: 'Frete / Logística', color: '#0ea5e9' },
-  { id: 'CMV / Produto', color: '#65a30d' },
-  { id: 'Outros', color: '#6b7280' },
+  { id: 'Assinaturas', color: C.amber },
+  { id: 'Aluguel e Infraestrutura', color: C.blue },
+  { id: 'Funcionários', color: C.violet },
+  { id: 'Contador / Fiscal', color: C.red },
+  { id: 'Embalagens', color: C.green },
+  { id: 'Frete / Logística', color: C.teal },
+  { id: 'CMV / Produto', color: C.limeStrong },
+  { id: 'Outros', color: C.n500 },
 ]
 
 const GRAINS = [
@@ -383,7 +384,7 @@ export function PlanningView() {
                 <tbody>
                   {rows.length === 0 ? (
                     <tr>
-                      <td colSpan={7} style={{ textAlign: 'center', padding: '32px', color: '#9ca3af' }}>
+                      <td colSpan={7} style={{ textAlign: 'center', padding: '32px', color: C.n400 }}>
                         Nenhum custo cadastrado. Clique em <strong>+ Novo custo</strong> para adicionar despesas fixas ou CMV por SKU.
                       </td>
                     </tr>

@@ -11,26 +11,27 @@ import { MEDIDAS } from '../../../frontend/contracts/glossary'
 import { api } from '../../lib/api'
 import { decimalSign, formatDate, formatDateTime, formatDecimal, formatMoney, formatPercent, type DecimalString } from '../../lib/format'
 
+import { C } from '../../lib/chartTheme'
 type Props = { onNavigate: (view: string) => void }
 
 // Paleta validada da História (ECharts não lê variável CSS). Laranja e água ficam abaixo de 3:1 sobre o branco:
 // as barras deles levam rótulo, e nenhuma informação depende só da cor.
-const C = {
-  blue: '#257de0',
-  blueLight: '#84b9f3',
-  orange: '#f47230',
-  red: '#ec4647',
-  aqua: '#00b894',
-  ink: '#20283a',
-  ink2: '#64748b',
-  grid: '#eef1f5',
-  muted: '#cbd5e1',
-  partial: '#e2e8f0',
-  violet: '#7c5cff',
+const P = {
+  blue: C.blue,
+  blueLight: C.blueSoft,
+  orange: C.amber,
+  red: C.red,
+  aqua: C.green,
+  ink: C.n800,
+  ink2: C.n500,
+  grid: C.n100,
+  muted: C.n300,
+  partial: C.n150,
+  violet: C.blue,
 }
 const CARD = 'rounded-xl border border-line bg-surface'
-const axisText = { color: C.ink2, fontSize: 12 }
-const tooltipBase = { backgroundColor: C.ink, borderWidth: 0, textStyle: { color: '#ffffff', fontSize: 12 } }
+const axisText = { color: P.ink2, fontSize: 12 }
+const tooltipBase = { backgroundColor: P.ink, borderWidth: 0, textStyle: { color: C.white, fontSize: 12 } }
 
 /** Eixo do gráfico: "R$ 250 mil". Só apresentação; os valores exibidos em texto vêm prontos da API. */
 const axisMoney = (value: number) => (Math.abs(value) >= 1000 ? `R$ ${formatDecimal(String(Math.round(value / 1000)), 0)} mil` : `R$ ${formatDecimal(String(value), 0)}`)
@@ -181,7 +182,7 @@ export function AccountTrendView({ onNavigate }: Props) {
       grid: { left: 8, right: 12, top: 28, bottom: 40, containLabel: true },
       xAxis: { type: 'category', data: months.map((m) => (m.status === 'partial' ? `${m.label}*` : m.label)), axisLabel: { ...axisText, interval: 0 }, axisTick: { show: false } },
       yAxis: [
-        { type: 'value', axisLabel: { ...axisText, formatter: axisMoney }, splitLine: { lineStyle: { color: C.grid } } },
+        { type: 'value', axisLabel: { ...axisText, formatter: axisMoney }, splitLine: { lineStyle: { color: P.grid } } },
         { type: 'value', axisLabel: { ...axisText, formatter: (v: number) => `${formatDecimal(String(v), 1)}%` }, splitLine: { show: false } },
       ],
       series: [
@@ -190,10 +191,10 @@ export function AccountTrendView({ onNavigate }: Props) {
           data: months.map((m) => ({
             value: m.gross == null ? null : Number(m.gross),
             itemStyle: {
-              color: m.month === selectedTarget ? C.blue : m.month === selectedBase ? C.blueLight : m.status === 'partial' ? C.partial : C.muted,
+              color: m.month === selectedTarget ? P.blue : m.month === selectedBase ? P.blueLight : m.status === 'partial' ? P.partial : P.muted,
               borderRadius: [4, 4, 0, 0],
               borderType: m.status === 'partial' ? 'dashed' : 'solid',
-              borderColor: m.status === 'partial' ? C.ink2 : 'transparent',
+              borderColor: m.status === 'partial' ? P.ink2 : 'transparent',
               borderWidth: m.status === 'partial' ? 1 : 0,
             },
           })),
@@ -201,8 +202,8 @@ export function AccountTrendView({ onNavigate }: Props) {
         {
           name: 'Conversão (vendas ÷ visitas únicas)', type: 'line', yAxisIndex: 1, symbolSize: 7, connectNulls: false,
           data: months.map((m) => (m.conversion_pct == null ? null : Number(m.conversion_pct))),
-          itemStyle: { color: C.orange }, lineStyle: { width: 2 },
-          label: { show: true, position: 'top', fontSize: 12, color: C.ink, formatter: (p: { value: number | null }) => (p.value == null ? '' : `${formatDecimal(String(p.value), 2)}%`) },
+          itemStyle: { color: P.orange }, lineStyle: { width: 2 },
+          label: { show: true, position: 'top', fontSize: 12, color: P.ink, formatter: (p: { value: number | null }) => (p.value == null ? '' : `${formatDecimal(String(p.value), 2)}%`) },
         },
       ],
     }
@@ -213,7 +214,7 @@ export function AccountTrendView({ onNavigate }: Props) {
     if (!steps?.length) return null
     const lows = steps.map((s) => Math.min(Number(s.start), Number(s.end)))
     const heights = steps.map((s) => Math.abs(Number(s.end) - Number(s.start)))
-    const colorOf = (kind: string) => (kind === 'total' ? C.ink : kind === 'up' ? C.aqua : C.red)
+    const colorOf = (kind: string) => (kind === 'total' ? P.ink : kind === 'up' ? P.aqua : P.red)
     return {
       animationDuration: 300,
       tooltip: {
@@ -225,14 +226,14 @@ export function AccountTrendView({ onNavigate }: Props) {
       },
       grid: { left: 8, right: 12, top: 28, bottom: 8, containLabel: true },
       xAxis: { type: 'category', data: steps.map((s) => s.label), axisLabel: { ...axisText, interval: 0, width: 92, overflow: 'break' }, axisTick: { show: false } },
-      yAxis: { type: 'value', axisLabel: { ...axisText, formatter: axisMoney }, splitLine: { lineStyle: { color: C.grid } } },
+      yAxis: { type: 'value', axisLabel: { ...axisText, formatter: axisMoney }, splitLine: { lineStyle: { color: P.grid } } },
       series: [
         { type: 'bar', stack: 'w', silent: true, itemStyle: { color: 'transparent' }, data: lows },
         {
           type: 'bar', stack: 'w', barMaxWidth: 56,
           data: steps.map((s, i) => ({ value: heights[i], itemStyle: { color: colorOf(s.kind), borderRadius: 3 } })),
           label: {
-            show: true, position: 'top', fontSize: 12, color: C.ink,
+            show: true, position: 'top', fontSize: 12, color: P.ink,
             formatter: (p: { dataIndex: number }) => {
               const s = steps[p.dataIndex]
               if (s.kind === 'total') return axisMoney(Number(s.value))
@@ -258,13 +259,13 @@ export function AccountTrendView({ onNavigate }: Props) {
       legend: { bottom: 0, itemWidth: 12, itemHeight: 8, textStyle: axisText },
       grid: { left: 8, right: 36, top: 16, bottom: 40, containLabel: true },
       xAxis: { type: 'category', data: rows.map((m) => m.label), axisLabel: axisText, axisTick: { show: false } },
-      yAxis: { type: 'value', scale: true, axisLabel: axisText, splitLine: { lineStyle: { color: C.grid } } },
+      yAxis: { type: 'value', scale: true, axisLabel: axisText, splitLine: { lineStyle: { color: P.grid } } },
       series: [
-        line(MEDIDAS.visitas.nome, 'visits', C.blue),
-        line(MEDIDAS.conversao.nome, 'conversion', C.orange),
-        line(MEDIDAS.ticket_venda.nome, 'ticket', C.violet, true),
-        line('Preço por unidade', 'price_per_unit', C.aqua, true),
-        { type: 'line', silent: true, data: [], markLine: { silent: true, symbol: 'none', lineStyle: { color: C.ink2, type: 'dotted' }, label: { show: false }, data: [{ yAxis: 100 }] } },
+        line(MEDIDAS.visitas.nome, 'visits', P.blue),
+        line(MEDIDAS.conversao.nome, 'conversion', P.orange),
+        line(MEDIDAS.ticket_venda.nome, 'ticket', P.violet, true),
+        line('Preço por unidade', 'price_per_unit', P.aqua, true),
+        { type: 'line', silent: true, data: [], markLine: { silent: true, symbol: 'none', lineStyle: { color: P.ink2, type: 'dotted' }, label: { show: false }, data: [{ yAxis: 100 }] } },
       ],
     }
   }, [months])

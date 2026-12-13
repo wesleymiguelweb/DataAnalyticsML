@@ -10,19 +10,20 @@ import { api } from '../../lib/api'
 import { formatDate, formatDateTime, formatDecimal, formatMoney, formatPercent } from '../../lib/format'
 import { ProfitSettings } from '../settings/ProfitSettings'
 
+import { C, alpha } from '../../lib/chartTheme'
 // Paleta validada (skill de visualização): série 1 azul, série 2 laranja, queda vermelho, alta água.
 // Laranja e água ficam abaixo de 3:1 sobre o branco: toda barra delas leva rótulo visível.
-const C = {
-  blue: '#257de0',
-  blueLight: '#84b9f3',
-  orange: '#f47230',
-  red: '#ec4647',
-  aqua: '#00b894',
-  ink: '#20283a',
-  ink2: '#64748b',
-  grid: '#eef1f5',
-  axis: '#c2c8d2',
-  unknown: '#e7e9ee',
+const P = {
+  blue: C.blue,
+  blueLight: C.blueSoft,
+  orange: C.amber,
+  red: C.red,
+  aqua: C.green,
+  ink: C.n800,
+  ink2: C.n500,
+  grid: C.n100,
+  axis: C.n300,
+  unknown: C.n150,
 }
 
 type Kpi = { value: string | null; change_pct?: string | null; change_pp?: string | null; max?: string | null; source?: string | null; basis?: string;
@@ -78,8 +79,8 @@ const FLOW_LABELS: Record<string, string> = {
 }
 const n = (value: string | number | null | undefined, places = 0) => formatDecimal(value == null ? null : String(value), places) ?? '—'
 const short = (text: string | null, size = 34) => (!text ? '' : text.length > size ? `${text.slice(0, size - 1)}…` : text)
-const axisText = { color: C.ink2, fontSize: 11 }
-const tooltipBase = { trigger: 'axis' as const, backgroundColor: '#20283a', borderWidth: 0, textStyle: { color: '#fff', fontSize: 12 } }
+const axisText = { color: P.ink2, fontSize: 12 }
+const tooltipBase = { trigger: 'axis' as const, backgroundColor: C.n800, borderWidth: 0, textStyle: { color: C.white, fontSize: 12 } }
 
 function Delta({ value, unit = '%', invert = false }: { value: string | null | undefined; unit?: string; invert?: boolean }) {
   if (value == null) return null
@@ -157,7 +158,7 @@ function KpiCard({ label, about, value, delta, note, incomplete }: { label: stri
 function weeksOption(weeks: Week[]) {
   const data = weeks.map((w) => ({
     value: Number(w.faturamento_bruto ?? 0),
-    itemStyle: { color: w.partial ? C.blueLight : C.blue, borderRadius: [4, 4, 0, 0] },
+    itemStyle: { color: w.partial ? P.blueLight : P.blue, borderRadius: [4, 4, 0, 0] },
   }))
   const best = Math.max(...weeks.filter((w) => !w.partial).map((w) => Number(w.faturamento_bruto ?? 0)), 0)
   return {
@@ -169,11 +170,11 @@ function weeksOption(weeks: Week[]) {
         return `Semana de ${w.week_start.slice(8, 10)}/${w.week_start.slice(5, 7)}${w.partial ? ` (${w.days} de 7 dias)` : ''}<br/>${formatMoney(w.faturamento_bruto)} · ${n(w.pedidos)} pedidos`
       },
     },
-    xAxis: { type: 'category', data: weeks.map((w) => `${w.week_start.slice(8, 10)}/${w.week_start.slice(5, 7)}`), axisTick: { show: false }, axisLine: { lineStyle: { color: C.axis } }, axisLabel: axisText },
-    yAxis: { type: 'value', axisLabel: { ...axisText, formatter: (v: number) => (v >= 1000 ? `${Math.round(v / 1000)} mil` : String(v)) }, splitLine: { lineStyle: { color: C.grid } } },
+    xAxis: { type: 'category', data: weeks.map((w) => `${w.week_start.slice(8, 10)}/${w.week_start.slice(5, 7)}`), axisTick: { show: false }, axisLine: { lineStyle: { color: P.axis } }, axisLabel: axisText },
+    yAxis: { type: 'value', axisLabel: { ...axisText, formatter: (v: number) => (v >= 1000 ? `${Math.round(v / 1000)} mil` : String(v)) }, splitLine: { lineStyle: { color: P.grid } } },
     series: [{
       type: 'bar', data, barMaxWidth: 34,
-      label: { show: true, position: 'top', color: C.ink2, fontSize: 10, formatter: ({ value, dataIndex }: { value: number; dataIndex: number }) => (value === best || weeks[dataIndex].partial ? (weeks[dataIndex].partial ? 'parcial' : `${Math.round(value / 1000)} mil`) : '') },
+      label: { show: true, position: 'top', color: P.ink2, fontSize: 12, formatter: ({ value, dataIndex }: { value: number; dataIndex: number }) => (value === best || weeks[dataIndex].partial ? (weeks[dataIndex].partial ? 'parcial' : `${Math.round(value / 1000)} mil`) : '') },
     }],
   }
 }
@@ -185,17 +186,17 @@ function waterfallOption(rows: Array<{ label: string; value: number; kind: 'tota
   for (const row of rows) {
     if (row.kind === 'total') {
       base.push(0)
-      visible.push({ value: row.value, itemStyle: { color: C.blue, borderRadius: 3 } })
+      visible.push({ value: row.value, itemStyle: { color: P.blue, borderRadius: 3 } })
       running = row.value
     } else if (row.kind === 'unknown') {
       // Dado que não existe: barra curta pendurada no nível atual, cinza e tracejada, com "?" (não é zero).
       const stub = Math.max(running * 0.05, 1)
       base.push(Math.max(running - stub, 0))
-      visible.push({ value: stub, itemStyle: { color: C.unknown, borderColor: C.ink2, borderType: 'dashed', borderWidth: 1 } })
+      visible.push({ value: stub, itemStyle: { color: P.unknown, borderColor: P.ink2, borderType: 'dashed', borderWidth: 1 } })
     } else {
       const next = running + row.value
       base.push(Math.min(running, next))
-      visible.push({ value: Math.abs(row.value), itemStyle: { color: row.value >= 0 ? C.aqua : C.red, borderRadius: 3 } })
+      visible.push({ value: Math.abs(row.value), itemStyle: { color: row.value >= 0 ? P.aqua : P.red, borderRadius: 3 } })
       running = next
     }
   }
@@ -206,14 +207,14 @@ function waterfallOption(rows: Array<{ label: string; value: number; kind: 'tota
   return {
     grid: { left: 8, right: 16, top: 24, bottom: 8, containLabel: true },
     tooltip: { ...tooltipBase, formatter: (items: Array<{ dataIndex: number }>) => { const r = rows[items[items.length - 1].dataIndex]; return `${r.label}<br/>${r.kind === 'unknown' ? 'sem dado' : fmt(r.value)}` } },
-    xAxis: { type: 'category', data: rows.map((r) => r.label), axisTick: { show: false }, axisLine: { lineStyle: { color: C.axis } }, axisLabel: { ...axisText, interval: 0, width: many ? 56 : 70, overflow: 'break', lineHeight: 13 } },
-    yAxis: { type: 'value', axisLabel: { ...axisText, formatter: (v: number) => v.toLocaleString('pt-BR') }, splitLine: { lineStyle: { color: C.grid } } },
+    xAxis: { type: 'category', data: rows.map((r) => r.label), axisTick: { show: false }, axisLine: { lineStyle: { color: P.axis } }, axisLabel: { ...axisText, interval: 0, width: many ? 56 : 70, overflow: 'break', lineHeight: 13 } },
+    yAxis: { type: 'value', axisLabel: { ...axisText, formatter: (v: number) => v.toLocaleString('pt-BR') }, splitLine: { lineStyle: { color: P.grid } } },
     series: [
       { type: 'bar', stack: 'w', data: base, itemStyle: { color: 'transparent' }, emphasis: { disabled: true }, tooltip: { show: false } },
       {
         type: 'bar', stack: 'w', data: visible, barMaxWidth: 44,
         label: {
-          show: true, position: 'top', fontSize: many ? 10 : 11, color: C.ink,
+          show: true, position: 'top', fontSize: many ? 10 : 11, color: P.ink,
           formatter: ({ dataIndex }: { dataIndex: number }) => { const r = rows[dataIndex]; return r.kind === 'unknown' ? '?' : `${r.kind === 'down' || (r.kind !== 'total' && r.value < 0) ? '−' : r.kind === 'total' ? '' : '+'}${barText(Math.abs(r.value)).replace('-', '')}` },
         },
       },
@@ -226,12 +227,12 @@ function moversOption(gains: Mover[], drops: Mover[]) {
   return {
     grid: { left: 8, right: 64, top: 8, bottom: 8, containLabel: true },
     tooltip: { ...tooltipBase, formatter: (items: Array<{ dataIndex: number }>) => { const r = rows[items[0].dataIndex]; return `${r.title ?? r.listing_id}<br/>${formatMoney(r.previous)} → ${formatMoney(r.current)}` } },
-    xAxis: { type: 'value', axisLabel: { ...axisText, formatter: (v: number) => `${Math.round(v / 1000)} mil` }, splitLine: { lineStyle: { color: C.grid } } },
-    yAxis: { type: 'category', data: rows.map((r) => short(r.title ?? r.listing_id, 30)), axisTick: { show: false }, axisLine: { lineStyle: { color: C.axis } }, axisLabel: { ...axisText, fontSize: 10 } },
+    xAxis: { type: 'value', axisLabel: { ...axisText, formatter: (v: number) => `${Math.round(v / 1000)} mil` }, splitLine: { lineStyle: { color: P.grid } } },
+    yAxis: { type: 'category', data: rows.map((r) => short(r.title ?? r.listing_id, 30)), axisTick: { show: false }, axisLine: { lineStyle: { color: P.axis } }, axisLabel: { ...axisText, fontSize: 12 } },
     series: [{
       type: 'bar', barMaxWidth: 14,
-      data: rows.map((r) => ({ value: Number(r.change_abs ?? 0), itemStyle: { color: Number(r.change_abs ?? 0) >= 0 ? C.blue : C.red, borderRadius: 3 } })),
-      label: { show: true, position: 'right', fontSize: 10, color: C.ink, formatter: ({ value }: { value: number }) => `${value >= 0 ? '+' : '−'}${Math.abs(Math.round(value)).toLocaleString('pt-BR')}` },
+      data: rows.map((r) => ({ value: Number(r.change_abs ?? 0), itemStyle: { color: Number(r.change_abs ?? 0) >= 0 ? P.blue : P.red, borderRadius: 3 } })),
+      label: { show: true, position: 'right', fontSize: 12, color: P.ink, formatter: ({ value }: { value: number }) => `${value >= 0 ? '+' : '−'}${Math.abs(Math.round(value)).toLocaleString('pt-BR')}` },
     }],
   }
 }
@@ -239,18 +240,18 @@ function moversOption(gains: Mover[], drops: Mover[]) {
 function paretoOption(points: Array<{ spend_pct: string; revenue_pct: string }>, marker: { spend_pct: string; revenue_pct: string } | null) {
   return {
     grid: { left: 8, right: 16, top: 24, bottom: 28, containLabel: true },
-    tooltip: { trigger: 'item' as const, backgroundColor: '#20283a', borderWidth: 0, textStyle: { color: '#fff', fontSize: 12 }, formatter: ({ value }: { value: [number, number] }) => `${n(value[0], 0)}% do investimento<br/>${n(value[1], 0)}% da receita atribuída` },
-    xAxis: { type: 'value', min: 0, max: 100, name: '% do investimento acumulado', nameLocation: 'middle', nameGap: 26, nameTextStyle: axisText, axisLabel: { ...axisText, formatter: '{value}%' }, splitLine: { lineStyle: { color: C.grid } } },
-    yAxis: { type: 'value', min: 0, max: 100, axisLabel: { ...axisText, formatter: '{value}%' }, splitLine: { lineStyle: { color: C.grid } } },
+    tooltip: { trigger: 'item' as const, backgroundColor: C.n800, borderWidth: 0, textStyle: { color: C.white, fontSize: 12 }, formatter: ({ value }: { value: [number, number] }) => `${n(value[0], 0)}% do investimento<br/>${n(value[1], 0)}% da receita atribuída` },
+    xAxis: { type: 'value', min: 0, max: 100, name: '% do investimento acumulado', nameLocation: 'middle', nameGap: 26, nameTextStyle: axisText, axisLabel: { ...axisText, formatter: '{value}%' }, splitLine: { lineStyle: { color: P.grid } } },
+    yAxis: { type: 'value', min: 0, max: 100, axisLabel: { ...axisText, formatter: '{value}%' }, splitLine: { lineStyle: { color: P.grid } } },
     series: [
-      { type: 'line', data: [[0, 0], [100, 100]], showSymbol: false, lineStyle: { color: C.axis, type: 'dashed', width: 1 }, tooltip: { show: false }, silent: true },
+      { type: 'line', data: [[0, 0], [100, 100]], showSymbol: false, lineStyle: { color: P.axis, type: 'dashed', width: 1 }, tooltip: { show: false }, silent: true },
       {
         type: 'line', data: points.map((p) => [Number(p.spend_pct), Number(p.revenue_pct)]), showSymbol: false, smooth: false,
-        lineStyle: { color: C.blue, width: 2 }, areaStyle: { color: 'rgba(37,125,224,0.08)' },
+        lineStyle: { color: P.blue, width: 2 }, areaStyle: { color: alpha(C.blue, 0.08) },
         markPoint: marker ? {
-          symbol: 'circle', symbolSize: 10, itemStyle: { color: C.blue, borderColor: '#fff', borderWidth: 2 },
+          symbol: 'circle', symbolSize: 10, itemStyle: { color: P.blue, borderColor: C.white, borderWidth: 2 },
           data: [{ coord: [Number(marker.spend_pct), Number(marker.revenue_pct)] }],
-          label: { show: true, position: 'right', color: C.ink, fontSize: 11, formatter: `${n(marker.revenue_pct, 0)}% da receita\ncom ${n(marker.spend_pct, 0)}% do investimento` },
+          label: { show: true, position: 'right', color: P.ink, fontSize: 12, formatter: `${n(marker.revenue_pct, 0)}% da receita\ncom ${n(marker.spend_pct, 0)}% do investimento` },
         } : undefined,
       },
     ],
@@ -259,16 +260,16 @@ function paretoOption(points: Array<{ spend_pct: string; revenue_pct: string }>,
 
 function brandsOption(rows: Array<{ brand: string; revenue_share: string | null; spend_share: string | null }>) {
   const ordered = [...rows].reverse()
-  const label = { show: true, position: 'right' as const, fontSize: 10, color: C.ink, formatter: ({ value }: { value: number }) => `${n(value, 0)}%` }
+  const label = { show: true, position: 'right' as const, fontSize: 12, color: P.ink, formatter: ({ value }: { value: number }) => `${n(value, 0)}%` }
   return {
     grid: { left: 8, right: 36, top: 28, bottom: 8, containLabel: true },
-    legend: { top: 0, left: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: C.ink2, fontSize: 11 } },
+    legend: { top: 0, left: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: P.ink2, fontSize: 12 } },
     tooltip: { ...tooltipBase, valueFormatter: (v: number) => `${n(v, 1)}%` },
-    xAxis: { type: 'value', axisLabel: { ...axisText, formatter: '{value}%' }, splitLine: { lineStyle: { color: C.grid } } },
-    yAxis: { type: 'category', data: ordered.map((r) => short(r.brand, 22)), axisTick: { show: false }, axisLine: { lineStyle: { color: C.axis } }, axisLabel: axisText },
+    xAxis: { type: 'value', axisLabel: { ...axisText, formatter: '{value}%' }, splitLine: { lineStyle: { color: P.grid } } },
+    yAxis: { type: 'category', data: ordered.map((r) => short(r.brand, 22)), axisTick: { show: false }, axisLine: { lineStyle: { color: P.axis } }, axisLabel: axisText },
     series: [
-      { name: '% do faturamento', type: 'bar', data: ordered.map((r) => Number(r.revenue_share ?? 0)), itemStyle: { color: C.blue, borderRadius: 3 }, barMaxWidth: 10, barGap: '30%', label },
-      { name: '% do investimento em Ads', type: 'bar', data: ordered.map((r) => Number(r.spend_share ?? 0)), itemStyle: { color: C.orange, borderRadius: 3 }, barMaxWidth: 10, label },
+      { name: '% do faturamento', type: 'bar', data: ordered.map((r) => Number(r.revenue_share ?? 0)), itemStyle: { color: P.blue, borderRadius: 3 }, barMaxWidth: 10, barGap: '30%', label },
+      { name: '% do investimento em Ads', type: 'bar', data: ordered.map((r) => Number(r.spend_share ?? 0)), itemStyle: { color: P.orange, borderRadius: 3 }, barMaxWidth: 10, label },
     ],
   }
 }

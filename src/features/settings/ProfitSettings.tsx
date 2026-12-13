@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+﻿import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Save, SlidersHorizontal } from 'lucide-react'
 import { api } from '../../lib/api'
@@ -52,27 +52,29 @@ function Form({ profile, compact, onSaved }: { profile: CompanyProfile; compact:
   const hint = REGIMES.find((r) => r.id === regime)?.hint
   return (
     <form
-      className={`grid grid-cols-1 items-start gap-x-4 gap-y-3 min-[561px]:grid-cols-2${compact ? '' : ' min-[900px]:grid-cols-4'}`}
+      // Colunas por espaço do CONTÊINER, não da janela: a regra antiga (`min-[900px]:grid-cols-4`) espremia 4 colunas numa área
+      // de ~630 px (Configurações tem menu lateral) e os campos se sobrepunham. Cada coluna tem no mínimo 13rem (15rem no modo compacto).
+      className={`grid items-start gap-x-4 gap-y-3 ${compact ? 'grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))]' : 'grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))]'}`}
       onSubmit={(event) => save.mutate(event)}
     >
-      <label className="grid gap-1">
+      <label className="grid min-w-0 gap-1">
         <span className="text-xs font-bold tracking-wide text-muted uppercase">Regime tributário</span>
         <select className="h-9 rounded-md border border-line bg-surface px-2.5 text-sm text-ink" value={regime} onChange={(event) => setRegime(event.target.value as TaxRegime)}>
           {REGIMES.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
         </select>
         {hint && <small className="text-xs leading-normal text-faint">{hint}</small>}
       </label>
-      <label className="grid gap-1">
+      <label className="grid min-w-0 gap-1">
         <span className="text-xs font-bold tracking-wide text-muted uppercase">Imposto sobre a venda (%)</span>
         <input className="h-9 rounded-md border border-line bg-surface px-2.5 text-sm text-ink" inputMode="decimal" placeholder="ex.: 6" value={taxRate} onChange={(event) => setTaxRate(event.target.value)} />
         <small className="text-xs leading-normal text-faint">Alíquota efetiva sobre o faturamento reconhecido.</small>
       </label>
-      <label className="grid gap-1">
+      <label className="grid min-w-0 gap-1">
         <span className="text-xs font-bold tracking-wide text-muted uppercase">Margem mínima (%)</span>
         <input className="h-9 rounded-md border border-line bg-surface px-2.5 text-sm text-ink" inputMode="decimal" placeholder="ex.: 10" value={margin} onChange={(event) => setMargin(event.target.value)} />
         <small className="text-xs leading-normal text-faint">O quanto cada venda por Ads precisa deixar depois de pagar o anúncio. Sem ela, o ACOS máximo é o de lucro zero.</small>
       </label>
-      <label className="grid gap-1">
+      <label className="grid min-w-0 gap-1">
         <span className="text-xs font-bold tracking-wide text-muted uppercase">Embalagem por unidade (R$)</span>
         <input className="h-9 rounded-md border border-line bg-surface px-2.5 text-sm text-ink" inputMode="decimal" placeholder="ex.: 1,20" value={packaging} onChange={(event) => setPackaging(event.target.value)} />
         <small className="text-xs leading-normal text-faint">Opcional. Entra na margem de cada venda.</small>

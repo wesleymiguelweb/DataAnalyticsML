@@ -7,6 +7,7 @@ import { api } from '../../lib/api'
 import { compareDecimals, escapeHtml, formatDate, formatDecimal, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
 import { parseMoneyInput } from './budgetStatus'
 
+import { C } from '../../lib/chartTheme'
 type NullableString = string | null
 type PlanMode = 'retorno' | 'escala'
 type PlanSaveStatus = 'rascunho' | 'aprovado' | 'arquivado'
@@ -236,7 +237,7 @@ function SpendChart({ campaigns }: { campaigns: CampaignLine[] }) {
         style={{ height }}
         option={{
           animation: false,
-          legend: { data: ['Gasto até a data', 'Planejado no mês'], textStyle: { color: '#475569', fontSize: 11 }, top: 0, left: 0 },
+          legend: { data: ['Gasto até a data', 'Planejado no mês'], textStyle: { color: C.n600, fontSize: 12 }, top: 0, left: 0 },
           grid: { left: 118, right: 18, top: 34, bottom: 26 },
           tooltip: {
             trigger: 'axis',
@@ -251,18 +252,18 @@ function SpendChart({ campaigns }: { campaigns: CampaignLine[] }) {
           xAxis: {
             type: 'value',
             axisLabel: {
-              color: '#64748b',
-              fontSize: 11,
+              color: C.n500,
+              fontSize: 12,
               formatter: (value: number) => `R$ ${new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 0 }).format(value)}`,
             },
-            splitLine: { lineStyle: { color: '#eef1f6' } },
+            splitLine: { lineStyle: { color: C.n100 } },
           },
           yAxis: {
             type: 'category',
             inverse: true,
             data: campaigns.map((line) => line.campaign),
-            axisLabel: { color: '#475569', fontSize: 11 },
-            axisLine: { lineStyle: { color: '#cbd2de' } },
+            axisLabel: { color: C.n600, fontSize: 12 },
+            axisLine: { lineStyle: { color: C.n300 } },
           },
           series: [
             {
@@ -270,13 +271,13 @@ function SpendChart({ campaigns }: { campaigns: CampaignLine[] }) {
               type: 'bar',
               barMaxWidth: 14,
               // Valores só para desenhar; os números exibidos vêm do texto decimal da API.
-              data: campaigns.map((line) => ({ value: line.spend == null ? null : Number(line.spend), itemStyle: { color: '#2f6fed', borderRadius: [0, 3, 3, 0] } })),
+              data: campaigns.map((line) => ({ value: line.spend == null ? null : Number(line.spend), itemStyle: { color: C.blue, borderRadius: [0, 3, 3, 0] } })),
             },
             {
               name: 'Planejado no mês',
               type: 'bar',
               barMaxWidth: 14,
-              data: campaigns.map((line) => ({ value: line.planned.month == null ? null : Number(line.planned.month), itemStyle: { color: '#b7cbf7', borderRadius: [0, 3, 3, 0] } })),
+              data: campaigns.map((line) => ({ value: line.planned.month == null ? null : Number(line.planned.month), itemStyle: { color: C.blueSoft, borderRadius: [0, 3, 3, 0] } })),
             },
           ],
         }}

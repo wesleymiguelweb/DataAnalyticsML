@@ -1,3 +1,4 @@
+@layer legacy {
 .sku-view {
   display: flex;
   flex-direction: column;
@@ -236,7 +237,7 @@
   border-radius: var(--ds-radius-pill);
   background: var(--ds-neutral-soft);
   color: var(--ds-text-muted);
-  font-size: 10px;
+  font-size: var(--ds-text-xs);
   font-weight: var(--ds-weight-bold);
   letter-spacing: 0.04em;
   line-height: 1;
@@ -342,7 +343,7 @@
   border-radius: var(--ds-radius-pill);
   background: var(--ds-neutral-soft);
   color: var(--ds-text-faint);
-  font-size: 9px;
+  font-size: var(--ds-text-xs);
   font-weight: var(--ds-weight-semibold);
 }
 .sku-chip:hover {
@@ -423,7 +424,7 @@
 }
 .sku-table tbody tr:hover,
 .sku-table tbody tr:focus-visible {
-  background: #f8f9ff;
+  background: var(--ds-n-50);
 }
 .sku-table tbody tr:last-child td {
   border-bottom: 0;
@@ -475,8 +476,8 @@
   place-items: center;
   width: 31px;
   height: 31px;
-  border-radius: 9px;
-  background: linear-gradient(145deg, var(--ds-brand-soft), #dfe3ff);
+  border-radius: var(--ds-radius-md);
+  background: linear-gradient(145deg, var(--ds-brand-soft), var(--ds-n-200));
   color: var(--ds-brand-ink);
   font-size: var(--ds-text-2xs);
   font-weight: var(--ds-weight-bold);
@@ -485,7 +486,7 @@
 .sku-avatar--large {
   width: 42px;
   height: 42px;
-  border-radius: 12px;
+  border-radius: var(--ds-radius-lg);
   font-size: var(--ds-text-xs);
 }
 .sku-identity__text {
@@ -731,7 +732,7 @@
   display: block;
   margin-top: 2px;
   color: var(--ds-text-faint);
-  font-size: 9px;
+  font-size: var(--ds-text-xs);
   line-height: 1.35;
 }
 .sku-capacity {
@@ -825,7 +826,7 @@
   background: var(--ds-surface-subtle);
 }
 .sku-bridge__row--total {
-  background: #fbfcff;
+  background: var(--ds-n-25);
 }
 .sku-bridge__label {
   min-width: 0;
@@ -842,7 +843,7 @@
   margin-top: 1px;
   color: var(--ds-text-faint);
   font-family: var(--ds-font-mono);
-  font-size: 8px;
+  font-size: var(--ds-text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -878,7 +879,7 @@
   display: block;
   margin-top: 1px;
   color: var(--ds-text-faint);
-  font-size: 9px;
+  font-size: var(--ds-text-xs);
 }
 .sku-formulas details {
   border-bottom: 1px solid var(--ds-line-subtle);
@@ -897,7 +898,7 @@
   background: var(--ds-surface-subtle);
   color: var(--ds-brand-ink);
   font-family: var(--ds-font-mono);
-  font-size: 9px;
+  font-size: var(--ds-text-xs);
   overflow-wrap: anywhere;
 }
 .sku-formulas p {
@@ -912,7 +913,7 @@
   min-width: 780px;
 }
 .sku-table--media th {
-  font-size: 9px;
+  font-size: var(--ds-text-xs);
 }
 .sku-table--media td {
   font-size: var(--ds-text-2xs);
@@ -930,7 +931,7 @@
 .sku-ad-cell small,
 .sku-ad-status small {
   color: var(--ds-text-faint);
-  font-size: 9px;
+  font-size: var(--ds-text-xs);
   line-height: 1.35;
 }
 .sku-ad-status {
@@ -967,7 +968,7 @@
   display: block;
   margin-top: 1px;
   color: var(--ds-text-faint);
-  font-size: 9px;
+  font-size: var(--ds-text-xs);
 }
 
 .sku-hero__title {
@@ -986,9 +987,9 @@
   gap: 10px;
 }
 .sku-bento-card {
-  background: var(--ds-surface, #ffffff);
-  border: 1px solid var(--ds-line, #e5e7eb);
-  border-radius: 14px;
+  background: var(--ds-surface);
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-radius-lg);
   padding: 15px 17px;
   box-shadow: var(--ds-shadow-1);
   display: flex;
@@ -996,19 +997,19 @@
   gap: 6px;
 }
 .sku-bento-card > span {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--ds-text-muted, #6b7280);
+  font-size: var(--ds-text-xs);
+  font-weight: var(--ds-weight-semibold);
+  color: var(--ds-text-muted);
 }
 .sku-bento-card > strong {
   font-size: 22px;
-  font-weight: 740;
-  color: var(--ds-text-strong, #111827);
+  font-weight: var(--ds-weight-bold);
+  color: var(--ds-text-strong);
   font-variant-numeric: tabular-nums;
 }
 .sku-bento-card > small {
-  font-size: 11px;
-  color: var(--ds-text-faint, #9ca3af);
+  font-size: var(--ds-text-xs);
+  color: var(--ds-text-faint);
 }
 .sku-bento-pills {
   display: flex;
@@ -1126,4 +1127,5 @@
   .sku-bridge__label small {
     white-space: normal;
   }
+}
 }
