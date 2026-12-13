@@ -57,7 +57,7 @@ function CampaignBars({ bars }: { bars: Bar[] }) {
         style={{ height }}
         option={{
           animation: false,
-          legend: { data: ['Gasto em Ads', 'Receita atribuída'], textStyle: { color: '#475569', fontSize: 11 }, top: 0, left: 0 },
+          legend: { data: ['Gasto em Ads', 'Receita de Ads'], textStyle: { color: '#475569', fontSize: 11 }, top: 0, left: 0 },
           grid: { left: 150, right: 18, top: 34, bottom: 26 },
           tooltip: {
             trigger: 'axis',
@@ -90,7 +90,7 @@ function CampaignBars({ bars }: { bars: Bar[] }) {
               data: bars.map((bar) => ({ value: bar.spend == null ? null : Number(bar.spend), itemStyle: { color: '#2f6fed', borderRadius: [0, 3, 3, 0] } })),
             },
             {
-              name: 'Receita atribuída',
+              name: 'Receita de Ads',
               type: 'bar',
               barMaxWidth: 14,
               data: bars.map((bar) => ({ value: bar.revenue == null ? null : Number(bar.revenue), itemStyle: { color: '#b7cbf7', borderRadius: [0, 3, 3, 0] } })),
@@ -232,7 +232,7 @@ export function SellerDashboard() {
                 <span className="mv-tile__foot">{formatDecimal(data.kpis.clicks, 0) ?? '—'} cliques</span>
               </article>
               <article className="mv-tile">
-                <span className="mv-tile__label">Receita atribuída</span>
+                <span className="mv-tile__label">Receita de Ads</span>
                 <strong className="mv-tile__value">{formatMoney(data.kpis.revenue, 'BRL', '—')}</strong>
                 <span className="mv-tile__foot">{formatDecimal(data.kpis.orders, 0) ?? '—'} pedidos atribuídos</span>
               </article>

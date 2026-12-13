@@ -10,7 +10,18 @@ import { usePagedQuery } from '../../api/usePagedQuery'
 import { useSession } from '../auth/session'
 import { ProfitSettings } from '../settings/ProfitSettings'
 import { rollbackBatch } from './rollback'
-import './AdminView.css'
+
+const HEAD = 'mb-2.5 flex items-center justify-between gap-2'
+const HEAD_TITLE = 'm-0 text-xs font-bold text-text'
+const HEAD_SPAN = 'text-xs text-faint'
+const EMPTY_TEXT = 'text-xs text-muted'
+const LABEL = 'grid gap-1'
+const LABEL_TEXT = 'text-xs font-bold tracking-wide text-faint uppercase'
+const INPUT = 'h-9 rounded-md border border-line bg-surface px-2.5 text-sm text-ink'
+const ACTION_BTN =
+  'inline-flex cursor-pointer items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-xs text-text hover:bg-surface-subtle'
+const TABLE_WRAP =
+  'table-wrap mt-2.5 w-full [&_table]:w-full [&_table]:border-collapse [&_th]:border-b [&_th]:border-line [&_th]:px-1.5 [&_th]:py-1.5 [&_th]:text-left [&_th]:text-xs [&_th]:text-muted [&_td]:border-b [&_td]:border-line [&_td]:px-1.5 [&_td]:py-1.5 [&_td]:text-xs [&_td]:text-text [&_td]:tabular-nums'
 
 type AuthStatus = {
   enabled: boolean
@@ -182,7 +193,7 @@ export function AdminView() {
   }
 
   return (
-    <div className="content admin-view">
+    <div className="content flex flex-col gap-3 font-sans">
       <SectionHeading
         eyebrow="Configurações"
         title="Premissas, acesso e continuidade"
@@ -191,51 +202,51 @@ export function AdminView() {
 
       <ProfitSettings />
 
-      <section className="panel admin-auth">
-        <div className="admin-head">
-          <h2>Acesso local</h2>
-          <span>{auth.data?.enabled ? (auth.data.authenticated ? `Sessão: ${auth.data.principal.role}` : 'Sessão necessária') : 'Autenticação desativada'}</span>
+      <section className="panel p-3.5">
+        <div className={HEAD}>
+          <h2 className={HEAD_TITLE}>Acesso local</h2>
+          <span className={HEAD_SPAN}>{auth.data?.enabled ? (auth.data.authenticated ? `Sessão: ${auth.data.principal.role}` : 'Sessão necessária') : 'Autenticação desativada'}</span>
         </div>
         {auth.data && !auth.data.enabled && (
-          <p>Login desativado: uso só nesta máquina. Para publicar na web, rode com <code>APP_ENV=production</code> (login sempre exigido) — ver <code>docs/DEPLOY.md</code>.</p>
+          <p className="text-xs leading-normal text-muted">Login desativado: uso só nesta máquina. Para publicar na web, rode com <code>APP_ENV=production</code> (login sempre exigido) — ver <code>docs/DEPLOY.md</code>.</p>
         )}
         {auth.data?.enabled && !auth.data.authenticated && (
-          <div className="admin-auth__form">
+          <div className="flex flex-wrap items-end gap-2.5">
             {auth.data.operators === 0 ? (
               <>
-                <p>Cadastre o operador inicial (admin). A senha fica armazenada com hash PBKDF2 no SQLite local.</p>
-                <label><span>Senha do administrador (mín. 8)</span><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+                <p className="w-full text-xs leading-normal text-muted">Cadastre o operador inicial (admin). A senha fica armazenada com hash PBKDF2 no SQLite local.</p>
+                <label className={LABEL}><span className={LABEL_TEXT}>Senha do administrador (mín. 8)</span><input className={INPUT} type="password" value={password} onChange={(event) => setPassword(event.target.value)} /></label>
                 <button type="button" className="primary-button" onClick={() => setupMutation.mutate()} disabled={setupMutation.isPending}><UserPlus size={14} /> Criar operador inicial</button>
               </>
             ) : (
               <>
-                <label><span>Operador</span><input value={operatorId} onChange={(event) => setOperatorId(event.target.value)} /></label>
-                <label><span>Senha</span><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+                <label className={LABEL}><span className={LABEL_TEXT}>Operador</span><input className={INPUT} value={operatorId} onChange={(event) => setOperatorId(event.target.value)} /></label>
+                <label className={LABEL}><span className={LABEL_TEXT}>Senha</span><input className={INPUT} type="password" value={password} onChange={(event) => setPassword(event.target.value)} /></label>
                 <button type="button" className="primary-button" onClick={() => loginMutation.mutate()} disabled={loginMutation.isPending}><LogIn size={14} /> Entrar</button>
               </>
             )}
           </div>
         )}
         {auth.data?.authenticated && (
-          <div className="admin-auth__session">
-            <span><strong>{auth.data.principal.name}</strong> · {auth.data.principal.operator_id} · {auth.data.principal.role}</span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-xs text-muted"><strong>{auth.data.principal.name}</strong> · {auth.data.principal.operator_id} · {auth.data.principal.role}</span>
             <button type="button" className="secondary-button" onClick={() => void logout()}><LogOut size={14} /> Sair</button>
-            <div className="admin-auth__new">
-              <label><span>Senha atual</span><input type="password" autoComplete="current-password" value={passwords.current} onChange={(event) => setPasswords({ ...passwords, current: event.target.value })} /></label>
-              <label><span>Nova senha (mín. 8)</span><input type="password" autoComplete="new-password" value={passwords.next} onChange={(event) => setPasswords({ ...passwords, next: event.target.value })} /></label>
+            <div className="mt-2.5 flex w-full flex-wrap items-end gap-2.5 border-t border-line pt-2.5">
+              <label className={LABEL}><span className={LABEL_TEXT}>Senha atual</span><input className={INPUT} type="password" autoComplete="current-password" value={passwords.current} onChange={(event) => setPasswords({ ...passwords, current: event.target.value })} /></label>
+              <label className={LABEL}><span className={LABEL_TEXT}>Nova senha (mín. 8)</span><input className={INPUT} type="password" autoComplete="new-password" value={passwords.next} onChange={(event) => setPasswords({ ...passwords, next: event.target.value })} /></label>
               <button type="button" className="secondary-button" onClick={() => passwordMutation.mutate()} disabled={passwordMutation.isPending || passwords.next.length < 8 || !passwords.current}><KeyRound size={14} /> Trocar minha senha</button>
             </div>
             {auth.data.principal.role === 'admin' && (
-              <div className="admin-auth__new">
-                <label><span>ID</span><input value={newOperator.operator_id} onChange={(event) => setNewOperator({ ...newOperator, operator_id: event.target.value })} /></label>
-                <label><span>Nome</span><input value={newOperator.name} onChange={(event) => setNewOperator({ ...newOperator, name: event.target.value })} /></label>
-                <label><span>Papel</span><select value={newOperator.role} onChange={(event) => setNewOperator({ ...newOperator, role: event.target.value })}><option value="admin">admin</option><option value="manager">manager</option><option value="analyst">analyst</option><option value="viewer">viewer</option></select></label>
-                <label><span>Senha (mín. 8)</span><input type="password" autoComplete="new-password" value={newOperator.password} onChange={(event) => setNewOperator({ ...newOperator, password: event.target.value })} /></label>
+              <div className="mt-2.5 flex w-full flex-wrap items-end gap-2.5 border-t border-line pt-2.5">
+                <label className={LABEL}><span className={LABEL_TEXT}>ID</span><input className={INPUT} value={newOperator.operator_id} onChange={(event) => setNewOperator({ ...newOperator, operator_id: event.target.value })} /></label>
+                <label className={LABEL}><span className={LABEL_TEXT}>Nome</span><input className={INPUT} value={newOperator.name} onChange={(event) => setNewOperator({ ...newOperator, name: event.target.value })} /></label>
+                <label className={LABEL}><span className={LABEL_TEXT}>Papel</span><select className={INPUT} value={newOperator.role} onChange={(event) => setNewOperator({ ...newOperator, role: event.target.value })}><option value="admin">admin</option><option value="manager">manager</option><option value="analyst">analyst</option><option value="viewer">viewer</option></select></label>
+                <label className={LABEL}><span className={LABEL_TEXT}>Senha (mín. 8)</span><input className={INPUT} type="password" autoComplete="new-password" value={newOperator.password} onChange={(event) => setNewOperator({ ...newOperator, password: event.target.value })} /></label>
                 <button type="button" className="secondary-button" onClick={() => operatorMutation.mutate()} disabled={operatorMutation.isPending}><UserPlus size={14} /> Novo operador</button>
               </div>
             )}
             {isAdmin && operators.data && (
-              <div className="admin-operators table-wrap">
+              <div className={TABLE_WRAP}>
                 <table>
                   <thead><tr><th>Operador</th><th>Nome</th><th>Papel</th><th>Situação</th><th></th></tr></thead>
                   <tbody>
@@ -248,20 +259,20 @@ export function AdminView() {
                           <td>{operator.name}</td>
                           <td>{operator.role}</td>
                           <td>{operator.active ? 'Ativo' : 'Desativado'}</td>
-                          <td className="admin-operators__actions">
+                          <td className="flex flex-wrap items-center gap-1.5">
                             {!self && (
-                              <button type="button" onClick={() => activeMutation.mutate({ operatorId: operator.operator_id, active: !operator.active })}>
+                              <button type="button" className={ACTION_BTN} onClick={() => activeMutation.mutate({ operatorId: operator.operator_id, active: !operator.active })}>
                                 {operator.active ? <><UserX size={12} /> Desativar</> : <><UserCheck size={12} /> Reativar</>}
                               </button>
                             )}
                             {!self && !resetting && (
-                              <button type="button" onClick={() => setResetFor({ operator_id: operator.operator_id, password: '' })}><KeyRound size={12} /> Redefinir senha</button>
+                              <button type="button" className={ACTION_BTN} onClick={() => setResetFor({ operator_id: operator.operator_id, password: '' })}><KeyRound size={12} /> Redefinir senha</button>
                             )}
                             {resetting && (
-                              <span className="admin-operators__reset">
-                                <input type="password" autoComplete="new-password" placeholder="nova senha (mín. 8)" value={resetFor.password} onChange={(event) => setResetFor({ ...resetFor, password: event.target.value })} />
-                                <button type="button" disabled={resetFor.password.length < 8 || resetMutation.isPending} onClick={() => resetMutation.mutate()}>Salvar</button>
-                                <button type="button" onClick={() => setResetFor(null)}>Cancelar</button>
+                              <span className="inline-flex gap-1.5">
+                                <input className={INPUT} type="password" autoComplete="new-password" placeholder="nova senha (mín. 8)" value={resetFor.password} onChange={(event) => setResetFor({ ...resetFor, password: event.target.value })} />
+                                <button type="button" className={ACTION_BTN} disabled={resetFor.password.length < 8 || resetMutation.isPending} onClick={() => resetMutation.mutate()}>Salvar</button>
+                                <button type="button" className={ACTION_BTN} onClick={() => setResetFor(null)}>Cancelar</button>
                               </span>
                             )}
                           </td>
@@ -276,12 +287,12 @@ export function AdminView() {
         )}
       </section>
 
-      <section className="admin-grid">
-        <article className="panel admin-audit">
-          <div className="admin-head"><h2>Trilha de auditoria</h2><span>{audit.query.data ? `${formatInteger(audit.query.data.total)} evento(s)` : ''}</span></div>
+      <section className="grid grid-cols-1 gap-3 min-[761px]:grid-cols-[minmax(0,1.5fr)_minmax(260px,0.7fr)]">
+        <article className="panel p-3.5">
+          <div className={HEAD}><h2 className={HEAD_TITLE}>Trilha de auditoria</h2><span className={HEAD_SPAN}>{audit.query.data ? `${formatInteger(audit.query.data.total)} evento(s)` : ''}</span></div>
           <QueryBoundary
             query={audit.query}
-            idle={<p className="admin-empty">Entre para ver a trilha.</p>}
+            idle={<p className={EMPTY_TEXT}>Entre para ver a trilha.</p>}
             isEmpty={(data) => data.total === 0}
             empty={{ title: 'Nenhuma mutação registrada ainda', description: 'Cada alteração de análise, orçamento, perfil ou lote aparece aqui.' }}
           >
@@ -303,34 +314,34 @@ export function AdminView() {
           </QueryBoundary>
         </article>
 
-        <article className="panel admin-backup">
-          <div className="admin-head"><h2>Backup e restauração</h2><Database size={16} /></div>
-          <p>O arquivo contém o banco com perfil, importações, regras, orçamento e auditoria. A restauração valida o arquivo, guarda uma cópia do estado atual no servidor e então substitui os dados.</p>
+        <article className="panel p-3.5">
+          <div className={HEAD}><h2 className={HEAD_TITLE}>Backup e restauração</h2><Database size={16} /></div>
+          <p className="text-xs leading-normal text-muted">O arquivo contém o banco com perfil, importações, regras, orçamento e auditoria. A restauração valida o arquivo, guarda uma cópia do estado atual no servidor e então substitui os dados.</p>
           {backupStatus.data && (
             backupStatus.data.enabled ? (
-              <p className="admin-backup__auto">
+              <p className="rounded-md bg-surface-subtle p-2 text-xs leading-normal text-muted">
                 Backup automático no servidor: a cada {backupStatus.data.interval_hours} h, mantém {backupStatus.data.keep}.
                 {' '}{backupStatus.data.latest ? `Último: ${backupStatus.data.latest}.` : 'Nenhum gravado ainda.'}
                 {backupStatus.data.last_error ? ` Falha recente: ${backupStatus.data.last_error}` : ''}
               </p>
             ) : (
-              <p className="admin-backup__auto">Backup automático desligado no servidor. Baixe o backup com frequência ou defina <code>DASH_BACKUP_DIR</code>.</p>
+              <p className="rounded-md bg-surface-subtle p-2 text-xs leading-normal text-muted">Backup automático desligado no servidor. Baixe o backup com frequência ou defina <code>DASH_BACKUP_DIR</code>.</p>
             )
           )}
           <button type="button" className="secondary-button" onClick={() => void downloadBackup()}><Download size={14} /> Baixar backup</button>
-          <label><span>Arquivo `.zip`</span><input type="file" accept=".zip" onChange={(event) => setFile(event.target.files?.[0] ?? null)} /></label>
-          <label><span>Confirmação (digite RESTORE)</span><input value={confirm} onChange={(event) => setConfirm(event.target.value)} /></label>
+          <label className={`${LABEL} my-2.5`}><span className={LABEL_TEXT}>Arquivo `.zip`</span><input className={INPUT} type="file" accept=".zip" onChange={(event) => setFile(event.target.files?.[0] ?? null)} /></label>
+          <label className={`${LABEL} my-2.5`}><span className={LABEL_TEXT}>Confirmação (digite RESTORE)</span><input className={INPUT} value={confirm} onChange={(event) => setConfirm(event.target.value)} /></label>
           <button type="button" className="primary-button" onClick={() => void restore()}><Upload size={14} /> Restaurar</button>
           {message && <Callout tone="info" title="Resultado">{message}</Callout>}
         </article>
 
-        <article className="panel admin-batches">
-          <div className="admin-head"><h2>Lotes importados</h2><span>{batches.query.data ? `${formatInteger(batches.query.data.total)} lote(s)` : ''}</span></div>
-          <label><span>Motivo do rollback</span><input value={rollbackReason} onChange={(event) => setRollbackReason(event.target.value)} placeholder="lote incorreto" /></label>
+        <article className="panel p-3.5">
+          <div className={HEAD}><h2 className={HEAD_TITLE}>Lotes importados</h2><span className={HEAD_SPAN}>{batches.query.data ? `${formatInteger(batches.query.data.total)} lote(s)` : ''}</span></div>
+          <label className={`${LABEL} mb-2.5`}><span className={LABEL_TEXT}>Motivo do rollback</span><input className={INPUT} value={rollbackReason} onChange={(event) => setRollbackReason(event.target.value)} placeholder="lote incorreto" /></label>
           <Callout tone="warning" title="Reverter apaga os dados do lote">O que ele tinha substituído já foi apagado quando ele foi publicado. Para corrigir, importe de novo o arquivo certo.</Callout>
           <QueryBoundary
             query={batches.query}
-            idle={<p className="admin-empty">Entre para ver os lotes.</p>}
+            idle={<p className={EMPTY_TEXT}>Entre para ver os lotes.</p>}
             isEmpty={(data) => data.total === 0}
             empty={{ title: 'Nenhum lote importado', description: 'Os lotes publicados em Importar dados aparecem aqui, com a opção de reverter.' }}
           >
@@ -346,7 +357,7 @@ export function AdminView() {
                   { id: 'rows', header: 'Linhas', align: 'right', cell: (batch) => formatInteger(batch.rows_valid) },
                   { id: 'status', header: 'Status', cell: (batch) => BATCH_STATUS[batch.status] ?? batch.status },
                   { id: 'actions', header: '', cell: (batch) => batch.status === 'active'
-                    ? <button type="button" disabled={rollback.isPending} onClick={() => rollback.mutate(batch.batch_id)}>Reverter</button>
+                    ? <button type="button" className={ACTION_BTN} disabled={rollback.isPending} onClick={() => rollback.mutate(batch.batch_id)}>Reverter</button>
                     : null },
                 ]}
               />

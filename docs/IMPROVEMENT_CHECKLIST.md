@@ -33,9 +33,9 @@
 
 | # | Estado | Severidade | Achado | Evidência | Ação sugerida |
 |---|---|---|---|---|---|
-| U1 | ABERTO | MÉDIO | `App.tsx` concentra navegação, queries, 15+ views e utilitários em ~2.600 linhas | `src/App.tsx` | Extrair navegação, queries e views para módulos; aplicar `React.lazy` para reduzir o bundle de ~1,8 MB |
-| U2 | ABERTO | BAIXO | `SkillsView` usa `Record<string, any>` e `any` em cinco pontos, enfraquecendo o contrato | `src/features/skills/SkillsView.tsx:106,118,137,138` | Validar respostas com Zod em `frontend/contracts/analytics.schema.ts` e tipar os resultados |
-| U3 | ABERTO | MÉDIO | Bundle único de 1,8 MB (aviso do Vite) | saída de `npm run build` | Code splitting por rota/feature; manter ECharts carregado sob demanda |
+| U1 | OK | — | `App.tsx` concentrava navegação, queries e views em ~2.600 linhas | `src/App.tsx` (15 linhas), `src/app/router.tsx`, `src/app/screens.tsx` | Corrigido: shell fino+páginas lazy por rota (ADR 0012); carregamento inicial caiu ~77% |
+| U2 | OK | — | `SkillsView` usava `Record<string, any>` em cinco pontos | `src/features/skills/skills.ts` (sem `any`: payload tratado como `unknown` com conversores `count`/`decimal`) | Corrigido na refatoração das telas; os três resumos atuais usam os conversores tipados |
+| U3 | OK | — | Bundle único de 1,8 MB (aviso do Vite) | `npm run build` (chunks por tela em `dist/assets`), `src/app/screens.tsx` | Corrigido: code splitting por rota via React Router lazy (ADR 0012). Resta o chunk compartilhado do ECharts (~1,1 MB) como oportunidade de tree-shaking/imports modulares |
 | U4 | OK | — | Navegação em quatro grupos, nomes diretos e módulos sem fonte recolhidos | `src/App.tsx`, `ToolsView.tsx`, `SkillsView.tsx` | Manter |
 | U5 | OK | — | Aba Anúncios com painel individual, metas por campanha/anúncio e aba Campanhas com distribuição financeira | `src/features/indicators/IndicatorsView.tsx` | Manter |
 | U6 | OK | — | Ausente deixou de virar zero nos agregados de campanha/anúncio de Indicadores | `indicator_review.py` (`_total`, CTR/CVR com `None`) | Corrigido nesta auditoria |
@@ -54,7 +54,7 @@
 | F13 | ABERTO | BAIXO | Checagem de lote publicado só aceita `partial_actual`; `complete_actual` aparece como "sem lote" | `App.tsx:1128,1139` | Aceitar qualquer status publicado |
 | F14 | ABERTO | BAIXO | `lang="en"` no HTML, `outline:0` sem substituto, poucos estados de foco, gráficos sem alternativa tabular | `index.html:2`, `App.css:13-14` | `lang="pt-BR"`, `:focus-visible` global, `aria-hidden` e tabela equivalente |
 | F15 | ABERTO | BAIXO | `window.alert` para erro de carregamento de análise | `App.tsx:851` | `Callout` inline e localizado |
-| F16 | ABERTO | BAIXO | Nenhum teste de frontend; contrato visual e paridade gráfico/tabela sem verificação automática | `tests/*.py` apenas; `frontend/STACK.md:27-32` | Testes de unidade para os cinco estados e paridade de valores |
+| F16 | OK | — | Nenhum teste de frontend; contrato visual sem verificação automática | `src/**/*.test.{ts,tsx}` (236 testes), `e2e/golden-path.spec.ts` | Corrigido: Vitest + Testing Library cobrindo telas/estados e Playwright no caminho de ouro de importação→plano |
 
 ## 3. Dados, proveniência e fidelidade
 
@@ -79,12 +79,12 @@
 | T2 | ABERTO | MÉDIO | MCP do produto é descrito como alvo; nenhuma tool/read-only implementada | `docs/MCP.md`, `docs/08` | Implementar adaptador sobre a camada semântica com escopo por workspace e auditoria |
 | T3 | ABERTO | BAIXO | Documentos `00`–`08` ainda descrevem stack aspiracional (Zustand, Vitest, dbt, Power BI) com carimbo de alvo | `docs/01`, `docs/06`, `frontend/STACK.md` | Revisar trimestralmente; manter carimbo de "alvo, não entregue" |
 | T4 | OK | — | Links internos validados sem quebras | auditoria de links em 25/11/2026 | Manter validação ao final de cada entrega |
-| T5 | ABERTO | MÉDIO | Subir o projeto exige dois terminais manuais; porta 5173 órfã e backend ausente geram dezenas de `proxy error` sem orientação clara | `README.md:5-14`, `vite.config.ts:8-10` | Script `dev:all` com encerramento conjunto, health check do backend no boot e mensagem amigável no proxy |
+| T5 | OK | — | Subir o projeto exigia dois terminais manuais; porta 5173 órfã gerava `proxy error` sem orientação | `scripts/dev.ps1`, script `dev:all` no `package.json`, `README.md` (§ Executar em desenvolvimento) | Corrigido: `npm run dev:all` sobe backend+frontend com health-check, reusa backend já de pé e encerra os dois juntos |
 | H2 | OK | — | Afirmação rebaixada para paridade parcial (API/Python), com SQL/DAX marcados como alvo | `DEMO_GUIDE.md:87`, `docs/IMPROVEMENT_CHECKLIST.md` | Corrigido nesta auditoria |
 | M1 | ABERTO | MÉDIO | Decisões já implementadas não têm ADR: imposto efetivo substitui o do canal, percentuais em p.p., autenticação local opt-in | `company_dre.py:76-81,126-131`, `validate_metric_catalog.py:41`, `TECH_SPEC.md:154-156` | Escrever ADR 0003/0004/0005 ou registrar por que as existentes bastam |
 | M2 | ABERTO | MÉDIO | Contradição Celery/Redis: AGENTS pede no MVP, TECH_SPEC diz opcional, e `pyproject.toml` os declara como obrigatórios | `AGENTS.md §6.7`, `TECH_SPEC.md:70,101,159-161`, `pyproject.toml:22-23` | Decidir em ADR; se vingar ThreadPoolExecutor local, mover para extras opcionais |
 | M3 | ABERTO | MÉDIO | Não há lockfile Python, então comandos de verificação não são reproduzíveis | `pyproject.toml:6-25,60-61`, `docs/01:80`, `README.md:286-291` | Versionar `uv.lock` e documentar `uv sync` / `npm ci` |
-| M5 | ABERTO | MÉDIO | Lacunas de teste: nenhum `given(` de Hypothesis, poucos testes de isolamento multi-workspace, nenhum E2E Playwright | `tests/`, `pyproject.toml:42`, `TASKS_SPEC.md:131` | Invariantes com Hypothesis e testes de isolamento nas rotas antes de novas features |
+| M5 | ABERTO | MÉDIO | Restam poucos testes de isolamento multi-workspace nas rotas. (Playwright entregue: caminho de ouro em `e2e/golden-path.spec.ts`; Hypothesis já usado em `tests/test_account_trend.py`) | `tests/`, `pyproject.toml:42`, `TASKS_SPEC.md:131` | Testes de isolamento por workspace/perfil nas rotas antes de novas features multi-tenant |
 | L1 | OK | — | Versão do catálogo no exemplo técnico corrigida para 1.4.0 | `docs/TECHNICAL_RESOURCES.md:121` | Corrigido nesta auditoria |
 | L2 | OK | — | `testpaths` corrigido para `["tests"]` (diretório `backend/tests` não existe) | `pyproject.toml:48` | Corrigido nesta auditoria |
 | L3 | OK | — | Checklist referenciado na tabela de documentação do README | `README.md:39` | Corrigido nesta auditoria |

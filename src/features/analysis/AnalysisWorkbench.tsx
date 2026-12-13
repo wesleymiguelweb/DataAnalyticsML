@@ -154,12 +154,13 @@ export function AnalysisWorkbench() {
       />
 
       {routineQuestions.length > 0 && (
-        <section className="an-routine" aria-label="Perguntas de rotina">
-          <span>Responder em 1 clique</span>
+        <section className="flex flex-wrap items-center gap-1.5" aria-label="Perguntas de rotina">
+          <span className="text-xs font-bold tracking-wide text-faint uppercase">Responder em 1 clique</span>
           {routineQuestions.map((question) => (
             <button
               key={question.question_id}
               type="button"
+              className="cursor-pointer rounded-full border border-line bg-surface-subtle px-2.5 py-1.5 text-xs font-semibold text-muted hover:border-brand hover:bg-brand-soft hover:text-brand-ink disabled:cursor-not-allowed disabled:opacity-60"
               title={question.hint}
               disabled={mutation.isPending}
               onClick={() => runRoutineQuestion(question)}
@@ -254,7 +255,7 @@ export function AnalysisWorkbench() {
                 <span>{run.profile.entity_count} entidade(s) por {run.profile.entity_grain}</span>
               </div>
               <div className="an-table-wrap">
-                <table className="an-profile__table">
+                <table className="tabular-nums">
                   <thead>
                     <tr>
                       <th>Métrica</th><th>n</th><th>Ausentes</th><th>Mín.</th><th>Mediana</th><th>P90</th><th>Máx.</th>
