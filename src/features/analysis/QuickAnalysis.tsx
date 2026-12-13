@@ -6,7 +6,6 @@ import { formatDate, formatInteger, formatMoney, formatMultiple, formatPercent }
 import { Callout, Skeleton, StatusPill } from '../../design-system/primitives'
 import { quickAnalysisSchema, quickOptionsSchema, type QuickAnalysis } from './schema'
 import { VisualCard } from './VisualCard'
-import './QuickAnalysis.css'
 
 type FormState = {
   dimension: string
@@ -81,7 +80,7 @@ export function QuickAnalysis() {
   const unit = summary?.unit ?? metric?.unit ?? 'ratio'
 
   return (
-    <section className="an-panel an-quick" aria-label="Análise rápida 80/20">
+    <section className="an-panel flex flex-col gap-2.5" aria-label="Análise rápida 80/20">
       <div className="an-panel__head">
         <div>
           <h2>Análise rápida 80/20</h2>
@@ -160,7 +159,7 @@ export function QuickAnalysis() {
 
       {result && summary && (
         <>
-          <p className="an-quick__headline">
+          <p className="m-0 text-xs leading-relaxed text-text">
             {summary.metric_kind === 'additive' ? (
               <>
                 {summary.entity_count} entidade(s) por {summary.dimension}. Top {summary.rows_shown} concentram{' '}
@@ -175,46 +174,46 @@ export function QuickAnalysis() {
             )}
           </p>
 
-          <div className="an-quick__cards">
-            <div>
-              <span>Total do recorte</span>
-              <strong>{formatQuick(summary.unit, summary.total, currency)}</strong>
-              <small>{result.period.from && result.period.to ? `${formatDate(result.period.from)} a ${formatDate(result.period.to)}` : 'Período não declarado'}</small>
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-2">
+            <div className="flex flex-col gap-0.5 rounded-md border border-line bg-surface-subtle px-3 py-2.5">
+              <span className="text-xs font-bold tracking-wide text-faint uppercase">Total do recorte</span>
+              <strong className="text-lg font-bold tabular-nums text-text">{formatQuick(summary.unit, summary.total, currency)}</strong>
+              <small className="text-xs leading-normal text-muted">{result.period.from && result.period.to ? `${formatDate(result.period.from)} a ${formatDate(result.period.to)}` : 'Período não declarado'}</small>
             </div>
-            <div>
-              <span>Período anterior</span>
-              <strong>
+            <div className="flex flex-col gap-0.5 rounded-md border border-line bg-surface-subtle px-3 py-2.5">
+              <span className="text-xs font-bold tracking-wide text-faint uppercase">Período anterior</span>
+              <strong className="text-lg font-bold tabular-nums text-text">
                 {result.comparison.status === 'ok'
                   ? formatQuick(summary.unit, result.comparison.value, currency)
                   : 'Indisponível'}
               </strong>
-              <small>
+              <small className="text-xs leading-normal text-muted">
                 {result.comparison.status === 'ok'
                   ? `${signedPercent(result.comparison.delta_percent)} vs. ${formatDate(result.comparison.period.from)} a ${formatDate(result.comparison.period.to)}`
                   : result.comparison.reason ?? 'Sem base comparável'}
               </small>
             </div>
-            <div>
-              <span>Acumulado no ano</span>
-              <strong>
+            <div className="flex flex-col gap-0.5 rounded-md border border-line bg-surface-subtle px-3 py-2.5">
+              <span className="text-xs font-bold tracking-wide text-faint uppercase">Acumulado no ano</span>
+              <strong className="text-lg font-bold tabular-nums text-text">
                 {result.year_to_date.status === 'unavailable'
                   ? 'Indisponível'
                   : formatQuick(summary.unit, result.year_to_date.value, currency)}
               </strong>
-              <small>
+              <small className="text-xs leading-normal text-muted">
                 {result.year_to_date.status === 'unavailable'
                   ? result.year_to_date.reason ?? 'Sem base'
                   : `${result.year_to_date.periods_covered} período(s) coberto(s)${result.year_to_date.status === 'partial_year' ? ' · leitura parcial' : ''}`}
               </small>
             </div>
-            <div>
-              <span>Cauda além do top {summary.rows_shown}</span>
-              <strong>
+            <div className="flex flex-col gap-0.5 rounded-md border border-line bg-surface-subtle px-3 py-2.5">
+              <span className="text-xs font-bold tracking-wide text-faint uppercase">Cauda além do top {summary.rows_shown}</span>
+              <strong className="text-lg font-bold tabular-nums text-text">
                 {summary.metric_kind === 'additive'
                   ? formatQuick(summary.unit, summary.other_value, currency)
                   : 'Não aplicável'}
               </strong>
-              <small>{summary.metric_kind === 'additive' ? `${summary.other_count} entidade(s)` : 'Métrica de razão'}</small>
+              <small className="text-xs leading-normal text-muted">{summary.metric_kind === 'additive' ? `${summary.other_count} entidade(s)` : 'Métrica de razão'}</small>
             </div>
           </div>
 
