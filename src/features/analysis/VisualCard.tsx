@@ -1,4 +1,4 @@
-import ReactECharts from 'echarts-for-react'
+import { Chart } from '../../design-system/Chart'
 import type { EChartsOption } from 'echarts'
 import { Callout, StatusPill } from '../../design-system/primitives'
 import { escapeHtml, formatInteger, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
@@ -354,7 +354,7 @@ export function VisualCard({ visual, currency }: { visual: AnalysisVisual; curre
           {visual.headline && <p className="m-0 text-xs font-semibold leading-normal text-text">{visual.headline}</p>}
           {option && (
             <div className="min-h-65">
-              <ReactECharts option={option} style={{ height: 260 }} notMerge lazyUpdate />
+              <Chart label={`${visual.title}${visual.headline ? `. ${visual.headline}` : ''}`} option={option} style={{ height: 260 }} notMerge lazyUpdate />
             </div>
           )}
           <p className="m-0 text-xs leading-normal text-muted">{visual.reading}</p>

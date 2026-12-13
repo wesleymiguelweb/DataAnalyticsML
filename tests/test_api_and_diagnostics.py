@@ -186,11 +186,11 @@ def test_mercado_livre_fixed_fee_under_79() -> None:
 
 def test_api_crud_analyses(client: TestClient) -> None:
     """Testa o ciclo CRUD completo da API REST com os novos campos."""
-    # 1. Listar
+    # 1. Listar: o teste não presume nenhuma análise prévia (o banco da suíte nasce vazio, sem demonstração);
+    #    só o que ele mesmo cria e apaga conta.
     res = client.get("/api/v1/analyses")
     assert res.status_code == 200
     initial_count = len(res.json())
-    assert initial_count >= 4
 
     # 2. Criar
     new_payload = {
@@ -220,6 +220,7 @@ def test_api_crud_analyses(client: TestClient) -> None:
     create_res = client.post("/api/v1/analyses", json=new_payload)
     assert create_res.status_code == 201
     created_id = create_res.json()["id"]
+    assert len(client.get("/api/v1/analyses").json()) == initial_count + 1
 
     # 3. Consultar detalhe
     get_res = client.get(f"/api/v1/analyses/{created_id}")
@@ -244,6 +245,7 @@ def test_api_crud_analyses(client: TestClient) -> None:
     # 6. Conferir que foi excluído
     get_after = client.get(f"/api/v1/analyses/{created_id}")
     assert get_after.status_code == 404
+    assert len(client.get("/api/v1/analyses").json()) == initial_count
 
 
 def test_promotion_simulation_service_and_endpoint(client: TestClient) -> None:

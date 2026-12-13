@@ -47,10 +47,11 @@ export type Summary = {
   total_ads_revenue: DecimalString
   total_spend: DecimalString
   total_contribution_after_ads: DecimalString
-  average_acos: DecimalString
-  average_tacos: DecimalString
-  average_roas: DecimalString
-  average_margin: DecimalString
+  // Razão sobre denominador nulo chega como `null` (indefinida), nunca "0".
+  average_acos: DecimalString | null
+  average_tacos: DecimalString | null
+  average_roas: DecimalString | null
+  average_margin: DecimalString | null
   global_acos_percent?: string | null
   global_tacos_percent?: string | null
   break_even_acos_percent?: string | null

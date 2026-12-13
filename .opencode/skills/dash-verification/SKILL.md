@@ -35,6 +35,8 @@ python -m scripts.build_glossary --check
 
 Notas honestas do estado atual do repo:
 
+- O pytest não escreve no banco real: `conftest.py` da raiz fixa `LOCAL_DB_PATH` (e desliga backup/pasta de entrada) antes do import do app. Se um teste passa na sua máquina e falha numa instalação limpa, ele presumia dado do desenvolvedor — faça o teste criar os próprios dados.
+- `npm run test:e2e` também audita todas as telas (`e2e/screens-audit.spec.ts`); `AUDIT_CLICKS=1` aciona os botões. Gráfico novo usa `Chart` (`label` obrigatório).
 - `--basetemp` é necessário (fixtures com caminhos longos no Windows). Sem ele, falhas de coleta podem ser do111 ambiente, não do código.
 - `ruff` no repo inteiro tem dívida pré-existente grande: rode nos **arquivos alterados** e deixe os arquivos novos limpos (inclui `FURB157` — `Decimal(30)`, não `Decimal("30")` — e `B023` em closures de loop). Não “arrume o mundo” no mesmo diff.
 - `npm run lint` (oxlint) pode mostrar warnings pré-existentes em outros arquivos; garanta zero aviso **nos arquivos novos/alterados** (ex.: sem `setState` em efeito — ajuste estado na renderização quando a prop muda).

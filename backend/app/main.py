@@ -724,14 +724,21 @@ def get_diagnostics_summary(
     total_returns = sum((i.returns_amount for i in all_items), Decimal("0"))
     total_packaging = sum((i.total_packaging for i in all_items), Decimal("0"))
 
-    acos_medio = (total_spend / total_ads_rev * Decimal("100")) if total_ads_rev > 0 else Decimal("0")
-    tacos_medio = (total_spend / total_net_rev * Decimal("100")) if total_net_rev > 0 else Decimal("0")
-    roas_medio = (total_ads_rev / total_spend) if total_spend > 0 else Decimal("0")
-    margem_media = (total_contrib / total_net_rev * Decimal("100")) if total_net_rev > 0 else Decimal("0")
+    # Razão sobre denominador nulo é indefinida (None), nunca "0": ausente não vira zero. O que continua zero é o
+    # zero verdadeiro (ROAS com gasto e nenhuma receita: gastou e não vendeu).
+    acos_medio = (total_spend / total_ads_rev * Decimal("100")) if total_ads_rev > 0 else None
+    tacos_medio = (total_spend / total_net_rev * Decimal("100")) if total_net_rev > 0 else None
+    roas_medio = (total_ads_rev / total_spend) if total_spend > 0 else None
+    margem_media = (total_contrib / total_net_rev * Decimal("100")) if total_net_rev > 0 else None
     contrib_before_ads = sum((i.contribution_before_ads for i in all_items), Decimal("0"))
     break_even_acos = (
         (contrib_before_ads / total_ads_rev * Decimal("100")) if total_ads_rev > 0 else None
     )
+
+    def _text(value: Decimal | None, places: str | None = None) -> str | None:
+        if value is None:
+            return None
+        return str(value.quantize(Decimal(places)) if places else value)
 
     payload = {
         "total_analyses": len(all_items),
@@ -742,12 +749,12 @@ def get_diagnostics_summary(
         "total_contribution_after_ads": str(total_contrib),
         "total_returns": str(total_returns),
         "total_packaging": str(total_packaging),
-        "average_acos": str(acos_medio),
-        "average_tacos": str(tacos_medio),
-        "average_roas": str(roas_medio),
-        "average_margin": str(margem_media),
-        "global_acos_percent": str(acos_medio.quantize(Decimal("0.01"))),
-        "global_tacos_percent": str(tacos_medio.quantize(Decimal("0.01"))),
+        "average_acos": _text(acos_medio),
+        "average_tacos": _text(tacos_medio),
+        "average_roas": _text(roas_medio),
+        "average_margin": _text(margem_media),
+        "global_acos_percent": _text(acos_medio, "0.01"),
+        "global_tacos_percent": _text(tacos_medio, "0.01"),
         "break_even_acos_percent": (
             str(break_even_acos.quantize(Decimal("0.01"))) if break_even_acos is not None else None
         ),

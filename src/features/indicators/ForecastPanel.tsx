@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
-import ReactECharts from 'echarts-for-react'
+import { Chart } from '../../design-system/Chart'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../lib/api'
+import { parseContract } from '../../lib/contract'
 import { forecastSchema } from '../../../frontend/contracts/analytics.schema'
 import type {
   ForecastMetric,
@@ -59,7 +60,7 @@ export function ForecastPanel() {
   const query = useQuery({
     queryKey: ['forecast', metric, effectiveScope, sku.trim(), horizon],
     queryFn: () => api<unknown>(`/api/v1/analytics/forecast?${params}`)
-      .then((payload) => forecastSchema.parse(payload)),
+      .then((payload) => parseContract(forecastSchema, payload, 'a previsão')),
     enabled: skuReady,
     retry: false,
   })
@@ -281,7 +282,7 @@ export function ForecastPanel() {
 
           <div className="forecast-chart">
             {chart ? (
-              <ReactECharts option={chart} style={{ height: 320 }} />
+              <Chart label="Série observada, previsão e intervalo de incerteza" option={chart} style={{ height: 320 }} />
             ) : (
               <EmptyState
                 title="Sem série para desenhar"

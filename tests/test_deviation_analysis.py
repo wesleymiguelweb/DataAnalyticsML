@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.analytics.deviation_analysis import build_deviation_report
+from backend.app.analytics.planning_context import PlanningContext
 from backend.app.company.profile import CompanyProfile
 from backend.app.domain.analysis import ListingType, OperationalAnalysis
 from backend.app.main import app
@@ -75,6 +76,32 @@ def test_freight_and_deviations_use_ratio_of_sums() -> None:
     assert "ads_above_break_even" in codes
     assert "freight_impact" not in codes
     assert not any("período" in warning.lower() for warning in report["warnings"])
+
+
+def test_report_without_records_has_no_invented_zero() -> None:
+    # Soma sobre nenhum registro não é "contribuição de R$ 0,00 completa": é ausência. A tela do Painel mostrava
+    # "Contribuição pós-Ads R$ 0,00" ao lado de três métricas corretamente indisponíveis.
+    report = build_deviation_report([], dimension="sku")
+
+    assert report["status"] == "unavailable"
+    for metric_id, metric in report["metrics"].items():
+        assert metric["value"] is None, metric_id
+        assert metric["status"] == "unavailable", metric_id
+
+
+def test_targets_and_guardrails_without_records_are_unavailable_not_failed() -> None:
+    # Meta/guardrail cadastrados e nenhuma análise: o realizado é desconhecido, não zero ("abaixo da meta").
+    planning = PlanningContext(
+        targets=({"target_id": "t1", "metric_id": "contribution_after_ads", "target_value": "1000"},),
+        guardrails=({"guardrail_id": "g1", "metric_id": "contribution_after_ads", "min_value": "0"},),
+    )
+
+    report = build_deviation_report([], dimension="sku", planning=planning)
+
+    assert report["targets"][0]["status"] == "unavailable"
+    assert report["targets"][0]["actual_value"] is None
+    assert report["guardrails"][0]["status"] == "unavailable"
+    assert report["guardrails"][0]["observed_value"] is None
 
 
 def test_guardrail_and_high_freight_are_flagged() -> None:

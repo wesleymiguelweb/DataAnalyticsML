@@ -15,11 +15,16 @@ SOURCE = ("Relatório de campanha (Mercado Ads › Campanhas), completado pelo r
           "encerradas, e vendas publicadas (relatório de vendas do Mercado Livre)")
 
 HOW_TO_READ = [
-    "Só entram semanas completas (segunda a domingo). Períodos curtos aparecem à parte e ficam fora das contas.",
+    ("Cada coluna é um período completo do relatório de campanha: o ideal é a semana (segunda a domingo), mas o relatório "
+     "também pode vir por mês. Períodos de menos de 7 dias aparecem à parte e ficam fora das contas."),
+    ("Quando o relatório não vem em semanas, cada coluna mostra os dias do período e o gráfico usa a média por dia: um "
+     "período de 31 dias soma mais gasto que um de 11, e comparar totais seria enganoso."),
     ("Gasto, receita atribuída, impressões, cliques e pedidos são somados entre as campanhas. CTR, CPC, ACOS, ROAS e conversão "
      "saem da razão dessas somas, nunca da média das taxas de cada campanha."),
     "Valor ausente ou denominador zero aparece como \"indisponível\", nunca como zero.",
-    "Variação é contra a semana anterior: percentual para valores e ROAS, pontos percentuais para as taxas.",
+    ("Variação é contra o período anterior: percentual para valores e ROAS, pontos percentuais para as taxas. Gasto, receita, "
+     "pedidos, impressões e cliques só variam entre períodos da mesma duração (ou entre dois meses inteiros); ROAS, ACOS, "
+     "CTR, CPC e conversão são razões e comparam sempre."),
     ("Faturamento bruto da loja só aparece nas semanas com todos os 7 dias de vendas importados. A razão gasto ÷ faturamento "
      "bruto aproxima o TACOS (que usa receita líquida)."),
     "A receita atribuída é bruta e é a que o Mercado Livre atribui aos anúncios: não é lucro nem prova de causa.",

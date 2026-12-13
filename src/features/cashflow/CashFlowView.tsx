@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import ReactECharts from 'echarts-for-react'
+import { Chart } from '../../design-system/Chart'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../lib/api'
 import { adminOverviewSchema } from '../../../frontend/contracts/analytics.schema'
@@ -155,7 +155,7 @@ export function CashFlowView({ onNavigate }: Props) {
           <SourceNote>{flow.note}</SourceNote>
         </div>
         {chart ? (
-          <ReactECharts option={chart} style={{ height: 300 }} />
+          <Chart label="Fluxo operacional por semana: entradas e saídas na data do pedido" option={chart} style={{ height: 300 }} />
         ) : (
           <EmptyState title="Sem semanas reconhecidas" description="Publique vendas com data para montar o fluxo operacional." />
         )}

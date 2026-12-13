@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.app.analytics.dashboard import sales_by_status
+from backend.app.analytics.dashboard import reconciliation_note, sales_by_status
 from backend.app.core.local_db import LocalStore
 from backend.app.main import app
 from tests.test_brand_plan_api import summary_row, summary_workbook
@@ -76,6 +76,13 @@ def test_dashboard_default_month_reconciles_kpis_bars_and_trend(client: TestClie
     assert body["trend"][0]["roas"] == "10.00"
     # Sem Relatório de Vendas publicado neste banco, o bloco nasce vazio (nunca zero disfarçado).
     assert body["sales_by_status"] == []
+    # Marcas (relatório por anúncio: 2.400 + 270 = R$ 2.670,00 de receita) e KPIs (relatório de campanha:
+    # R$ 1.470,00) não fecham: a tela precisa dizer isso, com os dois números e sem distribuir a diferença.
+    # O gasto fecha (240 = 240) e aparece na mesma frase.
+    assert body["brands_note"] is not None
+    assert "R$ 2.670,00 de receita contra R$ 1.470,00" in body["brands_note"]
+    assert "R$ 240,00 de gasto contra R$ 240,00" in body["brands_note"]
+    assert client.get("/api/v1/management/dashboard?brand=Toyng").json()["brands_note"] is None  # filtro: não se compara
 
 
 def test_dashboard_brand_and_campaign_filters_narrow_the_scope(client: TestClient) -> None:
@@ -132,6 +139,18 @@ def test_sales_by_status_groups_orders_and_keeps_missing_out() -> None:
     assert by_group["devolvida"]["gross_revenue"] is None and by_group["devolvida"]["avg_ticket"] is None
     # Ordenação: maior receita reconhecida primeiro; grupo sem receita por último.
     assert [r["status_group"] for r in rows][-1] == "devolvida"
+
+
+def test_reconciliation_note_only_when_the_two_reports_disagree() -> None:
+    d = Decimal
+    assert reconciliation_note(d("240.00"), d("1470.00"), d("240.00"), d("1470.00")) is None
+    assert reconciliation_note(d("240.00"), d("1470.00"), d("240.00"), d("1475.00")) is None  # 0,34% < 0,5%
+    note = reconciliation_note(d("2200.00"), d("48000.00"), d("2300.00"), d("50000.00"))   # ~4% e ~4% de diferença
+    assert note is not None and "R$ 2.200,00 de gasto contra R$ 2.300,00" in note
+    assert "R$ 48.000,00 de receita contra R$ 50.000,00" in note
+    # Sem dado de marcas (relatório por anúncio ausente) ou sem KPI de referência: nada a comparar.
+    assert reconciliation_note(None, None, d("100.00"), d("500.00")) is None
+    assert reconciliation_note(d("50.00"), d("10.00"), d("0"), d("0")) is None
 
 
 def test_sales_by_status_refuses_mixed_currencies() -> None:

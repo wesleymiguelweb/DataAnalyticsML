@@ -1,4 +1,4 @@
-import ReactECharts from 'echarts-for-react'
+import { Chart } from '../../design-system/Chart'
 import { ArrowRight, CircleAlert, TrendingDown, TrendingUp } from 'lucide-react'
 import { Callout, EmptyState, Skeleton, StatusPill, type Tone } from '../../design-system/primitives'
 import { MEDIDAS } from '../../../frontend/contracts/glossary'
@@ -203,7 +203,7 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
         <section className="mv-card">
           <h3>Ritmo semanal (faturamento bruto)</h3>
           <p className="mv-muted">Últimas 8 semanas até {formatDate(data.period.to)}. Semana parcial aparece mais clara e com os dias contados.</p>
-          <ReactECharts
+          <Chart label="Vendas brutas da planilha por semana nas últimas 8 semanas"
             style={{ height: 230 }}
             option={{
               animation: false,

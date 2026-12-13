@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import ReactECharts from 'echarts-for-react'
+import { Chart } from '../../design-system/Chart'
 import { Callout, EmptyState, Skeleton, StatusPill, type Tone } from '../../design-system/primitives'
 import { api } from '../../lib/api'
 import { escapeHtml, formatDate, formatDateTime, formatDecimal, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
@@ -30,6 +30,7 @@ type SellerDashboardData = {
   bars: Bar[]
   trend: Array<{ from: string; to: string; spend: string | null; revenue: string | null; roas: string | null }>
   brands: Array<{ brand: string; spend: string | null; revenue: string | null; roas: string | null; acos_pct: string | null; cap_amount: string | null; status: string | null }>
+  brands_note?: string | null
   sales_by_status?: SalesStatusRow[]
   notes: string[]
   source: string
@@ -51,14 +52,14 @@ function monthLabel(month: string): string {
 }
 
 const moneyAxis = (value: number) =>
-  `R$ ${new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 0 }).format(value)}`
+  `R$ ${new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 }).format(value)}`
 
 function CampaignBars({ bars }: { bars: Bar[] }) {
   if (!bars.length) return null
   const height = Math.max(200, bars.length * 46 + 74)
   return (
-    <div role="img" aria-label="Gráfico de gasto e receita atribuída por campanha no mês">
-      <ReactECharts
+    <Chart
+        label="Gráfico de gasto e receita atribuída por campanha no mês"
         style={{ height }}
         option={{
           animation: false,
@@ -91,27 +92,29 @@ function CampaignBars({ bars }: { bars: Bar[] }) {
               name: 'Gasto em Ads',
               type: 'bar',
               barMaxWidth: 14,
+              // A cor fica na série (não em cada barra): é dela que a legenda tira o quadradinho.
+              itemStyle: { color: '#2f6fed', borderRadius: [0, 3, 3, 0] },
               // Valores só para desenhar; os números exibidos vêm do texto decimal da API.
-              data: bars.map((bar) => ({ value: bar.spend == null ? null : Number(bar.spend), itemStyle: { color: '#2f6fed', borderRadius: [0, 3, 3, 0] } })),
+              data: bars.map((bar) => (bar.spend == null ? null : Number(bar.spend))),
             },
             {
               name: 'Receita de Ads',
               type: 'bar',
               barMaxWidth: 14,
-              data: bars.map((bar) => ({ value: bar.revenue == null ? null : Number(bar.revenue), itemStyle: { color: '#b7cbf7', borderRadius: [0, 3, 3, 0] } })),
+              itemStyle: { color: '#b7cbf7', borderRadius: [0, 3, 3, 0] },
+              data: bars.map((bar) => (bar.revenue == null ? null : Number(bar.revenue))),
             },
           ],
         }}
       />
-    </div>
   )
 }
 
 function RoasTrend({ points }: { points: SellerDashboardData['trend'] }) {
   if (!points.length) return null
   return (
-    <div role="img" aria-label="Gráfico de tendência do ROAS por bloco do relatório">
-      <ReactECharts
+    <Chart
+        label="Gráfico de tendência do ROAS por bloco do relatório"
         style={{ height: 220 }}
         option={{
           animation: false,
@@ -147,7 +150,6 @@ function RoasTrend({ points }: { points: SellerDashboardData['trend'] }) {
           }],
         }}
       />
-    </div>
   )
 }
 
@@ -289,6 +291,8 @@ export function SellerDashboard() {
                 </tbody>
               </table>
             </div>
+
+            {data.brands_note && <p className="mv-muted" role="note" style={{ margin: '6px 0 0' }}>{data.brands_note}</p>}
 
             <h4 className="bp-heading" style={{ marginTop: 16 }}>Vendas por status</h4>
             {data.sales_by_status && data.sales_by_status.length > 0 ? (

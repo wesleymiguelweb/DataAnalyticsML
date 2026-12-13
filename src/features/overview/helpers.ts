@@ -91,7 +91,7 @@ export const csvCell = (value: unknown) => {
     : value == null
       ? ''
       : String(value)
-  const safeText = typeof value === 'string' && /^[\s\u0000-\u001f]*[=+\-@]/.test(text)
+  const safeText = typeof value === 'string' && /^[\s\p{Cc}]*[=+\-@]/u.test(text)
     ? `'${text}`
     : text
   return `"${safeText.replace(/"/g, '""')}"`

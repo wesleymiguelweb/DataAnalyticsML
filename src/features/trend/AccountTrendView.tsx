@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import ReactECharts from 'echarts-for-react'
+import { Chart } from '../../design-system/Chart'
 import { ArrowDownRight, ArrowUpRight, CircleAlert, Info, Table2, TrendingUp } from 'lucide-react'
 import { accountTrendSchema } from '../../../frontend/contracts/analytics.schema'
 import type { AccountTrendChange, AccountTrendComparison, AccountTrendMonth, AccountTrendPayload } from '../../../frontend/contracts/analytics'
@@ -358,7 +358,7 @@ export function AccountTrendView({ onNavigate }: Props) {
         }
       >
         {mainChart && (
-          <ReactECharts option={mainChart} style={{ height: 320 }} notMerge
+          <Chart label="Vendas brutas por mês (barras) e conversão (linha)" option={mainChart} style={{ height: 320 }} notMerge
             onEvents={{ click: (event: { dataIndex?: number }) => { if (event.dataIndex != null) selectTarget(months[event.dataIndex].month) } }} />
         )}
         <MonthTable months={months} />
@@ -386,7 +386,7 @@ export function AccountTrendView({ onNavigate }: Props) {
 
       {indexChart && (
         <Panel title="Qual fator andou" lead={`Base 100 = ${months.find((m) => m.index)?.label}. Acima de 100 o fator cresceu desde então; abaixo, caiu. Meses incompletos ficam fora.`}>
-          <ReactECharts option={indexChart} style={{ height: 280 }} notMerge />
+          <Chart label="Fatores da conta em índice base 100, mês a mês" option={indexChart} style={{ height: 280 }} notMerge />
         </Panel>
       )}
 
@@ -462,7 +462,7 @@ function Decomposition({ cmp, chart, rule }: { cmp: AccountTrendComparison; char
   return (
     <Panel title={`Por que mudou: de ${money(dec.base_gross)} para ${money(dec.target_gross)}`} lead={rule}>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-        <ReactECharts option={chart} style={{ height: 300 }} notMerge />
+        <Chart label="Cascata da variação do faturamento entre os dois meses, por fator" option={chart} style={{ height: 300 }} notMerge />
         <ol className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Efeitos, do maior para o menor">
           {factors.map((factor) => {
             const sign = decimalSign(factor.effect)

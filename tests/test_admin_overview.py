@@ -234,6 +234,10 @@ def test_no_sales_returns_import_decision_without_estimates(tmp_path):
     assert report["headline"]["title"].startswith("Importe vendas")
     assert report["bottom_line"]["net_revenue"] is None
     assert report["cost_coverage"]["coverage_percent"] is None
+    # Sem receita, "com custo" não é R$ 0,00 (a tela mostrava "R$ 0,00 com custo" ao lado de "— sem custo").
+    assert report["cost_coverage"]["revenue_total"] is None
+    assert report["cost_coverage"]["revenue_with_known_cost"] is None
+    assert report["cost_coverage"]["revenue_without_known_cost"] is None
     assert report["operational_flow"]["periods"] == []
     assert report["decisions"][0]["id"] == "no_sales"
 

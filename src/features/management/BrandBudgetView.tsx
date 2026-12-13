@@ -306,7 +306,10 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
         <div className="bb-mapping-cta">
           <Tags size={16} aria-hidden="true" />
           <span>
-            <b>{formatMoney(unmapped.revenue_month)}</b> de faturamento e <b>{formatMoney(unmapped.spend, 'BRL', 'R$ 0,00')}</b> de gasto estão sem marca.
+            {unmapped.revenue_month != null && <><b>{formatMoney(unmapped.revenue_month)}</b> de faturamento</>}
+            {unmapped.revenue_month != null && unmapped.spend != null && ' e '}
+            {unmapped.spend != null && <><b>{formatMoney(unmapped.spend)}</b> de gasto</>}
+            {unmapped.revenue_month == null && unmapped.spend == null && 'Há anúncios'} estão sem marca.
             A marca vem, nesta ordem, do anúncio, do SKU, da campanha ou do nome da campanha ("Rofer [A]" → Rofer).
           </span>
           <button type="button" className="secondary-button" onClick={() => setShowMapping((value) => !value)}>
@@ -327,7 +330,7 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
       <section className="mv-card">
         <div className="ab-toolbar">
           <form className="bb-add" onSubmit={(event) => { event.preventDefault(); addBrand() }}>
-            <input value={newBrand} onChange={(event) => setNewBrand(event.target.value)} placeholder="Adicionar marca" maxLength={120} />
+            <input value={newBrand} onChange={(event) => setNewBrand(event.target.value)} placeholder="Adicionar marca" aria-label="Adicionar marca" maxLength={120} />
             <button type="submit" className="secondary-button" disabled={!newBrand.trim()}>Adicionar</button>
           </form>
           <div className="ab-toolbar__actions">

@@ -201,7 +201,9 @@ def _insufficient(
         "data_as_of": data_as_of,
         "last_observation_date": last_observation_date,
         "calculated_at": calculated_at,
-        "coverage": coverage,
+        # Forma estável: toda resposta traz `is_complete`. Sem histórico suficiente a cobertura não está completa
+        # (o valor calculado, quando existe, vence o padrão).
+        "coverage": {"is_complete": False, **coverage},
         "history": history or [],
         "forecast": [],
         "model": None,

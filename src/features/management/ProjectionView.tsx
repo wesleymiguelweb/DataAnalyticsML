@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import ReactECharts from 'echarts-for-react'
+import { Chart } from '../../design-system/Chart'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { EmptyState, SourceNote, StatusPill } from '../../design-system/primitives'
 import { QueryBoundary } from '../../design-system/QueryBoundary'
@@ -37,6 +37,8 @@ type Scenario = {
   kind: string
   status: 'ok' | 'sem_limite_por_orcamento' | 'empty'
   weeks_used: number
+  /** Dias que a janela cobre. Ausente = semanas inteiras. Relatório por mês: 4 períodos podem ser 91 dias, não 4 semanas. */
+  days_used?: number
   period: { from: string; to: string } | null
   assumptions: string[]
   campaigns: ScenarioCampaign[]
@@ -171,7 +173,7 @@ function MonthChart({ data }: { data: Projection }) {
         <li><span className="pj-swatch pj-swatch--actual" aria-hidden="true" /> Realizado</li>
         <li><span className="pj-swatch pj-swatch--projected" aria-hidden="true" /> Projetado (média do dia da semana)</li>
       </ul>
-      <ReactECharts
+      <Chart label="Vendas brutas da planilha por dia, realizadas e projetadas até o fim do mês"
         style={{ height: 220 }}
         option={{
           animation: false,
@@ -410,8 +412,18 @@ function GoalBlock({ data, onNavigate }: { data: Projection; onNavigate?: (view:
   )
 }
 
+/** Janela do cenário em palavras: semanas inteiras como sempre; relatório por mês diz os dias (4 blocos de mês não são 4 semanas). */
+const wholeWeeks = (scenario: Scenario): boolean => scenario.days_used == null || scenario.days_used === scenario.weeks_used * 7
+const windowText = (scenario: Scenario): string => (
+  wholeWeeks(scenario)
+    ? `${scenario.weeks_used} semana(s)`
+    : `${scenario.days_used} dias (${((scenario.days_used ?? 0) / 7).toFixed(1).replace('.', ',')} semanas)`
+)
+
 function ScenarioBlock({ scenario, onNavigate }: { scenario: Scenario; onNavigate?: (view: string) => void }) {
   const totals = scenario.totals
+  const weekly = wholeWeeks(scenario)
+  const unit = weekly ? 'campanhas-semana' : 'campanhas-período'
   return (
     <section className="mv-card pj-panel" aria-label="Cenário de Ads">
       <h3>Cenário de Ads: e se a verba não limitasse?</h3>
@@ -426,17 +438,17 @@ function ScenarioBlock({ scenario, onNavigate }: { scenario: Scenario; onNavigat
 
       {scenario.status === 'sem_limite_por_orcamento' && (
         <p className="pj-sub">
-          Nenhuma campanha-semana esgotou o orçamento do dia nas últimas {scenario.weeks_used} semana(s): a verba não limitou as impressões. O que trava é classificação, e mais verba não resolve isso.
+          Nenhuma {weekly ? 'campanha-semana' : 'campanha-período'} esgotou o orçamento do dia {weekly ? 'nas últimas' : 'em'} {windowText(scenario)}: a verba não limitou as impressões. O que trava é classificação, e mais verba não resolve isso.
         </p>
       )}
 
       {scenario.status === 'ok' && (
         <>
           <p className="pj-sub">
-            {formatPercent(totals.budget_limited_spend_pct)} do gasto em Ads ocorreu em campanhas-semana que esgotaram o orçamento do dia ({totals.budget_limited_rows} de {totals.rows_with_share}).
+            {formatPercent(totals.budget_limited_spend_pct)} do gasto em Ads ocorreu em {unit} que esgotaram o orçamento do dia ({totals.budget_limited_rows} de {totals.rows_with_share}).
           </p>
           <p className="pj-sub">
-            No melhor caso, se elas tivessem recebido a verba que faltou: até <strong>+{formatMoney(totals.extra_spend)}</strong> de gasto e <strong>+{formatMoney(totals.extra_revenue)}</strong> de receita atribuída em {scenario.weeks_used} semana(s)
+            No melhor caso, se elas tivessem recebido a verba que faltou: até <strong>+{formatMoney(totals.extra_spend)}</strong> de gasto e <strong>+{formatMoney(totals.extra_revenue)}</strong> de receita atribuída em {windowText(scenario)}
             {' '}({formatMoney(scenario.per_week.extra_revenue)} por semana).
           </p>
           {isZero(totals.extra_revenue_above_target) ? (
@@ -449,7 +461,7 @@ function ScenarioBlock({ scenario, onNavigate }: { scenario: Scenario; onNavigat
           <div className="table-wrap">
             <table className="mv-table ab-table" aria-label="Campanhas limitadas por orçamento">
               <thead>
-                <tr><th>Campanha</th><th className="num">Semanas limitadas</th><th className="num">Retorno (ROAS)</th><th className="num">Gasto extra (teto)</th><th className="num">Receita extra (teto)</th></tr>
+                <tr><th>Campanha</th><th className="num">{weekly ? 'Semanas limitadas' : 'Períodos limitados'}</th><th className="num">Retorno (ROAS)</th><th className="num">Gasto extra (teto)</th><th className="num">Receita extra (teto)</th></tr>
               </thead>
               <tbody>
                 {scenario.campaigns.map((c) => (

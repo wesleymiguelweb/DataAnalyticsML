@@ -253,7 +253,8 @@ def _build_cost_coverage(order_dre: dict[str, Any]) -> dict[str, Any]:
         "status": status,
         "coverage_percent": _pct(coverage),
         "revenue_total": _money(total),
-        "revenue_with_known_cost": _money(with_cost),
+        # Sem receita líquida apurada não existe "receita com custo": ausente, não R$ 0,00.
+        "revenue_with_known_cost": _money(with_cost) if total is not None else None,
         "revenue_without_known_cost": _money(revenue_without),
         "skus_total": len(skus),
         "skus_with_known_cost": skus_with,

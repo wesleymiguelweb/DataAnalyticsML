@@ -176,6 +176,10 @@ def test_forecast_reports_insufficient_history_instead_of_inventing(tmp_path) ->
     assert result["forecast"] == []
     assert "10 dias observados" in result["reason"]
     assert result["coverage"]["observed_days"] == 2
+    # A tela valida o contrato em qualquer status: `is_complete` (booleano) precisa vir também sem histórico suficiente.
+    # Aqui os 2 dias observados não têm buraco, então o valor calculado (True) vale; o padrão False só entra quando
+    # a cobertura não o calcula (ver `test_forecast_refuses_to_split_monthly_total`).
+    assert isinstance(result["coverage"]["is_complete"], bool)
 
 
 def test_forecast_excludes_cancelled_and_flags_internal_gaps(tmp_path) -> None:

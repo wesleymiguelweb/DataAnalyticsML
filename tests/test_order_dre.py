@@ -78,6 +78,30 @@ def test_order_dre_without_facts_is_unavailable() -> None:
     assert result["metrics"]["net_revenue"] is None
 
 
+def test_order_dre_without_facts_has_no_zero_totals() -> None:
+    # Soma de conjunto vazio não é R$ 0,00: sem venda nenhuma, todo agregado é ausente. Antes, o faturamento bruto
+    # saía "0.00" e a tela mostrava "Faturamento Bruto R$ 0,00" (e "pós Ads" = −gasto) sem nenhuma venda importada.
+    result = build_order_dre([], [], workspace_id="ws_principal", profile_id="loja_oficial")
+    for field in (
+        "gross_revenue", "net_revenue", "discounts", "sale_fee", "shipping_cost", "tax_amount",
+        "refund_amount", "cogs", "contribution_before_ads", "contribution_margin_before_ads", "average_order_value",
+    ):
+        assert result["metrics"][field] is None, field
+
+
+def test_order_dre_with_only_cancelled_lines_keeps_the_real_zero_gross() -> None:
+    # Houve venda no período, só que toda cancelada: o reconhecido é zero de verdade, diferente de "sem dado".
+    result = build_order_dre(
+        [_fact("P1", "2026-11-01", "SKU-A", 1, "100", "cancelled", mapped=["sale_fee", "shipping_cost", "tax_amount"])],
+        [],
+        workspace_id="ws_principal",
+        profile_id="loja_oficial",
+    )
+    assert result["metrics"]["gross_revenue"] == "0.00"
+    assert result["metrics"]["net_revenue"] is None
+    assert result["status"] == "unavailable"
+
+
 def test_order_dre_rejects_mixed_currencies() -> None:
     result = build_order_dre(
         [

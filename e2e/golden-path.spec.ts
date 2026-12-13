@@ -34,7 +34,8 @@ test('importar bases alimenta o sistema até o plano de verba salvo', async ({ p
   await page.goto('/painel')
   await expect(page.getByRole('heading', { name: 'Painel do vendedor' })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByText('Gasto × receita por campanha')).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByText('R$ 1.470,00')).toBeVisible({ timeout: 60_000 })
+  // Exato: a nota de conciliação do Painel (marcas × KPIs vêm de relatórios diferentes) também cita este valor no texto.
+  await expect(page.getByText('R$ 1.470,00', { exact: true })).toBeVisible({ timeout: 60_000 })
 
   // 3) Verba por marca: definir o teto da Toyng pela aba Regras.
   await page.goto('/ads/marcas')

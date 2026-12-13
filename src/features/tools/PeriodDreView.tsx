@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import ReactECharts from 'echarts-for-react'
+import { Chart } from '../../design-system/Chart'
 import { useQuery } from '@tanstack/react-query'
 import { CircleAlert } from 'lucide-react'
 import { fieldList } from '../../lib/labels'
@@ -234,7 +234,7 @@ export function PeriodDreView({ onNavigate }: Props) {
             <p className="m-0 text-xs text-muted">Barras em {currency} · linha da margem em pontos percentuais · * e barra clara = vendas incompletas · clique para detalhar</p>
           </div>
           {chart && (
-            <ReactECharts option={chart} style={{ height: 300 }} notMerge
+            <Chart label="Receita, lucro e margem de contribuição por período: barras em reais e linha em pontos percentuais" option={chart} style={{ height: 300 }} notMerge
               onEvents={{ click: (event: { dataIndex: number }) => setSelected(data.series[event.dataIndex]?.key ?? null) }} />
           )}
         </section>

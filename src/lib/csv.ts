@@ -4,7 +4,8 @@ export function csvCell(value: unknown): string {
     : typeof value === 'number'
       ? value.toLocaleString('pt-BR', { useGrouping: false, maximumFractionDigits: 20 })
       : String(value)
-  const safe = /^[\s\u0000-\u001f]*[=+\-@]/.test(text) ? `'${text}` : text
+  // Neutraliza fórmula de planilha (=, +, -, @), mesmo depois de espaços ou caracteres de controle (\p{Cc}).
+  const safe = /^[\s\p{Cc}]*[=+\-@]/u.test(text) ? `'${text}` : text
   return `"${safe.replaceAll('"', '""')}"`
 }
 

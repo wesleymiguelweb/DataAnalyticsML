@@ -1,7 +1,9 @@
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, FolderInput, RefreshCw } from 'lucide-react'
 import { Callout, StatusPill } from '../../design-system/primitives'
 import { api, upload } from '../../lib/api'
+import { copyText } from '../../lib/clipboard'
 import { formatDateTime } from '../../lib/format'
 
 type InboxResult = {
@@ -31,6 +33,7 @@ async function syncNow(): Promise<{ status: string; message?: string; results: I
  */
 export function InboxPanel({ compact = false }: { compact?: boolean }) {
   const queryClient = useQueryClient()
+  const [copied, setCopied] = useState<'ok' | 'fail' | null>(null)
   const status = useQuery({ queryKey: ['inbox-status'], queryFn: () => api<InboxStatus>('/api/v1/ml-reports/inbox'), refetchInterval: 30_000 })
   const sync = useMutation({
     mutationFn: syncNow,
@@ -63,7 +66,9 @@ export function InboxPanel({ compact = false }: { compact?: boolean }) {
           <div className="inbox__path">
             <span>Pasta:</span>
             <code>{data.path}</code>
-            <button type="button" className="link-button" onClick={() => void navigator.clipboard?.writeText(data.path)}><Copy size={12} /> copiar</button>
+            <button type="button" className="link-button" onClick={() => void copyText(data.path).then((ok) => setCopied(ok ? 'ok' : 'fail'))}><Copy size={12} /> copiar</button>
+            {copied === 'ok' && <span role="status">copiado</span>}
+            {copied === 'fail' && <span role="status">não foi possível copiar: selecione o caminho ao lado</span>}
             <span>· {data.pending.length ? `${data.pending.length} arquivo(s) esperando` : 'nenhum arquivo esperando'}</span>
             {data.last_run && <span>· última leitura {formatDateTime(data.last_run)}</span>}
           </div>

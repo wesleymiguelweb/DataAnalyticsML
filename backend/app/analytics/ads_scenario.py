@@ -5,8 +5,9 @@ estima as impressões extras como ``impressões ganhas x perda por orçamento ÷
 eficiência da própria semana. Gasto e receita extras seguem essa mesma escala.
 
 É um teto: a impressão marginal costuma converter pior que a média, a classificação pode mudar e o relatório não prova
-que a verba extra produz a receita extra. Só entram semanas completas das últimas ``weeks``; linha sem participação
-calculada, ou com participação ganha zero, fica fora e é contada, nunca vira zero.
+que a verba extra produz a receita extra. Só entram períodos completos dos últimos ``weeks``; linha sem participação
+calculada, ou com participação ganha zero, fica fora e é contada, nunca vira zero. O período pode ser uma semana ou um
+bloco de mês: ``days_used`` diz quantos dias a janela cobre e o "por semana" divide pelas semanas que esses dias formam.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from backend.app.analytics.campaign_share import BUDGET_LOSS_LIMIT
 
 _CENT = Decimal("0.01")
 _TENTH = Decimal("0.1")
+WEEK_DAYS = 7
 
 ASSUMPTIONS = [
     "Teto otimista, não é previsão: supõe a mesma eficiência (receita por real gasto) que a campanha teve na semana.",
@@ -51,10 +53,17 @@ def ads_scenario(rows: Iterable[Mapping[str, Any]], *, weeks: int = DEFAULT_WEEK
     periods = sorted({(r["week_from"], r["week_to"]) for r in complete})[-weeks:]
     base = {"kind": "teto_otimista", "assumptions": ASSUMPTIONS, "weeks_requested": weeks}
     if not periods:
-        return {**base, "status": "empty", "weeks_used": 0, "period": None, "campaigns": [], "totals": _totals_empty(),
-                "per_week": {"extra_spend": "0.00", "extra_revenue": "0.00"}}
+        return {**base, "status": "empty", "weeks_used": 0, "days_used": 0, "period": None, "campaigns": [],
+                "totals": _totals_empty(), "per_week": {"extra_spend": "0.00", "extra_revenue": "0.00"}}
     chosen = set(periods)
     window = [r for r in complete if (r["week_from"], r["week_to"]) in chosen]
+    # O relatório pode vir em blocos de mês (19, 31, 30 e 11 dias), não em semanas: "por semana" divide pelas semanas
+    # que os dias da janela formam, e não pelo número de períodos (4 blocos de mês seriam 4 "semanas").
+    days_of: dict[tuple[str, str], int] = {}
+    for r in window:
+        days_of.setdefault((r["week_from"], r["week_to"]), int(r.get("period_days") or WEEK_DAYS))
+    days_used = sum(days_of.values())
+    weeks_in_window = Decimal(days_used) / WEEK_DAYS
 
     by_campaign: dict[str, list[dict[str, Any]]] = {}
     for r in window:
@@ -117,7 +126,7 @@ def ads_scenario(rows: Iterable[Mapping[str, Any]], *, weeks: int = DEFAULT_WEEK
     return {
         **base,
         "status": "ok" if campaigns else "sem_limite_por_orcamento",
-        "weeks_used": len(periods), "period": {"from": periods[0][0], "to": periods[-1][1]},
+        "weeks_used": len(periods), "days_used": days_used, "period": {"from": periods[0][0], "to": periods[-1][1]},
         "campaigns": campaigns, "totals": totals,
-        "per_week": {"extra_spend": _money(total_spend / len(periods)), "extra_revenue": _money(total_revenue / len(periods))},
+        "per_week": {"extra_spend": _money(total_spend / weeks_in_window), "extra_revenue": _money(total_revenue / weeks_in_window)},
     }

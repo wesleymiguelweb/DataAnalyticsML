@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import ReactECharts from 'echarts-for-react'
+import { Chart } from '../../design-system/Chart'
 import { ArrowDown, ArrowUp, Download, Search } from 'lucide-react'
 import { z } from 'zod'
 import { Callout, EmptyState, SectionHeading, SegmentedControl, Skeleton, SourceNote, StatusPill } from '../../design-system/primitives'
@@ -310,12 +310,13 @@ export function QueryView({ onNavigate, initialPreset, fixed = false }: {
                 </label>
                 <input
                   className="query-ids"
+                  aria-label="Lista exata de anúncios ou SKUs"
                   value={listText}
                   onChange={(event) => setListText(event.target.value)}
                   placeholder={spec.dataset === 'vendas' ? 'SKUs ou MLBs exatos, separados por vírgula' : 'MLBs exatos, separados por vírgula'}
                 />
                 {entry.filters.includes('venda_por_ads') && (
-                  <select value={spec.filters.venda_por_ads ?? ''} onChange={(event) => update({ filters: { ...spec.filters, venda_por_ads: (event.target.value || null) as Spec['filters']['venda_por_ads'] } })}>
+                  <select aria-label="Venda por publicidade" value={spec.filters.venda_por_ads ?? ''} onChange={(event) => update({ filters: { ...spec.filters, venda_por_ads: (event.target.value || null) as Spec['filters']['venda_por_ads'] } })}>
                     <option value="">Venda por publicidade: todas</option>
                     <option value="sim">Só vendas por publicidade</option>
                     <option value="nao">Só vendas sem publicidade</option>
@@ -388,7 +389,7 @@ export function QueryView({ onNavigate, initialPreset, fixed = false }: {
               {result?.metrics.map((metric) => <option key={metric.id} value={metric.id}>{metric.label}</option>)}
             </select>
           </div>
-          <ReactECharts
+          <Chart label={`${chartMeta.label} por ${result?.dimensions[0]?.label.toLowerCase() ?? 'dimensão'}`}
             style={{ height: 240 }}
             option={{
               animation: false,

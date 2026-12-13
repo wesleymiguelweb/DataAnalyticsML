@@ -208,6 +208,33 @@ describe('ProjectionView', () => {
     expect(await screen.findByText(/nenhuma campanha-semana esgotou o orçamento/i)).toBeTruthy()
   })
 
+  it('relatório por mês diz os dias da janela, não "4 semanas", e usa o ritmo por semana do servidor', async () => {
+    mockApi({ ...OK, ads_scenario: { ...SCENARIO, weeks_used: 4, days_used: 91, per_week: { extra_spend: '119.34', extra_revenue: '2999.89' } } })
+    render(wrap(<ProjectionView />))
+    const section = await screen.findByRole('region', { name: 'Cenário de Ads' })
+    expect(within(section).getByText(/receita atribuída em 91 dias \(13,0 semanas\)/)).toBeTruthy()
+    expect(within(section).queryByText(/em 4 semana\(s\)/)).toBeNull()
+    expect(within(section).getByText(/R\$\s*2\.999,89 por semana/)).toBeTruthy()
+    const table = within(section).getByRole('table', { name: 'Campanhas limitadas por orçamento' })
+    expect(within(table).getByText('Períodos limitados')).toBeTruthy()
+  })
+
+  it('com semanas inteiras o texto continua falando em semanas', async () => {
+    mockApi({ ...OK, ads_scenario: { ...SCENARIO, weeks_used: 4, days_used: 28 } })
+    render(wrap(<ProjectionView />))
+    const section = await screen.findByRole('region', { name: 'Cenário de Ads' })
+    expect(within(section).getByText(/receita atribuída em 4 semana\(s\)/)).toBeTruthy()
+    const table = within(section).getByRole('table', { name: 'Campanhas limitadas por orçamento' })
+    expect(within(table).getByText('Semanas limitadas')).toBeTruthy()
+  })
+
+  it('sem limite por orçamento num relatório por mês fala em período, não em semana', async () => {
+    mockApi({ ...OK, ads_scenario: { ...SCENARIO, status: 'sem_limite_por_orcamento', campaigns: [], weeks_used: 4, days_used: 91,
+      totals: { ...SCENARIO.totals, budget_limited_rows: 0, extra_spend: '0.00', extra_revenue: '0.00', budget_limited_spend_pct: '0.0' } } })
+    render(wrap(<ProjectionView />))
+    expect(await screen.findByText(/nenhuma campanha-período esgotou o orçamento do dia em 91 dias \(13,0 semanas\)/i)).toBeTruthy()
+  })
+
   it('sem relatório de campanha o cenário pede a planilha de campanha', async () => {
     mockApi({ ...OK, ads_scenario: { ...SCENARIO, status: 'empty', campaigns: [], weeks_used: 0, period: null } })
     render(wrap(<ProjectionView />))

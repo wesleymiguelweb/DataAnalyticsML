@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import ReactECharts from 'echarts-for-react'
+import { Chart } from '../../design-system/Chart'
 import { Calculator, Info, Megaphone, RefreshCw, Search, Upload } from 'lucide-react'
 import type { ConversionFunnelPayload } from '../../../frontend/contracts/analytics'
 import type { CompanyContext } from '../../design-system/DataContextBar'
@@ -294,7 +294,7 @@ export function AdvertisingView({
           {campaignGroups.totalCount === 0 ? (
             <FrostedEmpty label="Sem campanhas neste período" />
           ) : (
-            <table className="ads-mini-table">
+            <div className="table-wrap"><table className="ads-mini-table">
               <thead>
                 <tr>
                   <th>Tipo de campanha</th>
@@ -318,7 +318,7 @@ export function AdvertisingView({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
         </article>
 
@@ -337,7 +337,7 @@ export function AdvertisingView({
             <FrostedEmpty label="ROAS indisponível" />
           )}
 
-          <table className="ads-mini-table">
+          <div className="table-wrap"><table className="ads-mini-table">
             <thead>
               <tr>
                 <th>Métrica</th>
@@ -365,7 +365,7 @@ export function AdvertisingView({
                 </td>
               </tr>
             </tbody>
-          </table>
+          </table></div>
 
           <LollipopChart points={roasPoints} color="#84cc16" />
         </article>
@@ -542,7 +542,7 @@ export function AdvertisingView({
               </div>
               <span className="panel-action">{analyses.length} registros</span>
             </div>
-            <ReactECharts option={marginChart} style={{ height: 300 }} />
+            <Chart label="ACOS real e ACOS de equilíbrio por anúncio, em pontos percentuais" option={marginChart} style={{ height: 300 }} />
           </div>
 
           <div className="panel loss-panel">
