@@ -35,6 +35,7 @@ export const navAreas: NavArea[] = [
     { view: 'promotions', label: 'Promoções', path: '/ferramentas/promocoes' },
     { view: 'sales-period', label: 'Vendas por mês', path: '/vendas/mes' },
     { view: 'sales-cancel', label: 'Cancelamentos', path: '/vendas/cancelamentos' },
+    { view: 'query', label: 'Consulta livre', path: '/vendas/consulta' },
   ] },
   { id: 'ads', label: 'Publicidade', icon: Megaphone, tabs: [
     { view: 'ads-diagnosis', label: 'Diagnóstico', path: '/ads/diagnostico' },
@@ -47,6 +48,9 @@ export const navAreas: NavArea[] = [
     { view: 'advertising', label: 'Detalhe publicitário', path: '/ads/publicidade' },
   ] },
   { id: 'result', label: 'Financeiro', icon: BarChart3, tabs: [
+    // A inteligência comercial abre a área porque é a única leitura de resultado que as planilhas do
+    // Mercado Livre sustentam sozinhas; as DREs seguintes dependem da planilha de vendas por pedido.
+    { view: 'intelligence', label: 'Inteligência comercial', path: '/inteligencia' },
     { view: 'dre-monthly', label: 'DRE do mês', path: '/resultado/dre-mes' },
     { view: 'dre', label: 'DRE por pedido e SKU', path: '/resultado/pedido-sku' },
     { view: 'cashflow', label: 'Fluxo de caixa', path: '/resultado/fluxo-de-caixa' },
@@ -63,7 +67,7 @@ export const navAreas: NavArea[] = [
     { view: 'import', label: 'Importar planilhas', path: '/dados/importar' },
     { view: 'planning', label: 'Custos e despesas', path: '/dados/custos' },
     { view: 'settings', label: 'Configurações', path: '/dados/configuracoes' },
-    { view: 'query', label: 'Consulta livre', path: '/vendas/consulta' },
+    { view: 'source-check', label: 'Conferência de fontes', path: '/dados/conferencia' },
     { view: 'lab', label: 'Laboratório SQL', path: '/dados/laboratorio' },
     { view: 'tools', label: 'Ferramentas', path: '/ferramentas/outras' },
     { view: 'indicators-legacy', label: 'Tendências (antigo)', path: '/ferramentas/tendencias-antigo' },

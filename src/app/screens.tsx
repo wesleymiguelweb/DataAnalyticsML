@@ -36,6 +36,8 @@ const plain = (View: ComponentType<never>) => adapt(View, {}, false)
 /** id da tela (navigation.ts) -> carregador. O teste de navegação garante que nenhuma aba fica sem tela. */
 export const screens: Record<string, ScreenLoader> = {
   story: () => import('../features/story/StoryView').then((m) => nav(m.StoryView)),
+  intelligence: () => import('../features/intelligence/BusinessIntelligenceView').then((m) => navPadded(m.BusinessIntelligenceView)),
+  'source-check': () => import('../features/intelligence/SourceCheckView').then((m) => navPadded(m.SourceCheckView)),
   month: () => import('../features/management/ManagementView').then((m) => nav(m.ManagementView)),
   projection: () => import('../features/management/ProjectionView').then((m) => nav(m.ProjectionView)),
   'account-trend': () => import('../features/trend/AccountTrendView').then((m) => navPadded(m.AccountTrendView)),

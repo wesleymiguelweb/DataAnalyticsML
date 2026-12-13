@@ -382,8 +382,10 @@ export function QueryView({ onNavigate, initialPreset, fixed = false }: {
       ))}
       {resultQuery.isError && <Callout tone="negative" title="Consulta recusada">{(resultQuery.error as Error).message}</Callout>}
 
+      {/* O cartão do gráfico é `section` (e não `div`) para ser uma região com título: a auditoria de telas
+          procura o título no cartão mais próximo do gráfico, e um `div` não conta como cartão. */}
       {chartRows.length > 1 && chartMeta && (
-        <div className="cg-panel query-chart">
+        <section className="cg-panel query-chart" aria-label={`${chartMeta.label} por ${result?.dimensions[0]?.label.toLowerCase() ?? 'dimensão'}`}>
           <div className="query-chart__head">
             <h3 className="m-0">{chartMeta.label} por {result?.dimensions[0]?.label.toLowerCase()}</h3>
             <select value={chartMetricId} onChange={(event) => setChartMetric(event.target.value)} aria-label="Métrica do gráfico">
@@ -423,7 +425,7 @@ export function QueryView({ onNavigate, initialPreset, fixed = false }: {
               }],
             }}
           />
-        </div>
+        </section>
       )}
 
       <div className={resultQuery.isPlaceholderData ? 'cg-panel query-table is-stale' : 'cg-panel query-table'} aria-busy={resultQuery.isFetching}>

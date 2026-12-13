@@ -40,13 +40,26 @@ def _payload(row: dict[str, Any]) -> dict[str, Any]:
     return dict(value or {})
 
 
+# Nome de cada base genérica, para a tela dizer o que faltou em vez de "nenhum lote publicado".
+# Relatório do Mercado Livre publicado em Dados › Importar planilhas entra em bases próprias
+# (`ml_ads`, `ml_campaign_week`, `ml_traffic`, `ml_business`…), não nestas duas: sem o nome, a tela
+# afirmava que nada havia sido importado para um vendedor com vários lotes ativos.
+DATASET_LABELS = {
+    "order_items": "itens de pedido (planilha de vendas)",
+    "product_ads": "Product Ads em planilha genérica",
+}
+OTHER_SOURCES = ("Relatórios do Mercado Livre importados aparecem em Dados › Importar planilhas e nas telas "
+                 "de Publicidade e Inteligência comercial.")
+
+
 def summarize_imported_facts(rows: list[dict[str, Any]], dataset_type: str) -> dict[str, Any]:
     records = [_payload(row) for row in rows]
     if not records:
+        label = DATASET_LABELS.get(dataset_type, dataset_type)
         return {
             "status": "unavailable",
             "dataset_type": dataset_type,
-            "reason": "Nenhum lote ativo publicado para esta base.",
+            "reason": f"Nenhum lote de {label} publicado nesta base. {OTHER_SOURCES}",
             "metrics": {},
         }
 

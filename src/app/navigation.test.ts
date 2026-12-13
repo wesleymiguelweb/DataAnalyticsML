@@ -129,11 +129,31 @@ describe('navegação: uma fonte só para menu, rotas e telas', () => {
     expect(pathOf('ads-brand')).toBe('/ads/marcas')
   })
 
-  it('o Laboratório SQL fica em "Dados", ao lado da consulta livre, num endereço próprio', () => {
+  it('o Laboratório SQL fica em "Dados", num endereço próprio', () => {
     expect(areaOf('lab').id).toBe('data')
     expect(pathOf('lab')).toBe('/dados/laboratorio')
     expect(viewOfPath('/dados/laboratorio')).toBe('lab')
     expect(tabs.find((tab) => tab.view === 'lab')?.label).toBe('Laboratório SQL')
+  })
+
+  it('a inteligência comercial abre o "Financeiro": é a única leitura de resultado que as planilhas sustentam sozinhas', () => {
+    const result = navAreas.find((area) => area.id === 'result')!
+    expect(result.tabs[0]).toMatchObject({ view: 'intelligence', label: 'Inteligência comercial', path: '/inteligencia' })
+    expect(viewOfPath('/inteligencia')).toBe('intelligence')
+    expect(result.tabs.map((tab) => tab.view)).toContain('dre-monthly')
+  })
+
+  it('a conferência de fontes fica em "Dados": é checagem de origem, não leitura de negócio', () => {
+    expect(areaOf('source-check').id).toBe('data')
+    expect(pathOf('source-check')).toBe('/dados/conferencia')
+    expect(viewOfPath('/dados/conferencia')).toBe('source-check')
+  })
+
+  it('as quatro telas que são a mesma consulta (presets e livre) ficam juntas em "Produtos"', () => {
+    for (const view of ['sales-products', 'sales-period', 'sales-cancel', 'query']) {
+      expect(areaOf(view).id, view).toBe('sales')
+    }
+    expect(pathOf('query')).toBe('/vendas/consulta')
   })
 
   it('cada área tem no máximo 8 abas (33 abas em 6 áreas era o problema)', () => {
