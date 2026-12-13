@@ -118,8 +118,8 @@
 .ds-section-heading h2 {
   margin: 0;
   color: var(--ds-text-strong);
-  font-size: var(--ds-text-lg);
-  font-weight: var(--ds-weight-semibold);
+  font-size: var(--ds-text-xl);
+  font-weight: var(--ds-weight-bold);
   letter-spacing: -0.01em;
 }
 .ds-section-heading p {

@@ -179,7 +179,7 @@ export function CopilotPanel() {
       </form>
 
       {ask.isError && (
-        <Callout tone="negative" title="Não foi possível responder">
+        <Callout tone="negative" alert title="Não foi possível responder">
           {ask.error instanceof Error ? ask.error.message : 'Falha inesperada.'}{' '}
           {lastAsk && (
             <button type="button" className="link-button" onClick={() => runAsk(lastAsk)}>Tentar de novo</button>

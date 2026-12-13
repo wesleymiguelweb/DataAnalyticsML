@@ -28,6 +28,8 @@
 .cockpit-spark-card { background: var(--ds-surface); border: 1px solid var(--ds-line); border-radius: var(--ds-radius-md); padding: 10px 12px; }
 .cockpit-spark-card > div { display: flex; flex-direction: column; gap: 2px; }
 .cockpit-spark-card span { color: var(--ds-n-500); font-size: var(--ds-text-xs); }
+.cockpit-spark-card h3 { margin: 0; color: var(--ds-n-500); font-size: var(--ds-text-xs); font-weight: var(--ds-weight-semibold); }
+.cockpit-group__more { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 2px 2px; color: var(--ds-n-500); font-size: var(--ds-text-xs); }
 .cockpit-spark-card strong { color: var(--ds-n-800); font-size: 16px; }
 .cockpit-health { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .cockpit-health > div { flex: 0 0 180px; }

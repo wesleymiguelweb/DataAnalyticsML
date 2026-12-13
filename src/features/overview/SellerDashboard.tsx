@@ -333,7 +333,7 @@ export function SellerDashboard() {
 
         {query.isLoading && <Skeleton lines={6} />}
         {query.isError && (
-          <Callout tone="negative" title="Não foi possível montar o painel">
+          <Callout tone="negative" alert title="Não foi possível montar o painel">
             {(query.error as Error | null)?.message ?? 'Erro.'}{' '}
             <button type="button" className="link-button" onClick={() => void query.refetch()}>Tentar de novo</button>
           </Callout>

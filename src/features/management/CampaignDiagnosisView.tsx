@@ -251,11 +251,11 @@ function ShareBlock({ share }: { share: Diagnosis['share'] }) {
         {share.classes.map((c) => (
           <li key={c.code}>
             <strong>{SHARE_CLASS_LABEL[c.code]}</strong>
-            <span>{c.rows} de {share.rows_with_share} campanhas-semana{c.spend_pct != null && <> · {formatPercent(c.spend_pct)} do gasto</>}</span>
+            <span>{c.rows} de {share.rows_with_share} campanhas-período{c.spend_pct != null && <> · {formatPercent(c.spend_pct)} do gasto</>}</span>
           </li>
         ))}
       </ul>
-      <small className="cd-muted">Cada campanha-semana é classificada pelos próprios percentuais; não há média entre campanhas.</small>
+      <small className="cd-muted">Cada campanha-período é classificada pelos próprios percentuais; não há média entre campanhas.</small>
     </section>
   )
 }

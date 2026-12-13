@@ -37,6 +37,9 @@ const SEVERITY_TONE: Record<string, 'info' | 'warning' | 'negative' | 'neutral'>
   negative: 'negative',
 }
 
+/** Anúncios por grupo renderizados de cada vez no Funil (o restante revela sob demanda). */
+const GROUP_ADS_PAGE = 25
+
 const ADOPTION_TONE: Record<string, 'positive' | 'negative' | 'warning' | 'neutral'> = {
   profitable: 'positive',
   loss: 'negative',
@@ -92,6 +95,7 @@ export function CockpitView({ onNavigate }: Props) {
   // Mês por padrão: o relatório de Product Ads sai por mês e não entra em semanas (sem rateio por dia).
   const [granularity, setGranularity] = useState<'week' | 'month'>('month')
   const [adSearch, setAdSearch] = useState('')
+  const [groupLimits, setGroupLimits] = useState<Record<string, number>>({})
 
   const query = useQuery({
     queryKey: ['cockpit', granularity],
@@ -496,19 +500,19 @@ export function CockpitView({ onNavigate }: Props) {
 
       <section className="cockpit-spark-grid" aria-label="Tendência dos principais números">
         <article className="cockpit-spark-card">
-          <div><span>Investido em Ads</span><strong>{money(kpis.spend as DecimalString | null)}</strong></div>
+          <div><h3>Investido em Ads</h3><strong>{money(kpis.spend as DecimalString | null)}</strong></div>
           <Sparkline values={asChartValues(series.map((row) => row.spend))} color={C.blue} />
         </article>
         <article className="cockpit-spark-card">
-          <div><span>Vendas por Ads</span><strong>{money(kpis.attributed_revenue as DecimalString | null)}</strong></div>
+          <div><h3>Vendas por Ads</h3><strong>{money(kpis.attributed_revenue as DecimalString | null)}</strong></div>
           <Sparkline values={asChartValues(series.map((row) => row.attributed_revenue))} color={C.green} />
         </article>
         <article className="cockpit-spark-card">
-          <div><span>Unidades vendidas</span><strong>{formatInteger(kpis.attributed_orders as number | null)}</strong></div>
+          <div><h3>Unidades vendidas</h3><strong>{formatInteger(kpis.attributed_orders as number | null)}</strong></div>
           <Sparkline values={series.map((row) => row.attributed_orders ?? null)} color={C.teal} />
         </article>
         <article className="cockpit-spark-card">
-          <div><span>Lucro depois da mídia</span><strong>{money(data.profit.last)}</strong></div>
+          <div><h3>Lucro depois da mídia</h3><strong>{money(data.profit.last)}</strong></div>
           <Sparkline values={asChartValues(data.profit.series.map((row) => row.lucro_liquido))} color={C.amber} />
         </article>
       </section>
@@ -741,7 +745,7 @@ export function CockpitView({ onNavigate }: Props) {
                           </tr>
                         </thead>
                         <tbody>
-                          {group.ads.map((ad) => (
+                          {group.ads.slice(0, groupLimits[`${adTerm}:${campaign.campaign_id}:${group.ad_group_id ?? 'sem-grupo'}`] ?? GROUP_ADS_PAGE).map((ad) => (
                             <tr key={ad.ad_id}>
                               <td><strong>{ad.listing_title ?? ad.ad_id}</strong><small>{ad.ad_id}</small></td>
                               <td>{formatInteger(ad.impressions)}</td>
@@ -765,6 +769,24 @@ export function CockpitView({ onNavigate }: Props) {
                           ))}
                         </tbody>
                       </table>
+                      {(groupLimits[`${adTerm}:${campaign.campaign_id}:${group.ad_group_id ?? 'sem-grupo'}`] ?? GROUP_ADS_PAGE) < group.ads.length && (
+                        <div className="cockpit-group__more">
+                          <span>
+                            Mostrando {groupLimits[`${adTerm}:${campaign.campaign_id}:${group.ad_group_id ?? 'sem-grupo'}`] ?? GROUP_ADS_PAGE} de {group.ads.length} anúncios do grupo
+                          </span>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            aria-label={`Mostrar mais anúncios de ${group.ad_group_name ?? group.ad_group_id ?? 'sem grupo'}`}
+                            onClick={() => setGroupLimits((prev) => {
+                              const key = `${adTerm}:${campaign.campaign_id}:${group.ad_group_id ?? 'sem-grupo'}`
+                              return { ...prev, [key]: (prev[key] ?? GROUP_ADS_PAGE) + GROUP_ADS_PAGE }
+                            })}
+                          >
+                            Mostrar mais {Math.min(GROUP_ADS_PAGE, group.ads.length - (groupLimits[`${adTerm}:${campaign.campaign_id}:${group.ad_group_id ?? 'sem-grupo'}`] ?? GROUP_ADS_PAGE))} anúncios
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 ))}
