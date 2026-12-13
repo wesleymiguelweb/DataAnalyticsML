@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Save, SlidersHorizontal } from 'lucide-react'
 import { api } from '../../lib/api'
 import { companyProfileSchema, type CompanyProfile, type TaxRegime } from '../company/schema'
-import './ProfitSettings.css'
 
 const REGIMES: Array<{ id: TaxRegime; label: string; hint: string }> = [
   { id: 'not_declared', label: 'Não declarado', hint: '' },
@@ -52,32 +51,35 @@ function Form({ profile, compact, onSaved }: { profile: CompanyProfile; compact:
 
   const hint = REGIMES.find((r) => r.id === regime)?.hint
   return (
-    <form className={`profit-settings${compact ? ' profit-settings--compact' : ''}`} onSubmit={(event) => save.mutate(event)}>
-      <label>
-        <span>Regime tributário</span>
-        <select value={regime} onChange={(event) => setRegime(event.target.value as TaxRegime)}>
+    <form
+      className={`grid grid-cols-1 items-start gap-x-4 gap-y-3 min-[561px]:grid-cols-2${compact ? '' : ' min-[900px]:grid-cols-4'}`}
+      onSubmit={(event) => save.mutate(event)}
+    >
+      <label className="grid gap-1">
+        <span className="text-xs font-bold tracking-wide text-muted uppercase">Regime tributário</span>
+        <select className="h-9 rounded-md border border-line bg-surface px-2.5 text-sm text-ink" value={regime} onChange={(event) => setRegime(event.target.value as TaxRegime)}>
           {REGIMES.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
         </select>
-        {hint && <small>{hint}</small>}
+        {hint && <small className="text-xs leading-normal text-faint">{hint}</small>}
       </label>
-      <label>
-        <span>Imposto sobre a venda (%)</span>
-        <input inputMode="decimal" placeholder="ex.: 6" value={taxRate} onChange={(event) => setTaxRate(event.target.value)} />
-        <small>Alíquota efetiva sobre o faturamento reconhecido.</small>
+      <label className="grid gap-1">
+        <span className="text-xs font-bold tracking-wide text-muted uppercase">Imposto sobre a venda (%)</span>
+        <input className="h-9 rounded-md border border-line bg-surface px-2.5 text-sm text-ink" inputMode="decimal" placeholder="ex.: 6" value={taxRate} onChange={(event) => setTaxRate(event.target.value)} />
+        <small className="text-xs leading-normal text-faint">Alíquota efetiva sobre o faturamento reconhecido.</small>
       </label>
-      <label>
-        <span>Margem mínima (%)</span>
-        <input inputMode="decimal" placeholder="ex.: 10" value={margin} onChange={(event) => setMargin(event.target.value)} />
-        <small>O quanto cada venda por Ads precisa deixar depois de pagar o anúncio. Sem ela, o ACOS máximo é o de lucro zero.</small>
+      <label className="grid gap-1">
+        <span className="text-xs font-bold tracking-wide text-muted uppercase">Margem mínima (%)</span>
+        <input className="h-9 rounded-md border border-line bg-surface px-2.5 text-sm text-ink" inputMode="decimal" placeholder="ex.: 10" value={margin} onChange={(event) => setMargin(event.target.value)} />
+        <small className="text-xs leading-normal text-faint">O quanto cada venda por Ads precisa deixar depois de pagar o anúncio. Sem ela, o ACOS máximo é o de lucro zero.</small>
       </label>
-      <label>
-        <span>Embalagem por unidade (R$)</span>
-        <input inputMode="decimal" placeholder="ex.: 1,20" value={packaging} onChange={(event) => setPackaging(event.target.value)} />
-        <small>Opcional. Entra na margem de cada venda.</small>
+      <label className="grid gap-1">
+        <span className="text-xs font-bold tracking-wide text-muted uppercase">Embalagem por unidade (R$)</span>
+        <input className="h-9 rounded-md border border-line bg-surface px-2.5 text-sm text-ink" inputMode="decimal" placeholder="ex.: 1,20" value={packaging} onChange={(event) => setPackaging(event.target.value)} />
+        <small className="text-xs leading-normal text-faint">Opcional. Entra na margem de cada venda.</small>
       </label>
-      <div className="profit-settings__actions">
+      <div className="col-span-full flex flex-wrap items-center gap-3">
         <button type="submit" className="primary-button" disabled={save.isPending}><Save size={14} /> {save.isPending ? 'Salvando…' : 'Salvar'}</button>
-        {message && <span className={message.ok ? 'is-ok' : 'is-error'} role="status">{message.text}</span>}
+        {message && <span className={message.ok ? 'text-xs font-semibold text-positive' : 'text-xs font-semibold text-negative'} role="status">{message.text}</span>}
       </div>
     </form>
   )
@@ -93,19 +95,19 @@ export function ProfitSettings({ compact = false, title = true, onSaved }: { com
     queryFn: async () => companyProfileSchema.parse(await api<unknown>('/api/v1/company/profile')),
   })
   return (
-    <section className="profit-settings-card" aria-labelledby="profit-settings-title">
+    <section className="grid gap-3 rounded-lg border border-line bg-surface px-4 py-3.5" aria-labelledby="profit-settings-title">
       {title && (
-        <header>
+        <header className="flex items-start gap-2.5 text-muted">
           <SlidersHorizontal size={16} aria-hidden />
           <div>
-            <h3 id="profit-settings-title">Imposto e margem</h3>
-            <p>Premissas usadas no lucro, no ACOS sugerido e na história do mês. Mude quando quiser; o cálculo acompanha.</p>
+            <h3 id="profit-settings-title" className="m-0 text-base font-bold text-ink">Imposto e margem</h3>
+            <p className="m-0 mt-0.5 text-xs leading-normal text-muted">Premissas usadas no lucro, no ACOS sugerido e na história do mês. Mude quando quiser; o cálculo acompanha.</p>
           </div>
         </header>
       )}
-      {profile.isLoading && <p className="profit-settings__loading">Carregando…</p>}
+      {profile.isLoading && <p className="m-0 text-xs text-faint">Carregando…</p>}
       {profile.data && <Form key={profile.data.updated_at ?? 'novo'} profile={profile.data} compact={compact} onSaved={onSaved} />}
-      {profile.isError && <p className="profit-settings__loading">Não foi possível ler as configurações.</p>}
+      {profile.isError && <p className="m-0 text-xs text-faint">Não foi possível ler as configurações.</p>}
     </section>
   )
 }

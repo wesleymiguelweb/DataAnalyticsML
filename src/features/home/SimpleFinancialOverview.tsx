@@ -2,7 +2,6 @@ import { formatMoney } from '../../lib/format'
 import { DataStateBadge, Skeleton } from '../../design-system/primitives'
 import type { FinancialOverviewPayload } from '../../../frontend/contracts/analytics'
 import { FinancialHighlights } from './FinancialHighlights'
-import './SimpleFinancialOverview.css'
 
 type Props = {
   data?: FinancialOverviewPayload
@@ -40,15 +39,15 @@ function Kpi({
   status?: string
 }) {
   return (
-    <article className="simple-kpi">
-      <div className="simple-kpi__head">
-        <span>{label}</span>
+    <article className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-bold text-text">{label}</span>
         {status && status !== 'unavailable' && <DataStateBadge state={status} />}
       </div>
-      <strong className={value == null ? 'is-unavailable' : ''}>
+      <strong className={value == null ? 'text-base font-bold text-faint' : 'text-2xl font-bold leading-none text-ink'}>
         {value == null ? '—' : formatMoney(value, currency)}
       </strong>
-      <p className="simple-kpi__hint">{hint}</p>
+      <p className="m-0 text-xs leading-normal text-muted">{hint}</p>
     </article>
   )
 }
@@ -71,8 +70,8 @@ export function SimpleFinancialOverview({ data, loading, onNavigate }: Props) {
   const canFillCost = marginBeforeMissing.includes('cogs') || marginAfterMissing.includes('cogs')
 
   return (
-    <div className="simple-financial">
-      <section className="simple-kpi-grid" aria-label="Resumo financeiro principal">
+    <div className="flex flex-col gap-3 font-sans">
+      <section className="grid grid-cols-1 gap-3 min-[900px]:grid-cols-[repeat(3,minmax(180px,1fr))]" aria-label="Resumo financeiro principal">
         <Kpi
           label="Receita reconhecida"
           value={grossRevenue}
@@ -97,10 +96,10 @@ export function SimpleFinancialOverview({ data, loading, onNavigate }: Props) {
       </section>
 
       {marginAfterAds == null && (
-        <div className="simple-missing" role="note">
+        <div className="flex flex-col items-start justify-between gap-3 rounded-md border border-warning bg-warning-soft p-3 min-[900px]:flex-row min-[900px]:items-center" role="note">
           <div>
             <strong>Falta pouco para concluir sua margem</strong>
-            <p>
+            <p className="m-0 mt-1 text-xs leading-normal text-warning">
               {whatIsMissing.length > 0
                 ? `Complete: ${whatIsMissing.join(', ')}.`
                 : 'Dados insuficientes ou moeda/período incompatíveis para calcular.'}
@@ -112,8 +111,8 @@ export function SimpleFinancialOverview({ data, loading, onNavigate }: Props) {
         </div>
       )}
 
-      <details className="simple-details">
-        <summary>Ver diagnóstico financeiro completo</summary>
+      <details className="mt-1">
+        <summary className="cursor-pointer text-xs font-semibold text-muted">Ver diagnóstico financeiro completo</summary>
         <FinancialHighlights data={data} loading={loading} onNavigate={onNavigate} />
       </details>
     </div>
