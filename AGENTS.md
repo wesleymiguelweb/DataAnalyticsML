@@ -292,6 +292,8 @@ Antes de concluir qualquer tarefa:
 10. Testar paridade entre API, SQL, Python, MCP e export; incluir DAX quando Power BI estiver habilitado.
 11. Testar consistência de filtros/query fingerprint, moeda, timezone, grão e cobertura entre telas.
 12. Testar snapshots visuais com dados/timezone/locale fixos e ao menos um fluxo Playwright por módulo alterado.
+13. A suíte nunca escreve no banco real do usuário: o `conftest.py` da raiz fixa banco, backup e pasta de entrada descartáveis antes do primeiro import do app. Teste que precisa de dados cria os próprios (não presume demonstração nem dado do desenvolvedor).
+14. `npm run test:e2e` audita todas as telas de `src/app/navigation.ts` (erro de JS/API, texto quebrado, gráfico em branco ou sem descrição, controle sem nome, navegação); `AUDIT_CLICKS=1` aciona os botões. Todo gráfico usa `Chart` (`src/design-system/Chart.tsx`, descrição obrigatória).
 
 Criar testes para casos de borda: zero, negativo, nulo, ausente, arredondamento, duplicidade, reprocessamento, troca de moeda, token expirado, refresh concorrente, paginação interrompida, 429 e status tardio de pedido.
 

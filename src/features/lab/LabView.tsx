@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import ReactECharts from 'echarts-for-react'
+import { Chart } from '../../design-system/Chart'
 import { Download, Play, Save, Search, Trash2 } from 'lucide-react'
 import { Callout, EmptyState, SectionHeading, SegmentedControl, Skeleton, SourceNote, StatusPill } from '../../design-system/primitives'
 import { api, download, saveBlob } from '../../lib/api'
@@ -41,7 +41,7 @@ function ResultChart({ result }: { result: LabResult }) {
           </select>
         )}
       </div>
-      <ReactECharts
+      <Chart label={`${column.name} por ${result.columns[plan.x].name}`}
         style={{ height: 220 }}
         option={{
           animation: false,

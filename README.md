@@ -378,8 +378,15 @@ O mesmo caminho foi validado com um export real de Product Ads (nov/2026): 4.611
 python -m pytest -q
 npm test
 npm run build
-npm run test:e2e   # caminho de ouro no navegador (Playwright): importa fixtures sintéticas,
-                   # abre a História e monta/salva o plano de verba. Na 1ª vez: npx playwright install chromium
+npm run test:e2e   # navegador real (Playwright), banco descartável: caminho de ouro (importa fixtures sintéticas,
+                   # monta/salva o plano de verba) + auditoria de TODAS as telas de src/app/navigation.ts (erro de
+                   # JS/API, texto quebrado, gráfico em branco ou sem descrição, controle sem nome, navegação).
+                   # Na 1ª vez: npx playwright install chromium
 ```
+
+`AUDIT_CLICKS=1 npm run test:e2e` também aciona os botões, abas e seletores de cada tela (passe "macaco", sem ações
+destrutivas). Para auditar uma base real descartável, suba o servidor com `LOCAL_DB_PATH` apontando para uma cópia e
+rode com `E2E_BASE_URL=http://127.0.0.1:<porta>` (o E2E não toca em banco nenhum nesse modo). O pytest também nunca
+escreve no banco real: o `conftest.py` da raiz fixa um banco descartável antes do primeiro import do app.
 
 O pipeline e as regras do domínio estão descritos em [SPEC.md](./docs/SPEC.md) e as orientações de desenvolvimento em [AGENTS.md](./AGENTS.md).

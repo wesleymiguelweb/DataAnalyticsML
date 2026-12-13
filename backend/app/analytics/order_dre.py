@@ -319,6 +319,11 @@ def build_order_dre(
         totals["net_revenue"] = None
         totals["contribution_before_ads"] = None
         totals["cogs"] = None
+    if not resolved:
+        # Nenhuma linha de venda, nem cancelada: soma de conjunto vazio não é R$ 0,00, é ausência. Com vendas todas
+        # canceladas/devolvidas o reconhecido é zero de verdade e permanece zero.
+        for field in ("gross_revenue", "discounts", "sale_fee", "shipping_cost", "tax_amount", "refund_amount"):
+            totals[field] = None
 
     currencies = sorted(
         {

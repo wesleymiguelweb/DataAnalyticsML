@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import ReactECharts from 'echarts-for-react'
+import { Chart as LabeledChart } from '../../design-system/Chart'
 import type { EChartsOption } from 'echarts'
 import { Button } from '../../design-system/Button'
 import { DataTable, type DataColumn } from '../../design-system/DataTable'
@@ -30,9 +30,7 @@ const signed = (value: number, places = 1) => `${value >= 0 ? '+' : '−'}${num(
 /** Gráfico com descrição para leitor de tela e sem nada calculado aqui: a opção já vem pronta de `charts.ts`. */
 function Chart({ option, height, label }: { option: EChartsOption; height: number; label: string }) {
   return (
-    <div role="img" aria-label={label}>
-      <ReactECharts option={option} style={{ height }} notMerge lazyUpdate />
-    </div>
+    <LabeledChart label={label} option={option} style={{ height }} notMerge lazyUpdate />
   )
 }
 

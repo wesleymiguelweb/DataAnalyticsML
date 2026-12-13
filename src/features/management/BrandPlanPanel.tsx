@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import ReactECharts from 'echarts-for-react'
+import { Chart } from '../../design-system/Chart'
 import { Save } from 'lucide-react'
 import { Callout, EmptyState, SegmentedControl, Skeleton, StatusPill, type Tone } from '../../design-system/primitives'
 import { api } from '../../lib/api'
@@ -231,8 +231,8 @@ function SpendChart({ campaigns }: { campaigns: CampaignLine[] }) {
   if (!campaigns.length) return null
   const height = Math.max(190, campaigns.length * 58 + 64)
   return (
-    <div className="bp-chart" role="img" aria-label="Gráfico de gasto realizado e planejado no mês por campanha">
-      <ReactECharts
+    <div className="bp-chart">
+      <Chart label="Gráfico de gasto realizado e planejado no mês por campanha"
         style={{ height }}
         option={{
           animation: false,

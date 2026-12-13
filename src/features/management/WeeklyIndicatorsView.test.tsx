@@ -5,7 +5,14 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { WeeklyIndicatorsView } from './WeeklyIndicatorsView'
 
-vi.mock('echarts-for-react', () => ({ default: () => <div data-testid="chart" /> }))
+// Registra a `option` de cada desenho para o teste conferir QUAIS números o gráfico recebeu (o canvas não é legível).
+const chart = vi.hoisted(() => ({ options: [] as Array<{ series: Array<{ data: Array<{ value: number | null }> }> }> }))
+vi.mock('echarts-for-react', () => ({
+  default: (props: { option: { series: Array<{ data: Array<{ value: number | null }> }> } }) => {
+    chart.options.push(props.option)
+    return <div data-testid="chart" />
+  },
+}))
 
 const wrap = (node: ReactNode) => (
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider>
@@ -40,6 +47,29 @@ const BODY = {
   calculated_at: '2026-12-09T13:00:00+00:00',
   source: 'Relatório de campanha (Mercado Ads › Campanhas) e vendas publicadas (relatório de vendas do Mercado Livre)',
   how_to_read: ['Valor ausente ou denominador zero aparece como "indisponível", nunca como zero.'],
+}
+
+const indPeriod = (id: string, label: string, unit: string, better: string | null, values: Array<string | null>,
+  changes: Array<string | null>, perDay: Array<string | null> | null = null) =>
+  ({ id, label, unit, better, values, changes, additive: perDay !== null, per_day: perDay })
+
+// O relatório de campanha veio em blocos de mês (31, 30 e 11 dias), não em semanas: caso real do vendedor.
+const MONTHS = {
+  ...BODY,
+  regular: false,
+  weeks: [
+    { from: '2026-10-01', to: '2026-10-31', days: 31, campaigns: 11, comparable_with_previous: false },
+    { from: '2026-11-01', to: '2026-11-30', days: 30, campaigns: 11, comparable_with_previous: true },
+    { from: '2026-12-01', to: '2026-12-11', days: 11, campaigns: 11, comparable_with_previous: false },
+  ],
+  excluded_partial: [],
+  indicators: [
+    indPeriod('spend', 'Gasto em Ads', 'currency', null, ['6200.00', '6300.00', '2200.00'], [null, '1.61', null], ['200.00', '210.00', '200.00']),
+    indPeriod('attributed_revenue', 'Receita atribuída a Ads', 'currency', 'up', ['62000.00', '90000.00', '44000.00'], [null, '45.16', null], ['2000.00', '3000.00', '4000.00']),
+    indPeriod('roas', 'ROAS', 'multiple', 'up', ['10.00', '14.29', '20.00'], [null, '42.86', '39.98']),
+    indPeriod('acos', 'ACOS', 'percent', 'down', ['10.00', '7.00', '5.00'], [null, '-3.00', '-2.00']),
+  ],
+  data_as_of: '2026-12-11',
 }
 
 function mockApi(body: unknown, urls: string[] = []) {
@@ -127,11 +157,81 @@ describe('WeeklyIndicatorsView', () => {
     expect(screen.getByText(/dados até 29\/11\/2026/)).toBeTruthy()
   })
 
+  it('com semanas de verdade não mostra o aviso de relatório fora de semanas', async () => {
+    mockApi(BODY)
+    render(wrap(<WeeklyIndicatorsView />))
+    await screen.findByRole('table', { name: 'Indicadores por semana' })
+    expect(screen.queryByText(/não está dividido em semanas/)).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Indicadores por semana' })).toBeTruthy()
+  })
+
   it('sem relatório de campanha oferece importar a planilha', async () => {
     mockApi({ status: 'sem_dados', weeks: [], excluded_partial: [], indicators: [], data_as_of: null })
     const onNavigate = vi.fn()
     render(wrap(<WeeklyIndicatorsView onNavigate={onNavigate} />))
     await userEvent.click(await screen.findByRole('button', { name: 'Importar planilha' }))
     expect(onNavigate).toHaveBeenCalledWith('import')
+  })
+})
+
+describe('WeeklyIndicatorsView quando o relatório não vem em semanas', () => {
+  it('diz que não são semanas e mostra os dias de cada período', async () => {
+    mockApi(MONTHS)
+    render(wrap(<WeeklyIndicatorsView />))
+    expect(await screen.findByText(/O relatório não está dividido em semanas/)).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Indicadores por período' })).toBeTruthy()
+    const table = await screen.findByRole('table', { name: 'Indicadores por período' })
+    for (const days of ['31 dias', '30 dias', '11 dias']) expect(within(table).getByText(days)).toBeTruthy()
+  })
+
+  it('total só varia contra período comparável; razão varia sempre', async () => {
+    mockApi(MONTHS)
+    render(wrap(<WeeklyIndicatorsView />))
+    const table = await screen.findByRole('table', { name: 'Indicadores por período' })
+    const spend = within(table).getByRole('row', { name: /Gasto em Ads/ })
+    expect(within(spend).getByText('+1,6%')).toBeTruthy()                 // nov × out: dois meses inteiros
+    expect(within(spend).queryAllByText(/%$/)).toHaveLength(1)            // dez (11 dias) × nov (30): não compara o total
+    const roas = within(table).getByRole('row', { name: /^ROAS/ })
+    expect(within(roas).queryAllByText(/%$/)).toHaveLength(2)             // razão não depende dos dias: compara sempre
+  })
+
+  it('mostra a média por dia embaixo do total, para comparar períodos de tamanhos diferentes', async () => {
+    mockApi(MONTHS)
+    render(wrap(<WeeklyIndicatorsView />))
+    const table = await screen.findByRole('table', { name: 'Indicadores por período' })
+    const revenue = within(table).getByRole('row', { name: /Receita atribuída a Ads/ })
+    for (const perDay of ['R$ 2.000,00/dia', 'R$ 3.000,00/dia', 'R$ 4.000,00/dia']) expect(within(revenue).getByText(perDay)).toBeTruthy()
+    const roas = within(table).getByRole('row', { name: /^ROAS/ })
+    expect(within(roas).queryAllByText(/\/dia$/)).toHaveLength(0)         // razão não tem "por dia"
+  })
+
+  it('o resumo do último período mostra os dias e não compara o total com período de outra duração', async () => {
+    mockApi(MONTHS)
+    render(wrap(<WeeklyIndicatorsView />))
+    const tiles = await screen.findByRole('region', { name: 'Último período' })
+    expect(within(tiles).getByText(/01\/12 a 11\/12/)).toBeTruthy()
+    expect(within(tiles).getAllByText(/11 dias/).length).toBeGreaterThan(0)
+    expect(within(tiles).getAllByText(/não comparável \(30 × 11 dias\)/)).toHaveLength(2)   // gasto e receita
+    expect(within(tiles).getByText('+40,0%')).toBeTruthy()                                    // ROAS compara
+  })
+
+  it('o gráfico dos totais usa a média por dia, não o total do período', async () => {
+    chart.options.length = 0
+    mockApi(MONTHS)
+    render(wrap(<WeeklyIndicatorsView />))
+    expect(await screen.findByRole('img', { name: 'Receita atribuída a Ads por dia (média de cada período)' })).toBeTruthy()
+    const option = chart.options[chart.options.length - 1]
+    expect(option.series[0].data.map((point) => point.value)).toEqual([2000, 3000, 4000])   // e não 62000, 90000, 44000
+  })
+
+  it('o gráfico de uma razão continua usando o próprio valor', async () => {
+    chart.options.length = 0
+    mockApi(MONTHS)
+    render(wrap(<WeeklyIndicatorsView />))
+    await screen.findByRole('table', { name: 'Indicadores por período' })
+    await userEvent.selectOptions(screen.getByLabelText('Indicador do gráfico'), 'roas')
+    expect(await screen.findByRole('img', { name: 'ROAS por período' })).toBeTruthy()
+    const option = chart.options[chart.options.length - 1]
+    expect(option.series[0].data.map((point) => point.value)).toEqual([10, 14.29, 20])
   })
 })

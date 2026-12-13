@@ -116,6 +116,62 @@ def test_no_sales_argument_means_no_store_indicators() -> None:
     assert values(result, "gross_sales") == [None] and values(result, "tacos") == [None]
 
 
+def indicator(result: dict, ident: str) -> dict:
+    return next(i for i in result["indicators"] if i["id"] == ident)
+
+
+def month_blocks() -> list[dict]:
+    # Caso real: o relatório de campanha pode vir em blocos de mês-calendário (aqui 19, 31, 30 e 11 dias), não em semanas.
+    # A primeira e a última não são meses inteiros (o relatório começa e termina no meio do mês).
+    return [
+        metrics("A", 0, spend="190.00", revenue="1900.00", impressions=19_000, clicks=190, start="2026-09-12", days=19),
+        metrics("A", 0, spend="310.00", revenue="3100.00", impressions=31_000, clicks=310, start="2026-10-01", days=31),
+        metrics("A", 0, spend="300.00", revenue="6000.00", impressions=30_000, clicks=300, start="2026-11-01", days=30),
+        metrics("A", 0, spend="110.00", revenue="2200.00", impressions=11_000, clicks=110, start="2026-12-01", days=11),
+    ]
+
+
+def test_regular_weeks_are_flagged_regular_and_all_comparable() -> None:
+    rows = [metrics("A", i, spend="10.00", revenue="100.00", impressions=100, clicks=1) for i in range(3)]
+    result = weekly_indicators(rows)
+    assert result["regular"] is True
+    assert [w["days"] for w in result["weeks"]] == [7, 7, 7]
+    assert [w["comparable_with_previous"] for w in result["weeks"]] == [False, True, True]
+
+
+def test_periods_that_are_not_weeks_are_flagged_and_show_their_length() -> None:
+    result = weekly_indicators(month_blocks())
+    assert result["regular"] is False
+    assert [w["days"] for w in result["weeks"]] == [19, 31, 30, 11]
+
+
+def test_totals_compare_only_between_comparable_periods_but_ratios_always_do() -> None:
+    result = weekly_indicators(month_blocks())
+    # 19 × 31 dias e 30 × 11 dias: o total cresce com os dias, então não há variação. Out × nov são dois meses inteiros.
+    assert [w["comparable_with_previous"] for w in result["weeks"]] == [False, False, True, False]
+    assert changes(result, "spend") == [None, None, "-3.23", None]                  # 310 -> 300
+    assert changes(result, "attributed_revenue") == [None, None, "93.55", None]     # 3100 -> 6000
+    # A razão das somas não depende da duração: ROAS e ACOS comparam sempre.
+    assert changes(result, "roas") == [None, "0.00", "100.00", "0.00"]               # 10x, 10x, 20x, 20x
+    assert changes(result, "acos") == [None, "0.00", "-5.00", "0.00"]                # 10%, 10%, 5%, 5%
+
+
+def test_additive_indicators_carry_a_per_day_average_and_ratios_do_not() -> None:
+    result = weekly_indicators(month_blocks())
+    revenue = indicator(result, "attributed_revenue")
+    assert revenue["additive"] is True
+    assert revenue["per_day"] == ["100.00", "100.00", "200.00", "200.00"]            # 1900/19, 3100/31, 6000/30, 2200/11
+    roas = indicator(result, "roas")
+    assert roas["additive"] is False and roas["per_day"] is None
+
+
+def test_store_gross_sales_never_attach_to_a_period_that_is_not_a_week() -> None:
+    # `sales_gross` é por semana (segunda a domingo): um bloco de 31 dias que começa numa segunda não herda 7 dias de vendas.
+    rows = [metrics("A", 0, spend="310.00", revenue="3100.00", impressions=31_000, clicks=310, start=MONDAYS[0], days=31)]
+    result = weekly_indicators(rows, sales_gross={MONDAYS[0]: D("7000.00")})
+    assert values(result, "gross_sales") == [None] and values(result, "tacos") == [None]
+
+
 def test_each_indicator_declares_unit_and_which_direction_is_better() -> None:
     result = weekly_indicators([metrics("A", 0, spend="1.00", revenue="1.00", impressions=1, clicks=1)])
     meta = {i["id"]: (i["unit"], i["better"]) for i in result["indicators"]}

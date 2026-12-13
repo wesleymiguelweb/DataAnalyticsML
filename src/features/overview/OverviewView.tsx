@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import ReactECharts from 'echarts-for-react'
+import { Chart } from '../../design-system/Chart'
 import { BarChart3, Download, Info, Printer, Search } from 'lucide-react'
 import { CockpitView } from '../cockpit/CockpitView'
 import { SimpleFinancialOverview } from '../home/SimpleFinancialOverview'
@@ -186,7 +186,7 @@ export function Overview(props: {
                 <span className="panel-action">{analyses.length} SKUs</span>
               </div>
               {analyses.length > 0 ? (
-                <ReactECharts option={revenueChart} style={{ height: 265 }} />
+                <Chart label="Receita orgânica e receita atribuída a Ads por SKU ou anúncio" option={revenueChart} style={{ height: 265 }} />
               ) : (
                 <FrostedEmpty label="Sem dados neste período" action={openImports} />
               )}
@@ -362,7 +362,7 @@ export function Overview(props: {
               <section className="dashboard-grid">
                 <article className="panel chart-panel">
                   <PanelHeader title="ACOS real x break-even" subtitle="ACOS = gasto Ads / receita Ads · break-even = margem pré-Ads / preço · pontos percentuais · por anúncio" action="Ver análise" />
-                  <ReactECharts option={marginChart} style={{ height: 270 }} />
+                  <Chart label="ACOS real e ACOS de equilíbrio por anúncio, em pontos percentuais" option={marginChart} style={{ height: 270 }} />
                 </article>
               </section>
             </div>
@@ -510,7 +510,7 @@ export function MarketplaceFunnelPanel({
               {!trendRows.length ? <p className="marketplace-trend-empty">Sem fatos de Ads datados neste período.</p> : (
                 <>
                   {data?.paid.currency_coverage_complete
-                    ? <ReactECharts option={trendOption} style={{ height: 250 }} />
+                    ? <Chart label="Receita e investimento de Ads por período" option={trendOption} style={{ height: 250 }} />
                     : <p className="marketplace-trend-empty">Moeda ausente ou incompatível; valores monetários ficam indisponíveis até reimportar declarando a moeda. Contagens e taxas continuam visíveis.</p>}
                   <div className="table-wrap marketplace-trend-table">
                     <table>

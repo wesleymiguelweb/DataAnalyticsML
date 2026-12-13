@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useState } from 'react'
-import ReactECharts from 'echarts-for-react'
+import { Chart } from '../../design-system/Chart'
 import { useQuery } from '@tanstack/react-query'
 import {
   AlertTriangle,
@@ -691,7 +691,7 @@ export function SkuPortfolioView({
               }
             />
             {data.items.some((item) => riskPoint(item) !== null) ? (
-              <ReactECharts option={riskMapOption(data.items, currency)} style={{ height: 320 }} />
+              <Chart label="Mapa de risco: margem pós-Ads e dependência de Ads por SKU da página" option={riskMapOption(data.items, currency)} style={{ height: 320 }} />
             ) : (
               <EmptyState
                 title="Sem dados plotáveis"

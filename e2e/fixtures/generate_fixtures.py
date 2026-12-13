@@ -1,6 +1,7 @@
 """Gera as planilhas sintéticas do E2E (e2e/golden-path.spec.ts) no layout real dos exports.
 
-Uso: python e2e/fixtures/generate_fixtures.py
+Uso (da raiz do repositório): ``python -m e2e.fixtures.generate_fixtures [campanha] [anuncio] [vendas]``
+(sem argumentos gera os três; o xlsx embute data de criação, então só regere o que mudou).
 Os arquivos gerados são sintéticos (MLBs falsos, valores redondos) e podem ser versionados:
 são a matéria-prima do teste de navegador, não dado do vendedor.
 """
@@ -81,10 +82,50 @@ def ads_workbook() -> bytes:
     return buffer.getvalue()
 
 
+def sales_workbook() -> bytes:
+    """Relatório de Vendas sintético: 18 vendas em dezembro/2026 + 1 em novembro, dois anúncios (os mesmos MLB
+    dos relatórios de Ads, para o cruzamento anúncio × pedido), status variados e totais que fecham no centavo."""
+    from tests.test_ml_sales_report import sale, workbook
+
+    anchors = {"A": ("MLB-E2E-A", "E2E-SKU-A", 100.0, -11.5), "B": ("MLB-E2E-B", "E2E-SKU-B", 40.0, -7.9)}
+    rows = [
+        sale("E2E-0900", "28 de novembro de 2026 09:10 hs.", "Entregue", 1, 100.0, -16.5, -11.5, 72.0,
+             sku="E2E-SKU-A", listing="MLB-E2E-A", price=100.0),
+    ]
+    for index in range(18):
+        listing, sku, price, ship_fee = anchors["A" if index % 2 == 0 else "B"]
+        units = 2 if index % 3 == 0 else 1
+        revenue = price * units
+        fee = -round(revenue * 0.165, 2)
+        status = "Entregue"
+        total = round(revenue + fee + ship_fee, 2)
+        refund: object = ""
+        if index == 4:
+            status = "Em preparação"
+        if index == 7:
+            status, total, refund = "Cancelada pelo comprador", 0.0, -round(revenue + fee + ship_fee, 2)
+        if index == 11:
+            status = "Devolução em preparação"
+        day = 1 + index * 11 // 17
+        rows.append(
+            sale(f"E2E-{1000 + index}", f"{day} de dezembro de 2026 {10 + index % 8}:{(index * 7) % 60:02d} hs.", status,
+                 units, revenue, fee, ship_fee, total, sku=sku, listing=listing, price=price, refund=refund,
+                 ad="Sim" if index % 3 else "Não")
+        )
+    return workbook(rows)
+
+
 def main() -> None:
-    (OUT / "ads-por-campanha.xlsx").write_bytes(campaign_summary_workbook())
-    (OUT / "ads-por-anuncio.xlsx").write_bytes(ads_workbook())
-    print(f"fixtures geradas em {OUT}")
+    import sys
+
+    wanted = set(sys.argv[1:]) or {"campanha", "anuncio", "vendas"}
+    if "campanha" in wanted:
+        (OUT / "ads-por-campanha.xlsx").write_bytes(campaign_summary_workbook())
+    if "anuncio" in wanted:
+        (OUT / "ads-por-anuncio.xlsx").write_bytes(ads_workbook())
+    if "vendas" in wanted:
+        (OUT / "vendas.xlsx").write_bytes(sales_workbook())
+    print(f"fixtures geradas em {OUT}: {', '.join(sorted(wanted))}")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { fieldList } from '../../lib/labels'
-import ReactECharts from 'echarts-for-react'
+import { Chart } from '../../design-system/Chart'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../lib/api'
 import { cockpitSchema } from '../../../frontend/contracts/analytics.schema'
@@ -49,6 +49,8 @@ const ADOPTION_LABEL: Record<string, string> = {
 }
 
 function Sparkline({ values, color = '#6366f1' }: { values: Array<number | null>; color?: string }) {
+  // Uma linha precisa de ao menos dois pontos com valor; com menos, o canvas sairia em branco.
+  const drawable = values.filter((value) => value != null).length >= 2
   const option = useMemo(
     () => ({
       animation: false,
@@ -68,11 +70,13 @@ function Sparkline({ values, color = '#6366f1' }: { values: Array<number | null>
     }),
     [values, color],
   )
-  return <ReactECharts option={option} style={{ height: 34, width: '100%' }} />
+  if (!drawable) return <span className="block text-xs leading-[34px] text-faint">sem série para desenhar</span>
+  return <Chart label="Tendência dos últimos períodos" option={option} style={{ height: 34, width: '100%' }} />
 }
 
-function asChartValues(values: Array<string | number | null | undefined>): number[] {
-  return values.map((value) => (value == null ? 0 : Number(value)))
+/** Valores só para desenhar: ausente continua `null` (o gráfico abre um vazio) e nunca vira zero. */
+function asChartValues(values: Array<string | number | null | undefined>): Array<number | null> {
+  return values.map((value) => (value == null ? null : Number(value)))
 }
 
 function Delta({ value, points = false }: { value: DecimalString | null | undefined; points?: boolean }) {
@@ -500,7 +504,7 @@ export function CockpitView({ onNavigate }: Props) {
         </article>
         <article className="cockpit-spark-card">
           <div><span>Unidades vendidas</span><strong>{formatInteger(kpis.attributed_orders as number | null)}</strong></div>
-          <Sparkline values={series.map((row) => row.attributed_orders ?? 0)} color="#38bdf8" />
+          <Sparkline values={series.map((row) => row.attributed_orders ?? null)} color="#38bdf8" />
         </article>
         <article className="cockpit-spark-card">
           <div><span>Lucro depois da mídia</span><strong>{money(data.profit.last)}</strong></div>
@@ -512,22 +516,22 @@ export function CockpitView({ onNavigate }: Props) {
         <article className="cockpit-panel">
           <h3>Receita via Ads × orgânica</h3>
           <p>Soma por {granularity === 'week' ? 'semana' : 'mês'} · R$ · orgânica é residual, não origem classificada</p>
-          {charts && <ReactECharts option={charts.revenue} style={{ height: 250 }} />}
+          {charts && <Chart label="Receita via Ads e orgânica por mês, em reais" option={charts.revenue} style={{ height: 250 }} />}
         </article>
         <article className="cockpit-panel">
           <h3>ACOS × TACOS</h3>
           <p>Pontos percentuais · ACOS mede mídia; TACOS mede dependência da operação</p>
-          {charts && <ReactECharts option={charts.ratios} style={{ height: 250 }} />}
+          {charts && <Chart label="ACOS e TACOS por mês, em pontos percentuais" option={charts.ratios} style={{ height: 250 }} />}
         </article>
         <article className="cockpit-panel">
           <h3>Vendas diretas × indiretas</h3>
           <p>Contagens declaradas pela fonte · não somar a pedidos distintos</p>
-          {charts && <ReactECharts option={charts.units} style={{ height: 250 }} />}
+          {charts && <Chart label="Vendas diretas e indiretas por mês, em contagem" option={charts.units} style={{ height: 250 }} />}
         </article>
         <article className="cockpit-panel">
           <h3>Investido e participação orgânica</h3>
           <p>Gasto efetivo (barras) × participação orgânica (linha, %)</p>
-          {charts && <ReactECharts option={charts.investment} style={{ height: 250 }} />}
+          {charts && <Chart label="Gasto em Ads (barras, em reais) e participação orgânica (linha, em %) por mês" option={charts.investment} style={{ height: 250 }} />}
         </article>
       </section>
 
@@ -538,7 +542,7 @@ export function CockpitView({ onNavigate }: Props) {
           </div>
           {charts?.hasSplit ? (
             <>
-              <ReactECharts option={charts.split} style={{ height: 230 }} />
+              <Chart label="Divisão da receita entre Ads e orgânico" option={charts.split} style={{ height: 230 }} />
               <p className="cockpit-footnote">
                 Ads {pct(data.revenue_split.paid_share_percent)} · orgânico {pct(data.revenue_split.organic_share_percent)} · base {data.revenue_split.basis === 'manual_approved' ? 'declarada e aprovada' : 'não declarada'}
               </p>
@@ -554,13 +558,13 @@ export function CockpitView({ onNavigate }: Props) {
         <article className="cockpit-panel">
           <div className="cockpit-panel__head">
             <div><h3>Saúde da operação</h3><p>Score e dimensões com fonte declarada</p></div>
-            <StatusPill tone={Number(data.health.score ?? 0) >= 80 ? 'positive' : Number(data.health.score ?? 0) >= 50 ? 'warning' : 'negative'}>
+            <StatusPill tone={data.health.score == null ? 'neutral' : Number(data.health.score) >= 80 ? 'positive' : Number(data.health.score) >= 50 ? 'warning' : 'negative'}>
               {data.health.label}
             </StatusPill>
           </div>
           {charts?.hasScore ? (
             <div className="cockpit-health">
-              <ReactECharts option={charts.gauge} style={{ height: 170, width: '100%' }} />
+              <Chart label="Medidor de saúde da operação, de 0 a 100" option={charts.gauge} style={{ height: 170, width: '100%' }} />
               <ul>
                 {data.health.dimensions.map((dimension) => (
                   <li key={dimension.key}>
@@ -621,7 +625,7 @@ export function CockpitView({ onNavigate }: Props) {
           <div className="cockpit-panel__head">
             <div><h3>Funil de conversão</h3><p>Impressões → cliques → vendas atribuídas → receita</p></div>
           </div>
-          {charts?.hasFunnel && <ReactECharts option={charts.funnel} style={{ height: 240 }} />}
+          {charts?.hasFunnel && <Chart label="Funil de conversão: impressões pagas, cliques e vendas atribuídas" option={charts.funnel} style={{ height: 240 }} />}
           <div className="cockpit-stage-list">
             {(data.funnel.stages ?? []).map((stage) => (
               <div key={stage.key} className={`cockpit-stage ${stage.available ? '' : 'cockpit-stage--unavailable'}`}>

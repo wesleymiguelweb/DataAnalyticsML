@@ -41,7 +41,7 @@ def _fact(order_id: str, day: str, amount: str, cogs: str) -> dict:
     }
 
 
-def _seed(store: LocalStore, *, with_ads: bool = True) -> None:
+def _seed_orders(store: LocalStore) -> None:
     store.publish_import_batch(
         batch_id="batch-financial",
         workspace_id="ws_principal",
@@ -69,6 +69,11 @@ def _seed(store: LocalStore, *, with_ads: bool = True) -> None:
             "reason": "publicacao_local",
         },
     )
+
+
+def _seed(store: LocalStore, *, with_ads: bool = True, with_orders: bool = True) -> None:
+    if with_orders:
+        _seed_orders(store)
     if not with_ads:
         return
     service = AdsMetricsService(store=store)
@@ -190,6 +195,30 @@ def test_missing_ads_never_becomes_zero(tmp_path):
     assert report["simple"]["margin_before_ads"] == "1290.00"
     assert report["simple"]["margin_after_ads"] is None
     assert "ads_spend" in report["simple"]["margin_after_ads_missing"]
+
+
+def test_no_sales_never_becomes_zero_revenue_or_negative_after_ads(tmp_path):
+    # Só Ads importado, nenhuma venda: o faturamento é ausente. Antes saía "0.00" e "pós Ads" virava −gasto
+    # (um prejuízo inventado), exatamente o que a tela do vendedor sem o Relatório de Vendas mostrava.
+    store = LocalStore(tmp_path / "financial-no-sales.db")
+    store.initialize()
+    _seed(store, with_orders=False)
+
+    report = _report(store)
+
+    gross = _by_id(report, "gross_revenue")
+    assert gross["value"] is None
+    assert gross["status"] == "unavailable"
+    assert "gross_revenue" in gross["missing"]
+
+    after_ads = _by_id(report, "after_ads_revenue")
+    assert after_ads["value"] is None
+    assert after_ads["status"] == "unavailable"
+    assert "gross_revenue" in after_ads["missing"]
+
+    assert report["simple"]["gross_revenue"] is None
+    assert report["simple"]["margin_before_ads"] is None
+    assert report["simple"]["margin_after_ads"] is None
 
 
 def test_financial_overview_route(monkeypatch, tmp_path):

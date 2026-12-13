@@ -38,6 +38,7 @@ const payload = () => ({
     { status_group: 'entregue', label: 'Entregue', recognized: true, orders: '30', items: 34, gross_revenue: '3100.00', avg_ticket: '103.33', share_pct: '75.0' },
     { status_group: 'cancelada', label: 'Cancelada', recognized: false, orders: '10', items: 11, gross_revenue: '720.00', avg_ticket: '72.00', share_pct: '25.0' },
   ],
+  brands_note: 'As marcas (relatório por anúncio) e os indicadores do topo (relatório de campanha) vêm de duas exportações do Mercado Ads que não fecham neste mês: R$ 2.670,00 de receita contra R$ 1.470,00.',
   notes: ['Mês parcial: dados de Ads até 2026-12-21.'],
   source: 'Relatório de campanha agregado no servidor',
 })
@@ -70,6 +71,10 @@ describe('SellerDashboard (painel do vendedor)', () => {
     expect(screen.getAllByTestId('chart')).toHaveLength(2)
     expect(screen.getAllByText('Toyng').length).toBeGreaterThan(0)
     expect(screen.getByText('Sem verba')).toBeTruthy()
+    // Duas fontes que não fecham: a tela diz isso em vez de mostrar dois ROAS sem explicação.
+    expect(screen.getByRole('note').textContent).toContain('não fecham neste mês')
+    // Cada gráfico tem descrição acessível (o canvas não é lido por leitor de tela).
+    expect(screen.getByRole('img', { name: 'Gráfico de gasto e receita atribuída por campanha no mês' })).toBeTruthy()
     expect(screen.getByText('Vendas por status')).toBeTruthy()
     expect(screen.getByText('Entregue')).toBeTruthy()
     expect(screen.getByText(/· receita reconhecida/)).toBeTruthy()

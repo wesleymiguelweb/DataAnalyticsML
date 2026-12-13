@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import ReactECharts from 'echarts-for-react'
+import { Chart } from '../../design-system/Chart'
 import { ArrowRight, BookOpen, CircleAlert, Table2 } from 'lucide-react'
 import { Button } from '../../design-system/Button'
 import { cx } from '../../design-system/cx'
@@ -431,7 +431,7 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
 
       <Chapter id="story-happened" index={1} title="O que aconteceu" lead={ch.happened.text} wide={!charts?.weeks}>
         {charts?.weeks && <>
-          <ReactECharts option={charts.weeks} style={{ height: 240 }} notMerge aria-label="Faturamento por semana" />
+          <Chart label="Faturamento por semana" option={charts.weeks} style={{ height: 240 }} notMerge />
           <p className={NOTE}>Faturamento por semana (segunda a domingo). Barra clara = semana incompleta na base.</p>
           <DataTableToggle caption="Faturamento por semana" columns={['Semana', 'Dias', 'Faturamento', 'Pedidos']}
             rows={ch.happened.weeks.map((w) => [ddmm(w.week_start), `${w.days} de 7`, formatMoney(w.faturamento_bruto), n(w.pedidos)])} />
@@ -440,7 +440,7 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
 
       <Chapter id="story-why" index={2} title="Por que mudou" lead={ch.why.text} wide={!charts?.why && !charts?.movers && !ch.why.traffic?.available}>
         {charts?.why && <>
-          <ReactECharts option={charts.why} style={{ height: 220 }} notMerge aria-label="Variação do faturamento por pedidos e ticket" />
+          <Chart label="Variação do faturamento por pedidos e ticket" option={charts.why} style={{ height: 220 }} notMerge />
           <p className={NOTE}>Faturamento {ch.why.decomposition.unit} separado em efeito pedidos e efeito ticket. As partes somam a variação.</p>
         </>}
         {ch.why.traffic?.available && (
@@ -460,7 +460,7 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
           </div>
         )}
         {charts?.movers && <>
-          <ReactECharts option={charts.movers} style={{ height: 260 }} notMerge aria-label="Anúncios que mais subiram e caíram" />
+          <Chart label="Anúncios que mais subiram e caíram" option={charts.movers} style={{ height: 260 }} notMerge />
           <p className={NOTE}>Anúncios que mais subiram (azul) e caíram (vermelho), em R$ contra {story.previous_label}.</p>
           <DataTableToggle caption="Anúncios que mais subiram e caíram" columns={['Anúncio', story.previous_label, story.label.split(' ')[0], 'Variação']}
             rows={[...ch.why.gains, ...ch.why.drops].map((m) => [m.title ?? m.listing_id, formatMoney(m.previous), formatMoney(m.current), formatMoney(m.change_abs)])} />
@@ -471,7 +471,7 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
         aside={needsSettings ? <button type="button" className={link} onClick={() => jump('story-settings')}>Informar imposto e margem</button> : undefined}
         wide={!charts?.flow}>
         {charts?.flow && <>
-          <ReactECharts option={charts.flow} style={{ height: 300 }} notMerge aria-label="Para onde vai cada 100 reais vendidos" />
+          <Chart label="Para onde vai cada 100 reais vendidos" option={charts.flow} style={{ height: 300 }} notMerge />
           <p className={NOTE}>Base de R$ 100 de faturamento bruto. "?" = dado que ainda não existe no app (não é zero).</p>
           <DataTableToggle caption="Para onde vai cada 100 reais" columns={['Degrau', 'R$ por 100 vendidos']}
             rows={ch.flow.steps.map((s) => [s.label, s.value == null ? 'sem dado' : n(s.value, 2)])} />
@@ -481,7 +481,7 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
       <Chapter id="story-ads" index={4} title="Ads: onde o investimento rende e onde vaza" lead={ch.ads.text}
         aside={onNavigate ? <button type="button" className={link} onClick={() => go('ads-cpc')}>Ajustar campanhas em CPC e ROAS objetivo</button> : undefined}>
         {charts?.pareto && <>
-          <ReactECharts option={charts.pareto} style={{ height: 280 }} notMerge aria-label="Concentração da receita atribuída pelo investimento" />
+          <Chart label="Concentração da receita atribuída pelo investimento" option={charts.pareto} style={{ height: 280 }} notMerge />
           <p className={NOTE}>Anúncios do menor para o maior ACOS; os sem venda ficam no fim. Quanto mais a curva sobe antes de andar para a direita, mais concentrado é o retorno. A diagonal é o investimento rendendo por igual.</p>
         </>}
       </Chapter>
@@ -489,7 +489,7 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
       {showBrands && (
         <Chapter id="story-brands" index={5} title="Marcas: investimento × faturamento" lead={ch.brands.text.length ? ch.brands.text : ['Participação no faturamento indisponível: as vendas importadas não cobrem o mês. A divisão do investimento em Ads por marca está na tabela.']}
           aside={onNavigate ? <button type="button" className={link} onClick={() => go('ads-brand')}>Ver verba por marca</button> : undefined}>
-          {charts?.brands && <ReactECharts option={charts.brands} style={{ height: Math.max(220, ch.brands.rows.length * 34) }} notMerge aria-label="Participação de cada marca no faturamento e no investimento" />}
+          {charts?.brands && <Chart label="Participação de cada marca no faturamento e no investimento" option={charts.brands} style={{ height: Math.max(220, ch.brands.rows.length * 34) }} notMerge />}
           <DataTableToggle caption="Marcas: faturamento e investimento" columns={['Marca', '% do faturamento', '% do investimento']}
             rows={ch.brands.rows.map((r) => [r.brand, r.revenue_share == null ? 'indisponível' : pct(r.revenue_share), pct(r.spend_share)])} />
         </Chapter>

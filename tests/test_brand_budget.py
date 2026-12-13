@@ -59,6 +59,27 @@ def by_brand(body: dict) -> dict[str, dict]:
     return {row["brand"]: row for row in body["rows"]}
 
 
+def test_no_sales_imported_means_unavailable_not_zero(client: TestClient) -> None:
+    ads = ads_period(
+        date(2026, 11, 1), date(2026, 11, 30),
+        ads_row("Rofer [A]", "MLB1", spend="60.00", revenue="2000.00", direct_revenue="2000.00", indirect_revenue="0"),
+    )
+    publish(client, ads, "ads.xlsx")
+    saved = client.put("/api/v1/management/brand-budget", json={"month": "2026-11", "items": [
+        {"brand": "Rofer", "cap_amount": "500.00", "floor_pct": "10", "floor_base": "mes_anterior"}]})
+    assert saved.status_code == 200, saved.text
+
+    body = client.get("/api/v1/management/brand-budget?month=2026-11").json()
+    row = by_brand(body)["Rofer"]
+
+    assert row["spend"] == "60.00"
+    # Sem nenhum relatório de vendas, faturamento e base do piso são ausentes: nada de R$ 0,00 nem de
+    # piso de "10% de R$ 0" aparecendo como se fosse número real.
+    assert row["revenue_month"] is None and row["revenue_previous_month"] is None
+    assert row["floor_base_value"] is None and row["floor_pct_amount"] is None and row["floor_amount"] is None
+    assert body["totals"]["revenue_month"] is None
+
+
 def test_brand_from_campaign_name() -> None:
     assert brand_from_campaign("Rofer [A]") == "Rofer"
     assert brand_from_campaign("Silver Plastic [B-C]") == "Silver Plastic"

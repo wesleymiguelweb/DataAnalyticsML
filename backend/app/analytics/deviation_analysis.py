@@ -181,6 +181,21 @@ def build_deviation_report(
                 "decision_support": "Use a DRE da empresa para separar imposto, custo fixo e margem do canal.",
             })
 
+    # Realizado para metas e guardrails. Sem registros não há realizado: o avaliador devolve "unavailable" para
+    # chave ausente, em vez de comparar a meta com uma soma vazia (que fazia "abaixo da meta" sem dado algum).
+    realized: dict[str, Decimal | None] = {}
+    if records:
+        realized = {
+            "net_sales": totals["net"],
+            "ads_spend": totals["ads_spend"],
+            "ads_attributed_revenue": totals["ads_revenue"],
+            "contribution_before_ads": totals["before_ads"],
+            "contribution_after_ads": totals["after_ads"],
+            "contribution_margin_after_ads": _ratio(totals["after_ads"], totals["net"]),
+            "acos": _ratio(totals["ads_spend"], totals["ads_revenue"]),
+            "tacos": tacos,
+        }
+
     warnings: list[str] = []
     if not any(item.period_start and item.period_end for item in records):
         warnings.append("Período não declarado; percentuais não representam um mês conciliado.")
@@ -215,9 +230,10 @@ def build_deviation_report(
                 "formula": "SUM(current_spend) / SUM(total_net_revenue) * 100",
             },
             "contribution_after_ads": {
-                "value": _money(totals["after_ads"]),
+                # Soma de nenhum registro não é contribuição zero: sem registros a métrica é indisponível.
+                "value": _money(totals["after_ads"]) if records else None,
                 "unit": "currency",
-                "status": "complete_actual",
+                "status": "complete_actual" if records else "unavailable",
                 "formula": "SUM(contribution_after_ads)",
             },
         },
@@ -225,20 +241,11 @@ def build_deviation_report(
         "freight_pareto": freight_pareto,
         "false_champions": false_champions,
         "deviations": deviations,
-        "targets": evaluate_targets({
-            "net_sales": totals["net"],
-            "ads_spend": totals["ads_spend"],
-            "ads_attributed_revenue": totals["ads_revenue"],
-            "contribution_before_ads": totals["before_ads"],
-            "contribution_after_ads": totals["after_ads"],
-            "contribution_margin_after_ads": _ratio(totals["after_ads"], totals["net"]),
-            "acos": _ratio(totals["ads_spend"], totals["ads_revenue"]),
-            "tacos": tacos,
-        }, planning.targets),
-        "guardrails": evaluate_guardrails({
-            "contribution_after_ads": totals["after_ads"],
-            "contribution_margin_after_ads": _ratio(totals["after_ads"], totals["net"]),
-        }, planning.guardrails),
+        "targets": evaluate_targets(realized, planning.targets),
+        "guardrails": evaluate_guardrails(
+            {key: realized.get(key) for key in ("contribution_after_ads", "contribution_margin_after_ads")},
+            planning.guardrails,
+        ),
         "manual_entries_applied": manual_applied,
         "interpretation": (
             "Pareto e desvios são descritivos: mostram concentração e fatores contribuintes, "

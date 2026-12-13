@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useEscapeKey } from '../../lib/useEscapeKey'
-import ReactECharts from 'echarts-for-react'
+import { Chart } from '../../design-system/Chart'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../lib/api'
 import { indicatorReviewSchema } from '../../../frontend/contracts/analytics.schema'
@@ -192,7 +192,7 @@ export function IndicatorsView() {
                   </div>
                   <div className="ind-campaign-body">
                     <div className="ind-campaign-chart">
-                      {campaign.weekly.length > 0 ? <ReactECharts option={chart} style={{ height: 150 }} /> : <p>Sem semanas publicadas.</p>}
+                      {campaign.weekly.length > 0 ? <Chart label={`Evolução semanal da campanha ${campaign.campaign_name ?? campaign.campaign_id ?? 'sem campanha'}`} option={chart} style={{ height: 150 }} /> : <p>Sem semanas publicadas.</p>}
                     </div>
                     <div className="ind-distribution">
                       <span className="ind-distribution__title">Participação na receita da campanha</span>

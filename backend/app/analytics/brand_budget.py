@@ -349,7 +349,9 @@ def brand_budget(store: LocalStore, *, workspace_id: str, profile_id: str, month
         base_estimated = False
         if floor_pct is not None:
             if base_kind == "mes_anterior":
-                base_value = acc.revenue_prev
+                # Sem nenhuma venda importada no mês anterior a base é ausente: piso de "X% do faturamento" sobre
+                # R$ 0 daria um piso de R$ 0 que parece real. Marca sem venda COM relatório do mês é zero legítimo.
+                base_value = acc.revenue_prev if lines_prev else None
             elif base_kind == "mes_atual":
                 if sales_complete:
                     base_value = acc.revenue_month
@@ -404,8 +406,9 @@ def brand_budget(store: LocalStore, *, workspace_id: str, profile_id: str, month
                 "updated_at": (rule or {}).get("created_at"), "author": (rule or {}).get("author"),
             },
             "floor_pct_amount": _s(floor_pct_amount),
-            "revenue_month": _s(acc.revenue_month),
-            "revenue_previous_month": _s(acc.revenue_prev),
+            # Ausente é ausente: sem venda nenhuma importada na janela, o faturamento não é R$ 0,00.
+            "revenue_month": _s(acc.revenue_month) if lines_month else None,
+            "revenue_previous_month": _s(acc.revenue_prev) if lines_prev else None,
             "revenue_ads_days": _s(acc.revenue_ads_days) if ads_days else None,
             "floor_base_value": _s(base_value),
             "floor_base_estimated": base_estimated,
@@ -462,7 +465,7 @@ def brand_budget(store: LocalStore, *, workspace_id: str, profile_id: str, month
         "sales_coverage": {"to": sales_to.isoformat() if sales_to else None, "complete": sales_complete},
         "previous_month": prev_start.isoformat()[:7],
         "rows": rows,
-        "totals": {"revenue_month": _s(total_revenue), "spend": _s(total_spend) if ads_days else None,
+        "totals": {"revenue_month": _s(total_revenue) if lines_month else None, "spend": _s(total_spend) if ads_days else None,
                    "unmapped_revenue": unmapped["revenue_month"] if unmapped else "0.00",
                    "unmapped_spend": unmapped["spend"] if unmapped else None, "conflicts": conflicts},
         "rules_help": {

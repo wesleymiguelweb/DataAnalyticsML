@@ -20,6 +20,7 @@ Stack de referência: React + TypeScript estrito, contrato OpenAPI gerado (`open
 - TanStack Virtual limita elementos montados para listas extensas; virtualização não substitui paginação/consulta server-side.
 - ECharts recebe séries já agregadas pelo backend. Não recalcular ACOS, ROAS, TACOS, CPC, CVR ou margem no componente.
 - Cada gráfico declara seu grão, dimensão de agrupamento, métrica, unidade, política de nulos e comportamento de filtros; não somar séries de grãos incompatíveis.
+- Todo gráfico usa `src/design-system/Chart.tsx`, com `label` obrigatório (descrição acessível: o canvas não é lido por leitor de tela). `Chart.test.tsx` falha se alguma tela importar o ECharts direto, e o E2E falha com gráfico sem descrição ou em branco. Valor ausente chega ao gráfico como `null` (vazio no desenho), nunca como zero.
 - KPI, tabela, gráfico, alerta, drill-down e exportação devem enviar filtros equivalentes e receber o mesmo catálogo semântico.
 - Não converter `null` em zero. Mostrar estados `partial`, `estimated`, `unavailable` e `stale`.
 - Exibir moeda/unidade, período, timezone, grão, fonte, última atualização, fórmula e cobertura nos detalhes.

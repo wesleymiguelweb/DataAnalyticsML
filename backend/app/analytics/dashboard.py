@@ -35,6 +35,42 @@ def _ratio(num: Decimal | None, den: Decimal | None) -> Decimal | None:
     return num / den
 
 
+RECONCILIATION_TOLERANCE_PCT = Decimal("0.5")
+
+
+def _brl(value: Decimal) -> str:
+    whole, _, cents = f"{value.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP):f}".partition(".")
+    sign = "-" if whole.startswith("-") else ""
+    return f"{sign}R$ {int(whole.lstrip('-')):,}".replace(",", ".") + f",{cents}"
+
+
+def reconciliation_note(
+    brand_spend: Decimal | None, brand_revenue: Decimal | None, kpi_spend: Decimal, kpi_revenue: Decimal
+) -> str | None:
+    """Avisa quando as marcas (relatório por anúncio) e os KPIs (relatório de campanha) não fecham.
+
+    São duas exportações diferentes do Mercado Ads para o mesmo mês; a tela mostra as duas e cada número
+    usa a sua fonte. Sem este aviso, o mesmo cartão traz ROAS diferentes sem explicação. Diferença menor
+    que 0,5% não é avisada; a diferença nunca é distribuída entre marcas.
+    """
+    differs = any(
+        mine is not None and kpi > 0 and abs(mine - kpi) / kpi * 100 >= RECONCILIATION_TOLERANCE_PCT
+        for mine, kpi in ((brand_spend, kpi_spend), (brand_revenue, kpi_revenue))
+    )
+    if not differs:
+        return None
+    parts = []
+    if brand_spend is not None:
+        parts.append(f"{_brl(brand_spend)} de gasto contra {_brl(kpi_spend)}")
+    if brand_revenue is not None:
+        parts.append(f"{_brl(brand_revenue)} de receita contra {_brl(kpi_revenue)}")
+    return (
+        "As marcas (relatório por anúncio) e os indicadores do topo (relatório de campanha) vêm de duas exportações "
+        f"do Mercado Ads que não fecham neste mês: {' e '.join(parts)}. Cada número usa a sua fonte; "
+        "a diferença não foi distribuída entre as marcas."
+    )
+
+
 STATUS_LABELS = {
     "entregue": "Entregue",
     "em_andamento": "Em andamento",
@@ -159,6 +195,7 @@ def build_dashboard(
             "bars": [],
             "trend": [],
             "brands": [],
+            "brands_note": None,
             "sales_by_status": [],
             "notes": ["Nenhum relatório de campanha publicado: importe em Importar planilhas para montar o painel."],
             "source": "Relatório de campanha (Mercado Ads › Campanhas), importado das planilhas",
@@ -273,6 +310,16 @@ def build_dashboard(
             "status": row.get("status"),
         })
 
+    brands_note = None
+    if not brand and not campaign:
+        brand_spends = [_dec(r["spend"]) for r in budget_view["rows"] if r.get("spend") is not None]
+        brand_revenues = [_dec(r["attributed_revenue"]) for r in budget_view["rows"] if r.get("attributed_revenue") is not None]
+        brands_note = reconciliation_note(
+            sum(brand_spends, ZERO) if brand_spends else None,
+            sum(brand_revenues, ZERO) if brand_revenues else None,
+            kpi_spend, kpi_revenue,
+        )
+
     sales_rows, sales_note = sales_by_status(store.list_order_facts_for_analysis(
         workspace_id, profile_id=profile_id, date_from=start, date_to=end))
     notes = [f"KPIs e barras: {scope_label} (relatório de campanha). Tendência: conta inteira por bloco do relatório."]
@@ -307,6 +354,7 @@ def build_dashboard(
         "bars": bars,
         "trend": trend,
         "brands": brand_rows,
+        "brands_note": brands_note,
         "sales_by_status": sales_rows,
         "notes": notes,
         "source": "Relatório de campanha (Mercado Ads › Campanhas) agregado no servidor; marcas pela verba por marca; "

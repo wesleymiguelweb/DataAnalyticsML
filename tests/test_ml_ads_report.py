@@ -359,6 +359,8 @@ def test_forecast_refuses_to_split_monthly_total(store: LocalStore) -> None:
     assert result["status"] == "insufficient_history"
     assert "totais de período" in result["reason"]
     assert result["coverage"]["observed_days"] == 0
+    # Caso da base real (Ads só traz totais de período): o contrato da tela exige `is_complete` também aqui.
+    assert result["coverage"]["is_complete"] is False
 
 
 def test_intelligence_tools_report_period_coverage(store: LocalStore) -> None:
