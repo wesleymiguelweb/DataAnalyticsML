@@ -26,9 +26,11 @@ export type SkillResult = {
   source: string
 }
 
-// Só rotinas que calculam a partir de base importada entram na tela. As que dependem de fonte
-// fora das planilhas (concorrência/preço de mercado, termos de busca, snapshot de estoque,
-// co-compra, cupons/afiliados) estão no roadmap em docs/PRODUCT_VALUE_PLAN.md.
+// Rotinas rápidas da tela Estratégias: leituras fixas sobre endpoints de analytics. Não confundir
+// com os playbooks do copiloto (`GET /intelligence/skills`, ver `./copilot.ts`) — são conceitos
+// diferentes que dividem a tela (docs/SKILLS.md). Só rotinas que calculam a partir de base importada
+// entram aqui. As que dependem de fonte fora das planilhas (concorrência/preço de mercado, termos de
+// busca, snapshot de estoque, co-compra, cupons/afiliados) estão no roadmap em docs/PRODUCT_VALUE_PLAN.md.
 export const SKILLS: Skill[] = [
   {
     id: 'sales-drop',
