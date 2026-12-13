@@ -11,8 +11,10 @@ import {
   DataStateBadge,
 } from '../../design-system/primitives'
 import { orderDreSchema, accountHealthSchema, type OrderDre, type OrderDreGroup } from './schema'
-import './OrderDreView.css'
 import { Button } from '../../design-system/Button'
+
+const SECTION = 'rounded-lg border border-line bg-surface p-3.5'
+const SECTION_TITLE = 'm-0 mb-3 text-xs font-bold text-text'
 
 type Props = { onNavigate: (view: string) => void }
 
@@ -42,11 +44,11 @@ export function OrderDreView({ onNavigate }: Props) {
     period.from && period.to ? `${formatDate(period.from)} a ${formatDate(period.to)}` : 'Sem datas disponíveis'
 
   if (query.isLoading) {
-    return <div className="dre-view"><SectionHeading title="DRE por pedidos" description="Carregando..." /></div>
+    return <div className="flex flex-col gap-4 font-sans"><SectionHeading title="DRE por pedidos" description="Carregando..." /></div>
   }
   if (query.isError) {
     return (
-      <div className="dre-view">
+      <div className="flex flex-col gap-4 font-sans">
         <Callout tone="negative" title="Não foi possível carregar a DRE">
           {(query.error as Error).message}
         </Callout>
@@ -55,7 +57,7 @@ export function OrderDreView({ onNavigate }: Props) {
   }
   if (!data || data.status === 'unavailable' && data.orders.length === 0) {
     return (
-      <div className="dre-view">
+      <div className="flex flex-col gap-4 font-sans">
         <SectionHeading eyebrow="Financeiro" title="DRE por pedidos" description="Receita, custos e contribuição por pedido e SKU a partir das planilhas publicadas." />
         <EmptyState
           title="Nenhum pedido publicado"
@@ -90,17 +92,17 @@ export function OrderDreView({ onNavigate }: Props) {
   const skusTotal = data.skus_total ?? data.skus.length
 
   return (
-    <div className="dre-view">
+    <div className="flex flex-col gap-4 font-sans">
       <SectionHeading
         eyebrow="Financeiro"
         title="DRE por pedidos"
         description="Visão gerencial pela data do pedido na planilha. Pedido não representa dinheiro recebido ou liquidado."
       />
 
-      <section className="dre-source-context" aria-label="Período e origem dos dados">
-        <div><span>Período disponível na planilha</span><strong>{periodLabel(data.available_period)}</strong></div>
-        <div><span>Período financeiro reconhecido</span><strong>{periodLabel(data.period)}</strong></div>
-        <p>Os valores seguem a data do pedido. A data de liberação do dinheiro e a conciliação mensal de tarifas exigem relatórios financeiros próprios; eles não são inferidos desta DRE.</p>
+      <section className="grid grid-cols-1 gap-x-3 gap-y-2 rounded-md border border-line bg-surface-subtle p-3 px-3.5 min-[621px]:grid-cols-2" aria-label="Período e origem dos dados">
+        <div className="grid min-w-0 gap-1"><span className="text-xs font-bold text-muted">Período disponível na planilha</span><strong className="text-xs font-bold tabular-nums text-text [overflow-wrap:anywhere]">{periodLabel(data.available_period)}</strong></div>
+        <div className="grid min-w-0 gap-1"><span className="text-xs font-bold text-muted">Período financeiro reconhecido</span><strong className="text-xs font-bold tabular-nums text-text [overflow-wrap:anywhere]">{periodLabel(data.period)}</strong></div>
+        <p className="col-span-full m-0 text-xs leading-normal text-muted">Os valores seguem a data do pedido. A data de liberação do dinheiro e a conciliação mensal de tarifas exigem relatórios financeiros próprios; eles não são inferidos desta DRE.</p>
       </section>
 
       {data.unavailable_components.length > 0 && (
@@ -114,7 +116,7 @@ export function OrderDreView({ onNavigate }: Props) {
         </Callout>
       )}
 
-      <div className="dre-cards">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-3">
         <MetricCard label="Receita reconhecida" value={money(m.net_revenue)} hint="Vendas sem as canceladas e devolvidas" tone="neutral" />
         <MetricCard label="Contribuição pré-Ads" value={money(m.contribution_before_ads)} tone="positive" />
         <MetricCard label="Margem pré-Ads" value={formatPercent(m.contribution_margin_before_ads, { decimals: 2 })} tone="neutral" />
@@ -125,23 +127,23 @@ export function OrderDreView({ onNavigate }: Props) {
       </div>
 
       {healthQuery.data && (
-        <section className="dre-health">
-          <h3>Saúde da conta (inspirado no Metrify)</h3>
-          <div className="dre-health__grid">
+        <section className={SECTION}>
+          <h3 className={SECTION_TITLE}>Saúde da conta (inspirado no Metrify)</h3>
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-3">
             <MetricCard label="Score" value={healthQuery.data.score ?? '—'} tone={Number(healthQuery.data.score ?? 0) >= 80 ? 'positive' : Number(healthQuery.data.score ?? 0) >= 50 ? 'warning' : 'negative'} />
             <MetricCard label="Status" value={healthQuery.data.label} tone="neutral" />
             <MetricCard label="Pedidos" value={String(healthQuery.data.total_orders)} tone="neutral" />
             <MetricCard label="Cancelamentos" value={`${healthQuery.data.cancelled_orders} (${healthQuery.data.cancellation_rate_percent ?? '0'}%)`} tone="neutral" />
             <MetricCard label="Devoluções" value={`${healthQuery.data.returned_orders} (${healthQuery.data.return_rate_percent ?? '0'}%)`} tone="neutral" />
           </div>
-          <p className="dre-health__note">
+          <p className="m-0 mt-3 text-xs leading-normal text-faint">
             Score baseado em cancelamentos e devoluções publicados. Mediação, atrasos e reclamações não estão disponíveis em planilhas.
           </p>
         </section>
       )}
 
-      <section className="dre-waterfall">
-        <h3>Cascata da DRE</h3>
+      <section className={SECTION}>
+        <h3 className={SECTION_TITLE}>Cascata da DRE</h3>
         <table className="ds-table">
           <thead>
             <tr>
@@ -162,15 +164,15 @@ export function OrderDreView({ onNavigate }: Props) {
         </table>
       </section>
 
-      <section className="dre-tables">
-        <h3>Pedidos</h3>
+      <section className={SECTION}>
+        <h3 className={SECTION_TITLE}>Pedidos</h3>
         {ordersTotal > orderRows.length && (
-          <p className="dre-table-note">
+          <p className="text-xs leading-normal text-muted">
             Mostrando os {orderRows.length} pedidos mais recentes de {ordersTotal}. Os totais acima usam todos.
             Para filtrar e exportar todos, use Vendas › Consulta livre (agrupar por Pedido).
           </p>
         )}
-        <div className="dre-table-wrap">
+        <div className="overflow-x-auto">
           <table className="ds-table">
             <thead>
               <tr>
@@ -203,13 +205,13 @@ export function OrderDreView({ onNavigate }: Props) {
           </table>
         </div>
 
-        <h3>SKUs</h3>
+        <h3 className={SECTION_TITLE}>SKUs</h3>
         {skusTotal > skuRows.length && (
-          <p className="dre-table-note">
+          <p className="text-xs leading-normal text-muted">
             Os {skuRows.length} SKUs de maior receita líquida, de {skusTotal}. Os demais estão em Vendas › Produtos e SKUs.
           </p>
         )}
-        <div className="dre-table-wrap">
+        <div className="overflow-x-auto">
           <table className="ds-table">
             <thead>
               <tr>
