@@ -24,7 +24,131 @@ import {
 } from './schema'
 import { VisualsPanel } from './VisualCard'
 import { QuickAnalysis } from './QuickAnalysis'
+import { z } from 'zod'
+import {
+  PLAYBOOK_PRESETS,
+  ROLE_LABELS,
+  copilotRoleSchema,
+  playbookObjective,
+  playbooksResponseSchema,
+} from '../skills/copilot'
 import './AnalysisWorkbench.css'
+
+const batchesSchema = z.object({
+  items: z.array(z.object({
+    dataset_type: z.string(),
+    status: z.string(),
+    rows_valid: z.number().optional(),
+  }).passthrough()),
+  total: z.number().optional(),
+}).passthrough()
+
+/**
+ * Confiança da base antes de analisar: lotes ativos publicados (a mesma leitura de Dados ›
+ * Acesso, backup e lotes). Sem lote ativo, as análises sobre fatos importados não têm sobre o que rodar
+ * — a faixa diz isso em vez de deixar a execução nascer vazia em silêncio.
+ */
+function BaseCoverageStrip() {
+  const batches = useQuery({
+    queryKey: ['analysis-base-batches'],
+    queryFn: async () => batchesSchema.parse(await api<unknown>('/api/v1/datasets/batches?page_size=100')),
+  })
+  const active = (batches.data?.items ?? []).filter((item) => item.status === 'active')
+  const validRows = active.reduce((sum, item) => sum + (item.rows_valid ?? 0), 0)
+  const datasets = [...new Set(active.map((item) => item.dataset_type))]
+  const qualityPreset = PLAYBOOK_PRESETS.data_quality
+
+  return (
+    <section aria-label="Confiança da base" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
+      <div className="min-w-0">
+        <span className="text-xs font-bold tracking-wide text-faint uppercase">Confiança da base</span>
+        {batches.isLoading && <p className="m-0 mt-1 text-sm text-muted">Lendo os lotes publicados…</p>}
+        {batches.isError && (
+          <p className="m-0 mt-1 text-sm text-negative">
+            Não foi possível ler os lotes publicados.{' '}
+            <button type="button" className="link-button" onClick={() => void batches.refetch()}>Tentar de novo</button>
+          </p>
+        )}
+        {batches.data && active.length === 0 && (
+          <p className="m-0 mt-1 text-sm text-muted">
+            Nenhum lote ativo publicado: importe as planilhas para as análises terem base.{' '}
+            <Link to={pathOf('import')} className="font-semibold text-info underline-offset-2 hover:underline">
+              Importar planilhas
+            </Link>
+          </p>
+        )}
+        {batches.data && active.length > 0 && (
+          <p className="m-0 mt-1 text-sm text-text">
+            <strong>{formatInteger(active.length)} lote{active.length === 1 ? '' : 's'} ativo{active.length === 1 ? '' : 's'}</strong>
+            {' '}· {formatInteger(validRows)} linhas válidas · {datasets.join(', ')}
+          </p>
+        )}
+      </div>
+      <Link
+        to={`${pathOf('skills')}?role=${qualityPreset.role}&question=${encodeURIComponent(qualityPreset.question)}`}
+        className="text-sm font-semibold text-info underline-offset-2 hover:underline"
+      >
+        Ver qualidade e lacunas no copiloto →
+      </Link>
+    </section>
+  )
+}
+
+/**
+ * Playbooks do copiloto sobre os fatos importados, agrupados por tipo de análise. Diferente dos
+ * templates acima (que rodam sobre as análises cadastradas), os playbooks respondem com evidências
+ * das ferramentas determinísticas — o atalho abre a Estratégias já com papel e pergunta preenchidos.
+ */
+function CopilotPlaybooks() {
+  const playbooks = useQuery({
+    queryKey: ['intelligence-skills'],
+    queryFn: async () => playbooksResponseSchema.parse(await api<unknown>('/api/v1/intelligence/skills')),
+  })
+  if (playbooks.isLoading) return <Skeleton lines={3} />
+  if (playbooks.isError || !playbooks.data?.skills.length) {
+    return (
+      <p className="text-sm text-muted">
+        Playbooks do copiloto indisponíveis no momento.{' '}
+        <button type="button" className="link-button" onClick={() => void playbooks.refetch()}>Tentar de novo</button>
+      </p>
+    )
+  }
+  return (
+    <section aria-label="Playbooks do copiloto" className="flex flex-col gap-2">
+      <div>
+        <h3 className="m-0 text-base font-bold text-ink">Playbooks do copiloto</h3>
+        <p className="m-0 mt-0.5 text-sm text-muted">
+          Sobre os fatos importados, com evidências — um por tipo de análise, mais a qualidade da base.
+        </p>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        {playbooks.data.skills.map((playbook) => {
+          const preset = PLAYBOOK_PRESETS[playbook.skill_id]
+          const parsedRole = copilotRoleSchema.safeParse(playbook.roles[0])
+          const role = preset?.role ?? (parsedRole.success ? parsedRole.data : 'analista')
+          const question = preset?.question ?? playbook.name
+          return (
+            <article key={playbook.skill_id} className="rounded-lg border border-line bg-surface p-3">
+              <span className="text-xs font-bold tracking-wide text-faint uppercase">
+                {preset?.typeLabel ?? ROLE_LABELS[role]}
+              </span>
+              <h4 className="m-0 mt-0.5 text-sm font-bold text-ink">{playbook.name}</h4>
+              <p className="m-0 mt-1 line-clamp-3 text-xs leading-relaxed text-muted">
+                {playbookObjective(playbook.instructions)}
+              </p>
+              <Link
+                to={`${pathOf('skills')}?role=${role}&question=${encodeURIComponent(question)}`}
+                className="mt-2 inline-block text-xs font-semibold text-info underline-offset-2 hover:underline"
+              >
+                Abrir no copiloto →
+              </Link>
+            </article>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
 
 const TYPES: Array<{
   id: AnalysisType
@@ -162,6 +286,8 @@ export function AnalysisWorkbench({ initialType = 'descriptive' }: { initialType
         description="Escolha um modo e um modelo, ou use a análise rápida abaixo. Tudo usa os mesmos dados importados e os mesmos cálculos do sistema; nada é inventado no navegador."
       />
 
+      <BaseCoverageStrip />
+
       {routineQuestions.length > 0 && (
         <section className="flex flex-wrap items-center gap-1.5" aria-label="Perguntas de rotina">
           <span className="text-xs font-bold tracking-wide text-faint uppercase">Responder em 1 clique</span>
@@ -254,6 +380,8 @@ export function AnalysisWorkbench({ initialType = 'descriptive' }: { initialType
           {mutation.isPending ? <RefreshCw size={14} /> : <Play size={14} />} Executar
         </button>
       </section>
+
+      <CopilotPlaybooks />
 
       {templatesQuery.isLoading && <Skeleton lines={3} />}
       {templatesQuery.isError && (

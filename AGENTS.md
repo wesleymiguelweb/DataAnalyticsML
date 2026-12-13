@@ -17,8 +17,9 @@ O objetivo não é gerar código rapidamente. É construir uma base correta, seg
 5. Use Context7 para consultar a documentação atual de bibliotecas (FastAPI, SQLAlchemy, Alembic, Pydantic, React, TanStack, Recharts etc.). Primeiro resolva a biblioteca correta; depois consulte somente o tópico necessário.
    - Para configurar/validar Context7 no OpenCode, consultar `TECHNICAL_RESOURCES.md`; usar `npx ctx7 setup --opencode` somente se necessário e verificar `opencode mcp list`. Não duplicar servidor/plugin nem gravar API key em arquivo versionado.
    - Antes de gerar código de dependência, validar versão atual, API pública, exemplos e compatibilidade com o lockfile via Context7 e documentação oficial.
-6. Apresente um plano curto com arquivos afetados, comportamento esperado e testes. Em tarefas pequenas, o plano pode ser direto, mas não pule a inspeção.
-7. Implemente apenas o escopo solicitado. Não misture refatorações não relacionadas.
+6. **Skills do projeto** (`.opencode/skills/`, carregadas por `opencode.jsonc` — ver `docs/SKILLS.md`): `dash-preflight` (protocolo desta seção), `dash-frontend` (telas/gráficos), `dash-verification` (suíte ao fechar), `dash-docs-decisions` (contratos/ADRs/glossário), `ads-budget-plan` (verba/ACOS/TACOS/ROAS) e `ml-report-import` (contrato antes do parser). Carregue a aplicável à tarefa; elas codificam este `AGENTS.md` em instruções acionáveis, não o substituem.
+7. Apresente um plano curto com arquivos afetados, comportamento esperado e testes. Em tarefas pequenas, o plano pode ser direto, mas não pule a inspeção.
+8. Implemente apenas o escopo solicitado. Não misture refatorações não relacionadas.
 
 ## 3. Uso das ferramentas e MCP
 

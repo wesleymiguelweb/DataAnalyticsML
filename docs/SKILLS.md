@@ -34,14 +34,21 @@ Catálogo real (`GET /api/v1/intelligence/skills`, implementado e coberto por `t
 
 O motor existe e é testado: loader com frontmatter validado (`skills.py`), ReAct determinístico sobre ferramentas allowlisted e read-only (`react.py`, `tools.py`), memória append-only isolada por workspace (`memory.py`), papéis com allowlist (qualidade não forecasta), API autenticada com workspace autorizado (`api/v1/intelligence.py`: `/skills`, `/ask`, `/runs/{id}`, `/memory`).
 
-**Mas o frontend não chama nada disso** (grep por `intelligence` em `src/` = 0 consumidores; o MCP também não). Resultado: a capacidade mais próxima de "perguntar à sua base" do produto está invisível para o usuário.
+**Aplicado em 13/12/2026** (commit seguinte a esta auditoria): a tela Estratégias consome o catálogo real
+(`CopilotPanel` + `copilot.ts`, com schemas Zod), tem o painel "Perguntar" sobre `/intelligence/ask` (resposta
+com evidências, trilha "como foi apurado" e execução registrada no servidor), e a área Análises ganhou a faixa
+**Confiança da base** (lotes ativos antes de analisar) e a seção **Playbooks do copiloto** com atalho por tipo
+para o copiloto. As 3 rotinas rápidas continuam na tela, agora rotuladas como conceito distinto, porque
+calculam de endpoints que os playbooks não cobrem (desvios por SKU, score de saúde).
 
 ### Onde seria benefício ter disponível (priorizado)
 
-1. **Ligar a tela Estratégias ao catálogo real.** Hoje ela usa um catálogo estático no frontend (`src/features/skills/skills.ts`, 3 rotinas hardcoded chamando endpoints distintos). Trocar pela lista de `GET /intelligence/skills` elimina a duplicação: playbook novo aparece sem deploy de frontend, e o nome "skill" passa a significar uma coisa só.
-2. **Playbooks como modelos da área Análises.** Os templates do catálogo (`POST /analytics/run`) rodam sobre análises cadastradas (base vazia com os dados importados); os playbooks rodam sobre os fatos processados via ferramentas. Mapear: `ads_diagnosis`→Diagnóstica, `cockpit_review`→Descritiva, `forecast_review`→Preditiva, `data_quality`→cartão fixo de confiança da base no topo de Análises/Importar. É o maior ganho percebido: os quatro tipos passam a responder com a base real.
-3. **`/intelligence/ask` como painel "Perguntar"** (read-only, com evidências e registro de uso na auditoria). Sem interface nem consumidor, essa superfície é custo de manutenção e de segurança sem benefício — ou se liga, ou se aposenta explicitamente.
-4. **`data_quality` preventiva:** mostrar cobertura/lacunas antes de executar qualquer análise (o banner de lacunas já faz parte disso em Publicidade/Financeiro; faltam as demais áreas).
+1. ~~**Ligar a tela Estratégias ao catálogo real.**~~ — feito (acima).
+2. ~~**Playbooks como modelos da área Análises.**~~ — feito (acima).
+3. ~~**`/intelligence/ask` como painel "Perguntar"**~~ — feito (acima); a execução fica registrada
+   (`save_analysis_run` + memória append-only) e a resposta mostra o id da execução.
+4. **`data_quality` preventiva nas demais áreas:** a faixa de confiança hoje está em Análises; o banner de
+   lacunas cobre Publicidade/Financeiro. Estender para as demais telas de leitura é o próximo passo natural.
 
 ## 3. Skills globais do ambiente (não versionadas) — sem benefício como produto
 
@@ -56,14 +63,19 @@ Disponíveis ao agente neste ambiente, fora do repositório. Veredito após conf
 | `excel-analyzer`, `csv-data-analysis` e afins | Substituídas pelo importador com contrato (Bronze→Silver, quarentena, reconciliação); usá-las pularia o contrato |
 | `context7-mcp` | Dev-only, já é política (`AGENTS.md` §2) |
 
-## 4. `.agents/skills/` e `skills-lock.json` (não rastreados) — sombra local
+## 4. `.agents/skills/` e `skills-lock.json` — removidos em 13/12/2026
 
-Fora do Git por decisão pendente do dono. Conteúdo: 4 pastas (`chart-animation`, `exploratory-data-analysis`, `mercado-livre`, `scenario-admin-analytics`) e um lock com 3 ids — ou seja, já há drift (pasta sem registro no lock). Não são carregadas pelo `opencode.jsonc` (que aponta para `.opencode/skills`) nem referenciadas pelo código. **Benefício hoje: nenhum.** Opções: versionar seletivamente o que for do domínio (ex.: `mercado-livre`) movendo para `.opencode/skills`, ou remover a sombra inteira. Não deixar os dois por anos: catálogo paralelo apodrece.
+Estavam fora do Git, sem carregamento pelo `opencode.jsonc` e sem referência no código, já com drift entre
+pastas e lock (4 pastas, 3 ids): `chart-animation` e `scenario-admin-analytics` são de outros domínios,
+`exploratory-data-analysis` trata de arquivos científicos, e `mercado-livre` é skill de terceiro
+(MindOpsTeam/agente-cfo, metadados OpenClaw) que duplicaria as integrações do próprio produto. Como a
+sombra não era carregada nem versionada, o dono mandou aplicar as recomendações e ela foi **removida**.
+Quem precisar dessas skills as reinstala das fontes públicas; nada no repo dependia delas.
 
 ## Resumo executivo
 
 - **Aproveitadas e são o coração do processo:** as 6 skills de desenvolvimento (método virando feature testada).
-- **Prontas no backend e invisíveis na interface:** as 4 skills do produto — maior oportunidade (itens 1–3 acima).
-- **Funcionando, mas duplicadas:** as 3 rotinas da tela Estratégias (catálogo estático próprio).
+- **Prontas no backend e invisíveis na interface:** as 4 skills do produto — **ligadas** à interface na aplicação das recomendações (Estratégias + Análises).
+- **Funcionando, mas duplicadas:** as 3 rotinas da tela Estratégias (catálogo estático próprio) — mantidas como conceito distinto e rotulado ("Rotinas rápidas").
 - **Sem benefício aqui:** trader-*, databricks-*, suíte ads-* como código, skills genéricas de planilha/vídeo.
-- **Pendente de decisão sua:** `.agents/` + `skills-lock.json`.
+- **Resolvido:** `.agents/` + `skills-lock.json` removidos (não eram carregados nem versionados).

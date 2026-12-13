@@ -5,11 +5,14 @@ import { Button } from '../../design-system/Button'
 import { cx } from '../../design-system/cx'
 import { Skeleton, StatusPill } from '../../design-system/primitives'
 import { SKILLS, summarize, type ResultStatus, type Skill } from './skills'
+import { CopilotPanel } from './CopilotPanel'
 
 /**
- * Estratégias: cada rotina abre com a leitura apurada (consulta somente leitura, cacheada pelo
- * TanStack Query). Só entram rotinas que calculam a partir de base importada; as que dependem de
- * fonte fora das planilhas ficam no roadmap (docs/PRODUCT_VALUE_PLAN.md), fora da tela.
+ * Estratégias: duas coisas distintas (docs/SKILLS.md).
+ * 1. Copiloto analítico — playbooks do produto servidos pelo backend (`/intelligence/*`), com pergunta livre.
+ * 2. Rotinas rápidas — leituras fixas calculadas de endpoints de analytics sobre a base importada
+ *    (catálogo em `./skills.ts`); as que dependem de fonte fora das planilhas ficam no roadmap
+ *    (docs/PRODUCT_VALUE_PLAN.md), fora da tela.
  */
 export function SkillsView() {
   const visible = SKILLS.filter((skill) => skill.available)
@@ -20,11 +23,20 @@ export function SkillsView() {
         <div className="max-w-2xl">
           <h2 className="m-0 text-xl font-bold text-ink">Estratégias</h2>
           <p className="m-0 mt-1 text-sm text-muted">
-            {visible.length} leituras calculadas com as vendas e os Ads importados.
+            Pergunte ao copiloto sobre a base importada ou abra uma rotina rápida já calculada.
           </p>
         </div>
       </header>
 
+      <CopilotPanel />
+
+      <section aria-label="Rotinas rápidas" className="flex flex-col gap-4">
+        <div>
+          <h3 className="m-0 text-base font-bold text-ink">Rotinas rápidas</h3>
+          <p className="m-0 mt-1 text-sm text-muted">
+            {visible.length} leituras calculadas com as vendas e os Ads importados, sem pergunta livre.
+          </p>
+        </div>
       {visible.length === 0 ? (
         <div className="rounded-lg border border-dashed border-line-strong bg-surface p-8 text-center">
           <p className="m-0 text-base font-semibold text-ink">Nenhuma rotina disponível</p>
@@ -37,6 +49,8 @@ export function SkillsView() {
           {visible.map((skill) => <SkillCard key={skill.id} skill={skill} />)}
         </div>
       )}
+
+      </section>
 
       <p className="m-0 text-xs text-faint">
         Leitura sob consulta dos dados publicados. Nada é alterado no Mercado Livre e nada é agendado.
