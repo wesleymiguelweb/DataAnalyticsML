@@ -26,6 +26,8 @@ import {
 } from '../../design-system/primitives'
 import './CockpitView.css'
 import { Button } from '../../design-system/Button'
+import { GridBackdrop } from '../../design-system/GridBackdrop'
+import { Reveal } from '../../design-system/Reveal'
 
 import { C } from '../../lib/chartTheme'
 type Props = { onNavigate: (view: string) => void }
@@ -435,6 +437,9 @@ export function CockpitView({ onNavigate }: Props) {
 
   return (
     <div className="cockpit-view">
+      <div className="relative overflow-hidden rounded-xl border border-line bg-surface px-5 py-5">
+        <GridBackdrop />
+        <div className="relative z-10">
       <SectionHeading
         title="Funil de Product Ads"
         description="Impressões, cliques, vendas atribuídas e gasto, por semana ou mês, no período escolhido no topo."
@@ -447,6 +452,8 @@ export function CockpitView({ onNavigate }: Props) {
           </div>
         }
       />
+        </div>
+      </div>
 
       <div className="cockpit-context">
         <DataStateBadge state={data.coverage_status} />
@@ -461,6 +468,7 @@ export function CockpitView({ onNavigate }: Props) {
         </Callout>
       )}
 
+      <Reveal delay={0}>
       <section className="cockpit-highlights" aria-label="Leia isto primeiro">
         <div className="cockpit-highlights__head">
           <h3>Leia isto primeiro</h3>
@@ -476,9 +484,11 @@ export function CockpitView({ onNavigate }: Props) {
           ))}
         </div>
       </section>
+      </Reveal>
 
       <PeriodComparison comparison={data.period_comparison} currency={currency} />
 
+      <Reveal delay={60}>
       <section className="cockpit-kpis">
         <MetricCard label="Receita via Ads" value={money(kpis.attributed_revenue as DecimalString | null)} hint="Receita atribuída; não é lucro" tone="violet" />
         <MetricCard label="Investido" value={money(kpis.spend as DecimalString | null)} hint="Gasto efetivo confirmado" />
@@ -497,7 +507,9 @@ export function CockpitView({ onNavigate }: Props) {
         <MetricCard label="CTR" value={pct(kpis.ctr_percent as DecimalString | null)} hint="Cliques ÷ impressões" />
         <MetricCard label="CVR" value={pct(kpis.cvr_percent as DecimalString | null)} hint="Vendas atribuídas ÷ cliques" />
       </section>
+      </Reveal>
 
+      <Reveal delay={120}>
       <section className="cockpit-spark-grid" aria-label="Tendência dos principais números">
         <article className="cockpit-spark-card">
           <div><h3>Investido em Ads</h3><strong>{money(kpis.spend as DecimalString | null)}</strong></div>
@@ -516,7 +528,9 @@ export function CockpitView({ onNavigate }: Props) {
           <Sparkline values={asChartValues(data.profit.series.map((row) => row.lucro_liquido))} color={C.amber} />
         </article>
       </section>
+      </Reveal>
 
+      <Reveal delay={180}>
       <section className="cockpit-charts">
         <article className="cockpit-panel">
           <h3>Receita via Ads × orgânica</h3>
@@ -539,7 +553,9 @@ export function CockpitView({ onNavigate }: Props) {
           {charts && <Chart label="Gasto em Ads (barras, em reais) e participação orgânica (linha, em %) por mês" option={charts.investment} style={{ height: 250 }} />}
         </article>
       </section>
+      </Reveal>
 
+      <Reveal delay={240}>
       <section className="cockpit-insights">
         <article className="cockpit-panel">
           <div className="cockpit-panel__head">
@@ -588,6 +604,7 @@ export function CockpitView({ onNavigate }: Props) {
           <p className="cockpit-footnote">{data.health.note}</p>
         </article>
       </section>
+      </Reveal>
 
       <section className="cockpit-panel cockpit-period-table">
         <div className="cockpit-panel__head">

@@ -68,7 +68,10 @@ describe('CampaignDiagnosisView', () => {
     stub(BODY)
     render(wrap(<CampaignDiagnosisView />))
     expect(screen.getByRole('heading', { name: 'Diagnóstico de campanhas' })).toBeInTheDocument()
+    // grade decorativa no cabeçalho + seções de resumo/vereditos/participação com Reveal
+    expect(document.querySelector('canvas[aria-hidden="true"]')).not.toBeNull()
     const first = await screen.findByRole('region', { name: 'O que fazer primeiro' })
+    expect(document.querySelectorAll('[data-reveal="in"]').length).toBeGreaterThanOrEqual(3)
     expect(within(first).getByText('Retorno abaixo do objetivo')).toBeInTheDocument()
     expect(within(first).getByText(/66,7% do gasto/)).toBeInTheDocument()
     expect(within(first).getByText('Candidata a mais verba')).toBeInTheDocument()
