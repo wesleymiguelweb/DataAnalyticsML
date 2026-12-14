@@ -58,7 +58,7 @@ ADS_SOURCES = (
         "definition": ("Vendas atribuídas ao anúncio patrocinado. É a fonte mais detalhada de gasto e a única "
                        "com métrica por anúncio."),
         "used_in": ["Anúncios", "Funil de Ads", "Evolução da conta", "Mês atual", "CPC e ROAS objetivo",
-                    "Teto por campanha", "Consulta livre"],
+                    "Limite por campanha", "Consulta livre"],
     },
     {
         "id": "placements",

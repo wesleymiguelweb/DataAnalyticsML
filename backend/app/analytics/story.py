@@ -25,7 +25,13 @@ from datetime import UTC, date, datetime
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from typing import Any
 
-from backend.app.analytics import account_trend, cpc_control, management
+from backend.app.analytics import (
+    account_trend,
+    business_intelligence,
+    cpc_control,
+    management,
+    source_reconciliation,
+)
 from backend.app.analytics import brand_budget as brands_module
 from backend.app.analytics import traffic as traffic_module
 from backend.app.analytics.br_text import money, num, pct
@@ -693,3 +699,247 @@ def _sources(store: LocalStore, workspace_id: str, profile_id: str, summary: dic
     dates = [i["to"] for i in items if i["to"]]
     imported = [i["imported_at"] for i in items if i["imported_at"]]
     return {"items": items, "data_as_of": max(dates) if dates else None, "imported_at": max(imported) if imported else None}
+
+
+def _evidence(*pairs: tuple[str, str]) -> list[dict[str, str]]:
+    return [{"label": label, "value": value} for label, value in pairs]
+
+
+def _signed_pct(value: Decimal | None) -> str:
+    if value is None:
+        return "—"
+    return f"{'+' if value >= 0 else '−'}{pct(abs(value), 1)}"
+
+
+def period_story(store: LocalStore, *, workspace_id: str, profile_id: str) -> dict[str, Any]:
+    """História do período contada sobre o processamento que já existe.
+
+    Compõe, por regra e sem modelo de linguagem, os capítulos que as telas já calculam:
+    a série mensal da conta (com a decomposição contábil da variação entre meses
+    fechados), a inteligência comercial (resultado possível, concentração e
+    vazamentos) e a conferência de fontes. Nenhum número novo é inventado: somas são
+    de meses fechados, razão é sobre somas, mês incompleto fica fora da comparação e
+    capítulo sem fonte vira ``unavailable`` com o motivo — a narrativa também serve
+    quando a planilha de vendas não foi importada, porque nenhum capítulo depende dela.
+    """
+    trend = account_trend.build_account_trend(store, workspace_id=workspace_id, profile_id=profile_id)
+    intel = business_intelligence.build_business_intelligence(store, workspace_id=workspace_id,
+                                                              profile_id=profile_id)
+    recon = source_reconciliation.build_source_reconciliation(store, workspace_id=workspace_id,
+                                                              profile_id=profile_id)
+    calculated_at = trend.get("calculated_at") or intel.get("calculated_at")
+    base = {"currency": "BRL", "calculated_at": calculated_at, "data_as_of": trend.get("data_as_of"),
+            "rules": {
+                "method": ("Narrativa montada por regra sobre agregações já calculadas (evolução da conta, "
+                           "inteligência comercial e conferência de fontes); a tela só apresenta."),
+                "decomposition": ("A variação entre meses fechados é decomposta por contabilidade (LMDI-I): "
+                                  "separa quanto veio de visitas, conversão, unidades por venda e preço. "
+                                  "Separar as contas não é afirmar a causa."),
+                "attribution": "Receita de Ads é atribuída pela plataforma depois do clique; não é venda incremental comprovada.",
+                "partial": "Mês incompleto fica fora de soma, comparação, TACOS e decomposição.",
+            }}
+    months = trend.get("months") or []
+    if trend.get("status") != "ok" or not months:
+        reason = trend.get("reason") or intel.get("message") or (
+            "Nenhum relatório da conta publicado. Importe em Dados › Importar planilhas para contar o período.")
+        return {**base, "status": "unavailable", "reason": reason,
+                "headline": {"title": "Ainda não há período para contar",
+                             "subtitle": "Importe os relatórios do Mercado Livre e a história aparece aqui."},
+                "coverage": {"from": None, "to": None, "months": 0, "complete": [], "partial": [], "sources": []},
+                "chapters": [{"id": "faltas", "title": "O que falta para contar o resto", "status": "unavailable",
+                              "text": reason, "evidence": []}],
+                "next_steps": [{"id": "importar", "title": "Importar os relatórios do período",
+                                "detail": "Desempenho dos produtos e campanhas de Ads, em Dados › Importar planilhas.",
+                                "view": "import"}]}
+
+    complete = [m for m in months if m.get("status") == "complete"]
+    partial_labels = [m["label"] for m in months if m.get("status") != "complete"]
+    coverage = {"from": months[0]["month"], "to": months[-1]["month"], "months": len(months),
+                "complete": [m["month"] for m in complete],
+                "partial": [m["month"] for m in months if m.get("status") != "complete"],
+                "sources": sorted({str(m.get("source")) for m in months if m.get("source")})}
+    chapters: list[dict[str, Any]] = []
+    next_steps: list[dict[str, Any]] = []
+
+    # 1. O que aconteceu — somas só dos meses fechados, razão sobre as somas.
+    if complete:
+        gross_c = sum((_d(m.get("gross")) or ZERO for m in complete), ZERO)
+        sales_c = sum((_d(m.get("sales_count")) or ZERO for m in complete), ZERO)
+        visits_c = sum((_d(m.get("visits_unique")) or ZERO for m in complete), ZERO)
+        conversion_c = _div(sales_c * HUNDRED, visits_c)
+        tail = f" ({', '.join(partial_labels)} incompleto e fora desta soma)" if partial_labels else ""
+        chapters.append({
+            "id": "aconteceu", "title": "O que aconteceu", "status": "ok",
+            "text": (f"{len(complete)} mês(es) fechado(s), de {complete[0]['label']} a {complete[-1]['label']}: "
+                     f"{money(gross_c)} em vendas brutas, {num(sales_c, 0)} vendas e {num(visits_c, 0)} visitas "
+                     f"únicas — conversão de {pct(conversion_c, 2)} nos meses fechados{tail}."),
+            "evidence": _evidence(
+                ("Vendas brutas (meses fechados)", money(gross_c)),
+                ("Vendas (meses fechados)", num(sales_c, 0)),
+                ("Visitas (meses fechados)", num(visits_c, 0)),
+                ("Conversão dos meses fechados", pct(conversion_c, 2)),
+            ),
+        })
+    else:
+        chapters.append({
+            "id": "aconteceu", "title": "O que aconteceu", "status": "unavailable",
+            "text": ("Ainda não há mês fechado: " + ", ".join(partial_labels) +
+                     (" está incompleto e fica fora da comparação." if len(partial_labels) == 1 else
+                      " estão incompletos e ficam fora da comparação.")),
+            "evidence": [],
+        })
+        next_steps.append({"id": "importar", "title": "Fechar o mês incompleto",
+                           "detail": ("Exporte o relatório de desempenho dos produtos com data final de hoje "
+                                      "para o mês fechar e entrar na comparação."),
+                           "view": "import"})
+
+    # 2. O que compôs a mudança — a decomposição que a evolução da conta já calculou.
+    cmp = trend.get("comparison") or {}
+    dec = cmp.get("decomposition") or {}
+    if cmp.get("status") == "ok" and dec.get("status") == "ok":
+        change = Decimal(dec["change"])
+        factors = sorted(dec.get("factors") or [], key=lambda f: abs(Decimal(f["effect"])), reverse=True)
+        effects = account_trend._effects_text(dec, falling=change < 0)  # regra única, mesma do gráfico
+        chapters.append({
+            "id": "composicao", "title": "O que compôs a mudança", "status": "ok",
+            "text": (f"Entre {cmp['base_label']} e {cmp['target_label']}, as vendas brutas variaram "
+                     f"{money(abs(change))} ({_signed_pct(_d((cmp.get('changes') or {}).get('gross', {}).get('pct')))}). "
+                     f"A decomposição contábil mostra: {effects}. Isso separa as contas; não diz a causa."),
+            "evidence": _evidence(*[(str(f["label"]), money(Decimal(f["effect"]))) for f in factors]),
+        })
+    elif cmp:
+        reasons = " ".join(cmp.get("reasons") or []) or str(dec.get("reason") or "Sem dois meses fechados para comparar.")
+        chapters.append({
+            "id": "composicao", "title": "O que compôs a mudança", "status": "partial",
+            "text": reasons, "evidence": [],
+        })
+    else:
+        chapters.append({
+            "id": "composicao", "title": "O que compôs a mudança", "status": "unavailable",
+            "text": "Com um só mês na base não há variação para decompor.",
+            "evidence": [],
+        })
+
+    # 3. Como o Ads participou — resultado possível e vazamentos já medidos pela inteligência comercial.
+    result = intel.get("result") or {}
+    ads_texts: list[str] = []
+    ads_evidence: list[dict[str, str]] = []
+    if intel.get("status") == "ok" and result.get("gross") is not None and result.get("ads_spend") is not None:
+        ads_texts.append(
+            f"Nos meses fechados com Ads do mês inteiro ({', '.join(result.get('months') or [])}), Ads gastou "
+            f"{money(_d(result['ads_spend']))} sobre {money(_d(result['gross']))} em vendas brutas: TACOS bruto de "
+            f"{pct(_d(result.get('ads_share_pct')), 2)}. A sobra de {money(_d(result.get('media_margin')))} é margem "
+            f"de mídia, não lucro — faltam {', '.join(c['short'] for c in result.get('unavailable_components') or [])}.")
+        ads_evidence.extend(_evidence(
+            ("Gasto em Ads (meses fechados)", money(_d(result["ads_spend"]))),
+            ("TACOS bruto", pct(_d(result.get("ads_share_pct")), 2)),
+            ("Sobra antes dos custos (margem de mídia)", money(_d(result.get("media_margin")))),
+        ))
+    # Só vazamentos de Ads entram neste capítulo; os demais (conversão, cancelados) são da história geral.
+    leaks = [leak for leak in (intel.get("leaks") or [])
+             if leak.get("id") in ("campaign-below-target", "ads-without-sales")]
+    for leak in leaks[:2]:
+        ads_texts.append(str(leak.get("text") or ""))
+    if ads_texts and not (result.get("gross") is not None and result.get("ads_spend") is not None):
+        ads_texts.insert(0, "Nenhum mês fechado tem relatório de Ads do mês inteiro: o gasto total não é "
+                            "somado, mas os vazamentos abaixo foram medidos nas campanhas/anúncios publicados.")
+    if ads_texts:
+        chapters.append({"id": "ads", "title": "Como o Ads participou",
+                         "status": "partial" if result.get("gross") is None else str(result.get("status") or "partial"),
+                         "text": " ".join(ads_texts),
+                         "evidence": ads_evidence})
+        if any(leak.get("id") == "ads-without-sales" for leak in leaks):
+            next_steps.append({"id": "sem-venda", "title": "Ver os anúncios que gastaram sem venda",
+                               "detail": "A lista e o gasto de cada um estão no Funil de Ads e no Diagnóstico.",
+                               "view": "cockpit"})
+        if any(leak.get("id") == "campaign-below-target" for leak in leaks):
+            next_steps.append({"id": "abaixo-objetivo", "title": "Conferir campanhas abaixo do ROAS objetivo",
+                               "detail": "O Diagnóstico mostra retorno contra o objetivo e a ação sugerida por campanha.",
+                               "view": "ads-diagnosis"})
+    else:
+        sem_ads = result.get("months_without_ads") or []
+        chapters.append({
+            "id": "ads", "title": "Como o Ads participou", "status": "unavailable",
+            "text": ("Nenhum mês fechado tem relatório de Ads do mês inteiro"
+                     + (f" ({', '.join(sem_ads)} sem essa cobertura)" if sem_ads else "")
+                     + ": sem isso, gasto e TACOS bruto não são somados."),
+            "evidence": [],
+        })
+
+    # 4. Onde o dinheiro se concentrou — blocos da inteligência comercial, sem somar bloco com bloco.
+    where = intel.get("where_money_is") or {}
+    products = intel.get("products") or {}
+    texts4: list[str] = []
+    evidence4: list[dict[str, str]] = []
+    focus_band = next((f for f in (intel.get("focus") or []) if f.get("id") == "band-concentration"), None)
+    if focus_band:
+        texts4.append(str(focus_band["text"]))
+    elif where.get("status") == "ok":
+        bands = [b for b in (where.get("bands") or []) if b.get("gross") is not None]
+        if bands:
+            top = max(bands, key=lambda b: Decimal(str(b["gross"])))
+            texts4.append(f"A faixa {top['label']} responde por {pct(_d(top.get('share_pct')), 1)} das vendas "
+                          "brutas do bloco de evolução do negócio.")
+    totals_p = products.get("totals") or {}
+    if products.get("rows") and totals_p.get("products_to_80_pct") is not None:
+        texts4.append(f"Na receita atribuída a Ads, {num(_d(totals_p['products_to_80_pct']), 0)} produto(s) somam "
+                      f"80% de {money(_d(totals_p.get('revenue')))} em {num(_d(totals_p.get('products')), 0)} "
+                      "produtos com venda atribuída.")
+        evidence4.extend(_evidence(
+            ("Produtos com venda atribuída a Ads", num(_d(totals_p.get("products")), 0)),
+            ("Produtos que somam 80% dessa receita", num(_d(totals_p.get("products_to_80_pct")), 0)),
+            ("10 maiores: parte da receita de Ads", pct(_d(totals_p.get("top10_pct")), 1)),
+        ))
+    if texts4:
+        chapters.append({"id": "concentracao", "title": "Onde o dinheiro se concentrou", "status": "ok",
+                         "text": " ".join(texts4), "evidence": evidence4})
+    else:
+        reasons = [block.get("reason") for block in (where, products) if block.get("reason")]
+        chapters.append({"id": "concentracao", "title": "Onde o dinheiro se concentrou", "status": "unavailable",
+                         "text": " ".join(reasons) or "Sem os relatórios deste capítulo publicados.",
+                         "evidence": []})
+
+    # 5. O que falta — meses parciais, componentes ausentes e o que a conferência de fontes já apurou.
+    gaps: list[str] = []
+    if partial_labels:
+        gaps.append(f"{', '.join(partial_labels)}: mês incompleto, fora da comparação e das somas de meses fechados.")
+    components = [c.get("short") for c in (result.get("unavailable_components") or []) if c.get("short")]
+    if components:
+        gaps.append("Para fechar a margem de mídia em resultado: faltam " + ", ".join(components) + ".")
+    verdicts = recon.get("verdicts") or []
+    for verdict in verdicts[:3]:
+        gaps.append(str(verdict.get("text") or ""))
+    if verdicts:
+        next_steps.append({"id": "conferencia", "title": "Conferir as fontes que se cruzam",
+                           "detail": "A Conferência de fontes mostra, valor a valor, onde cada número saiu e quanto diverge.",
+                           "view": "source-check"})
+    chapters.append({
+        "id": "faltas", "title": "O que falta para contar o resto",
+        "status": "partial" if gaps else "ok",
+        "text": " ".join(gaps) if gaps else "Nenhuma lacuna declarada pelas fontes neste período.",
+        "evidence": _evidence(("Meses fechados", num(Decimal(len(complete)), 0)),
+                              ("Meses incompletos", ", ".join(partial_labels) or "nenhum")),
+    })
+
+    if partial_labels and not any(step.get("id") == "importar" for step in next_steps):
+        next_steps.append({"id": "importar", "title": "Fechar o mês incompleto",
+                           "detail": ("Exporte o relatório de desempenho dos produtos com data final de hoje "
+                                      "para o mês fechar e entrar na comparação."),
+                           "view": "import"})
+
+    insights = trend.get("insights") or []
+    if complete:
+        gross_c = sum((_d(m.get("gross")) or ZERO for m in complete), ZERO)
+        title = f"{complete[0]['label']} a {complete[-1]['label']}: {money(gross_c)} em vendas brutas"
+        if cmp.get("status") == "ok" and (cmp.get("changes") or {}).get("gross", {}).get("pct") is not None:
+            title += (f", {_signed_pct(_d(cmp['changes']['gross']['pct']))} no último mês fechado "
+                      f"contra {cmp['base_label']}")
+        subtitle = str(insights[0]["text"]) if insights else chapters[0]["text"]
+        status = "ok"
+    else:
+        title = "Ainda não há mês fechado para contar"
+        subtitle = chapters[0]["text"]
+        status = "partial"
+    return {**base, "status": status,
+            "headline": {"title": title, "subtitle": subtitle},
+            "coverage": coverage, "chapters": chapters, "next_steps": next_steps[:4]}

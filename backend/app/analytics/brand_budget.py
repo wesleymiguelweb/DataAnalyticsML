@@ -1,4 +1,4 @@
-"""Verba de Ads por marca: teto em reais e/ou piso em % do faturamento da marca.
+"""Verba de Ads por marca: limite mensal em reais e/ou piso em % do faturamento da marca.
 
 Marca de cada anúncio, nesta ordem (a primeira que existir vale):
 
@@ -13,14 +13,14 @@ conta para a Rofer. Venda segue a marca do anúncio; venda sem anúncio usa a ma
 
 Regra por marca e mês (as duas são opcionais e podem coexistir):
 
-- teto: valor aprovado em R$ para o mês (ex.: R$ 3.000 para a Rofer);
+- limite mensal: valor máximo aprovado em R$ para o mês (ex.: R$ 3.000 para a Rofer);
 - piso em R$: valor mínimo que a marca tem de receber no mês (verba comprometida);
 - piso: % do faturamento bruto da marca, sobre uma base escolhida:
   ``mes_anterior`` (conhecida antes do mês, recomendada), ``mes_atual`` (projetada pelo ritmo até o
   mês fechar; estimativa) ou ``meta`` (faturamento-meta informado).
 
 Situação usa a projeção do gasto no fim do mês (gasto ÷ dias cobertos × dias do mês):
-passou do teto (gasto > teto) · vai passar do teto (projeção > teto) · abaixo do piso (projeção < piso)
+passou do limite (gasto > limite) · vai passar do limite (projeção > limite) · abaixo do piso (projeção < piso)
 · dentro da regra · sem regra. Sugestões dizem onde pôr ou tirar verba, com o critério escrito; nada
 é alterado no Mercado Livre.
 """
@@ -224,7 +224,7 @@ def _pace(spend: Decimal | None, days_done: int, remaining: int, cap: Decimal | 
             parts.append(f" No ritmo desse orçamento o mês fecha em no máximo {_money_br(max_possible)}: não chega ao piso de "
                          f"{_money_br(floor)} sem subir o orçamento diário.")
         elif budget_allows_over_cap and daily_max is not None and configured is not None:
-            parts.append(f" O orçamento diário permite passar do teto: limite as campanhas a {_money_br(daily_max)}/dia "
+            parts.append(f" O orçamento diário permite passar do limite: limite as campanhas a {_money_br(daily_max)}/dia "
                          "no total ou acompanhe o gasto.")
         text = "".join(parts)
     return {
@@ -257,7 +257,7 @@ def _status(cap: Decimal | None, floor: Decimal | None, spend: Decimal, projecti
 
 def brand_budget(store: LocalStore, *, workspace_id: str, profile_id: str, month: str,
                  rules_override: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """Teto e piso por marca contra gasto e projeção.
+    """Limite mensal e piso por marca contra gasto e projeção.
 
     ``rules_override`` = simulação: as regras informadas substituem as salvas só neste cálculo, sem
     gravar nada. Serve para testar valores (hoje R$ 3.000, amanhã outro) antes de aprovar.
@@ -449,7 +449,7 @@ def brand_budget(store: LocalStore, *, workspace_id: str, profile_id: str, month
         share = _pct(Decimal(unmapped["revenue_month"] or "0"), total_revenue) or ZERO
         share_text = str(share.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)).replace(".", ",")
         warnings.append(
-            f"{share_text}% do faturamento do mês está sem marca e não entra em piso nem teto de nenhuma marca. "
+            f"{share_text}% do faturamento do mês está sem marca e não entra em piso nem limite de nenhuma marca. "
             "Informe a marca dos anúncios pendentes."
         )
     if conflicts:
@@ -469,10 +469,10 @@ def brand_budget(store: LocalStore, *, workspace_id: str, profile_id: str, month
                    "unmapped_revenue": unmapped["revenue_month"] if unmapped else "0.00",
                    "unmapped_spend": unmapped["spend"] if unmapped else None, "conflicts": conflicts},
         "rules_help": {
-            "teto": "valor aprovado em R$ por mês; passou do teto = gasto maior que o teto; vai passar = projeção maior.",
+            "teto": "valor máximo aprovado em R$ por mês; passou do limite = gasto maior que o limite; vai passar = projeção maior que o limite.",
             "vigencia": ("cada regra vale a partir de um mês, até outro ou sem fim; nos meses seguintes ela continua valendo "
                          "até você salvar outra. Mudar a regra de um mês não apaga as anteriores."),
-            "ritmo": ("por dia daqui ao fim do mês = (teto ou piso − gasto até o último dia publicado) ÷ dias restantes; "
+            "ritmo": ("por dia daqui ao fim do mês = (limite ou piso − gasto até o último dia publicado) ÷ dias restantes; "
                       "orçamento diário = soma das campanhas ativas com o nome da marca no relatório de campanhas."),
             "piso": "% do faturamento bruto da marca e/ou valor mínimo em R$ (vale o maior); abaixo do piso = projeção do gasto menor que o piso.",
             "mes_anterior": "faturamento da marca no mês anterior inteiro (conhecido antes do mês).",

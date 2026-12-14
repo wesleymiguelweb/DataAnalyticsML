@@ -654,7 +654,7 @@ def summary(store: LocalStore, *, period: Period | None, workspace_id: str, prof
 
     brand_rows = brands_module.brand_budget(store, workspace_id=workspace_id, profile_id=profile_id,
                                             month=current.end.isoformat()[:7])["rows"]
-    labels_status = {"abaixo_do_piso": "abaixo do piso", "passou_do_teto": "passou do teto", "vai_passar_do_teto": "vai passar do teto"}
+    labels_status = {"abaixo_do_piso": "abaixo do piso", "passou_do_teto": "passou do limite", "vai_passar_do_teto": "vai passar do limite"}
     off_rule = [r for r in brand_rows if r["status"] in labels_status]
     if off_rule:
         parts = []

@@ -62,7 +62,7 @@ export function Overview(props: {
   )
   const secondaryKpis = [
     { label: 'TACOS global', value: formatPercent(summary?.global_tacos_percent ?? null), hint: 'Gasto Ads ÷ receita líquida total do perfil.' },
-    { label: 'ACOS de equilíbrio', value: formatPercent(breakEven), hint: 'Contribuição pré-Ads ÷ receita Ads · teto sem prejuízo.' },
+    { label: 'ACOS de equilíbrio', value: formatPercent(breakEven), hint: 'Contribuição pré-Ads ÷ receita Ads · ACOS máximo sem perder margem.' },
   ]
   const simple = financial?.simple
   const currency = financial?.currency_code ?? 'BRL'

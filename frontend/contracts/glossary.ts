@@ -275,6 +275,22 @@ export const MEDIDAS = {
     "nome": "Diferença para outros canais",
     "descricao": "(Preço − preço em outros canais) ÷ preço em outros canais. Positivo: seu anúncio está mais caro aqui.",
     "unidade": "percent"
+  },
+  "limite_mensal": {
+    "nome": "Limite mensal",
+    "descricao": "Valor máximo que você planeja gastar no mês, digitado por você — por campanha ou por marca. É plano, não gasto: o gasto vem dos relatórios de Ads publicados.",
+    "unidade": "money"
+  },
+  "acos_equilibrio": {
+    "nome": "ACOS de equilíbrio",
+    "descricao": "Contribuição antes da mídia ÷ receita de Ads: o ACOS máximo em que a venda atribuída ainda se paga, calculado da sua margem. Acima dele, cada venda consome margem. Sem custo conhecido, fica indisponível.",
+    "unidade": "percent",
+    "metric_id": "break_even_acos"
+  },
+  "cenario_otimista": {
+    "nome": "Melhor cenário estimado",
+    "descricao": "Limite superior otimista de quanto mais verba poderia render, supondo a mesma eficiência observada. Não é previsão nem intervalo de confiança.",
+    "unidade": "money"
   }
 } as const satisfies Record<string, GlossaryTerm>
 

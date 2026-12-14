@@ -109,7 +109,7 @@ const range = (from: string, to: string) => `${formatDate(from).slice(0, 5)} a $
 /**
  * Quanto o mês deve fechar, quanto cada semana precisa render para a meta e quanto mais verba poderia render.
  * Tudo é calculado no servidor; esta tela só apresenta. A projeção vem com o erro medido contra meses anteriores
- * (não é intervalo de confiança), a meta é a digitada pelo usuário e o cenário de Ads é um teto, não uma previsão.
+ * (não é intervalo de confiança), a meta é a digitada pelo usuário e o cenário de Ads é o melhor cenário estimado, não uma previsão.
  */
 export function ProjectionView({ onNavigate }: { onNavigate?: (view: string) => void }) {
   const query = useQuery({ queryKey: ['projection'], queryFn: () => api<Projection>('/api/v1/management/projection') })
@@ -428,7 +428,7 @@ function ScenarioBlock({ scenario, onNavigate }: { scenario: Scenario; onNavigat
   return (
     <section className="mv-card pj-panel" aria-label="Cenário de Ads">
       <h3>Cenário de Ads: e se a verba não limitasse?</h3>
-      <p className="pj-sub"><StatusPill tone="warning">Teto otimista</StatusPill> Hipótese para decidir onde testar, não é previsão nem lucro.</p>
+      <p className="pj-sub"><StatusPill tone="warning">Melhor cenário estimado</StatusPill> Hipótese para decidir onde testar, não é previsão nem lucro.</p>
 
       {scenario.status === 'empty' && (
         <p className="pj-sub">

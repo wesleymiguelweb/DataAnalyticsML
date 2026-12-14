@@ -37,10 +37,10 @@ test('importar bases alimenta o sistema até o plano de verba salvo', async ({ p
   // Exato: a nota de conciliação do Painel (marcas × KPIs vêm de relatórios diferentes) também cita este valor no texto.
   await expect(page.getByText('R$ 1.470,00', { exact: true })).toBeVisible({ timeout: 60_000 })
 
-  // 3) Verba por marca: definir o teto da Toyng pela aba Regras.
+  // 3) Verba por marca: definir o limite mensal da Toyng pela aba Regras.
   await page.goto('/ads/marcas')
   await expect(page.getByRole('heading', { name: /Verba por marca — dezembro de 2026/ })).toBeVisible({ timeout: 60_000 })
-  await page.getByLabel('Teto de Toyng').fill('1.000,00')
+  await page.getByLabel('Limite de Toyng').fill('1.000,00')
   await page.getByRole('button', { name: /Salvar regras/ }).click()
   await expect(page.getByText(/Regras salvas/)).toBeVisible({ timeout: 60_000 })
 

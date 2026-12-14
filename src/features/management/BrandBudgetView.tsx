@@ -60,8 +60,8 @@ type Draft = { cap_amount: string; floor_pct: string; floor_base: string; target
 const STATUS: Record<string, { label: string; tone: Tone }> = {
   dentro_da_regra: { label: 'Dentro da regra', tone: 'positive' },
   abaixo_do_piso: { label: 'Abaixo do piso', tone: 'warning' },
-  vai_passar_do_teto: { label: 'Vai passar do teto', tone: 'warning' },
-  passou_do_teto: { label: 'Passou do teto', tone: 'negative' },
+  vai_passar_do_teto: { label: 'Vai passar do limite', tone: 'warning' },
+  passou_do_teto: { label: 'Passou do limite', tone: 'negative' },
   sem_regra: { label: 'Sem regra', tone: 'neutral' },
   sem_gasto_publicado: { label: 'Sem gasto publicado', tone: 'neutral' },
   sem_marca: { label: 'Informe a marca', tone: 'neutral' },
@@ -114,10 +114,10 @@ function dailyRange(pace: Pace): string {
 
 function ruleText(v: Version): string {
   const parts: string[] = []
-  if (v.cap_amount) parts.push(`teto ${formatMoney(v.cap_amount)}`)
+  if (v.cap_amount) parts.push(`limite ${formatMoney(v.cap_amount)}`)
   if (v.floor_pct) parts.push(`piso ${v.floor_pct.replace('.', ',')}% ${BASES.find((b) => b.value === v.floor_base)?.label ?? ''}${v.floor_base === 'meta' && v.target_revenue ? ` (${formatMoney(v.target_revenue)})` : ''}`)
   if (v.floor_amount) parts.push(`mínimo ${formatMoney(v.floor_amount)}`)
-  return parts.length ? parts.join(' · ') : 'sem teto e sem piso'
+  return parts.length ? parts.join(' · ') : 'sem limite e sem piso'
 }
 
 function SuggestionList({ title, help, items, field }: { title: string; help: string; items: Suggestion[]; field: 'roas' | 'revenue' | 'spend' }) {
@@ -143,7 +143,7 @@ function SuggestionList({ title, help, items, field }: { title: string; help: st
 }
 
 /**
- * Verba por marca: em Regras, cada marca pode ter teto (valor aprovado em R$) e/ou piso (% do
+ * Verba por marca: em Regras, cada marca pode ter limite mensal (valor máximo aprovado em R$) e/ou piso (% do
  * faturamento da marca sobre o mês anterior, o mês atual ou uma meta). Em Plano do mês, a verba
  * vira distribuição pelas campanhas da marca, com versões salvas e diário de ações.
  * Gasto vem do relatório de Ads; marca vem da ligação anúncio → marca. Nada muda no Mercado Livre.
@@ -226,7 +226,7 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
       const target = parseMoneyInput(draft.target_revenue)
       const fixed = parseMoneyInput(draft.floor_fixed)
       if (cap === 'invalid' || floor === 'invalid' || target === 'invalid' || fixed === 'invalid') {
-        setError(`Valor inválido em ${brand}. Use números como 3.000,00 (teto e piso em R$) e 3 ou 2,5 (piso em %).`)
+        setError(`Valor inválido em ${brand}. Use números como 3.000,00 (limite e piso em R$) e 3 ou 2,5 (piso em %).`)
         return null
       }
       if (floor && draft.floor_base === 'meta' && !target) {
@@ -271,7 +271,7 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
             </p>
           ) : (
             <p>
-              Para cada marca, use o <b>teto</b> (verba aprovada em R$ para o mês), o <b>piso</b> (% do faturamento da marca e/ou mínimo em R$ que tem de ser investido) ou os dois.
+              Para cada marca, use o <b>limite mensal</b> (o máximo aprovado em R$ para o mês), o <b>piso</b> (% do faturamento da marca e/ou mínimo em R$ que tem de ser investido) ou os dois.
               Cada regra vale a partir de um mês, até outro ou <b>sem fim</b>: nos meses seguintes continua valendo até você mudar.
               Cada alteração vira uma versão nova, e <b>Simular</b> mostra o efeito antes de salvar.
               Gasto dos relatórios de Ads {data?.ads_coverage.to ? <>até {formatDate(data.ads_coverage.to)} ({data.ads_coverage.days} de {data.days_in_month} dias)</> : 'ainda não publicado neste mês'}.
@@ -356,7 +356,7 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
                 <th aria-label="Detalhe" />
                 <th>Marca</th>
                 <th className="num">Faturamento do mês</th>
-                <th className="num">Teto (R$)</th>
+                <th className="num">Limite mensal (R$)</th>
                 <th>Piso (% do faturamento · mínimo R$)</th>
                 <th className="num">Piso efetivo</th>
                 <th className="num">Gasto</th>
@@ -390,7 +390,7 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
                       <td className="num">{formatMoney(row.revenue_month, 'BRL', '—')}<small>mês anterior {formatMoney(row.revenue_previous_month, 'BRL', '—')}</small></td>
                       <td className="num">
                         {isUnmapped ? '—' : (
-                          <input className="ab-input" inputMode="decimal" placeholder="sem teto" aria-label={`Teto de ${row.brand}`}
+                          <input className="ab-input" inputMode="decimal" placeholder="sem limite" aria-label={`Limite de ${row.brand}`}
                             value={draft.cap_amount} onChange={(event) => edit(row, { cap_amount: event.target.value })} />
                         )}
                       </td>
@@ -483,9 +483,9 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
           </table>
         </div>
         <p className="mv-muted">
-          Teto: {data.rules_help.teto} Piso: {data.rules_help.piso} Base do mês anterior: {data.rules_help.mes_anterior}
+          Limite mensal: {data.rules_help.teto} Piso: {data.rules_help.piso} Base do mês anterior: {data.rules_help.mes_anterior}
           {' '}Base do mês atual: {data.rules_help.mes_atual} TACOS = gasto ÷ faturamento bruto da marca nos dias do relatório de Ads.
-          {onNavigate && <> O teto por campanha fica em <button type="button" className="link-button" onClick={() => onNavigate('ads-budget')}>Teto por campanha</button>.</>}
+          {onNavigate && <> O limite de gasto por campanha fica em <button type="button" className="link-button" onClick={() => onNavigate('ads-budget')}>Limite por campanha</button>.</>}
         </p>
       </section>
         </>

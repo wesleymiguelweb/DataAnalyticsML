@@ -146,8 +146,8 @@ def get_campaign_diagnosis(
 ) -> dict[str, Any]:
     """Por campanha: gasto, retorno contra o ROAS objetivo e por que perde impressões, com a ação sugerida.
 
-    Lê o relatório de campanha (Mercado Ads) publicado. O teto mensal é o digitado em Verba por campanha, no mês da
-    última semana completa; o orçamento da conta não conta como teto de campanha.
+    Lê o relatório de campanha (Mercado Ads) publicado. O limite mensal é o digitado em Limite por campanha, no mês da
+    última semana completa; o orçamento da conta não conta como limite de campanha.
     """
     authorize_workspace(request, workspace_id, principal)
     store = _store(request)
@@ -193,7 +193,7 @@ def get_projection(
     profile_id: str = "loja_oficial",
     principal: Principal = Depends(get_principal),
 ) -> dict[str, Any]:
-    """Fechamento do mês, ritmo semanal para a meta digitada e cenário de Ads (teto otimista)."""
+    """Fechamento do mês, ritmo semanal para a meta digitada e cenário de Ads (melhor cenário estimado)."""
     authorize_workspace(request, workspace_id, principal)
     return projection_service.build(_store(request), workspace_id=workspace_id, profile_id=profile_id, today=_today())
 
@@ -328,7 +328,7 @@ def get_brand_budget(
     profile_id: str = "loja_oficial",
     principal: Principal = Depends(get_principal),
 ) -> dict[str, Any]:
-    """Teto e piso de verba por marca no mês, contra gasto, projeção e faturamento da marca."""
+    """Limite mensal e piso de verba por marca no mês, contra gasto, projeção e faturamento da marca."""
     authorize_workspace(request, workspace_id, principal)
     store = _store(request)
     if month is not None and not MONTH.match(month):
@@ -370,7 +370,7 @@ def _brand_rule_items(body: BrandRuleRequest) -> list[dict[str, Any]]:
         name = rule.brand.strip()
         if brand_budget.brand_key(name) == brand_budget.brand_key(brand_budget.NO_BRAND):
             raise HTTPException(status_code=422, detail="Informe a marca dos anúncios antes de dar regra a \"Sem marca\".")
-        cap = _money_text(rule.cap_amount, f"Teto de {name}")
+        cap = _money_text(rule.cap_amount, f"Limite de {name}")
         floor_pct = _money_text(rule.floor_pct, f"Piso de {name}", max_value=Decimal(100))
         base = rule.floor_base or ("mes_anterior" if floor_pct is not None else None)
         if base is not None and base not in brand_budget.FLOOR_BASES:
@@ -380,7 +380,7 @@ def _brand_rule_items(body: BrandRuleRequest) -> list[dict[str, Any]]:
             raise HTTPException(status_code=422, detail=f"Piso de {name} sobre meta: informe a meta de faturamento.")
         floor_amount = _money_text(rule.floor_amount, f"Piso em R$ de {name}")
         if cap is not None and floor_amount is not None and floor_amount > cap:
-            raise HTTPException(status_code=422, detail=f"{name}: o piso em R$ não pode passar do teto.")
+            raise HTTPException(status_code=422, detail=f"{name}: o piso em R$ não pode passar do limite.")
         items.append({"brand": name, "cap_amount": cap, "floor_pct": floor_pct,
                       "floor_base": base if floor_pct is not None else None, "target_revenue": target,
                       "floor_amount": floor_amount})
@@ -424,7 +424,7 @@ def save_brand_budget(
     body: BrandRuleRequest,
     principal: Principal = Depends(require_role("admin", "manager")),
 ) -> dict[str, Any]:
-    """Grava a regra de cada marca (versão nova; o histórico fica). Campos vazios = sem teto ou sem piso."""
+    """Grava a regra de cada marca (versão nova; o histórico fica). Campos vazios = sem limite ou sem piso."""
     authorize_workspace(request, body.workspace_id, principal)
     items = _brand_rule_items(body)
     store = _store(request)

@@ -233,3 +233,19 @@ medidas:
     nome: "Diferença para outros canais"
     unidade: percent
     descricao: "(Preço − preço em outros canais) ÷ preço em outros canais. Positivo: seu anúncio está mais caro aqui."
+  limite_mensal:
+    nome: "Limite mensal"
+    evitar: ["Teto por campanha", "Teto do mês", "Teto da marca", "Sem teto", "Teto (R$)"]
+    unidade: money
+    descricao: "Valor máximo que você planeja gastar no mês, digitado por você — por campanha ou por marca. É plano, não gasto: o gasto vem dos relatórios de Ads publicados."
+  acos_equilibrio:
+    nome: "ACOS de equilíbrio"
+    evitar: ["Teto de equilíbrio", "ACOS / Teto"]
+    unidade: percent
+    metric_id: break_even_acos
+    descricao: "Contribuição antes da mídia ÷ receita de Ads: o ACOS máximo em que a venda atribuída ainda se paga, calculado da sua margem. Acima dele, cada venda consome margem. Sem custo conhecido, fica indisponível."
+  cenario_otimista:
+    nome: "Melhor cenário estimado"
+    evitar: ["Teto otimista"]
+    unidade: money
+    descricao: "Limite superior otimista de quanto mais verba poderia render, supondo a mesma eficiência observada. Não é previsão nem intervalo de confiança."

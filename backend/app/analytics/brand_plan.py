@@ -499,7 +499,7 @@ def build_plan(
             "A projeção e o plano da reta final são estimativas; exporte de novo depois que o mês fechar."
         )
     if budget is None:
-        warnings.append("A marca ainda não tem verba definida para este mês: defina o teto em Regras antes de salvar o plano.")
+        warnings.append("A marca ainda não tem verba definida para este mês: defina o limite mensal em Regras antes de salvar o plano.")
     if over_budget > 0:
         warnings.append(f"O gasto do mês já passou da verba em {_s(over_budget)}; o plano não consegue desfazer o que foi gasto.")
     if status == "sem_acos":

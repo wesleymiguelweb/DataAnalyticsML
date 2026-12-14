@@ -99,7 +99,7 @@ export function DecisionPanel({ data, loading, companyProfit, onDecisionStatus, 
             )}
             {data.media.acos_percent != null && (
               <span>
-                ACOS {formatPercent(data.media.acos_percent)} · teto{' '}
+                ACOS {formatPercent(data.media.acos_percent)} · equilíbrio{' '}
                 {formatPercent(data.media.break_even_acos_percent)}
               </span>
             )}

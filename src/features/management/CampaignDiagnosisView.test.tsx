@@ -88,7 +88,7 @@ describe('CampaignDiagnosisView', () => {
     expect(screen.queryByText(/^lucro/i)).not.toBeInTheDocument()
   })
 
-  it('cada campanha traz o retorno contra o objetivo, o teto do mês e a ação', async () => {
+  it('cada campanha traz o retorno contra o objetivo, o limite do mês e a ação', async () => {
     stub(BODY)
     render(wrap(<CampaignDiagnosisView />))
     const table = await screen.findByRole('table', { name: 'Campanhas' })
@@ -101,7 +101,7 @@ describe('CampaignDiagnosisView', () => {
     const ruim = within(table).getByRole('row', { name: /Ruim/ })
     expect(within(ruim).getByText(/Não aumente a verba/)).toBeInTheDocument()
     expect(within(ruim).getByText(/25,0% atingido/)).toBeInTheDocument()
-    expect(within(ruim).getByText('—')).toBeInTheDocument() // sem teto digitado: traço, não R$ 0,00
+    expect(within(ruim).getByText('—')).toBeInTheDocument() // sem limite digitado: traço, não R$ 0,00
   })
 
   it('campanha sem gasto ou sem retorno mostra traço, nunca 0,00x', async () => {
@@ -133,17 +133,17 @@ describe('CampaignDiagnosisView', () => {
     expect(within(boa).getByText('Perdeu por orçamento em 3 de 3 semana(s).')).toBeInTheDocument()
   })
 
-  it('sem nenhum teto digitado não mostra coluna de traços: avisa em uma linha e leva a Teto por campanha', async () => {
+  it('sem nenhum limite digitado não mostra coluna de traços: avisa em uma linha e leva a Limite por campanha', async () => {
     const body = structuredClone(BODY)
     body.campaigns = body.campaigns.map((c) => ({ ...c, monthly_cap: null as never }))
     stub(body)
     const onNavigate = vi.fn()
     render(wrap(<CampaignDiagnosisView onNavigate={onNavigate} />))
     const table = await screen.findByRole('table', { name: 'Campanhas' })
-    expect(within(table).queryByText(/^Teto de/)).not.toBeInTheDocument()
+    expect(within(table).queryByText(/^Limite de/)).not.toBeInTheDocument()
     expect(within(table).queryAllByText('—')).toHaveLength(0)
-    expect(screen.getByText(/nenhum teto definido para novembro de 2026/i)).toBeInTheDocument()
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Definir teto' }))
+    expect(screen.getByText(/nenhum limite definido para novembro de 2026/i)).toBeInTheDocument()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Definir limite' }))
     expect(onNavigate).toHaveBeenCalledWith('ads-budget')
   })
 

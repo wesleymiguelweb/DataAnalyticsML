@@ -7,6 +7,7 @@ import { MEDIDAS } from '../../../frontend/contracts/glossary'
 import { decimalSign, formatDate, formatDecimal, formatMoney, formatPercent } from '../../lib/format'
 import { setPeriod } from '../../lib/period'
 import { BUDGET_STATUS } from './budgetStatus'
+import { PeriodStory } from './PeriodStory'
 import { salesIncomplete, useManagementSummary, type Kpi, type Mover } from './summary'
 
 import { C } from '../../lib/chartTheme'
@@ -99,6 +100,7 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
           <span className="text-xs font-bold tracking-wider text-brand-ink uppercase">Visão geral</span>
           <h1 className="m-0 mt-1 text-2xl font-bold text-ink">Resumo</h1>
         </header>
+        <PeriodStory onNavigate={onNavigate} />
         <EmptyState
           title="Nenhuma venda publicada"
           description={data?.message ?? 'Importe o relatório de vendas do Mercado Livre para começar.'}
@@ -125,6 +127,8 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
           </p>
         </div>
       </header>
+
+      <PeriodStory onNavigate={onNavigate} />
 
       {partial && data.sales_scope && (
         <Callout tone="warning" title={data.sales_scope.current.reference_failed
@@ -170,7 +174,7 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
         <article className="mv-tile mv-tile--link h-full" onClick={() => onNavigate('ads-budget')} role="button" tabIndex={0}
           onKeyDown={(event) => { if (event.key === 'Enter') onNavigate('ads-budget') }}>
           <span className="mv-tile__label">Verba de Ads de {data.budget.month.slice(5, 7)}/{data.budget.month.slice(0, 4)}</span>
-          <strong className="mv-tile__value">{formatMoney(data.budget.totals.budget, 'BRL', 'Sem teto')}</strong>
+          <strong className="mv-tile__value">{formatMoney(data.budget.totals.budget, 'BRL', 'Sem limite')}</strong>
           <span className="mv-tile__foot">
             <StatusPill tone={budgetStatus.tone}>{budgetStatus.label}</StatusPill>
             {data.budget.totals.pct_used && <> {formatPercent(data.budget.totals.pct_used, { decimals: 0 })} usado</>}

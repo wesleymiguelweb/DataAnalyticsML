@@ -92,7 +92,7 @@ export function AdsBudgetView({ onNavigate }: { onNavigate?: (view: string) => v
     ),
     onSuccess: async (result) => {
       setDraft({})
-      setSaved(`Teto de ${monthLabel(activeMonth)} salvo (${result.saved} campanha(s)). O histórico anterior fica guardado.`)
+      setSaved(`Limite de ${monthLabel(activeMonth)} salvo (${result.saved} campanha(s)). O histórico anterior fica guardado.`)
       await queryClient.invalidateQueries({ queryKey: ['ads-budget'] })
       await queryClient.invalidateQueries({ queryKey: ['management-summary'] })
     },
@@ -107,7 +107,7 @@ export function AdsBudgetView({ onNavigate }: { onNavigate?: (view: string) => v
     for (const campaign of changed) {
       const parsed = parseMoneyInput(draft[campaign])
       if (parsed === 'invalid') {
-        setError(`Valor inválido em "${campaign === ACCOUNT_KEY ? 'Teto total da conta' : campaign}". Use, por exemplo, 1.200,00.`)
+        setError(`Valor inválido em "${campaign === ACCOUNT_KEY ? 'Limite total da conta' : campaign}". Use, por exemplo, 1.200,00.`)
         return
       }
       items.push({ campaign, amount: parsed })
@@ -124,7 +124,7 @@ export function AdsBudgetView({ onNavigate }: { onNavigate?: (view: string) => v
 
   if (budgetQuery.isLoading) return <div className="content"><Skeleton lines={8} /></div>
   if (budgetQuery.isError || !data) {
-    return <div className="content"><Callout tone="negative" title="Não foi possível ler o teto">{(budgetQuery.error as Error | null)?.message ?? 'Erro.'}</Callout></div>
+    return <div className="content"><Callout tone="negative" title="Não foi possível ler os limites">{(budgetQuery.error as Error | null)?.message ?? 'Erro.'}</Callout></div>
   }
 
   const t = data.totals
@@ -138,9 +138,9 @@ export function AdsBudgetView({ onNavigate }: { onNavigate?: (view: string) => v
     <div className="content ab">
       <header className="ab-head">
         <div>
-          <h2>Teto por campanha — {monthLabel(activeMonth)}</h2>
+          <h2>Limite de gasto por campanha — {monthLabel(activeMonth)}</h2>
           <p>
-            O teto é o limite de gasto do mês por campanha: é plano, não despesa. O gasto vem dos relatórios de Product Ads publicados dentro do mês
+            O limite é o máximo que você planeja gastar no mês em cada campanha: é plano, não despesa. O gasto vem dos relatórios de Product Ads publicados dentro do mês
             {data.ads_coverage.to ? <> (até {formatDate(data.ads_coverage.to)}, {data.ads_coverage.days} de {data.days_in_month} dias)</> : null}.
           </p>
         </div>
@@ -150,16 +150,16 @@ export function AdsBudgetView({ onNavigate }: { onNavigate?: (view: string) => v
         </label>
       </header>
 
-      <section className="mv-tiles" aria-label="Resumo do teto">
+      <section className="mv-tiles" aria-label="Resumo do limite">
         <article className="mv-tile">
-          <span className="mv-tile__label">Teto do mês</span>
-          <strong className="mv-tile__value">{formatMoney(t.budget, 'BRL', 'Sem teto definido')}</strong>
-          <span className="mv-tile__foot">{t.account_budget ? 'teto total da conta' : t.campaign_budget_sum ? 'soma das campanhas' : 'defina abaixo'}</span>
+          <span className="mv-tile__label">Limite do mês</span>
+          <strong className="mv-tile__value">{formatMoney(t.budget, 'BRL', 'Sem limite definido')}</strong>
+          <span className="mv-tile__foot">{t.account_budget ? 'limite total da conta' : t.campaign_budget_sum ? 'soma das campanhas' : 'defina abaixo'}</span>
         </article>
         <article className="mv-tile">
           <span className="mv-tile__label">Gasto {data.ads_coverage.to ? `até ${formatDate(data.ads_coverage.to).slice(0, 5)}` : ''}</span>
           <strong className="mv-tile__value">{formatMoney(t.spend, 'BRL', '—')}</strong>
-          <span className="mv-tile__foot">{t.pct_used ? `${formatPercent(t.pct_used, { decimals: 0 })} do teto` : 'defina o teto para comparar'}</span>
+          <span className="mv-tile__foot">{t.pct_used ? `${formatPercent(t.pct_used, { decimals: 0 })} do limite` : 'defina o limite para comparar'}</span>
         </article>
         <article className="mv-tile" title="Gasto ÷ dias cobertos × dias do mês. Estimativa, não gasto.">
           <span className="mv-tile__label">Projeção no fim do mês</span>
@@ -174,11 +174,11 @@ export function AdsBudgetView({ onNavigate }: { onNavigate?: (view: string) => v
       </section>
 
       {hasCap && t.budget && t.spend && (
-        <div className="ab-bar" aria-label={`Gasto ${spendPct}% do teto; projeção ${projectionPct}%`}>
+        <div className="ab-bar" aria-label={`Gasto ${spendPct}% do limite; projeção ${projectionPct}%`}>
           <div className="ab-bar__fill" style={{ width: `${Math.min(spendPct, 100)}%` }} />
           {!data.ads_coverage.complete && <div className="ab-bar__mark" style={{ left: `${Math.min(projectionPct, 100)}%` }} title="Projeção no fim do mês" />}
           <span className="ab-bar__legend">
-            Gasto {formatPercent(t.pct_used, { decimals: 0 })} do teto
+            Gasto {formatPercent(t.pct_used, { decimals: 0 })} do limite
             {!data.ads_coverage.complete && ` · projeção ${formatPercent(t.projection_pct, { decimals: 0 })}`}
           </span>
         </div>
@@ -188,11 +188,11 @@ export function AdsBudgetView({ onNavigate }: { onNavigate?: (view: string) => v
       {!data.ads_coverage.days && onNavigate && (
         <button type="button" className="secondary-button" onClick={() => onNavigate('import')}>Importar relatório de Ads</button>
       )}
-      {error && <Callout tone="negative" title="Teto não salvo">{error}</Callout>}
+      {error && <Callout tone="negative" title="Limite não salvo">{error}</Callout>}
       {saved && <Callout tone="positive" title="Salvo">{saved}</Callout>}
       {!hasCap && data.ads_coverage.days > 0 && (
         <p className="mv-muted ab-guide">
-          Nenhuma campanha tem teto em {monthLabel(activeMonth)}. As campanhas gastaram {formatMoney(t.spend, 'BRL', '—')} no período. Digite o teto de cada uma abaixo;
+          Nenhuma campanha tem limite em {monthLabel(activeMonth)}. As campanhas gastaram {formatMoney(t.spend, 'BRL', '—')} no período. Digite o limite de cada uma abaixo;
           {' '}antes de aumentar algum, veja quais campanhas retornam acima do ROAS objetivo.{' '}
           {onNavigate && <button type="button" className="link-button" onClick={() => onNavigate('ads-diagnosis')}>Ver o diagnóstico de campanhas</button>}
         </p>
@@ -201,7 +201,7 @@ export function AdsBudgetView({ onNavigate }: { onNavigate?: (view: string) => v
       <section className="mv-card">
         <div className="ab-toolbar">
           <label className="ab-account">
-            Teto total da conta (opcional)
+            Limite total da conta (opcional)
             <input
               inputMode="decimal"
               value={values[ACCOUNT_KEY] ?? ''}
@@ -212,7 +212,7 @@ export function AdsBudgetView({ onNavigate }: { onNavigate?: (view: string) => v
           <div className="ab-toolbar__actions">
             {hasPrevious && <button type="button" className="secondary-button" onClick={fillFromPrevious}>Preencher vazios com o gasto do mês anterior</button>}
             <button type="button" className="primary-button" onClick={submit} disabled={!changed.length || save.isPending}>
-              <Save size={14} /> {save.isPending ? 'Salvando…' : `Salvar teto${changed.length ? ` (${changed.length})` : ''}`}
+              <Save size={14} /> {save.isPending ? 'Salvando…' : `Salvar limite${changed.length ? ` (${changed.length})` : ''}`}
             </button>
           </div>
         </div>
@@ -221,7 +221,7 @@ export function AdsBudgetView({ onNavigate }: { onNavigate?: (view: string) => v
             <thead>
               <tr>
                 <th>Campanha</th>
-                <th className="num">Teto do mês</th>
+                <th className="num">Limite do mês</th>
                 <th className="num">Gasto</th>
                 {hasCap && <th className="num">% usado</th>}
                 {hasCap && <th className="num">Projeção</th>}
@@ -241,7 +241,7 @@ export function AdsBudgetView({ onNavigate }: { onNavigate?: (view: string) => v
                       <input
                         className="ab-input"
                         inputMode="decimal"
-                        aria-label={`Teto de ${row.campaign}`}
+                        aria-label={`Limite de ${row.campaign}`}
                         value={values[row.campaign] ?? ''}
                         placeholder="—"
                         onChange={(event) => setDraft((current) => ({ ...current, [row.campaign]: event.target.value }))}

@@ -251,7 +251,7 @@ function AdsSection() {
   return (
     <>
       <Row label="ACOS máximo da conta" state={acosState}
-        help={<>Teto de gasto ÷ receita atribuída usado nas recomendações de CPC e ROAS objetivo. Vazio = usar o sugerido pelos dados
+        help={<>ACOS máximo calculado dos seus dados (contribuição antes de Ads ÷ receita de Ads), usado nas recomendações de CPC e ROAS objetivo. Vazio = usar o sugerido pelos dados
           {suggested ? <> (hoje <b>{toInput(suggested)}%</b>, {basis === 'margem' ? 'pela margem das vendas' : 'referência de eficiência: sem custo do produto não é limite de lucro'})</> : ''}.</>}>
         <span className="st-input"><input inputMode="decimal" aria-label="ACOS máximo da conta" placeholder={suggested ? toInput(suggested) : 'Ex.: 10'}
           value={acos ?? toInput(declared)} onChange={(event) => setAcos(event.target.value)}
