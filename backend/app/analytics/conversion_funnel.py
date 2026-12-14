@@ -490,10 +490,12 @@ def build_conversion_funnel(
     def _wilson(successes: int | None, trials: int | None) -> dict[str, str | None] | None:
         if successes is None or trials is None or trials <= 0 or successes < 0:
             return None
-        low, high = wilson_interval(float(successes), float(trials))
+        interval = wilson_interval(successes, trials)
+        if interval is None:
+            return None
         return {
-            "low_percent": _percent_str(Decimal(str(low * 100))),
-            "high_percent": _percent_str(Decimal(str(high * 100))),
+            "low_percent": _percent_str(interval[0] * 100),
+            "high_percent": _percent_str(interval[1] * 100),
         }
 
     rate_intervals = {

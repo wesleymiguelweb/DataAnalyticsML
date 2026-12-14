@@ -260,16 +260,19 @@ def _derive(record: dict[str, Any], break_index: int | None, index: int) -> None
     visits, sales, units, gross = (record.get(k) for k in ("visits_unique", "sales_count", "units", "gross"))
     complete = record["complete"]
     record["conversion_pct"] = _div(sales * HUNDRED, visits) if complete and sales is not None else None
-    # Incerteza da taxa: Wilson sobre (vendas, visitas únicas). É estimador estatístico (float em
-    # statistics.py, por contrato daquele módulo); aqui volta a Decimal em pontos percentuais. Mês
+    # Incerteza da taxa: Wilson sobre (vendas, visitas únicas), em pontos percentuais. Mês
     # incompleto não tem conversão nem intervalo — a mesma regra do ponto.
-    if record["conversion_pct"] is not None and visits is not None and visits > 0 and sales is not None:
-        low, high = wilson_interval(float(sales), float(visits))
-        record["conversion_ci_low_pct"] = Decimal(str(low)) * HUNDRED
-        record["conversion_ci_high_pct"] = Decimal(str(high)) * HUNDRED
-    else:
+    interval = (
+        wilson_interval(sales, visits)
+        if record["conversion_pct"] is not None and visits is not None and visits > 0 and sales is not None
+        else None
+    )
+    if interval is None:
         record["conversion_ci_low_pct"] = None
         record["conversion_ci_high_pct"] = None
+    else:
+        record["conversion_ci_low_pct"] = interval[0] * HUNDRED
+        record["conversion_ci_high_pct"] = interval[1] * HUNDRED
     record["ticket"] = _div(gross, sales)
     record["units_per_sale"] = _div(units, sales)
     record["price_per_unit"] = _div(gross, units)
