@@ -68,6 +68,8 @@ select = [
   "ISC",            # concatenação implícita de strings
   "BLE",            # except genérico
   "RUF",
+  "C901",           # complexidade ciclomática
+  "PLR0915",        # número de instruções por função
 ]
 ignore = [
   # Decimal("0.00") é intencional em dinheiro: a string preserva a escala e deixa
@@ -85,7 +87,21 @@ ignore = [
   "RUF005",
 ]
 
+[tool.ruff.lint.mccabe]
+# Trava de não-piora: nada novo nasce acima disto. Quatro funções herdadas estão
+# acima e aparecem em per-file-ignores como dívida (a maior tem complexidade 68).
+max-complexity = 40
+
+[tool.ruff.lint.pylint]
+max-statements = 150
+
 [tool.ruff.lint.per-file-ignores]
+# Dívida de tamanho/complexidade herdada, medida em 13/12/2026. Reduzir exige mexer em
+# regra de negócio com teste, não em formatação — por isso é dívida declarada, não autofix.
+"backend/app/analytics/story.py" = ["C901", "PLR0915"]            # month_story: 275 instruções, complexidade 68
+"backend/app/analytics/forecast.py" = ["C901", "PLR0915"]         # build_forecast: 156 instruções, complexidade 45
+"backend/app/analytics/product_calculator.py" = ["C901"]          # calculate_product_scenario: complexidade 48
+"backend/app/analytics/brand_plan.py" = ["PLR0915"]               # 151 instruções
 # Estes dois testes importam fixtures do módulo vizinho (padrão do pytest) e usam
 # o mesmo nome como parâmetro das funções auxiliares. F811 continua valendo no
 # resto da suíte, onde pega de verdade teste duplicado.

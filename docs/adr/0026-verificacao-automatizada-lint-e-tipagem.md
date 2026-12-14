@@ -43,6 +43,17 @@ registro:
 `ignore_errors = true` e o número de erros de cada um. A regra: arquivo novo nasce fora da
 lista, e quem mexe num arquivo listado o tira da lista. A lista só encolhe.
 
+**Trava de não-piora para tamanho de função.** `C901` (complexidade 40) e `PLR0915`
+(150 instruções) entram na régua. Quatro funções herdadas estão acima — `month_story`
+(275 instruções, complexidade 68), `build_forecast`, `calculate_product_scenario` e o
+plano de verba — e ficam em `per-file-ignores` com o número medido ao lado.
+
+Elas **não** foram quebradas nesta passagem: reduzi-las é mexer em regra de negócio sem
+defeito conhecido, o que pede trabalho dirigido e teste, não refatoração em massa. Nota
+sobre a medição: `local_db.initialize` é a função mais longa em linhas (582), mas não é
+complexa — são 40 `CREATE TABLE` sequenciais. Contar instruções e ramos, em vez de linhas,
+aponta para os casos que realmente custam manutenção.
+
 ## Consequências
 
 - O gate é real: `ruff check .` sai limpo e `mypy backend scripts` sai limpo, então
