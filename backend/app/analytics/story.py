@@ -30,8 +30,8 @@ from backend.app.analytics import brand_budget as brands_module
 from backend.app.analytics import traffic as traffic_module
 from backend.app.analytics.br_text import money, num, pct
 from backend.app.core.local_db import LocalStore
-from backend.app.semantic import glossary
 from backend.app.core.request_scope import Period
+from backend.app.semantic import glossary
 
 ZERO = Decimal(0)
 HUNDRED = Decimal(100)

@@ -17,7 +17,7 @@ ONE_HUNDRED = Decimal("100")
 def _require_decimal(value: Decimal | int | None, field_name: str) -> Decimal | None:
     if value is None:
         return None
-    if isinstance(value, bool) or isinstance(value, float):
+    if isinstance(value, (bool, float)):
         raise TypeError(f"{field_name} deve ser Decimal, int exato ou None; float não é permitido.")
     if isinstance(value, int):
         return Decimal(value)

@@ -1,4 +1,3 @@
-from pathlib import Path
 
 from scripts.validate_dax_contract import DAX_PATH, REQUIRED
 

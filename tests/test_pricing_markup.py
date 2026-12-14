@@ -1,12 +1,16 @@
 """Testes do cálculo de markup e DRE recalculada."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.app.analytics.pricing import InvalidMarkupInput, calculate_markup_price, price_from_profile
+from backend.app.analytics.pricing import (
+    InvalidMarkupInput,
+    calculate_markup_price,
+    price_from_profile,
+)
 from backend.app.company.profile import CompanyProfile
 from backend.app.domain.analysis import OperationalAnalysis
 from backend.app.main import app
@@ -18,7 +22,7 @@ def profile() -> CompanyProfile:
         effective_tax_rate_percent=Decimal("15.00"),
         monthly_fixed_cost=Decimal("1500.00"),
         min_margin_guardrail_percent=Decimal("20.00"),
-        updated_at=datetime.now(timezone.utc),
+        updated_at=datetime.now(UTC),
     )
 
 

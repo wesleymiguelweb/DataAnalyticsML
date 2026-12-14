@@ -7,10 +7,10 @@ sem fonte declarada; nenhum componente ausente vira zero.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
-from typing import Any
 import json
+from datetime import UTC, date, datetime
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from typing import Any
 
 ZERO = Decimal("0")
 HUNDRED = Decimal("100")
@@ -497,6 +497,12 @@ def _build_indicator_review(
         for ad in group.get("ads", [])
     ]
 
+    # Definida fora do laço e recebendo os anúncios: dentro dele, a função capturaria
+    # a última campanha se algum dia fosse chamada depois da iteração.
+    def _total(ads: list[dict[str, Any]], field: str) -> Decimal | None:
+        values = [_dec(ad.get(field)) for ad in ads]
+        return sum((value for value in values if value is not None), ZERO) if values and all(value is not None for value in values) else None
+
     campaign_goal_rows: list[dict[str, Any]] = []
     for campaign in tree_campaigns:
         campaign_ads = [
@@ -504,13 +510,9 @@ def _build_indicator_review(
             for group in campaign.get("ad_groups", [])
             for ad in group.get("ads", [])
         ]
-        def _total(field: str) -> Decimal | None:
-            values = [_dec(ad.get(field)) for ad in campaign_ads]
-            return sum((value for value in values if value is not None), ZERO) if values and all(value is not None for value in values) else None
-
-        impressions = _total("impressions")
-        clicks = _total("clicks")
-        orders = _total("attributed_orders")
+        impressions = _total(campaign_ads, "impressions")
+        clicks = _total(campaign_ads, "clicks")
+        orders = _total(campaign_ads, "attributed_orders")
         totals = campaign.get("totals") or {}
         values = {
             "acos": totals.get("acos_percent"),
@@ -607,7 +609,7 @@ def _build_indicator_review(
         "profile_id": cockpit.get("profile_id"),
         "currency_code": cockpit.get("currency_code"),
         "data_as_of": cockpit.get("data_as_of"),
-        "calculated_at": datetime.now(timezone.utc).isoformat(),
+        "calculated_at": datetime.now(UTC).isoformat(),
         "period": cockpit.get("period"),
         "weeks": weeks,
         "weekly_history": weekly,

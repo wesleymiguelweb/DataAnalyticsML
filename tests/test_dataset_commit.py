@@ -9,12 +9,11 @@ from fastapi.testclient import TestClient
 from backend.app.core.local_db import LocalStore
 from backend.app.main import app
 
-
 SOURCE = (
-    "order_id;order_date;sku;quantity;unit_price;status\n"
-    "P1;01/11/2026;SKU-A;2;10,50;paid\n"
-    "P2;02/11/2026;SKU-B;1;20,00;paid\n"
-).encode()
+    b"order_id;order_date;sku;quantity;unit_price;status\n"
+    b"P1;01/11/2026;SKU-A;2;10,50;paid\n"
+    b"P2;02/11/2026;SKU-B;1;20,00;paid\n"
+)
 MAPPING = {
     "order_id": "order_id", "order_date": "order_date", "sku": "sku",
     "quantity": "quantity", "unit_price": "unit_price", "order_status": "status",
@@ -84,9 +83,9 @@ def test_invalid_dataset_is_rejected(client: TestClient) -> None:
 
 def test_invalid_rows_go_to_quarantine(client: TestClient) -> None:
     source = (
-        "order_id;order_date;sku;quantity;unit_price;status\n"
-        ";01/11/2026;SKU-A;2;10,50;paid\n"
-    ).encode()
+        b"order_id;order_date;sku;quantity;unit_price;status\n"
+        b";01/11/2026;SKU-A;2;10,50;paid\n"
+    )
     response = client.post(
         "/api/v1/datasets/commit",
         data={"dataset_type": "order_items", "mapping_json": json.dumps(MAPPING)},

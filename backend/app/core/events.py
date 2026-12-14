@@ -11,7 +11,7 @@ import itertools
 import threading
 from collections import deque
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 MAX_EVENTS = 500
@@ -36,7 +36,7 @@ def publish(event_type: str, payload: dict[str, Any] | None = None) -> Event:
             id=next(_counter),
             type=event_type,
             payload=payload or {},
-            created_at=datetime.now(timezone.utc).isoformat(),
+            created_at=datetime.now(UTC).isoformat(),
         )
         _events.append(event)
         return event

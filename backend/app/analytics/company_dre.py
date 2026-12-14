@@ -8,8 +8,9 @@ pelo imposto efetivo da empresa sobre a mesma receita líquida declarada.
 
 from __future__ import annotations
 
-from decimal import Decimal, ROUND_HALF_UP
-from typing import Any, Iterable
+from collections.abc import Iterable
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
 
 from backend.app.company.profile import CompanyProfile
 from backend.app.domain.analysis import OperationalAnalysis
@@ -66,7 +67,6 @@ def build_company_dre(
     shipping = _sum(records, "total_shipping")
     channel_taxes = _sum(records, "total_taxes")
     ads = _sum(records, "current_spend")
-    channel_before = _sum(records, "contribution_before_ads")
     channel_after = _sum(records, "contribution_after_ads")
 
     tax_rate = profile.effective_tax_rate_percent

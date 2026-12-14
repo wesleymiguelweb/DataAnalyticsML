@@ -8,7 +8,7 @@ Nunca somamos estes fatos com as análises manuais: são visões distintas.
 from __future__ import annotations
 
 from collections import Counter
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 ZERO = Decimal("0")
@@ -71,7 +71,6 @@ def summarize_imported_facts(rows: list[dict[str, Any]], dataset_type: str) -> d
             str(r.get("order_status") or "not_provided").lower() for r in records
         )
         missing_sku = sum(1 for r in records if not str(r.get("sku") or "").strip())
-        dates = sorted(str(r.get("order_date")) for r in records if r.get("order_date"))
         metrics = {
             "line_amount": _money(line_amount),
             "units": _money(quantity),

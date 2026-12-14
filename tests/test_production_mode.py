@@ -184,7 +184,7 @@ def test_scheduled_backup_keeps_only_the_latest(tmp_path, monkeypatch: pytest.Mo
     stamps = iter(["20261201-010000", "20261202-010000", "20261203-010000"])
 
     class Stamp:
-        def astimezone(self) -> "Stamp":
+        def astimezone(self) -> Stamp:
             return self
 
         def strftime(self, _: str) -> str:

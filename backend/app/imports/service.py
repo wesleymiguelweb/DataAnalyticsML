@@ -368,7 +368,7 @@ def _csv_table(content: bytes, file_name: str) -> tuple[list[str], list[dict[str
         if len(row) != len(headers):
             warnings.append(f"Linha {line_number}: esperadas {len(headers)} colunas, encontradas {len(row)}.")
         values = row[: len(headers)] + [""] * max(0, len(headers) - len(row))
-        rows.append(dict(zip(headers, values)))
+        rows.append(dict(zip(headers, values, strict=True)))
         source_rows.append(line_number)
     _validate_table(headers, rows)
     return headers, rows, warnings, header_row_number, preamble, source_rows
@@ -492,7 +492,7 @@ def _excel_table(
             if len(row) != len(headers):
                 warnings.append(f"Linha {line_number}: quantidade de células diferente do cabeçalho.")
             values = list(row[: len(headers)]) + [None] * max(0, len(headers) - len(row))
-            rows.append(dict(zip(headers, values)))
+            rows.append(dict(zip(headers, values, strict=True)))
             source_rows.append(line_number)
         _validate_table(headers, rows)
         return (

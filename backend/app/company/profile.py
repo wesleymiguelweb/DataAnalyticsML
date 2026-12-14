@@ -8,7 +8,7 @@ que dependem delas permanecem `unavailable` — nunca são preenchidas com zero.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Literal
 
@@ -177,5 +177,5 @@ def apply_update(current: CompanyProfile, payload: dict[str, object]) -> Company
             if not value:
                 raise InvalidCompanyProfile(f"{field} não pode ser vazio.")
             changes[field] = value
-    changes["updated_at"] = datetime.now(timezone.utc)
+    changes["updated_at"] = datetime.now(UTC)
     return replace(current, **changes)

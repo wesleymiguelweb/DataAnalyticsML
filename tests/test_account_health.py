@@ -16,10 +16,10 @@ def test_account_health_endpoint_returns_score(monkeypatch, tmp_path) -> None:
     client = TestClient(app)
 
     source = (
-        "order_id;order_date;sku;quantity;unit_price;status\n"
-        "P1;01/11/2026;SKU-A;1;10,00;paid\n"
-        "P2;02/11/2026;SKU-B;1;10,00;cancelled\n"
-    ).encode()
+        b"order_id;order_date;sku;quantity;unit_price;status\n"
+        b"P1;01/11/2026;SKU-A;1;10,00;paid\n"
+        b"P2;02/11/2026;SKU-B;1;10,00;cancelled\n"
+    )
     mapping = {"order_id": "order_id", "order_date": "order_date", "sku": "sku", "quantity": "quantity", "unit_price": "unit_price", "order_status": "status"}
     response = client.post(
         "/api/v1/datasets/commit",

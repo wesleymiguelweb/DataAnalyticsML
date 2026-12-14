@@ -1,6 +1,7 @@
 """Testes automatizados para a API FastAPI e serviço de diagnósticos com Orgânico + Ads."""
 
 from decimal import Decimal
+
 import pytest
 from fastapi.testclient import TestClient
 

@@ -189,11 +189,11 @@ def test_order_dre_resolves_manual_cost_for_sku() -> None:
 
 
 SOURCE = (
-    "order_id;order_date;sku;quantity;unit_price;order_item_id;status;tarifa;frete;imposto;desconto\n"
-    "P1;01/11/2026;SKU-A;2;100,00;I1;paid;20,00;10,00;5,00;0,00\n"
-    "P1;01/11/2026;SKU-B;1;50,00;I2;paid;7,50;5,00;2,50;0,00\n"
-    "P2;02/11/2026;SKU-A;1;100,00;I3;cancelled;20,00;10,00;5,00;0,00\n"
-).encode()
+    b"order_id;order_date;sku;quantity;unit_price;order_item_id;status;tarifa;frete;imposto;desconto\n"
+    b"P1;01/11/2026;SKU-A;2;100,00;I1;paid;20,00;10,00;5,00;0,00\n"
+    b"P1;01/11/2026;SKU-B;1;50,00;I2;paid;7,50;5,00;2,50;0,00\n"
+    b"P2;02/11/2026;SKU-A;1;100,00;I3;cancelled;20,00;10,00;5,00;0,00\n"
+)
 MAPPING = {
     "order_id": "order_id",
     "order_date": "order_date",

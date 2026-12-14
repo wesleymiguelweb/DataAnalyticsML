@@ -2,21 +2,27 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
-
 from decimal import Decimal, InvalidOperation
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from backend.app.analytics.company_dre import build_company_dre
-from backend.app.analytics.pricing import InvalidMarkupInput, price_from_profile, calculate_profit_check
-from backend.app.analytics.product_calculator import InvalidCalculatorInput, calculate_product_scenario
 from backend.app.analytics.category_fees import derive_category_fees
+from backend.app.analytics.company_dre import build_company_dre
+from backend.app.analytics.pricing import (
+    InvalidMarkupInput,
+    calculate_profit_check,
+    price_from_profile,
+)
+from backend.app.analytics.product_calculator import (
+    InvalidCalculatorInput,
+    calculate_product_scenario,
+)
+from backend.app.company.profile import CompanyProfile, InvalidCompanyProfile, apply_update
+from backend.app.core.auth import Principal, authorize_workspace, get_principal, require_role
 from backend.app.core.masking import mask_payload
 from backend.app.core.security import masking_enabled
-from backend.app.core.auth import Principal, authorize_workspace, get_principal, require_role
-from backend.app.company.profile import CompanyProfile, InvalidCompanyProfile, apply_update
 
 router = APIRouter(prefix="/api/v1/company", tags=["company"])
 

@@ -171,7 +171,7 @@ def _load_xlsx_rows(content: bytes, sheet_name: str | None = None) -> list[dict[
     try:
         headers = [str(h or "").strip() for h in next(rows_iter)]
     except StopIteration:
-        raise AdsImportError("A planilha está vazia.")
+        raise AdsImportError("A planilha está vazia.") from None
     rows = []
     for i, row in enumerate(rows_iter, start=2):
         if i > MAX_ROWS + 1:

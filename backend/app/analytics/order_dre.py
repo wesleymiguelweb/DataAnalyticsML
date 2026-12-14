@@ -8,12 +8,11 @@ converte lacunas em zero e nao soma analises manuais com fatos importados.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
-from datetime import date, datetime, timezone
-from decimal import Decimal, ROUND_HALF_UP
-from typing import Any, Iterable
-
-from backend.app.domain.models import CoverageStatus
+from datetime import UTC, date, datetime
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
 
 ZERO = Decimal("0")
 HUNDRED = Decimal("100")
@@ -438,7 +437,7 @@ def build_order_dre(
             ["mixed_currency"] if mixed_currency else ["net_revenue", "cogs", "contribution_before_ads"]
         ),
         "warnings": [],
-        "calculated_at": datetime.now(timezone.utc).isoformat(),
+        "calculated_at": datetime.now(UTC).isoformat(),
         "data_as_of": None,
     }
 

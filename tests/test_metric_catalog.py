@@ -4,7 +4,6 @@ import yaml
 
 from scripts.validate_metric_catalog import validate_catalog
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 

@@ -12,14 +12,16 @@ publicadas completas) na mesma moeda e período.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal, ROUND_HALF_UP
+from datetime import UTC, date, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from backend.app.analytics.account_health import build_account_health
 from backend.app.analytics.conversion_funnel import (
     _classify_status,
     _payload,
+)
+from backend.app.analytics.conversion_funnel import (
     build_campaign_tree as _build_tree,
 )
 from backend.app.analytics.conversion_funnel import build_conversion_funnel as _build_funnel
@@ -792,7 +794,7 @@ def build_cockpit(
         "period": {"from": date_from, "to": date_to},
         "currency_code": next((row["currency"] for row in series if row["currency"]), None),
         "data_as_of": max((row["period_end"] for row in series), default=None),
-        "calculated_at": datetime.now(timezone.utc).isoformat(),
+        "calculated_at": datetime.now(UTC).isoformat(),
         "ads_source": ads_source,
         "sales_source": "published_order_items",
         "account_revenue_source": (

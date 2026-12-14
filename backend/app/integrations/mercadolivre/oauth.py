@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 """OAuth 2.0 read-only for optional Mercado Livre integration.
 
 No write scope, no secrets in code/logs. `modo sem vínculo` independent.
@@ -12,6 +10,8 @@ Official docs verified for Brazilian site skeleton:
 - same `redirect_uri`; validate `state`; `grant_type=authorization_code`
 Read-only at application/functional permission layer; never request `write`.
 """
+
+from __future__ import annotations
 
 from typing import Any, Literal, NoReturn
 from urllib.parse import urlencode, urlsplit

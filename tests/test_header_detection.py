@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from io import BytesIO
 from datetime import date
+from io import BytesIO
 
 from openpyxl import Workbook
 from openpyxl.worksheet.table import Table, TableStyleInfo

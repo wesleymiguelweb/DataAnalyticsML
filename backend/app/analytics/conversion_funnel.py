@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 from datetime import date, timedelta
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from backend.app.analytics.ad_profitability import build_ad_profitability
@@ -276,10 +276,7 @@ def _source_period(
 
 
 def _day(value: Any) -> date | None:
-    if isinstance(value, date):
-        text = value.isoformat()[:10]
-    else:
-        text = str(value or "")[:10]
+    text = value.isoformat()[:10] if isinstance(value, date) else str(value or "")[:10]
     try:
         return date.fromisoformat(text)
     except ValueError:
@@ -397,9 +394,7 @@ def _published_totals(order_facts: list[dict[str, Any]]) -> dict[str, Any]:
             {"status": "recognized", "net_revenue": ZERO, "has_revenue": False, "currency": None},
         )
         status = _classify_status(payload.get("order_status"))
-        if status == "cancelled" or (status == "recognized" and entry["status"] == "cancelled"):
-            entry["status"] = status
-        elif status == "returned" and entry["status"] != "cancelled":
+        if status == "cancelled" or (status == "recognized" and entry["status"] == "cancelled") or (status == "returned" and entry["status"] != "cancelled"):
             entry["status"] = status
         revenue = _as_decimal(payload.get("line_amount"))
         if revenue is not None:

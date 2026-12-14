@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import json
-from io import BytesIO
 from decimal import Decimal
+from io import BytesIO
 from pathlib import Path
 
+from fastapi.testclient import TestClient
 from openpyxl import Workbook
 from openpyxl.worksheet.table import Table, TableStyleInfo
-from fastapi.testclient import TestClient
 
 from backend.app.imports.service import ImportFileError, parse_file, profile_file
 from backend.app.main import app
@@ -179,11 +179,11 @@ def test_preview_rejects_duplicate_headers_and_unsupported_formats() -> None:
 
 def test_order_items_are_aggregated_in_duckdb_with_currency_and_status_visible() -> None:
     source = (
-        "order_id;order_date;sku;quantity;unit_price;order_item_id;status\n"
-        "P1;01/11/2026;SKU-A;2;10,50;I1;paid\n"
-        "P1;01/11/2026;SKU-B;1;5,00;I2;paid\n"
-        "P2;02/11/2026;;1;20,00;I1;cancelled\n"
-    ).encode()
+        b"order_id;order_date;sku;quantity;unit_price;order_item_id;status\n"
+        b"P1;01/11/2026;SKU-A;2;10,50;I1;paid\n"
+        b"P1;01/11/2026;SKU-B;1;5,00;I2;paid\n"
+        b"P2;02/11/2026;;1;20,00;I1;cancelled\n"
+    )
     mapping = {
         "order_id": "order_id",
         "order_date": "order_date",

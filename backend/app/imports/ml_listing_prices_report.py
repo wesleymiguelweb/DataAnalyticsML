@@ -171,10 +171,10 @@ def _find(content: bytes) -> tuple[Any, Any, int, list[str]] | None:
         for number, row in enumerate(sheet.iter_rows(max_row=HEADER_SEARCH_ROWS, values_only=True), start=1):
             row = row or ()
             codes = [str(v).strip() if v is not None else "" for v in row]
-            if REQUIRED_CODES <= set(codes):
+            if set(codes) >= REQUIRED_CODES:
                 return workbook, sheet, number, codes
             labeled = _codes_from_labels(row)
-            if REQUIRED_CODES <= set(labeled):
+            if set(labeled) >= REQUIRED_CODES:
                 return workbook, sheet, number, labeled
     workbook.close()
     return None

@@ -67,7 +67,7 @@ class BronzeIngestionEngine:
                 try:
                     dialect = csv.Sniffer().sniff(sample, delimiters=";,|\t")
                     delimiter = dialect.delimiter
-                except Exception:
+                except csv.Error:  # amostra sem delimitador reconhecível
                     delimiter = ";" if ";" in sample else ","
 
         records: list[RawRecord] = []

@@ -14,9 +14,10 @@ Regras:
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
-from typing import Any, Iterable
+from collections.abc import Iterable
+from datetime import UTC, date, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from typing import Any
 
 from backend.app.company.profile import CompanyProfile
 
@@ -279,7 +280,6 @@ def _build_readiness(
     account_revenue: Decimal | None,
     ads_source: str | None,
 ) -> list[dict[str, Any]]:
-    metrics = order_dre.get("metrics") or {}
     currency = order_dre.get("currency_code") or cockpit.get("currency_code")
     items: list[dict[str, Any]] = []
 
@@ -864,24 +864,24 @@ def build_admin_overview(
             )
         )
 
-    if spend is not None and attributed_revenue is not None and attributed_revenue > ZERO:
-        if acos is not None and acos > HUNDRED:
-            decisions.append(
-                _decision(
-                    decision_id="ads_above_attributed_revenue",
-                    severity="high",
-                    title="A mídia gasta mais do que a receita atribuída",
-                    evidence=(
-                        f"ACOS de {_pct(acos)}% no período. O gasto excede a receita "
-                        "atribuída pela origem; confira anúncio e campanha antes de escalar."
-                    ),
-                    impact=spend - attributed_revenue,
-                    impact_basis="gasto acima da receita atribuída",
-                    action=_action("Ver anúncios", "cockpit"),
-                    data_needed=["ads_spend", "attributed_revenue"],
-                    metric_ids=["acos_percent"],
-                )
+    if (spend is not None and attributed_revenue is not None and attributed_revenue > ZERO
+            and acos is not None and acos > HUNDRED):
+        decisions.append(
+            _decision(
+                decision_id="ads_above_attributed_revenue",
+                severity="high",
+                title="A mídia gasta mais do que a receita atribuída",
+                evidence=(
+                    f"ACOS de {_pct(acos)}% no período. O gasto excede a receita "
+                    "atribuída pela origem; confira anúncio e campanha antes de escalar."
+                ),
+                impact=spend - attributed_revenue,
+                impact_basis="gasto acima da receita atribuída",
+                action=_action("Ver anúncios", "cockpit"),
+                data_needed=["ads_spend", "attributed_revenue"],
+                metric_ids=["acos_percent"],
             )
+        )
 
     if spend is not None and account_revenue is None:
         decisions.append(
@@ -1075,7 +1075,7 @@ def build_admin_overview(
         "period": {"from": period_from, "to": period_to},
         "currency_code": order_dre.get("currency_code") or cockpit.get("currency_code"),
         "data_as_of": order_dre.get("data_as_of") or cockpit.get("data_as_of"),
-        "calculated_at": datetime.now(timezone.utc).isoformat(),
+        "calculated_at": datetime.now(UTC).isoformat(),
         "sales_source": "order_items publicados",
         "ads_source": cockpit.get("ads_source"),
         "headline": headline,

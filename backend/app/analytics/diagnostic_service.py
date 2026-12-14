@@ -10,17 +10,16 @@ Executa o processamento matemático completo integrando:
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
-
 from dataclasses import fields
 from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
 from typing import Any
-import uuid
 
-from backend.app.core.local_db import LocalStore
 from backend.app.core.events import publish
+from backend.app.core.local_db import LocalStore
 from backend.app.domain.analysis import (
     AnalysisStatus,
     HealthCluster,

@@ -74,7 +74,7 @@ def test_one_statement_at_a_time_but_semicolons_inside_text_are_fine(db: lab_sql
     "DESCRIBE SELECT * FROM read_csv('/etc/hostname')", "SUMMARIZE SELECT * FROM read_csv('/etc/hostname')",
 ])
 def test_file_and_system_functions_are_refused(db: lab_sql.LabDatabase, sql: str) -> None:
-    with pytest.raises(lab_sql.LabSqlError, match="não é permitida|não existe|SELECT"):
+    with pytest.raises(lab_sql.LabSqlError, match=r"não é permitida|não existe|SELECT"):
         db.query(sql)
 
 

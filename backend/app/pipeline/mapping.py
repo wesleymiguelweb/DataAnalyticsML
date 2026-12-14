@@ -158,9 +158,8 @@ class ValueNormalizer:
                 text = text.replace(",", "")
         elif "," in text:
             text = text.replace(",", ".")
-        elif "." in text:
-            if text.count(".") > 1:
-                text = text.replace(".", "")
+        elif "." in text and text.count(".") > 1:
+            text = text.replace(".", "")
 
         try:
             return Decimal(text)

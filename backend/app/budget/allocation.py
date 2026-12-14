@@ -15,8 +15,8 @@ de teste cobre hipóteses novas) e veredito explícito.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from decimal import Decimal, ROUND_HALF_UP
+from datetime import UTC, datetime
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 ZERO = Decimal("0")
@@ -142,7 +142,7 @@ def recommend_allocation(
         "coverage_status": "estimated" if eligible else "unavailable",
         "value_origin": "internal_budget_scenario",
         "currency_code": currency_code.upper(),
-        "calculated_at": datetime.now(timezone.utc).isoformat(),
+        "calculated_at": datetime.now(UTC).isoformat(),
         "envelope_amount": _money(envelope_amount),
         "test_reserve_percent": _pct(test_reserve_percent),
         "test_reserve_amount": _money(reserve_amount),

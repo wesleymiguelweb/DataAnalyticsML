@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
@@ -90,7 +90,7 @@ def create_target(store: LocalStore, *, workspace_id: str, profile_id: str, metr
         "period_end": period_end.isoformat(),
         "target_value": decimal_value(target_value, "target_value"),
         "created_by": created_by,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
         "status": "active",
     }
     store.insert_record("targets", {
@@ -124,7 +124,7 @@ def create_guardrail(store: LocalStore, *, workspace_id: str, profile_id: str, m
         "max_value": decimal_value(max_value, "max_value") if max_value else None,
         "effective_from": effective_from.isoformat(),
         "created_by": created_by,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
         "status": "active",
     }
     store.insert_record("guardrails", {
@@ -235,7 +235,7 @@ def create_manual_entry(store: LocalStore, *, workspace_id: str, profile_id: str
         "origin": origin,
         "supersedes": supersedes,
         "created_by": created_by,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
         "status": "pending_review",
         "approved_by": None,
         "approved_at": None,
@@ -266,7 +266,7 @@ def approve_manual_entry(store: LocalStore, entry_id: str, approved_by: str) -> 
         raise PlanningValidationError("Somente entradas pendentes podem ser aprovadas.")
     updated = store.update_record_status(
         "manual_entries", entry_id, "entry_id", "approved",
-        payload_patch={"approved_by": approved_by, "approved_at": datetime.now(timezone.utc).isoformat()},
+        payload_patch={"approved_by": approved_by, "approved_at": datetime.now(UTC).isoformat()},
     )
     if not updated:
         raise PlanningValidationError("Entrada manual não encontrada.")
@@ -285,7 +285,7 @@ def add_quarantine(store: LocalStore, *, batch_id: str, workspace_id: str, sourc
         "reason_code": reason_code,
         "payload": payload,
         "status": "pending",
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
         "resolved_at": None,
     }
     store.insert_record("quarantine_records", {
@@ -303,7 +303,7 @@ def add_quarantine(store: LocalStore, *, batch_id: str, workspace_id: str, sourc
 def resolve_quarantine(store: LocalStore, quarantine_id: str, note: str) -> dict[str, Any]:
     updated = store.update_record_status(
         "quarantine_records", quarantine_id, "quarantine_id", "resolved",
-        extra={"resolved_at": datetime.now(timezone.utc).isoformat()},
+        extra={"resolved_at": datetime.now(UTC).isoformat()},
         payload_patch={"resolution_note": note},
     )
     if not updated:

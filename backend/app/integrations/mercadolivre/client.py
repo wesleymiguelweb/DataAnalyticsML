@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 """Optional read-only Mercado Livre API client.
 
 Safe by default; only verified GET endpoints. No writes, no invented endpoints,
@@ -8,6 +6,8 @@ does not use this client. Focus: sales (`orders`, `order_items`, `discounts`,
 `feedback`, `shipments`, `payments`) + Product Ads (`advertisers`, `ad_groups`,
 `campaigns`, `metrics`, `ads`). JSON decimals parse as `Decimal`.
 """
+
+from __future__ import annotations
 
 import random
 import re

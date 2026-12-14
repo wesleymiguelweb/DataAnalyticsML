@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import threading
 import uuid
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Callable
+from typing import Any
 
 from backend.app.core.events import publish
 
@@ -32,7 +33,9 @@ def submit(
         publish("job.started", {"job_id": job_id, "job_type": job_type})
         try:
             result = fn(*args, **kwargs)
-        except Exception as error:  # registrado e devolvido ao solicitante
+        # Captura ampla de propósito: a thread do job não pode morrer sem registrar
+        # a falha, senão o solicitante fica esperando para sempre.
+        except Exception as error:  # noqa: BLE001
             with _lock:
                 _jobs[job_id].update(status="failed", error=str(error))
             publish("job.failed", {"job_id": job_id, "job_type": job_type, "error": str(error)})

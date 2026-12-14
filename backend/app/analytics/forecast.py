@@ -18,15 +18,15 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from datetime import UTC, date, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Literal
 
+from backend.app.analytics.sku_portfolio import metric_catalog_version
 from backend.app.analytics.statistics import (
     MIN_FORECAST_POINTS,
     forecast_series,
 )
-from backend.app.analytics.sku_portfolio import metric_catalog_version
 
 ZERO = Decimal("0")
 MONEY_QUANT = Decimal("0.01")
@@ -250,7 +250,7 @@ def build_forecast(
     if date_from and date_to and date_from > date_to:
         raise ForecastError("date_from não pode ser posterior a date_to.")
 
-    calculated_at = datetime.now(timezone.utc).isoformat()
+    calculated_at = datetime.now(UTC).isoformat()
     warnings: list[str] = []
     assumptions: list[str] = []
     scope = {
@@ -624,7 +624,7 @@ def build_forecast(
 
     forecast_points = []
     for offset, (value, lower, upper) in enumerate(
-        zip(forecast["forecast"], forecast["lower"], forecast["upper"]), start=1
+        zip(forecast["forecast"], forecast["lower"], forecast["upper"], strict=True), start=1
     ):
         forecast_points.append(
             {
