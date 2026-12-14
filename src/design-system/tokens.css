@@ -7,9 +7,12 @@
  *   2. SEMÂNTICOS (--ds-text, --ds-line, --ds-positive…): o que a interface usa. Trocar a aparência do
  *      app (ou um dia ligar o modo escuro) é reapontar os semânticos para outras rampas.
  *
- * Regras de legibilidade medidas (WCAG 2.2, contraste do texto sobre o fundo da página):
- *   - texto nunca mais claro que n-500 (5,1:1); n-400 é só para borda, ícone e placeholder;
- *   - lima da marca como TEXTO só na versão 700 (4,7:1); a versão 400 é preenchimento.
+ * Regras de legibilidade medidas (WCAG 2.2, contraste do texto sobre o fundo da página), com o teste
+ * `tokens.contrast.test.ts` travando cada par nos dois temas:
+ *   - texto nunca mais claro que n-500 (5,1:1); n-400 é só para borda e ícone decorativo. O placeholder
+ *     saiu do n-400 (2,56:1) para o n-500: ele diz o formato esperado ("Ex.: 1.200,00"), é conteúdo;
+ *   - lima da marca como TEXTO só na versão 700 (`--ds-brand-strong`, 4,7:1); o `--ds-brand` (600,
+ *     3,1:1 sobre branco) é preenchimento, borda e acento — nunca texto.
  */
 :root {
   color-scheme: light;
@@ -136,7 +139,7 @@
   --ds-text-muted: var(--ds-n-500);
   --ds-text-faint: var(--ds-n-500);
   --ds-text-inverse: var(--ds-n-0);
-  --ds-placeholder: var(--ds-n-400);
+  --ds-placeholder: var(--ds-n-500);
 
   --ds-line: var(--ds-n-150);
   --ds-line-strong: var(--ds-n-300);

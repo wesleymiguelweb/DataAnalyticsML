@@ -103,7 +103,8 @@
 .ds-eyebrow {
   display: block;
   margin-bottom: 4px;
-  color: var(--ds-brand);
+  /* Lima como texto só na versão forte (4,7:1); a 600 dá 3,1:1 sobre branco. */
+  color: var(--ds-brand-strong);
   font-size: var(--ds-text-2xs);
   font-weight: var(--ds-weight-bold);
   letter-spacing: 0.12em;
@@ -154,7 +155,8 @@
   margin-bottom: 12px;
   border-radius: var(--ds-radius-lg);
   background: var(--ds-brand-soft);
-  color: var(--ds-brand);
+  /* Ícone de estado é informação: 4,6:1 com a lima forte (a 600 dava 2,85:1 sobre a pílula). */
+  color: var(--ds-brand-strong);
 }
 .ds-empty strong {
   color: var(--ds-text-strong);

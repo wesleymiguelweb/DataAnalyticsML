@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Chart } from '../../design-system/Chart'
 import { ArrowRight, CircleAlert, TrendingDown, TrendingUp } from 'lucide-react'
 import { Callout, EmptyState, Skeleton, StatusPill, type Tone } from '../../design-system/primitives'
@@ -50,6 +51,25 @@ function KpiTile({ label, kpi, kind, inverse, hint, partial, delay = 0 }: { labe
         <span className="mv-tile__foot"><Change kpi={kpi} inverse={inverse} /> <span className="mv-tile__prev">antes {previous}</span></span>
       </article>
     </Reveal>
+  )
+}
+
+/**
+ * Etapa da leitura. O Resumo segue a mesma ordem da análise — o que aconteceu, o que fazer, a prova,
+ * o que falta — e o rótulo diz em que ponto o leitor está. Só apresentação: nenhum número aqui.
+ */
+function Step({ index, title, hint, children }: { index: number; title: string; hint?: string; children: ReactNode }) {
+  return (
+    <section className="mv-step" aria-label={`${index}. ${title}`}>
+      <div className="mv-step__head">
+        <span className="mv-step__index" aria-hidden="true">{index}</span>
+        <div>
+          <h3 className="mv-step__title">{title}</h3>
+          {hint && <p className="mv-step__hint">{hint}</p>}
+        </div>
+      </div>
+      {children}
+    </section>
   )
 }
 
@@ -140,6 +160,7 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
         </Callout>
       )}
 
+      <Step index={1} title="O que aconteceu" hint={`Números de ${data.period.label} comparados a ${data.previous_period.label}.`}>
       <section className="mv-tiles" aria-label="Vendas do período">
         <KpiTile delay={0} label={MEDIDAS.faturamento_bruto.nome} kpi={k.faturamento_bruto} kind="money" partial={partial} hint={MEDIDAS.faturamento_bruto.descricao} />
         <KpiTile delay={60} label={MEDIDAS.pedidos.nome} kpi={k.pedidos} kind="count" partial={partial} hint={MEDIDAS.pedidos.descricao} />
@@ -171,17 +192,19 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
         </article>
         </Reveal>
         <Reveal delay={180} className="h-full">
-        <article className="mv-tile mv-tile--link h-full" onClick={() => onNavigate('ads-budget')} role="button" tabIndex={0}
-          onKeyDown={(event) => { if (event.key === 'Enter') onNavigate('ads-budget') }}>
+        {/* Botão de verdade em vez de `article` com `role="button"`: o teclado ganha Espaço além de
+            Enter (o papel de botão exige os dois) e o foco é o nativo, sem `tabIndex` manual. */}
+        <button type="button" className="mv-tile mv-tile--link h-full" onClick={() => onNavigate('ads-budget')}>
           <span className="mv-tile__label">Verba de Ads de {data.budget.month.slice(5, 7)}/{data.budget.month.slice(0, 4)}</span>
           <strong className="mv-tile__value">{formatMoney(data.budget.totals.budget, 'BRL', 'Sem limite')}</strong>
           <span className="mv-tile__foot">
             <StatusPill tone={budgetStatus.tone}>{budgetStatus.label}</StatusPill>
             {data.budget.totals.pct_used && <> {formatPercent(data.budget.totals.pct_used, { decimals: 0 })} usado</>}
           </span>
-        </article>
+        </button>
         </Reveal>
       </section>
+      </Step>
 
       {!data.ads.aligned && data.ads.excluded_periods.length > 0 && (
         <Callout tone="info" title="Ads fora deste período">
@@ -192,7 +215,8 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
         </Callout>
       )}
 
-      <div className="mv-grid">
+      <Step index={2} title="O que fazer agora"
+        hint="Ordenado pelo valor em jogo. Cada item abre a tela onde a decisão acontece.">
         <section className="mv-card" aria-labelledby="mv-actions">
           <h3 id="mv-actions">O que olhar primeiro</h3>
           {data.actions.length === 0 ? <p className="mv-muted">Nada fora do normal pelos critérios atuais.</p> : (
@@ -207,30 +231,10 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
             </ul>
           )}
         </section>
-        <section className="mv-card" aria-labelledby="mv-gaps">
-          <h3 id="mv-gaps">Falta preencher</h3>
-          {data.data_gaps.length === 0 ? <p className="mv-muted">Os dados do período estão completos.</p> : (
-            <ul className="mv-list">
-              {data.data_gaps.map((gap) => (
-                <li key={gap.id}>
-                  <CircleAlert size={16} className="mv-gap-icon" aria-hidden="true" />
-                  <div><strong>{gap.title}</strong><p>{gap.detail} Sem isso: {gap.blocks.toLowerCase()}</p></div>
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    onClick={() => gap.suggested_period
-                      ? setPeriod({ from: gap.suggested_period.from, to: gap.suggested_period.to, label: 'Período dos Ads' })
-                      : onNavigate(gap.view)}
-                  >
-                    {gap.action}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
+      </Step>
 
+      <Step index={3} title="A prova nos dados"
+        hint="O que sustenta as decisões acima: ritmo do período, quem subiu, quem caiu e onde o gasto não virou venda.">
       {weeks.length > 1 && (
         <section className="mv-card">
           <h3>Ritmo semanal (faturamento bruto)</h3>
@@ -303,6 +307,33 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
           <button type="button" className="link-button" onClick={() => onNavigate('ads-listings')}>Ver a análise anúncio por anúncio, com a evidência de cada um</button>
         </section>
       )}
+      </Step>
+
+      <Step index={4} title="O que falta preencher"
+        hint="Manutenção da base: sem estes dados, parte dos números acima fica indisponível em vez de errada.">
+        <section className="mv-card" aria-labelledby="mv-gaps">
+          <h3 id="mv-gaps">Falta preencher</h3>
+          {data.data_gaps.length === 0 ? <p className="mv-muted">Os dados do período estão completos.</p> : (
+            <ul className="mv-list">
+              {data.data_gaps.map((gap) => (
+                <li key={gap.id}>
+                  <CircleAlert size={16} className="mv-gap-icon" aria-hidden="true" />
+                  <div><strong>{gap.title}</strong><p>{gap.detail} Sem isso: {gap.blocks.toLowerCase()}</p></div>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => gap.suggested_period
+                      ? setPeriod({ from: gap.suggested_period.from, to: gap.suggested_period.to, label: 'Período dos Ads' })
+                      : onNavigate(gap.view)}
+                  >
+                    {gap.action}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </Step>
     </div>
   )
 }

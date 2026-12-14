@@ -782,7 +782,9 @@
 .mv-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 .mv-tiles--ads { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .mv-tile { display: grid; gap: 4px; align-content: start; background: var(--ds-n-0); border: 1px solid var(--ds-n-150); border-radius: var(--ds-radius-lg); padding: 12px 14px; min-width: 0; }
-.mv-tile--link { cursor: pointer; }
+/* O tile clicável é um `<button>`: zera o estilo de botão do navegador (fonte, alinhamento, largura)
+   para ficar idêntico ao tile estático ao lado dele. */
+.mv-tile--link { cursor: pointer; width: 100%; font: inherit; color: inherit; text-align: left; }
 .mv-tile--link:hover { border-color: var(--ds-blue-600); }
 .mv-tile__label { font-size: 12px; font-weight: var(--ds-weight-semibold); color: var(--ds-n-500); }
 .mv-tile__value { font-size: 22px; font-weight: var(--ds-weight-bold); color: var(--ds-n-800); font-variant-numeric: tabular-nums; letter-spacing: -.3px; }
@@ -807,6 +809,18 @@
 .mv-story-steps h4 { margin: 0 0 6px; font-size: 13px; color: var(--ds-n-800); }
 .mv-story-steps ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
 .mv-story-steps li { font-size: 13px; color: var(--ds-n-700); line-height: 1.5; }
+
+/* Etapas da leitura do Resumo: o que aconteceu → o que fazer → a prova → o que falta. O número
+   orienta a sequência sem competir com os cartões (fundo neutro, não cor de estado). */
+.mv-step { display: grid; gap: 12px; }
+.mv-step__head { display: flex; align-items: flex-start; gap: 10px; }
+.mv-step__index {
+  display: grid; place-items: center; flex: none; width: 24px; height: 24px;
+  border-radius: var(--ds-radius-pill); background: var(--ds-n-100); color: var(--ds-n-700);
+  font-size: 12px; font-weight: var(--ds-weight-bold); font-variant-numeric: tabular-nums;
+}
+.mv-step__title { margin: 2px 0 0; font-size: 15px; font-weight: var(--ds-weight-bold); color: var(--ds-n-900); }
+.mv-step__hint { margin: 2px 0 0; font-size: 12px; color: var(--ds-n-500); line-height: 1.5; max-width: 70ch; }
 .mv-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .mv-list li { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start; padding-bottom: 10px; border-bottom: 1px solid var(--ds-n-100); }
 .mv-list li:last-child { border-bottom: 0; padding-bottom: 0; }

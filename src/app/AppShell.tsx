@@ -172,7 +172,9 @@ export function AppShell() {
               </ol>
             </nav>
           </div>
-          <div className="flex items-center gap-2 max-md:gap-1.5">
+          {/* No celular os controles quebram em linha em vez de estourar a largura: o alternador de tema
+              e o de privacidade ficam acessíveis justo onde mais importam (tela compartilhada). */}
+          <div className="flex items-center gap-2 max-md:flex-wrap max-md:justify-end max-md:gap-1.5">
             <PeriodPicker />
             <span
               title={company?.tax_regime_label ?? 'Regime não declarado'}
@@ -189,14 +191,12 @@ export function AppShell() {
                 setMaskSensitiveCosts(next)
                 queryClient.invalidateQueries()
               }}
-              className="max-md:hidden"
             >
               {privacyMode ? <Eye size={16} /> : <EyeOff size={16} />}
             </IconButton>
             <IconButton
               label={theme === 'dark' ? 'Usar tema claro' : 'Usar tema escuro'}
               onClick={() => toggleThemeMode()}
-              className="max-md:hidden"
             >
               {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
             </IconButton>

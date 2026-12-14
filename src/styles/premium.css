@@ -92,7 +92,10 @@
   @apply transition-colors;
 }
 
-:where(.mv-table, .ab-table, .ind-table, .data-table, .gc-table, .lab-table, .wi-table) tbody tr:hover > :where(td, th) {
+/* Linha sob o cursor: em tabela larga (min-width 930px, rola para o lado) é o que mantém o olho na
+   mesma linha. Pinta as CÉLULAS, não o `tr`: coluna fixa tem fundo próprio e cobriria o `tr`.
+   Vale para qualquer tabela dentro de `.table-wrap` — as 10 que usam `<table>` cru também. */
+:where(.mv-table, .ab-table, .ind-table, .data-table, .gc-table, .lab-table, .wi-table, .ds-table, .profile-table, .budget-manager-table, .table-wrap table) tbody tr:hover > :where(td, th) {
   background-color: var(--color-surface-subtle);
 }
 
