@@ -4,6 +4,11 @@ O intervalo de Wilson existia em três cópias (cockpit, inteligência de Ads e 
 verba), cada uma com um tipo e uma política própria para "sem tentativas". Duas telas
 podiam mostrar intervalos diferentes para a mesma proporção. Aqui fica fixado que a
 fórmula é uma só, em Decimal, e que ela devolve ``None`` — não zero — quando não há base.
+
+Os quatro estimadores seguintes (comparação de duas proporções, correção de Holm,
+z-score modificado e correlação de postos) ainda não têm consumidor na aplicação: foram
+escritos para o roadmap de diagnóstico. Ficam verificados aqui para que, quando uma tela
+os usar, o número já esteja conferido — e para que não sejam reescritos por engano.
 """
 
 from __future__ import annotations
@@ -12,7 +17,15 @@ import pathlib
 import re
 from decimal import Decimal
 
-from backend.app.analytics.statistics import WILSON_Z_80, WILSON_Z_95, wilson_interval
+from backend.app.analytics.statistics import (
+    WILSON_Z_80,
+    WILSON_Z_95,
+    holm_adjust,
+    modified_z_scores,
+    spearman_correlation,
+    two_proportion_test,
+    wilson_interval,
+)
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -53,6 +66,53 @@ def test_more_data_narrows_the_interval() -> None:
     many = wilson_interval(50, 1000)
     assert few is not None and many is not None
     assert (many[1] - many[0]) < (few[1] - few[0])
+
+
+def test_two_proportion_test_compares_rates_and_says_which_method_used() -> None:
+    result = two_proportion_test(120, 1000, 80, 1000)
+    assert result["method"] == "Z de duas proporções"
+    assert result["p1"] == 0.12 and result["p2"] == 0.08
+    assert round(result["diff"], 4) == 0.04
+    assert result["ci_low"] is not None and result["ci_low"] < 0.04 < result["ci_high"]
+    assert result["p_value"] is not None and result["p_value"] < 0.05
+
+    # Com frequência esperada pequena o teste z não vale; cai para Fisher exato.
+    rare = two_proportion_test(1, 20, 0, 20)
+    assert rare["method"] == "Fisher exato" and rare["statistic"] is None
+
+
+def test_two_proportion_test_without_trials_is_unavailable_not_zero() -> None:
+    result = two_proportion_test(0, 0, 5, 100)
+    assert result["method"] == "unavailable"
+    assert result["p1"] is None and result["diff"] is None and result["p_value"] is None
+
+
+def test_holm_adjust_controls_the_family_wise_error() -> None:
+    # p × (m - posição): 0,01×3 = 0,03; 0,04×2 = 0,08; o maior fica como está.
+    assert holm_adjust([0.01, 0.04, 0.2]) == [0.03, 0.08, 0.2]
+    # A sequência é monotônica: um ajuste nunca fica abaixo do anterior.
+    adjusted = holm_adjust([0.001, 0.3, 0.002])
+    assert adjusted[0] <= adjusted[2] <= adjusted[1]
+    assert holm_adjust([]) == []
+
+
+def test_modified_z_scores_flag_the_outlier_and_ignore_the_rest() -> None:
+    scores = modified_z_scores([10, 10, 10, 10, 40])
+    assert scores[:4] == [0.0, 0.0, 0.0, 0.0]
+    assert scores[4] > 2.5  # limiar usual de Iglewicz-Hoaglin
+    assert modified_z_scores([7, 7, 7]) == [0.0, 0.0, 0.0]
+
+
+def test_spearman_correlation_uses_ranks_and_refuses_flat_series() -> None:
+    def rho(x: list[float], y: list[float]) -> float | None:
+        value = spearman_correlation(x, y)
+        return None if value is None else round(value, 10)  # float do scipy: 0,9999999999999999
+
+    assert rho([1, 2, 3, 4, 5], [2, 4, 6, 8, 10]) == 1.0
+    assert rho([1, 2, 3, 4, 5], [10, 8, 6, 4, 2]) == -1.0
+    # Postos, não valores: a relação é monotônica mas não linear.
+    assert rho([1, 2, 3, 4], [1, 4, 9, 16]) == 1.0
+    assert spearman_correlation([3, 3, 3], [1, 2, 3]) is None
 
 
 def test_there_is_exactly_one_wilson_implementation_in_the_backend() -> None:
