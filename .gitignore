@@ -46,6 +46,12 @@ __pycache__/
 venv/
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+
+# Relatórios de cobertura (medição local; o CI não os versiona)
+coverage/
+.coverage
+coverage.xml
 
 # Segredos
 .env
