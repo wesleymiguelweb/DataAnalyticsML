@@ -123,8 +123,15 @@ $index = Join-Path $PSScriptRoot 'dist\index.html'
 $needBuild = -not (Test-Path $index)
 if (-not $needBuild) {
   $built = (Get-Item $index).LastWriteTime
-  $newer = Get-ChildItem -Path 'src', 'frontend\contracts', 'index.html', 'package.json' -Recurse -File |
-    Where-Object { $_.LastWriteTime -gt $built } | Select-Object -First 1
+  # Diretórios e arquivos separados: misturar os dois num Get-ChildItem só, com -Recurse,
+  # faz o PowerShell varrer a raiz do projeto e morrer na primeira pasta sem permissão
+  # (ex.: .pytest_cache), antes de o servidor subir.
+  $fontes = @()
+  foreach ($pasta in @('src', 'frontend\contracts')) {
+    $fontes += Get-ChildItem -Path $pasta -Recurse -File -ErrorAction SilentlyContinue
+  }
+  $fontes += Get-Item 'index.html', 'package.json' -ErrorAction SilentlyContinue
+  $newer = $fontes | Where-Object { $_.LastWriteTime -gt $built } | Select-Object -First 1
   $needBuild = $null -ne $newer
 }
 if ($needBuild) {

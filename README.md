@@ -29,6 +29,10 @@ Para uso pessoal, o app roda no seu computador: no Windows, dois cliques em `ini
 
 Imposto, margem mínima e embalagem ficam em Custos e dados › Configurações (e no painel de sugestão de ACOS). O custo do produto entra por planilha em Custos e dados › Custos e despesas.
 
+Para conferir se está tudo pronto (Python, interface compilada, banco, backup, pasta de entrada, porta), dois cliques em `verificar.bat` — ou `npm run verificar`. Ele só lê e, para cada item errado, diz o que fazer; serve principalmente quando o app **não** abre.
+
+**Administrar no dia a dia** — abrir, conferir, importar todo mês, backup e restauração, atualizar o sistema, crescer e o que fazer quando algo dá errado: [docs/OPERACAO.md](./docs/OPERACAO.md).
+
 Publicar num servidor 24 horas (Render, servidor próprio ou Fly.io, todos pagos) e a rotina de backup estão em [docs/DEPLOY.md](./docs/DEPLOY.md); a decisão de arquitetura, na [ADR 0011](./docs/adr/0011-publicacao-web-de-instancia-unica.md).
 
 ## Documentação de desenvolvimento

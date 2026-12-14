@@ -94,6 +94,14 @@ def backup_interval_hours() -> float:
         return 24.0
 
 
+def audit_keep_days() -> int:
+    """Dias de trilha de auditoria a manter. Padrão 0: guarda tudo, não apaga nada."""
+    try:
+        return max(0, int(os.getenv("DASH_AUDIT_KEEP_DAYS", "0")))
+    except ValueError:
+        return 0
+
+
 def inbox_dir() -> Path | None:
     """Pasta de entrada das planilhas. Local: ``data/entrada`` por padrão. Produção: só se ``DASH_INBOX_DIR`` existir."""
     raw = os.getenv("DASH_INBOX_DIR", "").strip()
