@@ -19,6 +19,7 @@ import pytest
 
 from backend.app.analytics import ads_intelligence as ai
 from backend.app.analytics.ads_intelligence import AdRow
+from backend.app.analytics.statistics import wilson_interval
 
 START, END = "2026-09-11", "2026-12-10"
 
@@ -39,12 +40,10 @@ def by_key(result: dict) -> dict[str, dict]:
 
 # --------------------------------------------------------------------------- estatística básica
 
-def test_wilson_interval_matches_the_textbook_values() -> None:
-    low, high = ai.wilson_interval(5, 10)
-    assert (round(low, 3), round(high, 3)) == (0.237, 0.763)
-    low, high = ai.wilson_interval(0, 10)
-    assert low == 0.0 and round(high, 3) == 0.278
-    assert ai.wilson_interval(3, 0) is None
+def test_the_conversion_interval_comes_from_the_shared_formula() -> None:
+    # A fórmula e seus casos de borda ficam em tests/test_statistics.py; aqui só se fixa
+    # que a inteligência de Ads usa aquela, e não uma cópia própria.
+    assert ai.wilson_interval is wilson_interval
 
 
 def test_benjamini_hochberg_controls_the_false_discovery_rate() -> None:

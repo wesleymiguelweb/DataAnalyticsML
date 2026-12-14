@@ -9,7 +9,10 @@ Regras de contrato:
 
 - A entrada e a saída numérica são ``float`` porque são estimativas
   estatísticas, não lançamentos financeiros. O serviço que serializa valores
-  monetários converte para ``Decimal`` antes de responder.
+  monetários converte para ``Decimal`` antes de responder. A exceção é
+  ``wilson_interval``: o intervalo de conversão vira ponto percentual em tela e
+  export, então ele trabalha em ``Decimal`` e quem precisa de ``float``
+  converte na borda.
 - Nenhum modelo é escolhido por ajuste no próprio dado de treino. A escolha
   usa origem móvel (walk-forward) e é comparada ao método ingênuo.
 - Sem histórico mínimo, a função devolve ``None``; não inventa previsão.
@@ -19,6 +22,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from decimal import Decimal
 from typing import Any
 
 import numpy as np
@@ -29,6 +33,11 @@ MIN_FORECAST_POINTS = 10
 MIN_TRAIN_POINTS = 6
 INTERVAL_LEVEL = 0.80
 Z_80 = 1.2815515655446004
+# Mesmos z em Decimal, para o intervalo de Wilson (95% e 80% de confiança).
+WILSON_Z_95 = Decimal("1.959963984540054")
+WILSON_Z_80 = Decimal("1.2815515655446004")
+ZERO = Decimal(0)
+ONE = Decimal(1)
 
 MODEL_LABELS: dict[str, str] = {
     "ingenuo": "Ingênuo (repete o último valor)",
@@ -38,20 +47,37 @@ MODEL_LABELS: dict[str, str] = {
 }
 
 
-def wilson_interval(successes: float, trials: float, z: float = 1.96) -> tuple[float, float]:
-    """Intervalo de Wilson para uma proporção.
+def wilson_interval(
+    successes: Decimal | int,
+    trials: Decimal | int,
+    z: Decimal = WILSON_Z_95,
+) -> tuple[Decimal, Decimal] | None:
+    """Intervalo de Wilson para uma proporção — a única implementação do projeto.
 
     É mais confiável que o intervalo normal quando a proporção é pequena ou o
     número de tentativas é moderado, que é o caso típico de conversão de Ads.
+
+    Em Decimal porque o resultado vira ponto percentual em tela e export; quem
+    precisa de float converte na borda. Sem tentativas não há intervalo: ``None``,
+    nunca ``(0, 0)`` — zero ali seria afirmar uma conversão medida.
+
+    ``z`` escolhe o nível: ``WILSON_Z_95`` (padrão) ou ``WILSON_Z_80``.
     """
 
-    if trials <= 0:
-        return (0.0, 0.0)
-    p = max(0.0, min(1.0, successes / trials))
-    denominator = 1 + z * z / trials
-    center = (p + z * z / (2 * trials)) / denominator
-    margin = z * math.sqrt(p * (1 - p) / trials + z * z / (4 * trials * trials)) / denominator
-    return (max(0.0, center - margin), min(1.0, center + margin))
+    total = Decimal(trials)
+    if total <= 0:
+        return None
+    p = min(max(Decimal(successes) / total, ZERO), ONE)
+    z2 = z * z
+    denominator = ONE + z2 / total
+    centre = (p + z2 / (Decimal(2) * total)) / denominator
+    variance = p * (ONE - p) / total + z2 / (Decimal(4) * total * total)
+    margin = z * variance.sqrt() / denominator
+    # Nos extremos o limite é exato por definição: sem nenhum sucesso o piso é 0 e com
+    # todos é 1. Sem isto sobra o resíduo de arredondamento do Decimal (1E-28 em vez de 0).
+    low = ZERO if p == ZERO else max(ZERO, centre - margin)
+    high = ONE if p == ONE else min(ONE, centre + margin)
+    return low, high
 
 
 def two_proportion_test(

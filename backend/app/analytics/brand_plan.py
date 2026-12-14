@@ -30,6 +30,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
+from backend.app.analytics.statistics import WILSON_Z_80, wilson_interval
 from backend.app.core.local_db import LocalStore
 
 ZERO = Decimal(0)
@@ -53,7 +54,6 @@ MAX_CAPACITY_FACTOR = Decimal(4)
 #: Rodadas do bootstrap de ROAS por semana. Fixo para o resultado ser reproduzível.
 BOOTSTRAP_ROUNDS = 400
 BOOTSTRAP_SEED = 20261212
-Z_80 = Decimal("1.2816")
 
 
 def _d(value: Any) -> Decimal | None:
@@ -83,20 +83,6 @@ def _pct(num: Decimal | None, den: Decimal | None) -> Decimal | None:
 def month_bounds(month: str) -> tuple[date, date]:
     year, mon = int(month[:4]), int(month[5:7])
     return date(year, mon, 1), date(year, mon, calendar.monthrange(year, mon)[1])
-
-
-def wilson_interval(success: Decimal, total: Decimal, z: Decimal = Z_80) -> tuple[Decimal, Decimal] | None:
-    """Faixa de confiança de 80% para uma proporção (Wilson), em Decimal."""
-    if total <= 0:
-        return None
-    n = Decimal(total)
-    p = min(max(success / n, ZERO), Decimal(1))
-    z2 = z * z
-    denominator = Decimal(1) + z2 / n
-    centre = (p + z2 / (Decimal(2) * n)) / denominator
-    variance = p * (Decimal(1) - p) / n + z2 / (Decimal(4) * n * n)
-    margin = z * variance.sqrt() / denominator
-    return max(ZERO, centre - margin), min(Decimal(1), centre + margin)
 
 
 def _quantile(values: list[Decimal], q: Decimal) -> Decimal:
@@ -255,7 +241,8 @@ def _campaign_out(campaign: CampaignInput, *, proof: str, interval: tuple[Decima
     cpc = _div(campaign.spend, campaign.clicks)
     cvr = _div(campaign.orders, campaign.clicks) if campaign.clicks >= MIN_CLICKS else None
     aov = _div(campaign.revenue, campaign.orders)
-    cvr_interval = wilson_interval(campaign.orders, campaign.clicks) if campaign.clicks >= MIN_CLICKS else None
+    cvr_interval = (wilson_interval(campaign.orders, campaign.clicks, WILSON_Z_80)
+                    if campaign.clicks >= MIN_CLICKS else None)
 
     future_clicks = _div(planned_future, cpc)
     future_orders = (future_clicks * cvr) if (future_clicks is not None and cvr is not None) else None

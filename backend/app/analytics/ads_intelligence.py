@@ -41,11 +41,12 @@ import numpy as np
 from scipy.spatial.distance import cdist
 from scipy.stats import binom
 
+from backend.app.analytics.statistics import wilson_interval
+
 VERSION = "ads_intelligence/v1"
 SEED = 20261212
 ALPHA = 0.05                 # "sem venda com evidência": a chance de 0 vendas por acaso fica abaixo de 5%
 FDR = 0.10                   # falsas descobertas aceitas nas listas de anúncios fora do esperado
-Z95 = 1.959964
 BOOTSTRAP = 1000
 MIN_CLICKS_HIGHLIGHT = 30
 MIN_ORDERS_HIGHLIGHT = 2
@@ -236,17 +237,6 @@ def _pct(num: Decimal | int, den: Decimal | int, places: str = "0.01") -> str | 
     return None if not den else str((Decimal(num) * 100 / Decimal(den)).quantize(Decimal(places), rounding=ROUND_HALF_UP))
 
 
-def wilson_interval(successes: int, trials: int, z: float = Z95) -> tuple[float, float] | None:
-    """Intervalo de Wilson para uma proporção (conversão = vendas ÷ cliques). ``None`` sem tentativas."""
-    if trials <= 0:
-        return None
-    p = successes / trials
-    denom = 1 + z * z / trials
-    centre = (p + z * z / (2 * trials)) / denom
-    half = z * math.sqrt(p * (1 - p) / trials + z * z / (4 * trials * trials)) / denom
-    return max(0.0, centre - half), min(1.0, centre + half)
-
-
 def benjamini_hochberg(pvalues: Sequence[float], q: float = FDR) -> list[bool]:
     """Quais hipóteses sobrevivem ao controle da taxa de falsas descobertas em ``q`` (procedimento de Benjamini-Hochberg)."""
     m = len(pvalues)
@@ -392,7 +382,8 @@ def _campaign_table(rows: Sequence[AdRow], account: dict[str, Any], rng: np.rand
                                                        "roas", "acos_percent", "cpc", "ctr_percent", "cvr_percent", "ticket")},
             "spend_share_pct": _pct(spend, a_spend), "revenue_share_pct": _pct(revenue, a_revenue),
             "roas_ci": None if roas_ci is None else [round(roas_ci[0], 2), round(roas_ci[1], 2)],
-            "cvr_ci_percent": None if cvr_ci is None else [round(cvr_ci[0] * 100, 2), round(cvr_ci[1] * 100, 2)],
+            "cvr_ci_percent": None if cvr_ci is None else [float(round(cvr_ci[0] * 100, 2)),
+                                                           float(round(cvr_ci[1] * 100, 2))],
             "roas_vs_account": _sig(roas, roas_ci, account_roas),
             "factors": _factors(totals, account),
         }
@@ -907,6 +898,8 @@ def _profiles(rows: Sequence[AdRow], table: list[dict[str, Any]], account: dict[
     for j, i in enumerate(use):
         table[i]["cluster"] = renumber[int(labels[j])]
     step = max(1, math.ceil(len(use) / MAX_SCATTER_POINTS))
+    # "spend" aqui é coordenada do gráfico de dispersão, não valor financeiro: não é somado,
+    # arredondado nem exibido como dinheiro. Todo valor monetário da resposta sai por _money().
     points = [{"key": table[i]["key"], "ad_id": rows[i].ad_id, "campaign": rows[i].campaign, "title": rows[i].title,
                "spend": float(rows[i].spend), "roas": table[i]["roas_shrunk"], "clicks": rows[i].clicks,
                "cluster": table[i]["cluster"]} for i in use[::step]]
