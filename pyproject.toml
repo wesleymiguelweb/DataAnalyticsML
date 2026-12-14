@@ -118,6 +118,77 @@ strict = true
 warn_unused_configs = true
 exclude = ['^legacy/', '^external/']
 
+# Dívida de tipagem, explícita e contável: 226 erros em 60 arquivos quando o strict
+# foi executado pela primeira vez (13/12/2026). Cada módulo listado está dispensado
+# até ser corrigido; o número no comentário é quantos erros ele tinha.
+# Regra: arquivo novo nasce fora desta lista, e quem mexer num arquivo listado o
+# tira da lista (ou reduz o número). A lista só encolhe.
+[[tool.mypy.overrides]]
+module = [
+  "backend.app.analytics.account_trend",  # 5
+  "backend.app.analytics.admin_overview",  # 7
+  "backend.app.analytics.ads_intelligence",  # 2
+  "backend.app.analytics.ads_intelligence_service",  # 1
+  "backend.app.analytics.analysis_engine",  # 2
+  "backend.app.analytics.brand_plan",  # 6
+  "backend.app.analytics.business_intelligence",  # 6
+  "backend.app.analytics.cockpit",  # 6
+  "backend.app.analytics.conversion_funnel",  # 4
+  "backend.app.analytics.cpc_control",  # 1
+  "backend.app.analytics.dashboard",  # 4
+  "backend.app.analytics.deviation_analysis",  # 1
+  "backend.app.analytics.diagnostic_service",  # 1
+  "backend.app.analytics.engine",  # 2
+  "backend.app.analytics.financial_overview",  # 8
+  "backend.app.analytics.forecast",  # 3
+  "backend.app.analytics.imported_facts",  # 3
+  "backend.app.analytics.indicator_review",  # 16
+  "backend.app.analytics.lab_sql",  # 7
+  "backend.app.analytics.listing_economics",  # 1
+  "backend.app.analytics.period_dre",  # 8
+  "backend.app.analytics.planning_context",  # 2
+  "backend.app.analytics.product_calculator",  # 1
+  "backend.app.analytics.projection",  # 1
+  "backend.app.analytics.query_engine",  # 1
+  "backend.app.analytics.routine",  # 2
+  "backend.app.analytics.sku_portfolio",  # 2
+  "backend.app.analytics.source_reconciliation",  # 1
+  "backend.app.analytics.statistics",  # 2
+  "backend.app.analytics.story",  # 7
+  "backend.app.analytics.visuals",  # 4
+  "backend.app.analytics.weekly_indicators",  # 2
+  "backend.app.api.v1.admin",  # 4
+  "backend.app.api.v1.ads_spreadsheet",  # 1
+  "backend.app.api.v1.advertising",  # 6
+  "backend.app.api.v1.analytics",  # 12
+  "backend.app.api.v1.auth",  # 13
+  "backend.app.api.v1.company",  # 1
+  "backend.app.api.v1.datasets",  # 1
+  "backend.app.api.v1.events",  # 2
+  "backend.app.api.v1.intelligence",  # 1
+  "backend.app.api.v1.management",  # 1
+  "backend.app.api.v1.planning",  # 3
+  "backend.app.api.v1.skus",  # 3
+  "backend.app.budget.persistence",  # 1
+  "backend.app.company.profile",  # 8
+  "backend.app.core.auth",  # 3
+  "backend.app.core.backups",  # 1
+  "backend.app.core.local_db",  # 8
+  "backend.app.domain.models",  # 2
+  "backend.app.imports.combine_service",  # 7
+  "backend.app.imports.ml_ads_report",  # 6
+  "backend.app.imports.ml_campaign_report",  # 1
+  "backend.app.imports.ml_listing_performance_report",  # 1
+  "backend.app.imports.ml_listing_prices_report",  # 2
+  "backend.app.imports.service",  # 6
+  "backend.app.imports.sku_cost_analysis",  # 1
+  "backend.app.intelligence.tools",  # 3
+  "backend.app.main",  # 8
+  "backend.app.pipeline.silver",  # 1
+]
+ignore_errors = true
+
+
 # Resolver versões com Context7 e documentação oficial; depois gerar e versionar
 # uv.lock (ou lockfile equivalente). Não usar dependências sem lock em produção.
 

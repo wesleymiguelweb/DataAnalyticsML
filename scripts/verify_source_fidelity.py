@@ -166,7 +166,8 @@ def _commit(client: TestClient, *, content: bytes, file_name: str, dataset_type:
         data=data,
     )
     assert response.status_code == 201, response.text
-    return response.json()
+    body: dict[str, Any] = response.json()
+    return body
 
 
 def _verify_impl(tmp_path: Path) -> dict[str, Any]:
@@ -194,7 +195,8 @@ def _verify_impl(tmp_path: Path) -> dict[str, Any]:
         return original_connect(self, address)
 
     client = TestClient(app)
-    socket.socket.connect = guarded_connect
+    # Troca proposital do método: nenhuma conexão externa pode sair durante a verificação.
+    socket.socket.connect = guarded_connect  # type: ignore[method-assign,assignment]
     try:
         orders_commit = _commit(
             client, content=csv_content, file_name="vendas_2026-11.csv",
@@ -205,7 +207,7 @@ def _verify_impl(tmp_path: Path) -> dict[str, Any]:
             dataset_type="product_ads", mapping=ADS_MAPPING, table_name="AdsTabela",
         )
     finally:
-        socket.socket.connect = original_connect
+        socket.socket.connect = original_connect  # type: ignore[method-assign]
 
     check("CSV processado pela rota real", orders_commit.get("status") == "active", json.dumps(orders_commit))
     check("XLSX/Tabela nomeada processado pela rota real", ads_commit.get("status") == "active", json.dumps(ads_commit))

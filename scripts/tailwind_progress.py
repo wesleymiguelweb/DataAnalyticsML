@@ -21,8 +21,10 @@ import json
 import re
 import sys
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -66,7 +68,8 @@ def strip_ts_comments(text: str) -> str:
     return re.sub(r"(?<![:\w])//[^\n]*", _blank, text)
 
 
-def _hits(rule: str, rel: str, text: str, pattern: re.Pattern[str], *, keep=lambda m: True) -> list[Violation]:
+def _hits(rule: str, rel: str, text: str, pattern: re.Pattern[str], *,
+          keep: Callable[[re.Match[str]], bool] = lambda m: True) -> list[Violation]:
     found = []
     for number, line in enumerate(text.splitlines(), start=1):
         for match in pattern.finditer(line):
@@ -113,7 +116,7 @@ def collect_violations() -> list[Violation]:
     return found
 
 
-def migration_report() -> dict:
+def migration_report() -> dict[str, Any]:
     css = [(rel, p.read_text(encoding="utf-8")) for rel, p in _source_files() if p.suffix == ".css"]
     legacy_css = [(rel, text) for rel, text in css if rel not in NON_LEGACY_CSS]
     defined: dict[str, set[str]] = defaultdict(set)
@@ -126,7 +129,7 @@ def migration_report() -> dict:
                 defined[name].add(rel)
 
     string = re.compile(r"""(?:"([^"\n]*)"|'([^'\n]*)'|`([^`]*)`)""")
-    components = []
+    components: list[dict[str, Any]] = []
     for rel, path in _source_files():
         if path.suffix != ".tsx":
             continue

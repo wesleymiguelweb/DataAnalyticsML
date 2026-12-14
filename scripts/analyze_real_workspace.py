@@ -117,7 +117,7 @@ def main() -> int:
             store,
             workspace_id=args.workspace,
             profile_id=args.profile,
-            metric=metric,  # type: ignore[arg-type]
+            metric=metric,
             grain="account",
             date_from=args.date_from,
             date_to=args.date_to,
