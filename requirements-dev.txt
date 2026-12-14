@@ -1,0 +1,7 @@
+# Ferramentas de verificação (testes, lint e tipagem). Versões fixadas nas mesmas
+# usadas localmente; atualizar junto com requirements.txt e com a suíte.
+pytest==9.2.0
+hypothesis==6.170.17
+ruff==0.17.6
+mypy==2.4.1
+pytest-cov==7.1.0
