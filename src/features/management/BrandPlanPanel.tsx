@@ -608,7 +608,7 @@ export function BrandPlanPanel({ month, brands, onEditRules }: { month: string; 
           {data.warnings.map((warning) => <Callout key={warning} tone="info" title="Leia antes">{warning}</Callout>)}
           {data.budget.amount == null && onEditRules && (
             <Callout tone="warning" title="Verba ainda não definida">
-              Defina o teto da marca em Regras para o plano distribuir a verba do mês.{' '}
+              Defina o limite mensal da marca em Regras para o plano distribuir a verba do mês.{' '}
               <button type="button" className="link-button" onClick={onEditRules}>Definir a verba em Regras</button>
             </Callout>
           )}

@@ -24,7 +24,7 @@ const GOAL_NONE = {
 
 const SCENARIO = {
   kind: 'teto_otimista', status: 'ok', weeks_used: 4, weeks_requested: 4, period: { from: '2026-11-09', to: '2026-12-06' },
-  assumptions: ['Teto otimista, não é previsão: supõe a mesma eficiência (receita por real gasto) que a campanha teve na semana.'],
+  assumptions: ['Melhor cenário estimado, não é previsão: supõe a mesma eficiência (receita por real gasto) que a campanha teve na semana.'],
   campaigns: [
     { campaign: '1.Em Alta', weeks_limited: 1, weeks: 4, extra_spend: '454.80', extra_revenue: '28716.95', roas: '24.86', roas_target: '34.97', above_target: false },
   ],
@@ -188,11 +188,11 @@ describe('ProjectionView', () => {
     expect(onNavigate).toHaveBeenCalledWith('planning')
   })
 
-  it('cenário de Ads é rotulado como teto otimista e separa o que está acima do ROAS objetivo', async () => {
+  it('cenário de Ads é rotulado como melhor cenário estimado e separa o que está acima do ROAS objetivo', async () => {
     mockApi(OK)
     render(wrap(<ProjectionView />))
     const section = await screen.findByRole('region', { name: 'Cenário de Ads' })
-    expect(within(section).getAllByText(/teto otimista/i).length).toBeGreaterThan(0)
+    expect(within(section).getAllByText(/melhor cenário estimado/i).length).toBeGreaterThan(0)
     expect(within(section).getAllByText(/não é previsão/i).length).toBeGreaterThan(0)
     expect(within(section).getByText(/9,8% do gasto/)).toBeTruthy()
     expect(within(section).getByText(/Nenhuma campanha limitada por orçamento está acima do ROAS objetivo/)).toBeTruthy()

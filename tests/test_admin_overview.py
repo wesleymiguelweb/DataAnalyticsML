@@ -305,7 +305,7 @@ def test_media_above_break_even_is_flagged_with_excess_spend():
 
     decision = next(item for item in report["decisions"] if item["id"] == "ads_above_break_even")
     assert decision["impact_amount"] == "50.00"
-    assert decision["impact_basis"] == "gasto acima do teto de equilíbrio"
+    assert decision["impact_basis"] == "gasto acima do ACOS máximo (equilíbrio)"
 
 
 def test_decision_status_is_applied_and_resolved_items_leave_the_open_count(tmp_path):

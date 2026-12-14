@@ -30,7 +30,7 @@ HOW_TO_READ = [
     ("A meta é o valor que você digita para o mês; o app não inventa meta. O ritmo semanal mostra quanto cada semana "
      "precisa render para fechar a meta, na proporção do que o método projeta para a semana."),
     "A margem mínima de contribuição só pode ser conferida com o custo do produto informado; sem custo, ela fica indisponível.",
-    "O cenário de Ads é um teto otimista de quanto mais verba poderia render, não uma previsão.",
+    "O cenário de Ads é o melhor cenário estimado (limite superior otimista) de quanto mais verba poderia render, não uma previsão.",
 ]
 
 

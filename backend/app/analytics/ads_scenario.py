@@ -1,10 +1,10 @@
-"""Cenário de Ads: teto otimista do que mais verba poderia render nas campanhas que esgotam o orçamento.
+"""Cenário de Ads: melhor cenário estimado do que mais verba poderia render nas campanhas que esgotam o orçamento.
 
 Não é previsão. Para cada campanha-semana que perdeu impressões por orçamento (mesmo limite de ``campaign_share``),
 estima as impressões extras como ``impressões ganhas x perda por orçamento ÷ participação ganha`` e assume a mesma
 eficiência da própria semana. Gasto e receita extras seguem essa mesma escala.
 
-É um teto: a impressão marginal costuma converter pior que a média, a classificação pode mudar e o relatório não prova
+É um limite superior otimista: a impressão marginal costuma converter pior que a média, a classificação pode mudar e o relatório não prova
 que a verba extra produz a receita extra. Só entram períodos completos dos últimos ``weeks``; linha sem participação
 calculada, ou com participação ganha zero, fica fora e é contada, nunca vira zero. O período pode ser uma semana ou um
 bloco de mês: ``days_used`` diz quantos dias a janela cobre e o "por semana" divide pelas semanas que esses dias formam.
@@ -24,7 +24,7 @@ _TENTH = Decimal("0.1")
 WEEK_DAYS = 7
 
 ASSUMPTIONS = [
-    "Teto otimista, não é previsão: supõe a mesma eficiência (receita por real gasto) que a campanha teve na semana.",
+    "Melhor cenário estimado, não é previsão: supõe a mesma eficiência (receita por real gasto) que a campanha teve na semana.",
     "Na prática, a impressão extra costuma converter pior que a média, e a classificação pode mudar com mais verba.",
     "A receita é a atribuída a Ads (bruta): não é lucro, porque não desconta custo do produto, tarifa, frete nem imposto.",
     "O relatório mostra associação, não prova que a verba extra gera essa receita.",

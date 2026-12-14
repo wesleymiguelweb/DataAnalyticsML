@@ -121,7 +121,7 @@ def test_cap_and_floor_with_three_bases(client: TestClient) -> None:
     ]})
     assert response.status_code == 200
     rows = by_brand(response.json())
-    # Rofer: gasto 75 (60 + 15 do MLB2 pelo SKU R-2) contra teto 50.
+    # Rofer: gasto 75 (60 + 15 do MLB2 pelo SKU R-2) contra limite 50.
     assert rows["Rofer"]["status"] == "passou_do_teto" and rows["Rofer"]["room_to_cap"] == "-25.00"
     # Silver Plastic: piso 3% de outubro (500) = 15; gasto 20 → dentro.
     assert rows["Silver Plastic"]["floor_amount"] == "15.00" and rows["Silver Plastic"]["status"] == "dentro_da_regra"
@@ -142,7 +142,7 @@ def test_cap_and_floor_with_three_bases(client: TestClient) -> None:
 
     summary = client.get("/api/v1/management/summary?period_from=2026-11-01&period_to=2026-11-30").json()
     action = next(a for a in summary["actions"] if a["id"] == "verba_marca")
-    assert "Rofer: passou do teto" in action["detail"]
+    assert "Rofer: passou do limite" in action["detail"]
 
 
 def test_rule_validation(client: TestClient) -> None:

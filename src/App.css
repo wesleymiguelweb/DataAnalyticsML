@@ -796,6 +796,17 @@
 .mv-card { background: var(--ds-n-0); border: 1px solid var(--ds-n-150); border-radius: var(--ds-radius-lg); padding: 14px 16px; min-width: 0; }
 .mv-card h3 { margin: 0 0 8px; font-size: 15px; color: var(--ds-n-800); }
 .mv-muted { margin: 0 0 8px; font-size: 12px; color: var(--ds-n-500); line-height: 1.5; }
+.mv-story-headline { margin: 0 0 2px; font-size: 15px; font-weight: var(--ds-weight-bold); color: var(--ds-n-900); line-height: 1.45; }
+.mv-story-chapter { margin-top: 14px; }
+.mv-story-chapter h4 { margin: 0 0 4px; font-size: 13px; color: var(--ds-n-800); }
+.mv-story-chapter p { margin: 0; font-size: 13px; color: var(--ds-n-700); line-height: 1.55; }
+.mv-story-evidence { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 8px 0 0; }
+.mv-story-evidence dt { font-size: 12px; color: var(--ds-n-500); }
+.mv-story-evidence dd { margin: 1px 0 0; font-size: 13px; font-weight: var(--ds-weight-bold); color: var(--ds-n-900); }
+.mv-story-steps { margin-top: 14px; border-top: 1px solid var(--ds-n-100); padding-top: 12px; }
+.mv-story-steps h4 { margin: 0 0 6px; font-size: 13px; color: var(--ds-n-800); }
+.mv-story-steps ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.mv-story-steps li { font-size: 13px; color: var(--ds-n-700); line-height: 1.5; }
 .mv-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .mv-list li { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start; padding-bottom: 10px; border-bottom: 1px solid var(--ds-n-100); }
 .mv-list li:last-child { border-bottom: 0; padding-bottom: 0; }

@@ -1,4 +1,4 @@
-"""Cenário de Ads: teto otimista do que a verba extra poderia render, nunca previsão.
+"""Cenário de Ads: melhor cenário estimado do que a verba extra poderia render, nunca previsão.
 
 Regras fixadas aqui:
 * só campanha-semana que perdeu impressões por orçamento (mesmo limite de ``campaign_share``) entra;

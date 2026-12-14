@@ -36,52 +36,52 @@ function mockApi(body: unknown, calls: Array<{ url: string; method: string; body
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
-describe('AdsBudgetView (teto mensal por campanha)', () => {
-  it('usa a palavra teto e não "verba" no título e nos campos', async () => {
+describe('AdsBudgetView (limite mensal por campanha)', () => {
+  it('usa "limite" — não "teto" nem "verba" — no título e nos campos', async () => {
     mockApi(base([row('Opeco [A]')]))
     render(wrap(<AdsBudgetView />))
-    expect(await screen.findByRole('heading', { name: /Teto por campanha — novembro de 2026/ })).toBeTruthy()
-    expect(screen.getByLabelText('Teto de Opeco [A]')).toBeTruthy()
-    expect(screen.getByLabelText(/Teto total da conta/)).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: /Limite de gasto por campanha — novembro de 2026/ })).toBeTruthy()
+    expect(screen.getByLabelText('Limite de Opeco [A]')).toBeTruthy()
+    expect(screen.getByLabelText(/Limite total da conta/)).toBeTruthy()
   })
 
-  it('sem nenhum teto não monta uma parede de "Sem verba": esconde as colunas vazias e explica o próximo passo', async () => {
+  it('sem nenhum limite não monta uma parede de "Sem limite": esconde as colunas vazias e explica o próximo passo', async () => {
     mockApi(base([row('Opeco [A]'), row('Rofer [A]', { spend: '1314.11' })]))
     const onNavigate = vi.fn()
     render(wrap(<AdsBudgetView onNavigate={onNavigate} />))
-    await screen.findByRole('heading', { name: /Teto por campanha/ })
+    await screen.findByRole('heading', { name: /Limite de gasto por campanha/ })
     expect(screen.queryByText(/Sem verba/)).toBeNull()
     const table = screen.getByRole('table')
     for (const hidden of ['% usado', 'Projeção', 'Situação']) expect(within(table).queryByText(hidden)).toBeNull()
     expect(within(table).getByText('Gasto')).toBeTruthy()
     expect(within(table).getByText('ACOS')).toBeTruthy()
-    expect(screen.getByText('Sem teto definido')).toBeTruthy()
-    const guide = screen.getByText(/Nenhuma campanha tem teto em novembro de 2026/)
+    expect(screen.getByText('Sem limite definido')).toBeTruthy()
+    const guide = screen.getByText(/Nenhuma campanha tem limite em novembro de 2026/)
     expect(guide.textContent).toMatch(/R\$ 7\.210,43/)
     await userEvent.click(screen.getByRole('button', { name: 'Ver o diagnóstico de campanhas' }))
     expect(onNavigate).toHaveBeenCalledWith('ads-diagnosis')
   })
 
-  it('com ao menos um teto mostra o acompanhamento e marca as demais como "Sem teto"', async () => {
+  it('com ao menos um limite mostra o acompanhamento e marca as demais como "Sem limite"', async () => {
     mockApi(base(
       [row('Opeco [A]', { budget: '2000.00', pct_used: '79', projection: '1571.54', status: 'no_ritmo' }), row('Rofer [A]')],
       {}, { budget: '2000.00', campaign_budget_sum: '2000.00', pct_used: '100', status: 'no_ritmo' },
     ))
     render(wrap(<AdsBudgetView />))
-    await screen.findByRole('heading', { name: /Teto por campanha/ })
+    await screen.findByRole('heading', { name: /Limite de gasto por campanha/ })
     const table = screen.getByRole('table')
     for (const shown of ['% usado', 'Projeção', 'Situação']) expect(within(table).getByText(shown)).toBeTruthy()
     expect(within(table).getAllByText('No ritmo').length).toBeGreaterThan(0)
-    expect(within(table).getByText('Sem teto')).toBeTruthy()
-    expect(screen.queryByText(/Nenhuma campanha tem teto/)).toBeNull()
+    expect(within(table).getByText('Sem limite')).toBeTruthy()
+    expect(screen.queryByText(/Nenhuma campanha tem limite/)).toBeNull()
     expect(screen.queryByText(/Sem verba/)).toBeNull()
   })
 
-  it('salva os tetos digitados', async () => {
+  it('salva os limites digitados', async () => {
     const calls = mockApi(base([row('Opeco [A]')]))
     render(wrap(<AdsBudgetView />))
-    await userEvent.type(await screen.findByLabelText('Teto de Opeco [A]'), '2.000,00')
-    await userEvent.click(screen.getByRole('button', { name: /Salvar teto \(1\)/ }))
+    await userEvent.type(await screen.findByLabelText('Limite de Opeco [A]'), '2.000,00')
+    await userEvent.click(screen.getByRole('button', { name: /Salvar limite \(1\)/ }))
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true))
     const put = calls.find((c) => c.method === 'PUT')!
     expect(put.url).toContain('/api/v1/management/ads-budget')

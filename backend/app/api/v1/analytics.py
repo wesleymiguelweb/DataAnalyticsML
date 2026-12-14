@@ -46,6 +46,7 @@ from backend.app.analytics.order_dre import build_order_dre, trim_for_screen
 from backend.app.analytics.period_dre import build_period_dre
 from backend.app.analytics.planning_context import load_planning
 from backend.app.analytics.source_reconciliation import build_source_reconciliation
+from backend.app.analytics.story import period_story
 from backend.app.analytics.visuals import METRIC_LABELS, METRIC_UNITS, ROUTINE_QUESTIONS
 from backend.app.company.profile import CompanyProfile
 from backend.app.core.auth import Principal, authorize_workspace, get_principal
@@ -323,6 +324,21 @@ def get_business_intelligence(
     if store is None:
         raise HTTPException(status_code=503, detail="Persistência local indisponível.")
     return _with_mask(request, build_business_intelligence(store, workspace_id=workspace_id, profile_id=profile_id))
+
+
+@router.get("/period-story")
+def get_period_story(
+    request: Request,
+    workspace_id: str = "ws_principal",
+    profile_id: str = "loja_oficial",
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """História do período: narrativa por regra sobre a evolução da conta, a inteligência comercial e a conferência de fontes já calculadas."""
+    authorize_workspace(request, workspace_id, principal)
+    store = getattr(request.app.state, "local_store", None)
+    if store is None:
+        raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    return _with_mask(request, period_story(store, workspace_id=workspace_id, profile_id=profile_id))
 
 
 @router.get("/source-reconciliation")

@@ -79,8 +79,8 @@ type SellerDashboardData = {
 const BRAND_STATUS: Record<string, { label: string; tone: Tone }> = {
   dentro_da_regra: { label: 'Dentro da regra', tone: 'positive' },
   abaixo_do_piso: { label: 'Abaixo do piso', tone: 'warning' },
-  vai_passar_do_teto: { label: 'Vai passar do teto', tone: 'warning' },
-  passou_do_teto: { label: 'Passou do teto', tone: 'negative' },
+  vai_passar_do_teto: { label: 'Vai passar do limite', tone: 'warning' },
+  passou_do_teto: { label: 'Passou do limite', tone: 'negative' },
   sem_regra: { label: 'Sem regra', tone: 'neutral' },
   sem_gasto_publicado: { label: 'Sem gasto publicado', tone: 'neutral' },
   sem_marca: { label: 'Informe a marca', tone: 'neutral' },

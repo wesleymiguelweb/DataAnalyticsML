@@ -480,7 +480,7 @@ export function AdvertisingView({
                   <th>Faturado Ads</th>
                   <th>Lucro pós-Ads</th>
                   <th>ROAS</th>
-                  <th>ACOS / Teto</th>
+                  <th>ACOS / ACOS máx.</th>
                   <th></th>
                 </tr>
               </thead>

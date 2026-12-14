@@ -515,7 +515,7 @@ def _histogram(rows: list[dict[str, Any]], metric: str) -> dict[str, Any]:
     action = (
         "A cauda negativa concentra o risco: identificar as entidades do extremo e revisar preço/custo antes de Ads."
         if negatives
-        else "Distribuição sem valores negativos; comparar a cauda superior com o teto de contribuição antes de escalar."
+        else "Distribuição sem valores negativos; comparar a cauda superior com o máximo de contribuição antes de escalar."
     )
     return _visual(
         visual_id="distribution",
@@ -773,7 +773,7 @@ def _bridge(items: list[OperationalAnalysis]) -> dict[str, Any]:
         action = "Contribuição negativa: revisar preço, custo e Ads antes de ampliar volume."
     elif ads_share is not None and ads_share > Decimal("50"):
         action = (
-            f"Ads consome {_percent(ads_share)}% da contribuição pré-Ads; comparar ACOS com o teto "
+            f"Ads consome {_percent(ads_share)}% da contribuição pré-Ads; comparar ACOS com o ACOS "
             "de equilíbrio antes de escalar."
         )
     else:

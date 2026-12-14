@@ -12,7 +12,7 @@ const KEEP = '__separada__'
 
 /**
  * Marcas que chegaram por planilha (ex.: a marca do ERP) e a marca de verba em que cada uma conta.
- * Marca nova pode ficar separada (ganha teto e piso próprios) ou entrar numa marca de verba existente.
+ * Marca nova pode ficar separada (ganha limite e piso próprios) ou entrar numa marca de verba existente.
  * O app sugere o agrupamento quando o faturamento da marca de origem está nos anúncios das campanhas
  * de uma marca de verba; nada é agrupado sem confirmação.
  */
@@ -51,7 +51,7 @@ export function BrandGroupsPanel({ month }: { month: string }) {
         <div>
           <h4>Marcas vindas de planilha</h4>
           <p className="mv-muted">
-            Cada marca pode ficar separada, com teto e piso próprios, ou contar como uma marca de verba. Mudou a aprovação? Troque aqui; o histórico fica.
+            Cada marca pode ficar separada, com limite e piso próprios, ou contar como uma marca do orçamento. Mudou a aprovação? Troque aqui; o histórico fica.
           </p>
         </div>
         <div className="ab-toolbar__actions">
@@ -78,7 +78,7 @@ export function BrandGroupsPanel({ month }: { month: string }) {
                   <td><strong>{row.source}</strong></td>
                   <td className="num">{formatMoney(row.revenue_month, 'BRL', '—')}</td>
                   <td>
-                    <select value={value} aria-label={`Marca de verba de ${row.source}`}
+                    <select value={value} aria-label={`Marca do orçamento de ${row.source}`}
                       onChange={(event) => setChoice((current) => ({ ...current, [row.source]: event.target.value }))}>
                       <option value={KEEP}>Separada ({row.source})</option>
                       {data.brands.map((brand) => <option key={brand} value={brand}>{brand}</option>)}

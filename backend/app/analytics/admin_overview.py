@@ -852,12 +852,12 @@ def build_admin_overview(
                 severity="high",
                 title="A mídia está acima do ponto de equilíbrio",
                 evidence=(
-                    f"ACOS de {_pct(acos)}% contra teto de {_pct(break_even_acos)}%, "
+                    f"ACOS de {_pct(acos)}% contra ACOS máximo de {_pct(break_even_acos)}%, "
                     "calculado pela contribuição antes da mídia sobre a receita atribuída. "
-                    "Cada venda paga acima do teto consome margem."
+                    "Cada venda paga acima desse máximo consome margem."
                 ),
                 impact=excess if excess > ZERO else None,
-                impact_basis="gasto acima do teto de equilíbrio",
+                impact_basis="gasto acima do ACOS máximo (equilíbrio)",
                 action=_action("Ver anúncios", "cockpit"),
                 data_needed=["ads_spend", "attributed_revenue", "contribution_before_ads"],
                 metric_ids=["acos_percent", "contribution_before_ads"],
@@ -1116,9 +1116,9 @@ def build_admin_overview(
                 else None
             ),
             "note": (
-                "Teto de equilíbrio = contribuição antes da mídia ÷ receita atribuída. "
-                "ACOS acima do teto consome margem; abaixo dele, a mídia ainda deixa "
-                "contribuição. Receita atribuída não é incremento causal."
+                "ACOS de equilíbrio (o máximo sem perder margem) = contribuição antes da mídia "
+                "÷ receita atribuída. ACOS acima desse máximo consome margem; abaixo dele, a "
+                "mídia ainda deixa contribuição. Receita atribuída não é incremento causal."
             ),
         },
         "cash": _cash_block(),

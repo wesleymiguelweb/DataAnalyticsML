@@ -39,7 +39,7 @@ export const navAreas: NavArea[] = [
   ] },
   { id: 'ads', label: 'Publicidade', icon: Megaphone, tabs: [
     { view: 'ads-diagnosis', label: 'Diagnóstico', path: '/ads/diagnostico' },
-    { view: 'ads-budget', label: 'Teto por campanha', path: '/ads/verba' },
+    { view: 'ads-budget', label: 'Limite por campanha', path: '/ads/verba' },
     { view: 'ads-brand', label: 'Verba por marca', path: '/ads/marcas' },
     { view: 'ads-cpc', label: 'CPC e ROAS objetivo', path: '/ads/cpc' },
     { view: 'ads-campaigns', label: 'Campanhas', path: '/ads/campanhas' },

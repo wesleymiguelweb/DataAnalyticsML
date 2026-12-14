@@ -187,8 +187,8 @@ function Content({ data, totals, onNavigate }: {
       <section className="mv-card" aria-label="Campanhas por gasto">
         {!hasCaps && data.cap_month && (
           <p className="cd-muted cd-cap-note">
-            Nenhum teto definido para {monthName(data.cap_month)}.{' '}
-            {onNavigate && <button type="button" className="link-button" onClick={() => onNavigate('ads-budget')}>Definir teto</button>}
+            Nenhum limite definido para {monthName(data.cap_month)}.{' '}
+            {onNavigate && <button type="button" className="link-button" onClick={() => onNavigate('ads-budget')}>Definir limite</button>}
           </p>
         )}
         <div className="table-wrap">
@@ -200,7 +200,7 @@ function Content({ data, totals, onNavigate }: {
                 <th className="num">Gasto</th>
                 <th className="num">Retorno (ROAS)</th>
                 <th>Perde impressões por</th>
-                {hasCaps && <th className="num">Teto de {data.cap_month ? monthName(data.cap_month) : 'mês'}</th>}
+                {hasCaps && <th className="num">Limite de {data.cap_month ? monthName(data.cap_month) : 'mês'}</th>}
                 <th>O que fazer</th>
               </tr>
             </thead>
