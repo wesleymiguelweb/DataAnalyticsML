@@ -22,7 +22,7 @@ from typing import Any, ClassVar
 from backend.app.company.profile import CompanyProfile
 from backend.app.core.request_scope import cache_suffix, current_period, flag_truncated
 
-SCHEMA_VERSION = "1.14.0"
+SCHEMA_VERSION = "1.15.0"
 DEFAULT_DB_PATH = Path(__file__).resolve().parents[3] / "data" / "sqlite" / "app.db"
 
 
@@ -345,6 +345,10 @@ class LocalStore:
                        profile_id TEXT NOT NULL,
                        data_source_id TEXT NOT NULL DEFAULT '',
                        import_batch_id TEXT,
+                       -- Grão nativo da métrica (campaign/ad_group/ad) e a entidade dele: sem
+                       -- isto não dá para impedir a soma de níveis diferentes.
+                       metric_grain TEXT,
+                       entity_id TEXT,
                        fact_date TEXT NOT NULL,
                        campaign_id TEXT,
                        campaign_name TEXT,
@@ -368,6 +372,10 @@ class LocalStore:
                        created_at TEXT NOT NULL
                    )"""
             )
+            # Banco criado antes de 1.15.0: a importação de Ads por planilha gravava estas
+            # duas colunas e a tabela não as tinha — toda linha era rejeitada.
+            self._ensure_column(connection, "ads_daily_facts", "metric_grain", "TEXT")
+            self._ensure_column(connection, "ads_daily_facts", "entity_id", "TEXT")
             connection.execute(
                 """CREATE TABLE IF NOT EXISTS organic_daily_facts (
                        fact_id TEXT PRIMARY KEY,
