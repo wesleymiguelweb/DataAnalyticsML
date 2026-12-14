@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PeriodStory } from './PeriodStory'
@@ -77,5 +77,79 @@ describe('PeriodStory (a história do período)', () => {
     render(wrap(<PeriodStory />))
     expect(await screen.findByText(/Não foi possível montar a história do período/)).toBeTruthy()
     expect(screen.getByRole('button', { name: /Tentar de novo/ })).toBeTruthy()
+  })
+})
+
+/**
+ * Base parcial: a narrativa cobre toda análise que a base pode sustentar, então vários capítulos saem
+ * `unavailable`. Eles ficam recolhidos atrás de um resumo contável — presentes no DOM, nunca omitidos.
+ */
+const chapter = (id: string, title: string, status: string, text: string, evidence: Array<[string, string]> = []) => ({
+  id, title, status, text,
+  evidence: evidence.map(([label, value]) => ({ label, value })),
+})
+
+const ADS_ONLY_STORY = {
+  status: 'partial',
+  headline: {
+    title: 'Ads: R$ 7.210,43 investidos e R$ 113,9 mil de receita atribuída (15,80× de retorno)',
+    subtitle: '10.437.647 impressões pagas viraram 20.618 cliques.',
+  },
+  chapters: [
+    chapter('aconteceu', 'O que aconteceu', 'unavailable', 'Nenhum relatório de desempenho da conta importado.'),
+    chapter('funil', 'Do anúncio visto à venda', 'partial', '10.437.647 impressões pagas viraram 20.618 cliques.',
+      [['Impressões pagas', '10.437.647'], ['CTR', '0,20%']]),
+    chapter('atribuicao', 'Quanto da receita o próprio anúncio vendeu', 'ok', '75,1% direta e 24,9% indireta.',
+      [['Receita direta de Ads', 'R$ 85,6 mil (75,1%)']]),
+    chapter('rentabilidade', 'Dá para dizer se cada anúncio dá lucro?', 'unavailable', 'Indeterminado: falta custo.'),
+    chapter('composicao', 'O que compôs a mudança', 'unavailable', 'Sem dois meses fechados.'),
+    chapter('faltas', 'O que falta para contar o resto', 'partial', '3 de 7 capítulos de análise têm fonte.'),
+  ],
+  next_steps: [
+    { id: 'importar', title: 'Importar o Relatório de Vendas', detail: 'Em Dados › Importar planilhas.', view: 'import' },
+  ],
+}
+
+describe('PeriodStory com base parcial', () => {
+  it('conta os capítulos que têm fonte e recolhe os que não têm, dizendo quantos são', async () => {
+    mockApi(200, ADS_ONLY_STORY)
+    render(wrap(<PeriodStory />))
+
+    expect(await screen.findByText('Do anúncio visto à venda')).toBeTruthy()
+    expect(screen.getByText('Quanto da receita o próprio anúncio vendeu')).toBeTruthy()
+    expect(screen.getByText('O que falta para contar o resto')).toBeTruthy()
+
+    const summary = screen.getByText(/3 capítulos sem fonte nesta base/)
+    const details = summary.closest('details')
+    expect(details).toBeTruthy()
+    expect(details!.open).toBe(false)
+    expect(within(details!).getByText('O que aconteceu')).toBeTruthy()
+    expect(within(details!).getByText('Dá para dizer se cada anúncio dá lucro?')).toBeTruthy()
+    expect(within(details!).getByText('O que compôs a mudança')).toBeTruthy()
+  })
+
+  it('o resumo abre no teclado e revela o motivo de cada capítulo ausente', async () => {
+    mockApi(200, ADS_ONLY_STORY)
+    render(wrap(<PeriodStory />))
+
+    const summary = await screen.findByText(/3 capítulos sem fonte nesta base/)
+    const details = summary.closest('details')!
+    await userEvent.setup().click(summary)
+    expect(details.open).toBe(true)
+    expect(within(details).getByText('Indeterminado: falta custo.')).toBeTruthy()
+  })
+
+  it('sem capítulo ausente, nenhum resumo recolhido aparece', async () => {
+    mockApi(200, { ...ADS_ONLY_STORY, chapters: ADS_ONLY_STORY.chapters.filter((c) => c.status !== 'unavailable') })
+    render(wrap(<PeriodStory />))
+
+    expect(await screen.findByText('Do anúncio visto à venda')).toBeTruthy()
+    expect(screen.queryByText(/sem fonte nesta base/)).toBeNull()
+  })
+
+  it('a manchete fala do que a base tem, não do que falta', async () => {
+    mockApi(200, ADS_ONLY_STORY)
+    render(wrap(<PeriodStory />))
+    expect(await screen.findByText(/Ads: R\$ 7\.210,43 investidos/)).toBeTruthy()
   })
 })

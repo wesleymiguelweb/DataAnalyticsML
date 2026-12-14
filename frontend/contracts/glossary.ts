@@ -200,6 +200,16 @@ export const MEDIDAS = {
     "unidade": "money",
     "metric_id": "attributed_ads_revenue"
   },
+  "receita_direta_ads": {
+    "nome": "Receita direta de Ads",
+    "descricao": "A parte da receita de Ads que o relatório do Mercado Ads marca como direta. Direta mais indireta fecham o total atribuído; o relatório não publica o critério que separa as duas.",
+    "unidade": "money"
+  },
+  "receita_indireta_ads": {
+    "nome": "Receita indireta de Ads",
+    "descricao": "A parte da receita de Ads que o relatório do Mercado Ads marca como indireta. Continua sendo atribuição da plataforma, não venda comprovada do anúncio clicado.",
+    "unidade": "money"
+  },
   "acos": {
     "nome": "ACOS",
     "descricao": "Gasto em Ads ÷ receita de Ads. Quanto menor, menos o anúncio custa para cada real vendido por ele.",

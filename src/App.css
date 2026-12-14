@@ -821,6 +821,16 @@
 }
 .mv-step__title { margin: 2px 0 0; font-size: 15px; font-weight: var(--ds-weight-bold); color: var(--ds-n-900); }
 .mv-step__hint { margin: 2px 0 0; font-size: 12px; color: var(--ds-n-500); line-height: 1.5; max-width: 70ch; }
+
+/* Capítulos sem fonte: recolhidos, contados e abríveis. A história que existe é lida inteira; o que falta
+   continua a um clique, com o motivo de cada capítulo. */
+.mv-story-absent { margin-top: 12px; border-top: 1px solid var(--ds-n-100); padding-top: 10px; }
+.mv-story-absent > summary {
+  cursor: pointer; font-size: 13px; font-weight: var(--ds-weight-bold); color: var(--ds-n-700);
+  list-style-position: outside; padding: 2px 0;
+}
+.mv-story-absent > summary:hover { color: var(--ds-n-900); }
+.mv-story-absent[open] > summary { margin-bottom: 6px; }
 .mv-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .mv-list li { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start; padding-bottom: 10px; border-bottom: 1px solid var(--ds-n-100); }
 .mv-list li:last-child { border-bottom: 0; padding-bottom: 0; }
