@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "dev:all": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1",
+    "verificar": "python scripts/verificar.py",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",

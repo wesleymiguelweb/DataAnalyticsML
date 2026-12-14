@@ -9,18 +9,22 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import secrets
 import sqlite3
 import zipfile
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from typing import Any, ClassVar
 
 from backend.app.company.profile import CompanyProfile
 from backend.app.core.request_scope import cache_suffix, current_period, flag_truncated
+from backend.app.core.runtime import backup_dir
+
+logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION = "1.15.0"
 DEFAULT_DB_PATH = Path(__file__).resolve().parents[3] / "data" / "sqlite" / "app.db"
@@ -52,7 +56,67 @@ class LocalStore:
         finally:
             connection.close()
 
+    def schema_version_on_disk(self) -> str | None:
+        """Versão de schema gravada no arquivo, ou ``None`` se o banco ainda não existe."""
+        if not self.db_path.exists():
+            return None
+        try:
+            connection = sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True)
+        except sqlite3.Error:
+            return None
+        try:
+            has_meta = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='local_schema_meta'"
+            ).fetchone()
+            if not has_meta:
+                return None
+            row = connection.execute(
+                "SELECT version FROM local_schema_meta ORDER BY applied_at DESC LIMIT 1"
+            ).fetchone()
+            return str(row[0]) if row else None
+        except sqlite3.Error:
+            return None
+        finally:
+            connection.close()
+
+    def _snapshot_before_upgrade(self) -> Path | None:
+        """Cópia do banco antes de aplicar uma versão de schema diferente da que está no arquivo.
+
+        Quem atualiza o sistema (``git pull`` e abrir de novo) recebe a migração junto; sem
+        isto, não existe ponto de retorno se a estrutura nova não servir. Banco novo não gera
+        cópia — não há o que preservar. Falha ao copiar não impede o app de subir: as mudanças
+        de estrutura são aditivas (``CREATE TABLE IF NOT EXISTS`` e ``ADD COLUMN``), mas fica
+        registrada no log.
+        """
+        previous = self.schema_version_on_disk()
+        if previous is None or previous == SCHEMA_VERSION:
+            return None
+        destination = backup_dir() or self.db_path.parent / "pre-upgrade"
+        stamp = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S")
+        target = destination / f"pre-upgrade-{previous}-{stamp}.db"
+        try:
+            destination.mkdir(parents=True, exist_ok=True)
+            temp = target.with_name(target.name + ".tmp")
+            temp.unlink(missing_ok=True)
+            source = sqlite3.connect(self.db_path, timeout=5)
+            copy = sqlite3.connect(temp)
+            try:
+                source.backup(copy)
+            finally:
+                copy.close()
+                source.close()
+            temp.replace(target)
+        except (sqlite3.Error, OSError) as error:
+            logger.warning(
+                "Não foi possível copiar o banco antes de migrar de %s para %s: %s",
+                previous, SCHEMA_VERSION, error,
+            )
+            return None
+        logger.info("Banco copiado antes de migrar de %s para %s: %s", previous, SCHEMA_VERSION, target)
+        return target
+
     def initialize(self) -> None:
+        self._snapshot_before_upgrade()
         with self._connection() as connection:
             connection.execute("PRAGMA busy_timeout = 5000")
             connection.execute(
@@ -319,6 +383,12 @@ class LocalStore:
                     "SELECT ?, workspace_id, ? FROM workspaces",
                     (operator["operator_id"], datetime.now(UTC).isoformat()),
                 )
+            connection.execute(
+                # A trilha de auditoria é lida sempre do mais novo para o mais antigo e só cresce;
+                # sem este índice a tela de Administração ordena a tabela inteira a cada consulta.
+                "CREATE INDEX IF NOT EXISTS idx_audit_log_created "
+                "ON audit_log(created_at DESC, audit_id DESC)"
+            )
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_silver_facts_batch ON silver_facts(batch_id)"
             )
@@ -819,6 +889,23 @@ class LocalStore:
                 (limit, offset),
             ).fetchall()
         return [dict(row) for row in rows], int(total)
+
+    def prune_audit_log(self, keep_days: int) -> int:
+        """Apaga eventos de auditoria mais antigos que ``keep_days``; devolve quantos saíram.
+
+        Desligado por padrão (``keep_days`` 0 ou negativo mantém tudo): a trilha é prova do que
+        foi feito e, em dúvida, se guarda. Quem opera por anos pode definir
+        ``DASH_AUDIT_KEEP_DAYS`` para limitar o arquivo. Lançamento financeiro nunca é apagado
+        por aqui — esta tabela registra ações, não valores.
+        """
+        if keep_days <= 0:
+            return 0
+        cutoff = (datetime.now(UTC) - timedelta(days=keep_days)).isoformat()
+        with self._connection() as connection:
+            removed = connection.execute(
+                "DELETE FROM audit_log WHERE created_at < ?", (cutoff,)
+            ).rowcount
+        return int(removed or 0)
 
     # ------------------------------------------------------------------
     # Operadores locais e segredo de sessão

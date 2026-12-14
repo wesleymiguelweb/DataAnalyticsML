@@ -67,6 +67,7 @@ from backend.app.core.request_scope import (
     set_period,
 )
 from backend.app.core.runtime import (
+    audit_keep_days,
     cookie_secure,
     cors_origins,
     docs_enabled,
@@ -106,6 +107,8 @@ from backend.app.imports.sku_cost_analysis import analyze_sku_cost_coverage
 
 if is_production() and not logging.getLogger().handlers:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+logger = logging.getLogger(__name__)
 
 _DOCS = docs_enabled()
 app = FastAPI(
@@ -454,6 +457,10 @@ def seed_initial_data() -> None:
 
 if seed_demo_enabled():
     seed_initial_data()
+# Trilha de auditoria: só encolhe se o operador definir DASH_AUDIT_KEEP_DAYS (padrão guarda tudo).
+_audit_removed = local_store.prune_audit_log(audit_keep_days())
+if _audit_removed:
+    logger.info("Auditoria: %s eventos acima de %s dias foram removidos.", _audit_removed, audit_keep_days())
 start_scheduled_backups(local_store)
 start_scheduled_sync(local_store, inbox_dir(), inbox_interval_minutes(),
                      workspace_id=inbox_scope()[0], profile_id=inbox_scope()[1])
