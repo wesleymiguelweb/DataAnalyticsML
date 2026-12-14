@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from collections.abc import Iterable
+from datetime import UTC, date, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Iterable, Literal
+from typing import Any, Literal
 
 import yaml
 
@@ -334,7 +335,7 @@ ADDITIVE_METRICS: frozenset[str] = frozenset({
     "contribution_after_ads",
 })
 QUICK_METRICS: tuple[str, ...] = tuple(
-    metric_id for metric_id in _compute([]).keys() if metric_id != "ads_attributed_revenue"
+    metric_id for metric_id in _compute([]) if metric_id != "ads_attributed_revenue"
 )
 QUICK_DIMENSIONS: tuple[str, ...] = ("account", "sku", "campaign", "ad")
 QUICK_CHART_LIMIT = 12
@@ -531,8 +532,8 @@ def run_quick_analysis(
         }
 
     updated = [item.updated_at for item in scoped]
-    data_as_of = max(updated).astimezone(timezone.utc).isoformat() if updated else None
-    calculated_at = datetime.now(timezone.utc).isoformat()
+    data_as_of = max(updated).astimezone(UTC).isoformat() if updated else None
+    calculated_at = datetime.now(UTC).isoformat()
     origins = _distinct(item.data_origin for item in scoped)
     value_origins = [
         {"demo_seed": "estimated", "manual_entry": "manual", "imported": "imported", "marketplace_api": "api"}.get(
@@ -796,8 +797,8 @@ def run_analysis(
         raise UnknownTemplateError(template_id, sorted(templates))
 
     updated = [item.updated_at for item in selected]
-    data_as_of = max(updated).astimezone(timezone.utc).isoformat() if updated else None
-    calculated_at = datetime.now(timezone.utc).isoformat()
+    data_as_of = max(updated).astimezone(UTC).isoformat() if updated else None
+    calculated_at = datetime.now(UTC).isoformat()
     origins = _distinct(item.data_origin for item in selected)
     value_origins = [
         {"demo_seed": "estimated", "manual_entry": "manual", "imported": "imported", "marketplace_api": "api"}.get(

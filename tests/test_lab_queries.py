@@ -96,7 +96,7 @@ def test_weekly_sales_sum_matches_the_item_table() -> None:
     rows = run("vendas_semana")
     assert [r["semana"] for r in rows] == ["2026-11-30", "2026-12-07"]
     assert [r["faturamento_bruto"] for r in rows] == ["150.00", "30.00"]
-    assert rows[0]["pedidos"] == 2 and rows[0]["ticket"] == "75.00" or float(rows[0]["ticket"]) == 75.0
+    assert (rows[0]["pedidos"] == 2 and rows[0]["ticket"] == "75.00") or float(rows[0]["ticket"]) == 75.0
 
 
 def test_ads_week_skips_partial_weeks_and_uses_ratio_of_sums() -> None:

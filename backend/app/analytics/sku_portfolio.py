@@ -19,11 +19,12 @@ Regras aplicadas:
 from __future__ import annotations
 
 from collections import Counter
-from datetime import datetime, timezone
-from decimal import Decimal, ROUND_HALF_UP
+from collections.abc import Iterable
+from datetime import UTC, datetime
+from decimal import ROUND_HALF_UP, Decimal
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Iterable, Literal
+from typing import Any, Literal
 
 import yaml
 
@@ -180,7 +181,7 @@ def _context(items: list[OperationalAnalysis]) -> dict[str, Any]:
     profiles = _distinct(item.profile_id for item in items)
     origins = _distinct(item.data_origin for item in items)
     last_updated = max((item.updated_at for item in items), default=None)
-    data_as_of = last_updated.astimezone(timezone.utc).isoformat() if last_updated else None
+    data_as_of = last_updated.astimezone(UTC).isoformat() if last_updated else None
     return {
         "workspace_ids": workspaces,
         "profile_ids": profiles,
@@ -188,7 +189,7 @@ def _context(items: list[OperationalAnalysis]) -> dict[str, Any]:
         "currency_codes": currencies,
         "period": _period_context(items),
         "data_as_of": data_as_of,
-        "calculated_at": datetime.now(timezone.utc).isoformat(),
+        "calculated_at": datetime.now(UTC).isoformat(),
         "source": "operational_analyses",
         "persistence": "in_memory",
         "data_origin": origins[0] if len(origins) == 1 else ("mixed" if origins else "none"),
@@ -278,7 +279,7 @@ def _aggregate(sku: str, items: list[OperationalAnalysis]) -> dict[str, Any]:
         "health_counts": dict(sorted(health_counts.items())),
         "actions": _distinct(item.recommended_action.value for item in items),
         "data_origins": origins,
-        "last_updated_at": last_updated.astimezone(timezone.utc).isoformat() if last_updated else None,
+        "last_updated_at": last_updated.astimezone(UTC).isoformat() if last_updated else None,
         "duplicate_ad_ids": duplicate_ad_ids,
         "records_without_ad_id": sum(1 for item in items if not item.ad_id),
         "records_without_sku": 0,
@@ -845,7 +846,7 @@ def _ads_breakdown(items: list[OperationalAnalysis]) -> list[dict[str, Any]]:
                 "health_cluster": item.health_cluster.value,
                 "recommended_action": item.recommended_action.value,
                 "data_origin": item.data_origin,
-                "updated_at": item.updated_at.astimezone(timezone.utc).isoformat(),
+                "updated_at": item.updated_at.astimezone(UTC).isoformat(),
             }
         )
     return rows
@@ -1075,7 +1076,7 @@ def build_sku_detail(
                 "ad_id": item.ad_id,
                 "campaign_id": item.campaign_id,
                 "campaign_name": item.campaign_name,
-                "updated_at": item.updated_at.astimezone(timezone.utc).isoformat(),
+                "updated_at": item.updated_at.astimezone(UTC).isoformat(),
                 "data_origin": item.data_origin,
                 "status": item.status.value,
             }

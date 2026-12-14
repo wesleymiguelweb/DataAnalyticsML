@@ -19,7 +19,7 @@ def _seed(store: LocalStore, weeks: int = 2) -> None:
         (date(2026, 11, 2), 10_000, 200, "100.00", "400.00", 1, "1000.00"),
         (date(2026, 11, 9), 12_000, 300, "150.00", "600.00", 2, "1200.00"),
     ]
-    for day, impressions, clicks, spend, revenue, units, account in days[:weeks]:
+    for day, impressions, clicks, spend, revenue, units, _account in days[:weeks]:
         service.build_daily(
             workspace_id="ws_principal",
             profile_id="loja_oficial",

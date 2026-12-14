@@ -56,9 +56,9 @@ def test_parse_ads_rows_preserves_template_values() -> None:
 
 def test_parse_ads_rows_accepts_brazilian_numbers() -> None:
     content = (
-        "data,campanha_id,anuncio_id,gasto_brl,receita_atribuida_brl,impressoes,cliques\n"
-        "2026-11-01,CAMP-1,MLB1,\"1.234,56\",\"2.500,00\",\"10.000\",\"250\"\n"
-    ).encode("utf-8")
+        b"data,campanha_id,anuncio_id,gasto_brl,receita_atribuida_brl,impressoes,cliques\n"
+        b"2026-11-01,CAMP-1,MLB1,\"1.234,56\",\"2.500,00\",\"10.000\",\"250\"\n"
+    )
 
     rows = parse_ads_rows(content, "ads.csv", number_format="pt-BR")
 

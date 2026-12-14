@@ -49,7 +49,7 @@ def test_invalid_competence_and_toggle_are_rejected() -> None:
         apply_update(CompanyProfile(), {"full_pay_collection_to_warehouse": "yes"})
 
 
-def test_profile_roundtrip_through_store(tmp_path) -> None:  # noqa: ANN001
+def test_profile_roundtrip_through_store(tmp_path) -> None:
     store = LocalStore(tmp_path / "profile-settings.db")
     store.initialize()
     profile = apply_update(
@@ -72,7 +72,7 @@ def test_profile_roundtrip_through_store(tmp_path) -> None:  # noqa: ANN001
     assert loaded.to_dict()["full_collection_cost_per_unit"] == "1.40"
 
 
-def test_profile_api_accepts_new_settings(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:  # noqa: ANN001
+def test_profile_api_accepts_new_settings(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     store = LocalStore(tmp_path / "profile-api.db")
     store.initialize()
     monkeypatch.setattr(app.state, "local_store", store, raising=False)

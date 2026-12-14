@@ -2,7 +2,7 @@
 Gestão Orçamentária de Publicidade e Proteção contra Dupla Contagem.
 """
 
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -17,11 +17,9 @@ from backend.app.budget.service import (
 from backend.app.domain.models import (
     AdMetricsDaily,
     CoverageStatus,
-    ValidationStatus,
 )
 from backend.app.pipeline.bronze import BronzeIngestionEngine
 from backend.app.pipeline.gold import GoldTransformationEngine
-from backend.app.pipeline.mapping import ColumnMapper, ValueNormalizer
 from backend.app.pipeline.silver import SilverTransformationEngine
 
 FIXTURE_PATH = Path(__file__).resolve().parents[1] / "fixtures" / "product_ads_report_reference.csv"
@@ -41,7 +39,7 @@ def test_silver_pipeline_mathematical_validation_and_reconciliation() -> None:
     """Valida camada Silver: conversão Decimal estrita, reconciliação 100% exata dos 7 dias."""
     bronze = BronzeIngestionEngine.read_csv(FIXTURE_PATH)
     silver_engine = SilverTransformationEngine()
-    silver_rows, report = silver_engine.process_product_ads(bronze)
+    _silver_rows, report = silver_engine.process_product_ads(bronze)
 
     assert report.total_rows == 8
     assert report.valid_rows_count == 8
@@ -123,7 +121,7 @@ def test_campaign_with_three_ads_budget_and_financial_distribution() -> None:
         campaign_id="CAMP_A",
         amount=Decimal("5000.00"),
     )
-    camp_b_alloc = svc.allocate_to_campaign(
+    svc.allocate_to_campaign(
         budget_plan_id=plan.id,
         campaign_id="CAMP_B",
         amount=Decimal("3000.00"),
@@ -134,9 +132,9 @@ def test_campaign_with_three_ads_budget_and_financial_distribution() -> None:
     # Anúncio 2: R$ 1.500
     # Anúncio 3: R$ 1.000
     # Subalocação total = R$ 4.500. Não subalocado = R$ 500.
-    ad1_alloc = svc.suballocate_to_ad(camp_a_alloc.id, "MLB101", Decimal("2000.00"))
-    ad2_alloc = svc.suballocate_to_ad(camp_a_alloc.id, "MLB102", Decimal("1500.00"))
-    ad3_alloc = svc.suballocate_to_ad(camp_a_alloc.id, "MLB103", Decimal("1000.00"))
+    svc.suballocate_to_ad(camp_a_alloc.id, "MLB101", Decimal("2000.00"))
+    svc.suballocate_to_ad(camp_a_alloc.id, "MLB102", Decimal("1500.00"))
+    svc.suballocate_to_ad(camp_a_alloc.id, "MLB103", Decimal("1000.00"))
 
     # 5. Registrar gasto efetivo real da campanha e anúncios
     # Gasto efetivo apurado na Campanha A: R$ 4.000,00

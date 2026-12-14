@@ -46,7 +46,7 @@ def main() -> None:
 
     silver_engine = SilverTransformationEngine()
     silver_rows, report = silver_engine.process_product_ads(bronze)
-    print(f"-> Silver: Limpeza, tipagem Decimal e validações matemáticas concluídas.")
+    print("-> Silver: Limpeza, tipagem Decimal e validações matemáticas concluídas.")
     print(f"   - Linhas diárias: {report.valid_rows_count - report.control_rows_count}")
     print(f"   - Linhas de controle/período: {report.control_rows_count}")
     print(f"   - Reconciliação dos 7 dias vs Controle: {'APROVADA (Diferença = 0.00)' if report.reconciliation_passed else 'FALHOU'}")
@@ -58,7 +58,7 @@ def main() -> None:
         silver_rows=silver_rows,
         import_batch_id="lote_001",
     )
-    print(f"-> Gold: Modelagem dimensional concluída.")
+    print("-> Gold: Modelagem dimensional concluída.")
     print(f"   - Grão identificado: {gold.grain_identified.upper()}")
     print(f"   - Status de cobertura: {gold.coverage_status.value}")
     print(f"   - Fatos diários gerados: {len(gold.fact_ads_daily)}")
@@ -108,7 +108,7 @@ def main() -> None:
         campaign_id="CAMP_INSTITUCIONAL",
         amount=Decimal("3000.00"),
     )
-    print(f"3. Alocação de Campanhas:")
+    print("3. Alocação de Campanhas:")
     print(f"   - {camp_a.campaign_id}: R$ {camp_a.allocated_amount:,.2f}")
     print(f"   - {camp_b.campaign_id}: R$ {camp_b.allocated_amount:,.2f}")
     print(f"   - Saldo não alocado no plano: R$ {(plan.total_allocated - (camp_a.allocated_amount + camp_b.allocated_amount)):,.2f}")
@@ -234,22 +234,22 @@ def main() -> None:
         grain_filter="ad",
     )
 
-    print(f"Consulta Nível Campanha (grain='campaign'):")
+    print("Consulta Nível Campanha (grain='campaign'):")
     print(f"   - Gasto Nativo da Campanha: R$ {camp_query[0].spend:,.2f}")
     print(f"   - Receita Atribuída:        R$ {camp_query[0].total_attributed_revenue:,.2f}")
     print(f"   - ACOS: {camp_query[0].acos_percent:.2f}% | ROAS: {camp_query[0].roas_multiple:.2f}x")
 
-    print(f"\nConsulta Nível Anúncios (grain='ad'):")
+    print("\nConsulta Nível Anúncios (grain='ad'):")
     for ad_res in ad_query:
         print(f"   - Anúncio {ad_res.entity_id}: Gasto R$ {ad_res.spend:,.2f} | Receita R$ {ad_res.total_attributed_revenue:,.2f} | ACOS: {ad_res.acos_percent:.2f}% | ROAS: {ad_res.roas_multiple:.2f}x")
 
     reconciliation = query_engine.reconcile_campaign_with_ads("CAMP_PASCOA_2026")
-    print(f"\nReconciliação e Auditoria de Fan-Out:")
+    print("\nReconciliação e Auditoria de Fan-Out:")
     print(f"   - Gasto Nativo da Campanha:     R$ {reconciliation['campaign_native_spend']:,.2f}")
     print(f"   - Soma do Gasto dos Anúncios:   R$ {reconciliation['ads_sum_spend']:,.2f}")
     print(f"   - Gasto da Campanha Não Alocado: R$ {reconciliation['unallocated_spend']:,.2f}")
     print(f"   - Receita Não Alocada:           R$ {reconciliation['unallocated_revenue']:,.2f}")
-    print(f"   - Proteção contra Dupla Contagem: ATIVA (Campanha e Anúncios não foram somados entre si)")
+    print("   - Proteção contra Dupla Contagem: ATIVA (Campanha e Anúncios não foram somados entre si)")
 
     print("\n" + "=" * 80)
     print("DEMONSTRAÇÃO CONCLUÍDA COM SUCESSO!")

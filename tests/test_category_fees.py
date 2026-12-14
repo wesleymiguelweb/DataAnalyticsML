@@ -76,7 +76,7 @@ def test_mixed_currencies_are_never_summed() -> None:
     assert all(item["effective_fee_percent"] == "12.00" or item["effective_fee_percent"] == "20.00" for item in result["items"])
 
 
-def test_category_fees_api_paginates(monkeypatch) -> None:  # noqa: ANN001
+def test_category_fees_api_paginates(monkeypatch) -> None:
     from types import SimpleNamespace
 
     store = SimpleNamespace(

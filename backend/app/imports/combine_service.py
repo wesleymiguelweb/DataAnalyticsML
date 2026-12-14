@@ -282,7 +282,9 @@ def combine_preview(
         rows = []
         for row in preview_rows:
             cells = {}
-            for name, value, column in zip(names, row, output_columns):
+            # strict=False de propósito: linha de prévia mais curta que o cabeçalho é truncada,
+            # não é erro — a validação por linha acontece no commit.
+            for name, value, column in zip(names, row, output_columns, strict=False):
                 cells[name] = "[redigido]" if column["redacted"] else _json_safe(value)
             rows.append(cells)
     finally:

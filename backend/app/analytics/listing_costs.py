@@ -25,7 +25,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from backend.app.analytics import listing_economics
-from backend.app.analytics.listing_economics import listing_key  # noqa: F401  (reexportado: testes e rotas usam)
+from backend.app.analytics.listing_economics import listing_key
 from backend.app.analytics.order_dre import _payload
 from backend.app.core.local_db import LocalStore
 from backend.app.core.masking import MASKED

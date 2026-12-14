@@ -34,8 +34,8 @@ Definições (percentuais em pontos percentuais; dinheiro ``Decimal``):
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timezone
-from decimal import Decimal, ROUND_HALF_UP
+from datetime import UTC, datetime
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 ZERO = Decimal("0")
@@ -402,7 +402,7 @@ def calculate_product_scenario(
         "coverage_status": "unavailable" if status == "unavailable" else "partial_actual" if status == "partial" else "estimated",
         "value_origin": "scenario_user_declared",
         "currency_code": currency_code.upper(),
-        "calculated_at": datetime.now(timezone.utc).isoformat(),
+        "calculated_at": datetime.now(UTC).isoformat(),
         "inputs": {
             "sale_price": _money(sale_price),
             "product_cost": _money(product_cost),

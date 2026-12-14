@@ -8,8 +8,9 @@ listing_id (MLB) do anuncio pode ser amarrado aos itens de pedido.
 from __future__ import annotations
 
 import json
-from decimal import Decimal, ROUND_HALF_UP
-from typing import Any, Iterable
+from collections.abc import Iterable
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
 
 ZERO = Decimal("0")
 HUNDRED = Decimal("100")

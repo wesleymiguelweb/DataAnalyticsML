@@ -47,20 +47,20 @@ FILTERS = (*SEGMENTS, *OVERLAYS)
 SORTS = ("gross", "visits", "sales", "units", "conversion", "title", "listing_id", "result")
 PERIOD_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}$")
 NOTES = (
-    "Vendas brutas deste relatório podem vir arredondadas em reais inteiros (exportações até nov/2026): servem para "
-    "comparar anúncios, não para fechar faturamento.",
-    "Visitas são únicas por anúncio: a soma dos anúncios passa das visitas únicas da conta, então só compare "
-    "anúncios entre si.",
-    "Este relatório não traz tarifa, frete nem Ads. O resultado de cada anúncio vem do relatório de Vendas (tarifa, "
+    ("Vendas brutas deste relatório podem vir arredondadas em reais inteiros (exportações até nov/2026): servem para "
+    "comparar anúncios, não para fechar faturamento."),
+    ("Visitas são únicas por anúncio: a soma dos anúncios passa das visitas únicas da conta, então só compare "
+    "anúncios entre si."),
+    ("Este relatório não traz tarifa, frete nem Ads. O resultado de cada anúncio vem do relatório de Vendas (tarifa, "
     "frete, cancelamentos, bônus e o que cai na conta) e do relatório de anúncios patrocinados (gasto com Ads): vendas "
-    "brutas com e sem Ads, sobra antes e após o Ads. O custo do produto é opcional e só acrescenta a contribuição.",
-    "O gasto com Ads só entra quando o relatório de Ads cobre ao menos 95% dos dias do período; senão fica em branco, "
+    "brutas com e sem Ads, sobra antes e após o Ads. O custo do produto é opcional e só acrescenta a contribuição."),
+    ("O gasto com Ads só entra quando o relatório de Ads cobre ao menos 95% dos dias do período; senão fica em branco, "
     "nunca zero. Imposto e embalagem entram só se declarados em Configurações. Venda de pacote com vários produtos é "
-    "repartida pelo preço: estimativa.",
-    "Custo, tarifa e taxa vêm da planilha de custos ou de vendas; onde elas não trazem o dado, o campo aceita digitação "
+    "repartida pelo preço: estimativa."),
+    ("Custo, tarifa e taxa vêm da planilha de custos ou de vendas; onde elas não trazem o dado, o campo aceita digitação "
     "(vale a partir do início do período, fica no histórico e só se corrige). O custo é por SKU e vale para todos os "
     "anúncios com o mesmo SKU. Sem o relatório de Vendas, a sobra estimada usa o relatório de desempenho "
-    "(vendas brutas − custo − tarifa − taxas) e serve só para comparar anúncios.",
+    "(vendas brutas − custo − tarifa − taxas) e serve só para comparar anúncios."),
 )
 
 

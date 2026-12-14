@@ -18,9 +18,10 @@ anúncio e faixa de preço unitário.
 from __future__ import annotations
 
 import unicodedata
-from datetime import datetime, timezone
-from decimal import Decimal, ROUND_HALF_UP
-from typing import Any, Iterable
+from collections.abc import Iterable
+from datetime import UTC, datetime
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
 
 from backend.app.analytics.order_dre import _as_decimal, _classify_status, _payload
 
@@ -195,7 +196,7 @@ def derive_category_fees(
     return {
         "status": status,
         "value_origin": "imported_order_items",
-        "calculated_at": datetime.now(timezone.utc).isoformat(),
+        "calculated_at": datetime.now(UTC).isoformat(),
         "period": {
             "from": min(periods) if periods else None,
             "to": max(periods) if periods else None,

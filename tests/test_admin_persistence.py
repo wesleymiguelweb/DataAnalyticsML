@@ -95,9 +95,8 @@ def test_budget_state_and_audit_roll_back_together_on_persistence_failure(
         raise OSError("Falha simulada ao registrar auditoria")
 
     monkeypatch.setattr(store, "_insert_audit", fail_audit)
-    with pytest.raises(OSError, match="auditoria"):
-        with budget_actor("operador-7"):
-            service.create_pool("ws", "p", "Envelope", Decimal("100.00"))
+    with pytest.raises(OSError, match="auditoria"), budget_actor("operador-7"):
+        service.create_pool("ws", "p", "Envelope", Decimal("100.00"))
 
     assert service.list_pools() == []
     assert store.load_budget_state() is None

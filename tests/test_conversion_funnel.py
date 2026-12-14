@@ -8,11 +8,11 @@ from fastapi.testclient import TestClient
 from backend.app.analytics.ads_metrics_service import AdsMetricsService
 from backend.app.analytics.cockpit import build_cockpit
 from backend.app.analytics.conversion_funnel import build_campaign_tree, build_conversion_funnel
+from backend.app.analytics.period_dre import build_period_dre
+from backend.app.analytics.sales_completeness import Evidence
 from backend.app.company.profile import CompanyProfile
 from backend.app.core.local_db import LocalStore
 from backend.app.main import app
-from backend.app.analytics.period_dre import build_period_dre
-from backend.app.analytics.sales_completeness import Evidence
 
 client = TestClient(app)
 

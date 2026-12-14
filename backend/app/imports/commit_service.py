@@ -9,11 +9,11 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
-from backend.app.core.local_db import LocalStore
 from backend.app.core.events import publish
+from backend.app.core.local_db import LocalStore
 from backend.app.imports.service import (
     parse_file,
     validate_order_items,
@@ -92,7 +92,7 @@ def commit_dataset(
             "Este lote foi revertido. Altere o mapeamento ou os parâmetros para criar uma nova versão."
         )
 
-    committed_at = datetime.now(timezone.utc).isoformat()
+    committed_at = datetime.now(UTC).isoformat()
     data_source_id = f"src-{batch_id.removeprefix('batch-')}"
     manifest = {
         "file_name": file_name,

@@ -7,8 +7,9 @@ devoluções, eficiência de mídia e concentração de margem.
 
 from __future__ import annotations
 
-from decimal import Decimal, ROUND_HALF_UP
-from typing import Any, Iterable, Literal
+from collections.abc import Iterable
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any, Literal
 
 from backend.app.analytics.planning_context import (
     PlanningContext,

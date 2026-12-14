@@ -6,17 +6,15 @@ soma diária vs controle) e separa staging válido de erros com rastreabilidade 
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Any
 
 from backend.app.domain.models import (
-    DatasetType,
     ValidationStatus,
-    ValueOrigin,
 )
-from backend.app.pipeline.bronze import BronzeExtractionResult, RawRecord
+from backend.app.pipeline.bronze import BronzeExtractionResult
 from backend.app.pipeline.mapping import ColumnMapper, ValueNormalizer
 
 

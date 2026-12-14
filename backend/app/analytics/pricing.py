@@ -8,7 +8,7 @@ custo, e o custo fixo entra uma única vez.
 
 from __future__ import annotations
 
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from backend.app.company.profile import CompanyProfile

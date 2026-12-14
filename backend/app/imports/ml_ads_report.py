@@ -23,6 +23,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import io
+import itertools
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -288,12 +289,12 @@ def _row_from_values(
     direct_revenue = _parse_decimal(value("direct_revenue"))
     indirect_revenue = _parse_decimal(value("indirect_revenue"))
 
-    if direct_orders is not None and indirect_orders is not None:
-        if direct_orders + indirect_orders != total_orders:
-            raise MlAdsReportError(
-                f"Linha {row_number}: vendas diretas + indiretas "
-                f"({direct_orders + indirect_orders}) diferem do total ({total_orders})."
-            )
+    if (direct_orders is not None and indirect_orders is not None
+            and direct_orders + indirect_orders != total_orders):
+        raise MlAdsReportError(
+            f"Linha {row_number}: vendas diretas + indiretas "
+            f"({direct_orders + indirect_orders}) diferem do total ({total_orders})."
+        )
     if direct_revenue is not None and indirect_revenue is not None:
         combined = direct_revenue + indirect_revenue
         split_gap = combined - revenue
@@ -407,7 +408,7 @@ def parse_ml_ads_workbook(content: bytes, *, file_name: str = "") -> MlAdsReport
     # O export mensal repete os anúncios mês a mês. Períodos distintos que se sobrepõem contariam o mesmo gasto
     # duas vezes, então o arquivo é recusado por inteiro (nada é publicado pela metade).
     ordered = sorted(periods)
-    for (previous_start, previous_end), (start, end) in zip(ordered, ordered[1:]):
+    for (previous_start, previous_end), (start, end) in itertools.pairwise(ordered):
         if start <= previous_end:
             raise MlAdsReportError(
                 f"O arquivo mistura períodos que se sobrepõem ({previous_start}–{previous_end} e {start}–{end}); "

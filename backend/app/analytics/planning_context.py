@@ -6,10 +6,11 @@ avaliados no mesmo grão/moeda/período dos fatos, com status explícito.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import Any, Iterable
+from typing import Any
 
 from backend.app.analytics.diagnostic_service import DiagnosticService
 from backend.app.core.local_db import LocalStore
@@ -152,9 +153,7 @@ def evaluate_targets(
         attainment = None
         if actual is not None and target_value not in (None, ZERO):
             attainment = (actual / target_value * Decimal("100")).quantize(Decimal("0.01"))
-        if actual is None or target_value is None:
-            status = "unavailable"
-        elif attainment is None:
+        if actual is None or target_value is None or attainment is None:
             status = "unavailable"
         elif attainment >= Decimal("100"):
             status = "achieved"

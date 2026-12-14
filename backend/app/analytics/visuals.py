@@ -16,8 +16,9 @@ Regras preservadas:
 from __future__ import annotations
 
 import math
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
-from typing import Any, Iterable
+from collections.abc import Iterable
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from typing import Any
 
 from backend.app.domain.analysis import OperationalAnalysis
 

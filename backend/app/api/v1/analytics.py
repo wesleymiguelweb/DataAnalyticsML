@@ -6,7 +6,7 @@ Nenhuma rota aceita SQL, código ou caminho de arquivo. Templates vêm do catál
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -33,6 +33,7 @@ from backend.app.analytics.analysis_engine import (
     run_analysis,
     run_quick_analysis,
 )
+from backend.app.analytics.business_intelligence import build_business_intelligence
 from backend.app.analytics.cockpit import build_cockpit
 from backend.app.analytics.conversion_funnel import build_campaign_tree, build_conversion_funnel
 from backend.app.analytics.deviation_analysis import build_deviation_report
@@ -43,7 +44,6 @@ from backend.app.analytics.imported_facts import summarize_imported_facts
 from backend.app.analytics.indicator_review import build_indicator_review
 from backend.app.analytics.order_dre import build_order_dre, trim_for_screen
 from backend.app.analytics.period_dre import build_period_dre
-from backend.app.analytics.business_intelligence import build_business_intelligence
 from backend.app.analytics.planning_context import load_planning
 from backend.app.analytics.source_reconciliation import build_source_reconciliation
 from backend.app.analytics.visuals import METRIC_LABELS, METRIC_UNITS, ROUTINE_QUESTIONS
@@ -682,7 +682,7 @@ def update_admin_decision(
 
 
 def _week_bounds(reference: date | None) -> tuple[date, date]:
-    base = reference or datetime.now(timezone.utc).date()
+    base = reference or datetime.now(UTC).date()
     start = base - timedelta(days=base.weekday())
     return start, start + timedelta(days=6)
 
@@ -715,7 +715,7 @@ def get_weekly_notes(
         "week_end": end.isoformat(),
         "notes": notes,
         "count": len(notes),
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "scope_note": (
             "As notas registram o que foi ajustado e por quê. Elas não alteram "
             "campanhas, preços, estoque ou orçamentos e não substituem os fatos "

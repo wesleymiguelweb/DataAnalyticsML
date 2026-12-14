@@ -128,9 +128,8 @@ def test_run_includes_visuals_and_profile() -> None:
                 for key in ("value", "start", "end", "delta"):
                     if key in row and row[key] is not None:
                         assert isinstance(row[key], str)
-            elif visual["unit"] == "count":
-                if "value" in row:
-                    assert isinstance(row["value"], int)
+            elif visual["unit"] == "count" and "value" in row:
+                assert isinstance(row["value"], int)
     assert all(metric["status"] == "ok" for metric in run["profile"]["metrics"])
 
 

@@ -5,10 +5,9 @@ from datetime import date
 
 from fastapi.testclient import TestClient
 
+from backend.app.analytics.ads_metrics_service import AdsMetricsService
 from backend.app.core.local_db import LocalStore
 from backend.app.main import app
-from backend.app.domain.models import AdMetricsDaily, AttributionRule
-from backend.app.analytics.ads_metrics_service import AdsMetricsService
 
 
 def test_ad_profitability_endpoint(monkeypatch, tmp_path) -> None:
@@ -36,9 +35,9 @@ def test_ad_profitability_endpoint(monkeypatch, tmp_path) -> None:
     )
 
     source = (
-        "order_id;order_date;sku;quantity;unit_price;listing_id;status;tarifa;frete;imposto;desconto\n"
-        "P1;01/11/2026;SKU-A;1;100,00;MLB1;paid;10,00;5,00;2,50;0,00\n"
-    ).encode()
+        b"order_id;order_date;sku;quantity;unit_price;listing_id;status;tarifa;frete;imposto;desconto\n"
+        b"P1;01/11/2026;SKU-A;1;100,00;MLB1;paid;10,00;5,00;2,50;0,00\n"
+    )
     mapping = {
         "order_id": "order_id", "order_date": "order_date", "sku": "sku", "quantity": "quantity",
         "unit_price": "unit_price", "listing_id": "listing_id", "order_status": "status",

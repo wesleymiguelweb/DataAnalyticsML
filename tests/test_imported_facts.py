@@ -1,7 +1,6 @@
 """Testes do resumo de bases publicadas, sem soma com análises manuais."""
 
 import json
-
 from types import SimpleNamespace
 
 import pytest
@@ -12,17 +11,16 @@ from backend.app.core.local_db import LocalStore
 from backend.app.imports.commit_service import commit_dataset
 from backend.app.main import app
 
-
 SOURCES = {
     "order_items": (
-        "order_id;order_date;sku;quantity;unit_price;status\n"
-        "P1;01/11/2026;SKU-A;2;10,50;paid\n"
-        "P2;02/11/2026;SKU-B;1;20,00;paid\n"
-    ).encode(),
+        b"order_id;order_date;sku;quantity;unit_price;status\n"
+        b"P1;01/11/2026;SKU-A;2;10,50;paid\n"
+        b"P2;02/11/2026;SKU-B;1;20,00;paid\n"
+    ),
     "product_ads": (
-        "date;campaign_id;impressions;clicks;spend;attributed_revenue;attributed_orders\n"
-        "01/11/2026;CAMP;1000;50;100,00;500,00;10\n"
-    ).encode(),
+        b"date;campaign_id;impressions;clicks;spend;attributed_revenue;attributed_orders\n"
+        b"01/11/2026;CAMP;1000;50;100,00;500,00;10\n"
+    ),
 }
 MAPPINGS = {
     "order_items": {

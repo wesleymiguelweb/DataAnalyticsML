@@ -30,6 +30,8 @@ jobs:
           cache: pip
       - name: Dependências
         run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Lint
+        run: python -m ruff check .
       - name: Testes
         run: python -m pytest -q
       - name: Catálogo semântico, análises e DAX

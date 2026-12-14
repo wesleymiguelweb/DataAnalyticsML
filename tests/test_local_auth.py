@@ -3,9 +3,9 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from backend.app.budget.service import BudgetManagementService
 from backend.app.core.auth import hash_password, verify_password
 from backend.app.core.local_db import LocalStore
-from backend.app.budget.service import BudgetManagementService
 from backend.app.main import app
 
 

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import itertools
 import re
 import unicodedata
 from collections.abc import Callable
@@ -238,7 +239,7 @@ def parse(content: bytes, file_name: str) -> AdsSalesReport:
         if not periods:
             raise MlAdsSalesError("O relatório não declara um período válido (Desde/Até) em nenhuma linha.")
         ordered = sorted(periods)
-        for (previous_start, previous_end), (start, end) in zip(ordered, ordered[1:]):
+        for (previous_start, previous_end), (start, end) in itertools.pairwise(ordered):
             if start <= previous_end:
                 raise MlAdsSalesError(
                     f"O arquivo mistura períodos que se sobrepõem ({previous_start}–{previous_end} e {start}–{end}); "

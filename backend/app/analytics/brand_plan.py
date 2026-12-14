@@ -441,7 +441,7 @@ def build_plan(
                 proof, _, roas = _proof(c, floor_of(c))
                 ranked.append((_priority(proof, roas), c.campaign, baseline_future[c.campaign]))
             ranked.sort(key=lambda item: (item[0][0], item[0][1], item[1]))
-            for _, name, value in ranked:
+            for _, name, _value in ranked:
                 if need <= 0:
                     break
                 cut = min(need, plans[name])

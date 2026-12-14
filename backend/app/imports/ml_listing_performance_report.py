@@ -37,9 +37,11 @@ import hashlib
 import io
 import re
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from functools import partial
 from typing import Any
 
 from openpyxl import load_workbook
@@ -113,6 +115,11 @@ class ListingPerformanceReport:
     file_columns: list[str] = field(default_factory=list)
 
 
+def _cell(row: Sequence[Any], index: int) -> Any:
+    """Célula da linha; índice além do fim devolve None (linha mais curta que o cabeçalho)."""
+    return row[index] if index < len(row) else None
+
+
 def _key(value: Any) -> str:
     text = unicodedata.normalize("NFKD", str(value or "")).encode("ascii", "ignore").decode().lower()
     text = re.sub(r"\(.*?\)", " ", text)
@@ -181,7 +188,7 @@ def _find(content: bytes) -> tuple[Any, Any, int, list[Any], tuple[date, date] |
         top = list(sheet.iter_rows(max_row=15, values_only=True))
         for index, row in enumerate(top, start=1):
             keys = {_key(v) for v in row or ()}
-            if DETECT_HEADER <= keys and any(t in keys for t in TITLE_COLUMNS):
+            if keys >= DETECT_HEADER and any(t in keys for t in TITLE_COLUMNS):
                 period = None
                 for above in top[: index - 1]:
                     for value in above or ():
@@ -328,9 +335,7 @@ def parse(content: bytes, file_name: str, hints: ReportHints | None = None) -> L
             if read > MAX_ROWS:
                 raise MlListingPerformanceError("Linhas demais para o relatório de desempenho dos anúncios.")
 
-            def cell(index: int) -> Any:
-                return row[index] if index < len(row) else None
-
+            cell = partial(_cell, row)
             listing_id = _text(cell(text_cols["listing_id"]))
             if listing_id is None:
                 report.quarantine.append({"source_row": number, "reason_code": "sem_id_anuncio",

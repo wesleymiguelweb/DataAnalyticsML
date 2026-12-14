@@ -35,7 +35,7 @@ def test_each_row_is_classified_by_its_own_native_values(lost_budget: int, lost_
 
 
 def test_limits_are_the_documented_ones() -> None:
-    assert (BUDGET_LOSS_LIMIT, RANK_LOSS_LIMIT) == (D(15), D(50))
+    assert (D(15), D(50)) == (BUDGET_LOSS_LIMIT, RANK_LOSS_LIMIT)
 
 
 def _row(lost_budget, lost_rank, spend, available=True):

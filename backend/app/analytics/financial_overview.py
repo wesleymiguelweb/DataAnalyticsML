@@ -8,8 +8,8 @@ soma gasto de campanha com gasto de anúncio.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from datetime import UTC, datetime
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 ZERO = Decimal("0")
@@ -289,7 +289,7 @@ def build_financial_overview(
         },
         "currency_code": currency,
         "data_as_of": cockpit.get("data_as_of"),
-        "calculated_at": datetime.now(timezone.utc).isoformat(),
+        "calculated_at": datetime.now(UTC).isoformat(),
         "ads_source": cockpit.get("ads_source"),
         "sales_source": cockpit.get("sales_source"),
         "account_revenue_source": cockpit.get("account_revenue_source"),

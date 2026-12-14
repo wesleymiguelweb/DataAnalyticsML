@@ -55,6 +55,63 @@ target-version = "py312"
 # external: cópia de referência de outro projeto, não faz parte deste app.
 extend-exclude = ["legacy", "external"]
 
+# Régua explícita: sem isto vale o conjunto padrão do ruff, que muda a cada
+# release — a dívida medida saltou de 110 para 1918 sem ninguém escrever código.
+[tool.ruff.lint]
+select = [
+  "E4", "E7", "E9", # pycodestyle essencial
+  "F",              # pyflakes
+  "I",              # ordenação de imports
+  "UP",             # sintaxe da versão de Python declarada
+  "B",              # bugbear
+  "SIM",            # simplificações seguras
+  "ISC",            # concatenação implícita de strings
+  "BLE",            # except genérico
+  "RUF",
+]
+ignore = [
+  # Decimal("0.00") é intencional em dinheiro: a string preserva a escala e deixa
+  # explícito que não se constrói valor monetário a partir de float.
+  "FURB157",
+  # Mensagem de exceção longa no raise é mais legível que uma constante solta.
+  "TRY003", "EM101", "EM102",
+  # O produto é escrito em português: acento, travessão e aspas tipográficas em
+  # texto, docstring e comentário são conteúdo, não caractere suspeito.
+  "RUF001", "RUF002", "RUF003",
+  # class X(str, Enum) não é trocável por StrEnum sem revisar cada uso: muda o
+  # que str(x) e f"{x}" produzem, e esses valores viajam em payload e export.
+  "UP042",
+  # a + [b] contra [*a, b] é preferência de escrita, não defeito.
+  "RUF005",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Estes dois testes importam fixtures do módulo vizinho (padrão do pytest) e usam
+# o mesmo nome como parâmetro das funções auxiliares. F811 continua valendo no
+# resto da suíte, onde pega de verdade teste duplicado.
+"tests/test_listing_costs.py" = ["F811"]
+"tests/test_listing_economics.py" = ["F811"]
+# Scripts executados direto (python scripts/x.py) precisam pôr a raiz no sys.path
+# antes de importar o pacote backend.
+"scripts/demo_pipeline_and_budget.py" = ["E402"]
+"scripts/validate_reference_fixture.py" = ["E402"]
+
+[tool.ruff.lint.flake8-bugbear]
+# No FastAPI, chamar Depends/Query/File/Form no default do parâmetro é a forma
+# documentada de declarar dependência e validação — não é o bug que B008 procura.
+extend-immutable-calls = [
+  "fastapi.Body",
+  "fastapi.Depends",
+  "fastapi.File",
+  "fastapi.Form",
+  "fastapi.Header",
+  "fastapi.Path",
+  "fastapi.Query",
+  # Fábrica de dependência: require_role("admin") é avaliada no import de propósito
+  # e devolve a função que o Depends chama por requisição.
+  "backend.app.core.auth.require_role",
+]
+
 [tool.mypy]
 python_version = "3.12"
 strict = true

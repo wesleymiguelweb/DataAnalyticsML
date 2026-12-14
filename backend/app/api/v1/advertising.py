@@ -11,7 +11,7 @@ Regras aplicadas nestas rotas:
 from __future__ import annotations
 
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any, Literal, NoReturn
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -859,7 +859,7 @@ def budget_recommendation(
             return None
         try:
             return Decimal(str(value))
-        except Exception:
+        except (InvalidOperation, ValueError, TypeError):
             return None
 
     campaigns: dict[str, dict[str, Any]] = {}
@@ -894,7 +894,8 @@ def budget_recommendation(
             store, workspace_id=workspace_id, profile_id=profile_id, date_from=None, date_to=None
         )
         raw_facts = [(_fact_payload(fact)) for fact in loaded]
-    except Exception:
+    # Sem fato de Ads legível, a tela mostra "indisponível" em vez de erro ou zero.
+    except Exception:  # noqa: BLE001
         ads_source = "unavailable"
         raw_facts = []
     campaign_payloads = [p for p in raw_facts if str(p.get("metric_grain") or "") == "campaign"]

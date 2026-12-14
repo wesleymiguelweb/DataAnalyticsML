@@ -14,10 +14,10 @@ import secrets
 import sqlite3
 import zipfile
 from contextlib import contextmanager
-from datetime import UTC, datetime, timezone
+from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from backend.app.company.profile import CompanyProfile
 from backend.app.core.request_scope import cache_suffix, current_period, flag_truncated
@@ -285,7 +285,7 @@ class LocalStore:
             self._ensure_column(connection, "silver_facts", "data_source_id", "TEXT NOT NULL DEFAULT ''")
             connection.execute(
                 "INSERT OR IGNORE INTO workspaces(workspace_id, name, created_at) VALUES (?, ?, ?)",
-                ("ws_principal", "Workspace principal", datetime.now(timezone.utc).isoformat()),
+                ("ws_principal", "Workspace principal", datetime.now(UTC).isoformat()),
             )
             # Migra lotes legados a partir do manifesto antes de exigir escopo explícito.
             for batch in connection.execute("SELECT batch_id, manifest FROM import_batches").fetchall():
@@ -298,7 +298,7 @@ class LocalStore:
                 data_source_id = str(manifest.get("data_source_id") or batch["batch_id"])
                 connection.execute(
                     "INSERT OR IGNORE INTO workspaces(workspace_id, name, created_at) VALUES (?, ?, ?)",
-                    (workspace_id, workspace_id, datetime.now(timezone.utc).isoformat()),
+                    (workspace_id, workspace_id, datetime.now(UTC).isoformat()),
                 )
                 connection.execute(
                     "UPDATE import_batches SET workspace_id = ?, profile_id = ?, data_source_id = ? WHERE batch_id = ?",
@@ -317,7 +317,7 @@ class LocalStore:
                 connection.execute(
                     "INSERT OR IGNORE INTO operator_workspaces(operator_id, workspace_id, created_at) "
                     "SELECT ?, workspace_id, ? FROM workspaces",
-                    (operator["operator_id"], datetime.now(timezone.utc).isoformat()),
+                    (operator["operator_id"], datetime.now(UTC).isoformat()),
                 )
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_silver_facts_batch ON silver_facts(batch_id)"
@@ -624,7 +624,7 @@ class LocalStore:
             )
             connection.execute(
                 "INSERT OR IGNORE INTO local_schema_meta(version, applied_at) VALUES (?, ?)",
-                (SCHEMA_VERSION, datetime.now(timezone.utc).isoformat()),
+                (SCHEMA_VERSION, datetime.now(UTC).isoformat()),
             )
 
     @staticmethod
@@ -675,7 +675,7 @@ class LocalStore:
 
     def save_company_profile(self, profile: CompanyProfile) -> None:
         payload = json.dumps(profile.to_dict(), sort_keys=True, default=str)
-        updated_at = profile.updated_at.isoformat() if profile.updated_at else datetime.now(timezone.utc).isoformat()
+        updated_at = profile.updated_at.isoformat() if profile.updated_at else datetime.now(UTC).isoformat()
         with self._connection() as connection:
             connection.execute(
                 """INSERT INTO company_profile(id, payload, updated_at) VALUES (1, ?, ?)
@@ -744,7 +744,7 @@ class LocalStore:
     # ------------------------------------------------------------------
 
     def save_budget_state(self, payload: dict[str, Any]) -> None:
-        updated_at = datetime.now(timezone.utc).isoformat()
+        updated_at = datetime.now(UTC).isoformat()
         with self._connection() as connection:
             connection.execute(
                 """INSERT INTO budget_state(id, payload, updated_at) VALUES (1, ?, ?)
@@ -756,7 +756,7 @@ class LocalStore:
         self, payload: dict[str, Any], entry: dict[str, Any]
     ) -> None:
         """Persiste o snapshot do orçamento e sua auditoria na mesma transação."""
-        updated_at = datetime.now(timezone.utc).isoformat()
+        updated_at = datetime.now(UTC).isoformat()
         with self._connection() as connection:
             connection.execute(
                 """INSERT INTO budget_state(id, payload, updated_at) VALUES (1, ?, ?)
@@ -790,7 +790,7 @@ class LocalStore:
                 json.dumps(entry.get("after"), sort_keys=True, default=str) if entry.get("after") is not None else None,
                 entry.get("reason"),
                 entry.get("correlation_id"),
-                entry.get("created_at") or datetime.now(timezone.utc).isoformat(),
+                entry.get("created_at") or datetime.now(UTC).isoformat(),
             ),
         )
 
@@ -860,12 +860,12 @@ class LocalStore:
             connection.execute(
                 """INSERT INTO local_operators(operator_id, name, role, password_hash, active, created_at)
                    VALUES (?, ?, ?, ?, 1, ?)""",
-                (operator_id, name, role, password_hash, datetime.now(timezone.utc).isoformat()),
+                (operator_id, name, role, password_hash, datetime.now(UTC).isoformat()),
             )
             connection.execute(
                 "INSERT OR IGNORE INTO operator_workspaces(operator_id, workspace_id, created_at) "
                 "VALUES (?, 'ws_principal', ?)",
-                (operator_id, datetime.now(timezone.utc).isoformat()),
+                (operator_id, datetime.now(UTC).isoformat()),
             )
 
     def list_workspaces(self) -> list[dict[str, Any]]:
@@ -876,7 +876,7 @@ class LocalStore:
         return [dict(row) for row in rows]
 
     def create_workspace(self, workspace_id: str, name: str, operator_id: str) -> None:
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         with self._connection() as connection:
             connection.execute(
                 "INSERT INTO workspaces(workspace_id, name, created_at) VALUES (?, ?, ?)",
@@ -888,7 +888,7 @@ class LocalStore:
             )
 
     def assign_operator_workspaces(self, operator_id: str, workspace_ids: list[str]) -> None:
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         with self._connection() as connection:
             existing = {
                 row["workspace_id"]
@@ -1016,7 +1016,7 @@ class LocalStore:
     ) -> dict[str, Any]:
         if status not in {"open", "done", "ignored"}:
             raise ValueError("Status de decisão inválido.")
-        updated_at = datetime.now(timezone.utc).isoformat()
+        updated_at = datetime.now(UTC).isoformat()
         with self._connection() as connection:
             connection.execute(
                 """INSERT INTO decision_status (
@@ -1089,7 +1089,7 @@ class LocalStore:
         author: str,
         campaign: str | None = None,
     ) -> dict[str, Any]:
-        created_at = datetime.now(timezone.utc).isoformat()
+        created_at = datetime.now(UTC).isoformat()
         with self._connection() as connection:
             cursor = connection.execute(
                 """INSERT INTO weekly_notes (
@@ -1197,7 +1197,7 @@ class LocalStore:
                 return False
             manifest = json.loads(row["manifest"])
             manifest["rollback_reason"] = reason
-            manifest["rolled_back_at"] = datetime.now(timezone.utc).isoformat()
+            manifest["rolled_back_at"] = datetime.now(UTC).isoformat()
             # Lote revertido é informação obsoleta: os dados saem, o registro (quem, quando, por quê) fica.
             manifest["purged"] = self._purge_batch_rows(connection, batch_id)
             connection.execute(
@@ -2413,7 +2413,7 @@ class LocalStore:
             "attribution_rule_key": str(attribution_rule),
             "currency": str(payload["currency"]),
             "payload": json.dumps(payload, sort_keys=True, default=str),
-            "created_at": datetime.now(timezone.utc).isoformat(),
+            "created_at": datetime.now(UTC).isoformat(),
         }
         with self._connection() as connection:
             try:
@@ -2501,7 +2501,7 @@ class LocalStore:
         if row is None:
             return None
         created = datetime.fromisoformat(row["created_at"])
-        age = (datetime.now(timezone.utc) - created).total_seconds()
+        age = (datetime.now(UTC) - created).total_seconds()
         if age > ttl_seconds or age < 0:
             return None
         return json.loads(row["payload"])
@@ -2514,7 +2514,7 @@ class LocalStore:
                    ON CONFLICT(cache_key) DO UPDATE SET payload = excluded.payload,
                    created_at = excluded.created_at""",
                 (key, json.dumps(payload, sort_keys=True, default=str),
-                 datetime.now(timezone.utc).isoformat()),
+                 datetime.now(UTC).isoformat()),
             )
 
     def invalidate_cache(self, prefix: str | None = None) -> None:
@@ -2580,7 +2580,7 @@ class LocalStore:
                 archive.write(snapshot, arcname="app.db")
                 archive.writestr("manifest.json", json.dumps({
                     "schema_version": SCHEMA_VERSION,
-                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "created_at": datetime.now(UTC).isoformat(),
                     "database": "app.db",
                 }, sort_keys=True))
             return buffer.getvalue()
@@ -2631,7 +2631,7 @@ class LocalStore:
             workspaces = [
                 row[0] for row in target.execute("SELECT workspace_id FROM workspaces").fetchall()
             ] if "workspaces" in tables else []
-            now = datetime.now(timezone.utc).isoformat()
+            now = datetime.now(UTC).isoformat()
             for row in assignments:
                 target.execute(
                     "INSERT OR IGNORE INTO operator_workspaces(operator_id, workspace_id, created_at) VALUES (?, ?, ?)",
@@ -2707,7 +2707,8 @@ class LocalStore:
     # Tabelas genéricas de Ads e Orgânicos (planilha)
     # ------------------------------------------------------------------
 
-    _ALLOWED_TABLES = {"ads_daily_facts", "organic_daily_facts"}
+    # Allowlist de tabelas: frozenset para que nada possa acrescentar uma tabela em runtime.
+    _ALLOWED_TABLES: ClassVar[frozenset[str]] = frozenset({"ads_daily_facts", "organic_daily_facts"})
 
     def insert_generic(self, table: str, payload: dict[str, Any]) -> str:
         """Insere um registro em uma tabela genérica de fatos (Ads ou orgânicos).

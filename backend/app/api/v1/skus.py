@@ -11,14 +11,14 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from backend.app.analytics.diagnostic_service import AnalysisRepository
-from backend.app.core.masking import mask_payload
-from backend.app.core.security import masking_enabled
-from backend.app.core.auth import Principal, authorize_workspace, get_principal
 from backend.app.analytics.sku_portfolio import (
     MixedCurrencyError,
     build_portfolio,
     build_sku_detail,
 )
+from backend.app.core.auth import Principal, authorize_workspace, get_principal
+from backend.app.core.masking import mask_payload
+from backend.app.core.security import masking_enabled
 
 router = APIRouter(prefix="/api/v1/skus", tags=["skus"])
 

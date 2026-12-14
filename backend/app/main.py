@@ -14,9 +14,9 @@ import json
 import logging
 import uuid
 from datetime import date
-from urllib.parse import urlsplit
 from decimal import Decimal
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -28,21 +28,21 @@ from backend.app.analytics.context import stamp_context
 from backend.app.analytics.diagnostic_service import AnalysisRepository
 from backend.app.analytics.knowledge_service import KnowledgeQueryError, retrieve_knowledge
 from backend.app.api.v1.admin import router as admin_router
-from backend.app.api.v1.advertising import router as advertising_router
+from backend.app.api.v1.ads_intelligence import router as ads_intelligence_router
 from backend.app.api.v1.ads_spreadsheet import router as ads_spreadsheet_router
+from backend.app.api.v1.advertising import router as advertising_router
 from backend.app.api.v1.analytics import router as analytics_router
 from backend.app.api.v1.auth import router as auth_router
 from backend.app.api.v1.company import router as company_router
 from backend.app.api.v1.datasets import router as datasets_router
 from backend.app.api.v1.events import router as events_router
 from backend.app.api.v1.intelligence import router as intelligence_router
-from backend.app.api.v1.listings import router as listings_router
-from backend.app.api.v1.ml_reports import router as ml_reports_router
-from backend.app.api.v1.query import router as query_router
 from backend.app.api.v1.lab import router as lab_router
-from backend.app.api.v1.ads_intelligence import router as ads_intelligence_router
+from backend.app.api.v1.listings import router as listings_router
 from backend.app.api.v1.management import router as management_router
+from backend.app.api.v1.ml_reports import router as ml_reports_router
 from backend.app.api.v1.planning import router as planning_router
+from backend.app.api.v1.query import router as query_router
 from backend.app.api.v1.skus import router as skus_router
 from backend.app.budget.persistence import PersistentBudgetService
 from backend.app.company.profile import CompanyProfile
@@ -56,17 +56,8 @@ from backend.app.core.auth import (
     require_role,
 )
 from backend.app.core.backups import start_scheduled_backups
-from backend.app.core.runtime import inbox_dir, inbox_interval_minutes, inbox_scope
-from backend.app.imports.inbox import start_scheduled_sync
 from backend.app.core.local_db import LocalStore
-from backend.app.core.runtime import (
-    cookie_secure,
-    cors_origins,
-    docs_enabled,
-    frontend_dist,
-    is_production,
-    seed_demo_enabled,
-)
+from backend.app.core.masking import mask_payload
 from backend.app.core.request_scope import (
     PeriodError,
     begin_flags,
@@ -75,7 +66,17 @@ from backend.app.core.request_scope import (
     reset_period,
     set_period,
 )
-from backend.app.core.masking import mask_payload
+from backend.app.core.runtime import (
+    cookie_secure,
+    cors_origins,
+    docs_enabled,
+    frontend_dist,
+    inbox_dir,
+    inbox_interval_minutes,
+    inbox_scope,
+    is_production,
+    seed_demo_enabled,
+)
 from backend.app.core.security import masking_enabled
 from backend.app.domain.analysis import (
     AnalysisStatus,
@@ -88,6 +89,7 @@ from backend.app.domain.promotions import (
     PromotionSimulatorService,
 )
 from backend.app.imports.combine_service import combine_preview
+from backend.app.imports.inbox import start_scheduled_sync
 from backend.app.imports.reporting import (
     build_analysis_export_archive,
     build_decision_highlights,

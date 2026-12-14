@@ -11,9 +11,9 @@ Permite ao analista:
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
-from datetime import datetime, timezone
-from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
@@ -131,11 +131,13 @@ async def import_ads_spreadsheet(
                 "attribution_rule": row.attribution_rule,
                 "currency": row.currency,
                 "value_origin": "imported",
-                "created_at": datetime.now(timezone.utc).isoformat(),
+                "created_at": datetime.now(UTC).isoformat(),
             }
             store.insert_generic("ads_daily_facts", payload)
             accepted += 1
-        except Exception as exc:
+        # Planilha é entrada não confiável: o erro de uma linha é reportado nela e as
+        # outras seguem sendo importadas, em vez de abortar o arquivo inteiro.
+        except Exception as exc:  # noqa: BLE001
             errors.append(f"Linha {i + 2}: {exc}")
             rejected += 1
 
@@ -146,7 +148,7 @@ async def import_ads_spreadsheet(
         "errors": errors[:20],
         "warnings": [],
         "import_batch_id": batch_id,
-        "data_as_of": datetime.now(timezone.utc).isoformat(),
+        "data_as_of": datetime.now(UTC).isoformat(),
     }
 
 
@@ -206,11 +208,12 @@ async def import_organic_spreadsheet(
                 "returns": str(row.returns) if row.returns is not None else None,
                 "currency": row.currency,
                 "value_origin": "imported",
-                "created_at": datetime.now(timezone.utc).isoformat(),
+                "created_at": datetime.now(UTC).isoformat(),
             }
             store.insert_generic("organic_daily_facts", payload)
             accepted += 1
-        except Exception as exc:
+        # Mesmo motivo da importação de Ads: erro por linha, arquivo segue.
+        except Exception as exc:  # noqa: BLE001
             errors.append(f"Linha {i + 2}: {exc}")
             rejected += 1
 
@@ -221,7 +224,7 @@ async def import_organic_spreadsheet(
         "errors": errors[:20],
         "warnings": [],
         "import_batch_id": batch_id,
-        "data_as_of": datetime.now(timezone.utc).isoformat(),
+        "data_as_of": datetime.now(UTC).isoformat(),
     }
 
 
@@ -318,9 +321,9 @@ async def list_campaigns(
     campaign_list = []
     for cid, c in campaigns.items():
         groups_list = []
-        for gid, g in c["groups"].items():
+        for g in c["groups"].values():
             ads_list = []
-            for aid, a in g["ads"].items():
+            for a in g["ads"].values():
                 acos = _pct(a["spend"], a["attributed_revenue"])
                 ads_list.append({
                     "ad_id": a["ad_id"],
@@ -362,7 +365,7 @@ async def list_campaigns(
         "currency": currency,
         "campaigns": campaign_list,
         "coverage_status": "complete_actual" if rows else "unavailable",
-        "data_as_of": datetime.now(timezone.utc).isoformat(),
+        "data_as_of": datetime.now(UTC).isoformat(),
     }
 
 

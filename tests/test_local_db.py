@@ -1,6 +1,6 @@
 """Testes da persistência local (ADR 0002)."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 
 from backend.app.analytics.ads_metrics_service import (
@@ -20,7 +20,7 @@ def test_profile_survives_new_store_instance(tmp_path) -> None:
         effective_tax_rate_percent=Decimal("25.00"),
         monthly_fixed_cost=Decimal("12000.00"),
         min_margin_guardrail_percent=Decimal("8.00"),
-        updated_at=datetime.now(timezone.utc),
+        updated_at=datetime.now(UTC),
     )
     first.save_company_profile(profile)
 
