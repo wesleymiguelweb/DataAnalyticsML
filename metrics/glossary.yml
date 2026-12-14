@@ -170,6 +170,14 @@ medidas:
     unidade: money
     metric_id: attributed_ads_revenue
     descricao: "Vendas que o Mercado Ads atribui a um clique no anúncio, na janela de atribuição dele. É atribuição, não prova de que a venda veio do anúncio."
+  receita_direta_ads:
+    nome: "Receita direta de Ads"
+    unidade: money
+    descricao: "A parte da receita de Ads que o relatório do Mercado Ads marca como direta. Direta mais indireta fecham o total atribuído; o relatório não publica o critério que separa as duas."
+  receita_indireta_ads:
+    nome: "Receita indireta de Ads"
+    unidade: money
+    descricao: "A parte da receita de Ads que o relatório do Mercado Ads marca como indireta. Continua sendo atribuição da plataforma, não venda comprovada do anúncio clicado."
   acos:
     nome: "ACOS"
     unidade: percent

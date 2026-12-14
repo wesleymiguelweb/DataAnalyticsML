@@ -38,6 +38,7 @@ from backend.app.analytics.cockpit import build_cockpit
 from backend.app.analytics.conversion_funnel import build_campaign_tree, build_conversion_funnel
 from backend.app.analytics.deviation_analysis import build_deviation_report
 from backend.app.analytics.diagnostic_service import AnalysisRepository
+from backend.app.analytics.fact_loading import filter_facts_by_date, load_ads_facts
 from backend.app.analytics.financial_overview import build_financial_overview
 from backend.app.analytics.forecast import ForecastError, build_forecast
 from backend.app.analytics.imported_facts import summarize_imported_facts
@@ -389,63 +390,10 @@ def get_ad_profitability(
     return _with_mask(request, build_ad_profitability(ad_facts, order_facts, workspace_id=workspace_id, profile_id=profile_id, date_from=date_from, date_to=date_to))
 
 
-def _filter_facts_by_date(
-    facts: list[dict[str, Any]], date_from: str | None, date_to: str | None
-) -> list[dict[str, Any]]:
-    """Filtra fatos publicados pela coluna `fact_date` (ISO), sem ler o payload."""
-    selected: list[dict[str, Any]] = []
-    for fact in facts:
-        fact_date = str(fact.get("fact_date") or "")
-        if (date_from or date_to) and not fact_date:
-            continue
-        if date_from and fact_date and fact_date < date_from:
-            continue
-        if date_to and fact_date and fact_date > date_to:
-            continue
-        selected.append(fact)
-    return selected
-
-
-def _has_period_facts(facts: list[dict[str, Any]]) -> bool:
-    for fact in facts:
-        start = fact.get("period_start")
-        end = fact.get("period_end")
-        if start and end and str(start)[:10] != str(end)[:10]:
-            return True
-    return False
-
-
-def _load_ads_facts(
-    store: Any,
-    *,
-    workspace_id: str,
-    profile_id: str,
-    date_from: str | None,
-    date_to: str | None,
-) -> tuple[list[dict[str, Any]], str]:
-    """Fatos de Ads com fonte declarada.
-
-    Preferência para os fatos nativos persistidos. A origem escolhida é
-    devolvida para ser exibida ao usuário e distingue observação diária de
-    total agregado por período — um total nunca é apresentado como dia.
-    """
-    native_period = store.get_ads_metric_date_range(workspace_id, profile_id)
-    if native_period:
-        native = store.list_ads_metrics(
-            workspace_id=workspace_id,
-            profile_id=profile_id,
-            start_date=date_from,
-            end_date=date_to,
-        )
-        return native, "ads_period" if _has_period_facts(native) else "ads_daily"
-    imported = _filter_facts_by_date(
-        store.list_silver_facts(
-            workspace_id, "product_ads", limit=50000, profile_id=profile_id
-        ),
-        date_from,
-        date_to,
-    )
-    return imported, "imported_product_ads"
+# A escolha da fonte de fatos vive em `analytics/fact_loading.py`: a história do período precisa da
+# mesma regra para narrar os mesmos números que estes endpoints mostram.
+_filter_facts_by_date = filter_facts_by_date
+_load_ads_facts = load_ads_facts
 
 
 @router.get("/cockpit")

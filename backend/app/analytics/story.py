@@ -27,12 +27,18 @@ from typing import Any
 
 from backend.app.analytics import (
     account_trend,
+    ad_profitability,
     business_intelligence,
+    conversion_funnel,
     cpc_control,
+    fact_loading,
     management,
     source_reconciliation,
 )
 from backend.app.analytics import brand_budget as brands_module
+from backend.app.analytics import (
+    forecast as forecast_module,
+)
 from backend.app.analytics import traffic as traffic_module
 from backend.app.analytics.br_text import money, num, pct
 from backend.app.core.local_db import LocalStore
@@ -711,6 +717,258 @@ def _signed_pct(value: Decimal | None) -> str:
     return f"{'+' if value >= 0 else '−'}{pct(abs(value), 1)}"
 
 
+def _chapter_status(raw: Any) -> str:
+    """Status de capítulo no vocabulário da tela: `ok`, `partial` ou `unavailable`.
+
+    As fontes falam dialetos diferentes (`partial_actual`, `complete_actual`, `empty`, `insufficient_history`).
+    A tela só dá selo a `partial` e `unavailable`; um `partial_actual` cru passaria como se fosse completo.
+    """
+    value = str(raw or "").strip()
+    if value in ("ok", "complete_actual"):
+        return "ok"
+    if value in ("", "empty", "unavailable", "insufficient_history", "none"):
+        return "unavailable"
+    return "partial"
+
+
+def _chapter_funnel(funnel: dict[str, Any]) -> dict[str, Any]:
+    """Do anúncio visto à venda: impressão → clique → venda atribuída, com a incerteza da taxa.
+
+    Só repete o que `conversion_funnel` já calculou — nenhuma razão é refeita aqui. O intervalo de
+    Wilson acompanha as taxas porque uma taxa observada sobre poucos cliques não é uma taxa estável.
+    """
+    title = "Do anúncio visto à venda"
+    paid = funnel.get("paid") or {}
+    impressions, clicks = _d(paid.get("impressions")), _d(paid.get("clicks"))
+    if not impressions or not clicks:
+        missing = next((str(w) for w in (funnel.get("warnings") or [])), "")
+        return {"id": "funil", "title": title, "status": "unavailable",
+                "text": ("Sem relatório de Ads publicado: o caminho da impressão até a venda não existe nesta base. "
+                         + missing).strip(),
+                "evidence": []}
+    orders, revenue = _d(paid.get("attributed_orders")), _d(paid.get("attributed_revenue"))
+    intervals = funnel.get("rate_intervals") or {}
+    ctr_band, cvr_band = intervals.get("ctr") or {}, intervals.get("conversion") or {}
+
+    def band(raw: dict[str, Any]) -> str:
+        low, high = _d(raw.get("low_percent")), _d(raw.get("high_percent"))
+        return f" (entre {pct(low, 2)} e {pct(high, 2)} com 95% de confiança)" if low is not None and high is not None else ""
+
+    text = (f"{num(impressions, 0)} impressões pagas viraram {num(clicks, 0)} cliques — CTR de "
+            f"{pct(_d(paid.get('ctr_percent')), 2)}{band(ctr_band)}.")
+    if orders is not None:
+        text += (f" Desses cliques saíram {num(orders, 0)} vendas atribuídas, conversão de "
+                 f"{pct(_d(paid.get('conversion_percent')), 2)}{band(cvr_band)}.")
+    if revenue is not None:
+        text += (f" Cada clique custou {money(_d(paid.get('cpc')))} e a receita atribuída foi de "
+                 f"{money(revenue)} — ROAS de {num(_d(paid.get('roas_multiple')), 2)}× e ACOS de "
+                 f"{pct(_d(paid.get('acos_percent')), 2)}.")
+    blocked = [str(stage.get("label")) for stage in (funnel.get("stages") or []) if not stage.get("available")]
+    if blocked:
+        text += f" As etapas {', '.join(blocked)} não existem nesta base, então o funil para na venda atribuída."
+    return {"id": "funil", "title": title,
+            "status": _chapter_status(funnel.get("status")),
+            "text": text,
+            "evidence": _evidence(
+                ("Impressões pagas", num(impressions, 0)),
+                ("Cliques pagos", num(clicks, 0)),
+                (glossary.measure("ctr").nome, pct(_d(paid.get("ctr_percent")), 2)),
+                ("Vendas atribuídas", num(orders, 0) if orders is not None else "—"),
+                ("Conversão dos cliques", pct(_d(paid.get("conversion_percent")), 2)),
+                (glossary.measure("cpc").nome, money(_d(paid.get("cpc")))),
+                (glossary.measure("roas").nome, f"{num(_d(paid.get('roas_multiple')), 2)}×"),
+                (glossary.measure("acos").nome, pct(_d(paid.get("acos_percent")), 2)),
+            )}
+
+
+def _chapter_attribution(funnel: dict[str, Any]) -> dict[str, Any]:
+    """Quanto da receita o próprio anúncio vendeu: o rateio direta/indireta que o relatório traz."""
+    title = "Quanto da receita o próprio anúncio vendeu"
+    paid = funnel.get("paid") or {}
+    total = _d(paid.get("attributed_revenue"))
+    direct, indirect = _d(paid.get("direct_attributed_revenue")), _d(paid.get("indirect_attributed_revenue"))
+    if total is None or direct is None or indirect is None or total == ZERO:
+        return {"id": "atribuicao", "title": title, "status": "unavailable",
+                "text": ("O relatório não separou receita direta de indireta neste período — quando a diferença "
+                         "de arredondamento passa de R$ 1,00, o total é preservado e o rateio fica indisponível."),
+                "evidence": []}
+    direct_share, indirect_share = _div(direct * HUNDRED, total), _div(indirect * HUNDRED, total)
+    return {"id": "atribuicao", "title": title, "status": "ok",
+            "text": (f"Dos {money(total)} de receita atribuída, {money(direct)} ({pct(direct_share, 1)}) estão "
+                     f"marcados como venda direta e {money(indirect)} ({pct(indirect_share, 1)}) como indireta. "
+                     "O relatório não publica o critério que separa as duas, e as duas continuam sendo atribuição "
+                     "da plataforma — nenhuma delas prova que a venda só aconteceu por causa do anúncio."),
+            "evidence": _evidence(
+                (glossary.measure("receita_ads").nome, money(total)),
+                (glossary.measure("receita_direta_ads").nome, f"{money(direct)} ({pct(direct_share, 1)})"),
+                (glossary.measure("receita_indireta_ads").nome, f"{money(indirect)} ({pct(indirect_share, 1)})"),
+            )}
+
+
+def _chapter_profitability(profit: dict[str, Any]) -> dict[str, Any]:
+    """Dá para dizer se cada anúncio dá lucro? Conta quantos a base permite julgar, e o que falta nos outros."""
+    title = "Dá para dizer se cada anúncio dá lucro?"
+    counts = profit.get("status_counts") or {}
+    total = _d(profit.get("ad_count"))
+    if not total:
+        return {"id": "rentabilidade", "title": title, "status": "unavailable",
+                "text": "Nenhum anúncio publicado para julgar rentabilidade.", "evidence": []}
+    profitable = _d(counts.get("profitable")) or ZERO
+    loss = _d(counts.get("loss")) or ZERO
+    indeterminate = _d(counts.get("indeterminate")) or ZERO
+    judged = profitable + loss
+    spend, revenue = _d(profit.get("total_spend")), _d(profit.get("total_attributed_revenue"))
+    if judged == ZERO:
+        missing = [str(c) for c in (profit.get("unavailable_components") or [])]
+        text = (f"Nenhum dos {num(total, 0)} anúncios pode ser julgado: a base tem gasto "
+                f"({money(spend)}) e receita atribuída ({money(revenue)}), mas não tem custo do produto, tarifa, "
+                "frete e imposto por anúncio. Sem esses componentes, lucro por anúncio fica indeterminado — "
+                "não zero, nem prejuízo presumido.")
+        if missing:
+            text += f" Componentes ausentes: {', '.join(missing)}."
+        return {"id": "rentabilidade", "title": title, "status": "unavailable", "text": text,
+                "evidence": _evidence(
+                    ("Anúncios no período", num(total, 0)),
+                    ("Com lucro apurável", num(judged, 0)),
+                    ("Indeterminados", num(indeterminate, 0)),
+                )}
+    return {"id": "rentabilidade", "title": title,
+            "status": "ok" if indeterminate == ZERO else "partial",
+            "text": (f"De {num(total, 0)} anúncios, {num(judged, 0)} têm custo completo para apurar o resultado: "
+                     f"{num(profitable, 0)} com lucro e {num(loss, 0)} no prejuízo. "
+                     f"{num(indeterminate, 0)} seguem indeterminados por falta de custo."),
+            "evidence": _evidence(
+                ("Anúncios no período", num(total, 0)),
+                ("Com lucro", num(profitable, 0)),
+                ("No prejuízo", num(loss, 0)),
+                ("Indeterminados", num(indeterminate, 0)),
+            )}
+
+
+def _chapter_forecast(forecast: dict[str, Any]) -> dict[str, Any]:
+    """O que dá para prever: a previsão só aparece quando passa na validação temporal do próprio módulo."""
+    title = "O que dá para prever"
+    status = str(forecast.get("status") or "")
+    if status != "ok":
+        reason = str(forecast.get("reason") or forecast.get("message") or "")
+        detail = reason or "Histórico insuficiente para projetar com validação temporal."
+        return {"id": "previsao", "title": title, "status": "unavailable",
+                "text": (f"{detail} Projeção sobre um período só não é previsão: seria repetir o passado "
+                         "com outro nome."),
+                "evidence": []}
+    points = forecast.get("forecast") or []
+    # `backtest` é uma LISTA de dobras (modelo, label, mae, rmse, mape_percent, skill, n_test).
+    folds = [fold for fold in (forecast.get("backtest") or []) if isinstance(fold, dict)]
+    chosen = next((fold for fold in folds if fold.get("model") == forecast.get("model")), None) or (
+        folds[0] if folds else {})
+    mape = _d(chosen.get("mape_percent"))
+    beats_naive = bool(forecast.get("beats_naive"))
+    text = (f"Projeção de {num(Decimal(len(points)), 0)} período(s) à frente, validada para trás "
+            "(walk-forward) antes de aparecer aqui.")
+    if mape is not None:
+        text += f" Erro médio no backtest: {pct(mape, 1)}."
+    text += (" O modelo superou o método ingênuo no backtest." if beats_naive else
+             " O modelo não superou o método ingênuo de forma relevante: trate como cenário base, "
+             "não como previsão.")
+    evidence = [("Períodos projetados", num(Decimal(len(points)), 0))]
+    if mape is not None:
+        evidence.append(("Erro médio no backtest (MAPE)", pct(mape, 1)))
+    evidence.append(("Superou o método ingênuo", "sim" if beats_naive else "não"))
+    return {"id": "previsao", "title": title,
+            "status": "ok" if beats_naive else "partial",
+            "text": text, "evidence": _evidence(*evidence)}
+
+
+def _chapter_reconciliation(recon: dict[str, Any]) -> dict[str, Any]:
+    """As fontes batem entre si? Veredito da conferência, que hoje só virava um próximo passo."""
+    title = "As fontes batem entre si?"
+    verdicts = recon.get("verdicts") or []
+    status = str(recon.get("status") or "")
+    if status != "ok" and not verdicts:
+        return {"id": "conferencia", "title": title, "status": "unavailable",
+                "text": str(recon.get("reason") or "Sem duas fontes publicadas para cruzar."),
+                "evidence": []}
+    raw_blocks = ((name, recon.get(name)) for name in ("ads", "revenue", "internal"))
+    blocks = [(name, block if isinstance(block, dict) else {}) for name, block in raw_blocks]
+    checked = [name for name, block in blocks if block.get("status") == "ok"]
+    pending = [name for name, block in blocks if block.get("status") not in ("ok", None)]
+    text = (f"{len(checked)} de {len(blocks)} cruzamentos puderam ser feitos."
+            if checked else "Nenhum cruzamento pôde ser fechado com as fontes publicadas.")
+    if verdicts:
+        text += " " + " ".join(str(v.get("text") or "") for v in verdicts[:2])
+    if pending:
+        text += f" Falta fonte para: {', '.join(pending)}."
+    return {"id": "conferencia", "title": title, "status": "ok" if checked and not pending else "partial",
+            "text": text,
+            "evidence": _evidence(("Cruzamentos fechados", num(Decimal(len(checked)), 0)),
+                                  ("Cruzamentos sem fonte", num(Decimal(len(pending)), 0)))}
+
+
+def _story_without_sales(base: dict[str, Any], *, trend: dict[str, Any], intel: dict[str, Any],
+                         recon: dict[str, Any], funnel: dict[str, Any], profit: dict[str, Any],
+                         forecast: dict[str, Any]) -> dict[str, Any]:
+    """A história quando a série mensal de vendas não existe.
+
+    Antes, um único portão (`account_trend`) devolvia "ainda não há período para contar" e a tela
+    ficava vazia mesmo com o relatório de Ads publicado — o que, nesta base, significa perder funil,
+    rateio de atribuição e rentabilidade por anúncio. Agora cada capítulo responde pela própria fonte:
+    os de venda saem como ``unavailable`` com o motivo, e os de Ads contam o que medem.
+    """
+    reason = str(trend.get("reason") or intel.get("message") or
+                 "Nenhum relatório da conta publicado. Importe em Dados › Importar planilhas.")
+    chapters: list[dict[str, Any]] = [
+        {"id": "aconteceu", "title": "O que aconteceu", "status": "unavailable",
+         "text": (f"{reason} Sem essa série, vendas brutas, visitas e conversão da conta não entram "
+                  "na história — e nada aqui as estima."),
+         "evidence": []},
+        _chapter_funnel(funnel),
+        _chapter_attribution(funnel),
+        _chapter_profitability(profit),
+        {"id": "composicao", "title": "O que compôs a mudança", "status": "unavailable",
+         "text": ("A decomposição compara dois meses fechados de vendas; com a série de vendas ausente, "
+                  "não há variação para separar em visitas, conversão, unidades e preço."),
+         "evidence": []},
+        _chapter_forecast(forecast),
+        _chapter_reconciliation(recon),
+    ]
+    told = [c for c in chapters if c["status"] != "unavailable"]
+    missing = [c["title"] for c in chapters if c["status"] == "unavailable"]
+    chapters.append({
+        "id": "faltas", "title": "O que falta para contar o resto",
+        "status": "partial" if told else "unavailable",
+        "text": (f"{len(told)} de {len(told) + len(missing)} capítulos de análise têm fonte nesta base. "
+                 + (f"Sem fonte: {', '.join(missing)}. " if missing else "")
+                 + "Importar o Relatório de Vendas do Mercado Livre libera o resto da história."),
+        "evidence": _evidence(("Capítulos com fonte", num(Decimal(len(told)), 0)),
+                              ("Capítulos sem fonte", num(Decimal(len(missing)), 0))),
+    })
+
+    paid = funnel.get("paid") or {}
+    spend, revenue = _d(paid.get("spend")), _d(paid.get("attributed_revenue"))
+    if spend is not None and revenue is not None:
+        title = (f"Ads: {money(spend)} investidos e {money(revenue)} de receita atribuída "
+                 f"({num(_d(paid.get('roas_multiple')), 2)}× de retorno)")
+        subtitle = next((c["text"] for c in told if c["id"] == "funil"), reason)
+        status = "partial"
+    else:
+        title = "Ainda não há período para contar"
+        subtitle = "Importe os relatórios do Mercado Livre e a história aparece aqui."
+        status = "unavailable"
+    next_steps = [{"id": "importar", "title": "Importar o Relatório de Vendas",
+                   "detail": ("Com vendas publicadas entram DRE, margem real, TACOS líquido e a decomposição "
+                              "entre meses. Em Dados › Importar planilhas."),
+                   "view": "import"}]
+    if any(c["id"] == "rentabilidade" and c["status"] == "unavailable" for c in chapters):
+        next_steps.append({"id": "custos", "title": "Cadastrar o custo dos produtos",
+                           "detail": "Sem CMV, tarifa, frete e imposto por anúncio, lucro por anúncio fica indeterminado.",
+                           "view": "planning"})
+    return {**base, "status": status, "reason": reason if status == "unavailable" else None,
+            "headline": {"title": title, "subtitle": subtitle},
+            "coverage": {"from": None, "to": None, "months": 0, "complete": [], "partial": [],
+                         "sources": sorted({str(funnel.get("ads_source") or "")} - {""})},
+            "chapters": chapters, "next_steps": next_steps[:4]}
+
+
 def period_story(store: LocalStore, *, workspace_id: str, profile_id: str) -> dict[str, Any]:
     """História do período contada sobre o processamento que já existe.
 
@@ -738,19 +996,25 @@ def period_story(store: LocalStore, *, workspace_id: str, profile_id: str) -> di
                 "attribution": "Receita de Ads é atribuída pela plataforma depois do clique; não é venda incremental comprovada.",
                 "partial": "Mês incompleto fica fora de soma, comparação, TACOS e decomposição.",
             }}
+    # Fontes que não dependem da planilha de vendas: com só o relatório de Ads publicado, estes três
+    # blocos já entregam análise de verdade e cada um declara a própria cobertura.
+    ad_facts, ads_source = fact_loading.load_ads_facts(store, workspace_id=workspace_id, profile_id=profile_id)
+    order_facts = store.list_order_facts_for_analysis(workspace_id, profile_id=profile_id)
+    funnel = conversion_funnel.build_conversion_funnel(
+        ad_facts, order_facts, workspace_id=workspace_id, profile_id=profile_id, ads_source=ads_source)
+    profit = ad_profitability.build_ad_profitability(
+        ad_facts, order_facts, workspace_id=workspace_id, profile_id=profile_id)
+    try:
+        forecast = forecast_module.build_forecast(store, workspace_id=workspace_id, profile_id=profile_id)
+    except forecast_module.ForecastError as exc:
+        # Histórico curto, esparso ou sem fatos: vira capítulo com o motivo, não erro na tela.
+        forecast = {"status": "insufficient_history", "reason": str(exc)}
+
     months = trend.get("months") or []
     if trend.get("status") != "ok" or not months:
-        reason = trend.get("reason") or intel.get("message") or (
-            "Nenhum relatório da conta publicado. Importe em Dados › Importar planilhas para contar o período.")
-        return {**base, "status": "unavailable", "reason": reason,
-                "headline": {"title": "Ainda não há período para contar",
-                             "subtitle": "Importe os relatórios do Mercado Livre e a história aparece aqui."},
-                "coverage": {"from": None, "to": None, "months": 0, "complete": [], "partial": [], "sources": []},
-                "chapters": [{"id": "faltas", "title": "O que falta para contar o resto", "status": "unavailable",
-                              "text": reason, "evidence": []}],
-                "next_steps": [{"id": "importar", "title": "Importar os relatórios do período",
-                                "detail": "Desempenho dos produtos e campanhas de Ads, em Dados › Importar planilhas.",
-                                "view": "import"}]}
+        # Sem a série mensal, os capítulos de venda ficam indisponíveis — mas os de Ads são contados.
+        return _story_without_sales(base, trend=trend, intel=intel, recon=recon,
+                                    funnel=funnel, profit=profit, forecast=forecast)
 
     complete = [m for m in months if m.get("status") == "complete"]
     partial_labels = [m["label"] for m in months if m.get("status") != "complete"]
@@ -866,6 +1130,12 @@ def period_story(store: LocalStore, *, workspace_id: str, profile_id: str) -> di
             "evidence": [],
         })
 
+    # 3b. O caminho até a venda, o rateio da atribuição e o que dá para julgar por anúncio — fontes de
+    # Ads, independentes da planilha de vendas. Entram aqui para a história ser a mesma nos dois casos.
+    chapters.append(_chapter_funnel(funnel))
+    chapters.append(_chapter_attribution(funnel))
+    chapters.append(_chapter_profitability(profit))
+
     # 4. Onde o dinheiro se concentrou — blocos da inteligência comercial, sem somar bloco com bloco.
     where = intel.get("where_money_is") or {}
     products = intel.get("products") or {}
@@ -898,6 +1168,10 @@ def period_story(store: LocalStore, *, workspace_id: str, profile_id: str) -> di
         chapters.append({"id": "concentracao", "title": "Onde o dinheiro se concentrou", "status": "unavailable",
                          "text": " ".join(reasons) or "Sem os relatórios deste capítulo publicados.",
                          "evidence": []})
+
+    # 4b. O que dá para prever e se as fontes batem — cada um responde pela própria validação.
+    chapters.append(_chapter_forecast(forecast))
+    chapters.append(_chapter_reconciliation(recon))
 
     # 5. O que falta — meses parciais, componentes ausentes e o que a conferência de fontes já apurou.
     gaps: list[str] = []
