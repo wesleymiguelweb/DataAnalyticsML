@@ -50,12 +50,16 @@ addopts = "-ra"
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py312"
+# legacy: aplicativo antigo, mantido só para consulta e porte (docs/adr/0025).
+# external: cópia de referência de outro projeto, não faz parte deste app.
+extend-exclude = ["legacy", "external"]
 
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.12"
 strict = true
 warn_unused_configs = true
+exclude = ['^legacy/', '^external/']
 
 # Resolver versões com Context7 e documentação oficial; depois gerar e versionar
 # uv.lock (ou lockfile equivalente). Não usar dependências sem lock em produção.
