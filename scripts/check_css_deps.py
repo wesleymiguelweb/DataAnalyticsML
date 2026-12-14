@@ -6,7 +6,13 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / 'src'
-GLOBAL = {SRC/'App.css', SRC/'index.css', SRC/'design-system/tokens.css', SRC/'design-system/primitives.css', SRC/'features/auth/AuthGate.css'}
+# Globais = o que `main.tsx` importa, mais o que esses arquivos importam em cadeia: `styles/tailwind.css`
+# puxa `styles/premium.css` (camada components). Sem os dois aqui, uma classe definida só no premium.css
+# era contada como "sem CSS" em toda tela que a usa.
+GLOBAL = {
+    SRC/'App.css', SRC/'index.css', SRC/'design-system/tokens.css', SRC/'design-system/primitives.css',
+    SRC/'features/auth/AuthGate.css', SRC/'styles/tailwind.css', SRC/'styles/premium.css',
+}
 css_classes: dict[str, set[pathlib.Path]] = {}  # classe -> {arquivos css}
 CLS = re.compile(r'\.(-?[_a-zA-Z][\w-]*)')
 
