@@ -97,6 +97,6 @@ print(f"telas com classes sem CSS carregado: {len(report)} de {len(entries)}")
 for name, miss in report.items():
     defs = sorted({d for _, ds in miss.values() for d in ds})
     print(f"\n{name}: {len(miss)} classes -> falta importar {defs}")
-    for c, (f, _ds) in list(miss.items())[:4]:
-        print(f"   .{c}  (usada em {f})")
+    for c, (used_in, _ds) in list(miss.items())[:4]:
+        print(f"   .{c}  (usada em {used_in})")
 sys.exit(1 if report else 0)
