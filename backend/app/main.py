@@ -10,6 +10,7 @@ Inspirado na engenharia da AdMan (ad-man.io):
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import uuid
@@ -162,13 +163,85 @@ app.include_router(lab_router)
 app.include_router(ads_intelligence_router)
 
 
+#: Leituras que recebem o bloco de contexto comum (`calculated_at`/`data_as_of`/`currency_code`).
+ANALYSIS_STAMP_PREFIXES = ("/api/v1/management/", "/api/v1/analytics/")
+#: Leituras analíticas reaproveitadas entre telas. Lista explícita (e não o prefixo inteiro) para o
+#: cache não cobrir leitura de cadastro nem rota de escrita, que mudam por caminhos fora da
+#: impressão digital e não são cálculo caro.
+ANALYSIS_CACHE_ROUTES = frozenset({
+    "/api/v1/analytics/account-health",
+    "/api/v1/analytics/account-trend",
+    "/api/v1/analytics/ad-profitability",
+    "/api/v1/analytics/business-intelligence",
+    "/api/v1/analytics/campaign-tree",
+    "/api/v1/analytics/cockpit",
+    "/api/v1/analytics/conversion-funnel",
+    "/api/v1/analytics/forecast",
+    "/api/v1/analytics/indicator-review",
+    "/api/v1/analytics/period-dre",
+    "/api/v1/analytics/period-story",
+    "/api/v1/analytics/source-reconciliation",
+    "/api/v1/management/ads-budget",
+    "/api/v1/management/campaign-diagnosis",
+    "/api/v1/management/dashboard",
+    "/api/v1/management/projection",
+    "/api/v1/management/routine",
+    "/api/v1/management/sales-completeness",
+    "/api/v1/management/story",
+    "/api/v1/management/summary",
+    "/api/v1/management/weekly-indicators",
+})
+#: O cache é por versão dos dados (importação, lote revertido, verba, custo, alvo): o TTL é só a
+#: rede de segurança para uma entrada cujo gatilho de invalidação não exista.
+ANALYSIS_CACHE_TTL_SECONDS = 3600
+
+
+def _analysis_cache_key(request: Request, store: LocalStore) -> str | None:
+    """Chave da leitura: rota + parâmetros + quem lê + versão do conteúdo publicado.
+
+    O principal entra na chave porque o mascaramento e o escopo de workspace são decididos no
+    servidor: duas sessões diferentes nunca compartilham o mesmo corpo. `data_version` muda a cada
+    importação/reversão; `data_fingerprint` cobre custos, verbas, alvos e a DRE da empresa.
+    """
+    principal = get_principal(request)
+    workspace_id = request.query_params.get("workspace_id", "ws_principal")
+    profile_id = request.query_params.get("profile_id", "loja_oficial")
+    version = f"{store.data_version(workspace_id, profile_id)}:{store.data_fingerprint()}"
+    raw = "|".join((
+        request.url.path,
+        request.url.query,
+        principal.operator_id,
+        principal.role,
+        str(int(masking_enabled(request, principal))),
+        version,
+    ))
+    return "http:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 @app.middleware("http")
 async def stamp_analysis_context(request: Request, call_next):
     """Bloco de contexto comum (B4) nas leituras de gestão/analytics: `calculated_at` sempre;
-    `data_as_of`/`currency_code` derivados da cobertura declarada pelo serviço (ou `null`)."""
+    `data_as_of`/`currency_code` derivados da cobertura declarada pelo serviço (ou `null`).
+
+    A mesma leitura é calculada uma vez por versão dos dados e reaproveitada nas próximas
+    requisições: a tela seguinte não recalcula nem devolve um número diferente para o mesmo
+    recorte. Erro, resposta não-JSON e método de escrita nunca entram no cache.
+    """
     path = request.url.path
-    if request.method != "GET" or not path.startswith(("/api/v1/management/", "/api/v1/analytics/")):
+    if request.method != "GET" or not path.startswith(ANALYSIS_STAMP_PREFIXES):
         return await call_next(request)
+    store = getattr(request.app.state, "local_store", None)
+    cache_key: str | None = None
+    if path in ANALYSIS_CACHE_ROUTES and isinstance(store, LocalStore):
+        try:
+            cache_key = _analysis_cache_key(request, store)
+            cached = store.get_cache(cache_key, ttl_seconds=ANALYSIS_CACHE_TTL_SECONDS)
+        except Exception:  # cache é otimização; nunca derruba a leitura
+            logger.warning("Cache analítico indisponível nesta leitura.", exc_info=True)
+            cache_key = None
+        else:
+            if cached is not None:
+                return JSONResponse(content=cached)
     response = await call_next(request)
     if "application/json" not in response.headers.get("content-type", ""):
         return response
@@ -180,7 +253,15 @@ async def stamp_analysis_context(request: Request, call_next):
         return Response(body, status_code=response.status_code, headers=headers, media_type="application/json")
     if not isinstance(payload, dict):
         return Response(body, status_code=response.status_code, headers=headers, media_type="application/json")
-    stamped = json.dumps(stamp_context(payload), ensure_ascii=False)
+    # Guarda a leitura já carimbada: uma próxima requisição devolve o mesmo corpo, com o
+    # `calculated_at` do cálculo original, e não um horário novo para o mesmo número.
+    stamped_payload = stamp_context(payload)
+    stamped = json.dumps(stamped_payload, ensure_ascii=False)
+    if cache_key is not None and response.status_code == 200:
+        try:
+            store.set_cache(cache_key, stamped_payload)
+        except Exception:  # cache é otimização; nunca derruba a leitura
+            logger.warning("Não foi possível guardar a leitura no cache.", exc_info=True)
     return Response(stamped, status_code=response.status_code, headers=headers, media_type="application/json")
 
 

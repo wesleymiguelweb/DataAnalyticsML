@@ -273,3 +273,52 @@ def test_two_complete_weeks_keep_the_week_wording() -> None:
     c = campaign(result)
     assert (result["days_used"], c["days"]) == (14, 14)
     assert c["evidence"][0] == "2 semana(s) completa(s) analisada(s)."
+
+
+# --------------------------------------------------------------------------- dinheiro da mesma fonte das outras telas
+
+def _ads_money_row(campaign: str = "A", *, start: str = "2026-11-02", end: str = "2026-11-15",
+                   spend: str = "150.00", revenue: str = "1600.00") -> dict[str, Any]:
+    return {"campaign_name": campaign, "period_start": start, "period_end": end,
+            "spend": spend, "attributed_revenue": revenue}
+
+
+def test_money_comes_from_the_ads_report_when_it_covers_the_same_window() -> None:
+    """O relatório por anúncio é a fonte das outras telas de Ads: o diagnóstico não pode divergir dele."""
+    rows = _two_weeks(campaign="A", spend="100.00", revenue="1000.00")
+    result = diagnose(rows, money_rows=[_ads_money_row(spend="150.00", revenue="1600.00")])
+    c = campaign(result)
+    assert result["money_source"] == "ads_report"
+    assert (c["money_source"], c["spend"], c["attributed_revenue"]) == ("ads_report", "150.00", "1600.00")
+    assert (result["totals"]["spend"], result["totals"]["attributed_revenue"]) == ("150.00", "1600.00")
+    # O relatório de campanha continua na conferência, com a diferença explícita.
+    recon = result["reconciliation"]
+    assert recon["campaign_report"] == {"spend": "200.00", "attributed_revenue": "2000.00"}
+    assert recon["ads_report"] == {"spend": "150.00", "attributed_revenue": "1600.00"}
+    assert recon["difference"] == {"spend": "-50.00", "attributed_revenue": "-400.00"}
+
+
+def test_without_the_ads_report_the_campaign_report_answers_and_says_so() -> None:
+    result = diagnose(_two_weeks(campaign="A", spend="100.00", revenue="1000.00"))
+    c = campaign(result)
+    assert (result["money_source"], c["money_source"]) == ("campaign_report", "campaign_report")
+    assert result["reconciliation"]["ads_report"] is None
+    assert "as telas de Ads usam o relatório por anúncio" in result["reconciliation"]["note"]
+
+
+def test_ads_report_missing_a_campaign_is_not_mixed_with_the_campaign_report() -> None:
+    """Misturar as duas fontes numa mesma soma produziria um total que não existe em nenhuma delas."""
+    rows = _two_weeks(campaign="A") + _two_weeks(campaign="B")
+    result = diagnose(rows, money_rows=[_ads_money_row("A")])
+    assert result["money_source"] == "campaign_report"
+    assert "não tem todas as campanhas do relatório de campanha" in result["reconciliation"]["note"]
+    assert result["reconciliation"]["ads_report"] is None
+
+
+def test_ads_report_from_another_window_is_not_used() -> None:
+    result = diagnose(
+        _two_weeks(campaign="A"),
+        money_rows=[_ads_money_row(start="2026-09-01", end="2026-09-30")],
+    )
+    assert result["money_source"] == "campaign_report"
+    assert "não cobre o mesmo intervalo" in result["reconciliation"]["note"]

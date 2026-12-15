@@ -383,6 +383,23 @@ export function PanelHeader({ title, subtitle, action }: { title: string; subtit
   )
 }
 
+/** Tile da receita sem rateio: só existe quando o relatório não separou parte da receita.
+
+Retorna `null` quando a divisão está completa ou indisponível — nesse caso não há parcela solta
+para avisar, e um tile com R$ 0,00 faria o vendedor procurar um problema que não existe.
+*/
+export function unallocatedRevenueTile(
+  paid: { revenue_split_status?: string; unallocated_attributed_revenue?: string | null; currency_code?: string | null } | undefined,
+): { label: string; value: string; hint: string } | null {
+  if (paid?.revenue_split_status !== 'partial' || !paid.currency_code) return null
+  if (decimalSign(paid.unallocated_attributed_revenue) !== 1) return null
+  return {
+    label: 'Receita Ads sem rateio',
+    value: formatMoney(paid.unallocated_attributed_revenue as string, paid.currency_code),
+    hint: 'O relatório não separou esta parte entre venda direta e indireta; ela está incluída na Receita Ads',
+  }
+}
+
 export function MarketplaceFunnelPanel({
   data,
   loading,
@@ -413,9 +430,12 @@ export function MarketplaceFunnelPanel({
       { label: 'Unidades via Ads', value: formatInteger(paid.attributed_units), hint: 'Unidades atribuídas segundo o fato de Ads' },
     ]),
     { label: 'Receita Ads', value: scopedMoney(paid?.attributed_revenue), hint: 'Receita atribuída; não é lucro' },
+    // Quando o relatório não separa parte da receita, o total continua valendo e a parcela sem
+    // rateio aparece: esconder a diferença faria "direta" e "indireta" parecerem o total.
+    ...(unallocatedRevenueTile(paid) ? [unallocatedRevenueTile(paid)!] : []),
     ...(!compact ? [
-      { label: 'Receita Ads direta', value: scopedMoney(paid?.direct_attributed_revenue), hint: 'Mesmo produto atribuído pela fonte; exige divisão completa em todas as linhas' },
-      { label: 'Receita Ads indireta', value: scopedMoney(paid?.indirect_attributed_revenue), hint: 'Outros produtos atribuídos pela fonte; exige divisão completa em todas as linhas' },
+      { label: 'Receita Ads direta', value: scopedMoney(paid?.direct_attributed_revenue), hint: 'Mesmo produto atribuído pela fonte; só aparece com a divisão completa em todas as linhas' },
+      { label: 'Receita Ads indireta', value: scopedMoney(paid?.indirect_attributed_revenue), hint: 'Outros produtos atribuídos pela fonte; só aparece com a divisão completa em todas as linhas' },
       ...(paid?.direct_attributed_units == null ? [] : [
         { label: 'Unidades Ads diretas', value: formatInteger(paid.direct_attributed_units), hint: 'Unidades diretas informadas em todas as linhas da origem' },
       ]),

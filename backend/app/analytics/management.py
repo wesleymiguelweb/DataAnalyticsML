@@ -408,6 +408,20 @@ def summary(store: LocalStore, *, period: Period | None, workspace_id: str, prof
     sales_range = store.get_order_lines_date_range(workspace_id, profile_id)
     windows = resolve_windows(period, sales_range)
     if windows is None:
+        # Sem vendas o resumo de KPIs não existe, mas dizer "nenhuma venda publicada" quando os
+        # relatórios de Ads já estão na base esconde o que o vendedor já importou.
+        ads_periods = store.list_ads_report_periods(workspace_id, profile_id)
+        ads_to = max((str(p["period_end"]) for p in ads_periods if p.get("period_end")), default=None)
+        if ads_to:
+            return {
+                "status": "empty",
+                "message": (
+                    f"Os relatórios de Ads estão publicados até {_br(ads_to)}. Falta a planilha de vendas "
+                    "para calcular faturamento, margem e TACOS; a história do período acima já usa o que "
+                    "os Ads sustentam."
+                ),
+                "available": {"ads": {"period_to": ads_to, "periods": len(ads_periods)}},
+            }
         return {"status": "empty", "message": "Nenhuma venda publicada. Comece em Custos e dados › Importar planilhas."}
     current, previous = windows
 

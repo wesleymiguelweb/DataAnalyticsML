@@ -41,6 +41,9 @@ export interface AdsTrendPoint {
   indirect_attributed_units: number | null;
   direct_attributed_revenue: DecimalString | null;
   indirect_attributed_revenue: DecimalString | null;
+  /** Receita que a origem não separou entre direta e indireta; com o total, fecha a conta. */
+  unallocated_attributed_revenue: DecimalString | null;
+  revenue_split_status: "complete" | "partial" | "unavailable";
   acos_percent: DecimalString | null;
   roas_multiple: DecimalString | null;
   ctr_percent: DecimalString | null;
@@ -72,6 +75,9 @@ export interface ConversionFunnelPayload {
     attributed_revenue: DecimalString | null;
     direct_attributed_revenue: DecimalString | null;
     indirect_attributed_revenue: DecimalString | null;
+    /** Receita que o relatório não separou entre direta e indireta. Nunca vira zero silencioso. */
+    unallocated_attributed_revenue: DecimalString | null;
+    revenue_split_status: "complete" | "partial" | "unavailable";
     spend: DecimalString | null;
     ctr_percent: DecimalString | null;
     conversion_percent: DecimalString | null;

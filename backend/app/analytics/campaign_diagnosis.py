@@ -155,11 +155,41 @@ def _evidence(*, days: int, periods: int, share: dict[str, Any], vs_target: str)
     return lines
 
 
-def _campaign(name: str, rows: list[dict[str, Any]], caps: Mapping[str, str] | None) -> dict[str, Any]:
+def _ads_money(
+    rows: Iterable[Mapping[str, Any]], start: str, end: str,
+) -> dict[str, dict[str, Decimal]] | None:
+    """Gasto e receita por campanha no relatório por anúncio, para o mesmo intervalo.
+
+    Devolve ``None`` quando algum fato não cabe inteiro no intervalo: um total de período não é
+    cortado para caber numa janela menor, porque isso inventaria um gasto diário que a fonte não tem.
+    """
+    by_campaign: dict[str, dict[str, Decimal]] = {}
+    for row in rows:
+        period_start = str(row.get("period_start") or row.get("date") or "")
+        period_end = str(row.get("period_end") or period_start)
+        if not period_start or period_start < start or period_end > end:
+            return None
+        name = row.get("campaign_name") or row.get("campaign_id")
+        if not name:
+            continue
+        item = by_campaign.setdefault(name, {"spend": Decimal(0), "revenue": Decimal(0)})
+        item["spend"] += _dec(row.get("spend")) or Decimal(0)
+        item["revenue"] += _dec(row.get("attributed_revenue") or row.get("total_attributed_revenue")) or Decimal(0)
+    return by_campaign or None
+
+
+def _campaign(
+    name: str, rows: list[dict[str, Any]], caps: Mapping[str, str] | None,
+    money: Mapping[str, Decimal] | None = None,
+) -> dict[str, Any]:
     ordered = sorted(rows, key=lambda r: r["week_from"])
     latest = ordered[-1]
-    spend = sum((Decimal(r["spend"]) for r in ordered), Decimal(0))
-    revenue = sum((Decimal(r["revenue"]) for r in ordered), Decimal(0))
+    report_spend = sum((Decimal(r["spend"]) for r in ordered), Decimal(0))
+    report_revenue = sum((Decimal(r["revenue"]) for r in ordered), Decimal(0))
+    # O dinheiro vem do relatório por anúncio quando ele cobre o mesmo intervalo: é a fonte das
+    # demais telas de Ads. O relatório de campanha fica na conferência, não em um segundo total.
+    spend = money["spend"] if money is not None else report_spend
+    revenue = money["revenue"] if money is not None else report_revenue
     roas = revenue / spend if spend > 0 else None
     target = _dec(latest.get("roas_target"))
     if target is None:
@@ -188,6 +218,7 @@ def _campaign(name: str, rows: list[dict[str, Any]], caps: Mapping[str, str] | N
         "monthly_cap": (caps or {}).get(name),
         "weeks": len(ordered),
         "days": days,
+        "money_source": "ads_report" if money is not None else "campaign_report",
         "spend": _money(spend),
         "attributed_revenue": _money(revenue),
         "roas": None if roas is None else str(roas.quantize(_CENT, rounding=ROUND_HALF_UP)),
@@ -214,6 +245,7 @@ def _empty(weeks: int, partial: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "status": "sem_dados", "period": None, "weeks_used": 0, "weeks_excluded_partial": partial, "totals": None,
         "campaigns": [], "verdicts": [], "share": summarize_classes([]), "cap_month": None,
+        "money_source": "campaign_report", "reconciliation": None,
         "method": _method(weeks), "how_to_read": HOW_TO_READ,
     }
 
@@ -227,8 +259,14 @@ def _method(weeks: int) -> dict[str, Any]:
 def diagnose(
     rows: Iterable[Mapping[str, Any]], *, weeks: int = DEFAULT_WEEKS,
     caps: Mapping[str, str] | None = None, cap_month: str | None = None,
+    money_rows: Iterable[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Veredito por campanha sobre as últimas ``weeks`` semanas completas. Função pura: sem relógio, sem banco."""
+    """Veredito por campanha sobre as últimas ``weeks`` semanas completas. Função pura: sem relógio, sem banco.
+
+    ``money_rows`` é o relatório por anúncio (gasto e receita por campanha). Quando ele cobre o
+    mesmo intervalo, é a fonte do dinheiro — a mesma das outras telas de Ads; o relatório de
+    campanha continua sendo a fonte do ROAS objetivo, do orçamento e da participação de impressões.
+    """
     all_rows = [dict(r) for r in rows]
     partial = sorted({(r["week_from"], r["week_to"], r["period_days"]) for r in all_rows if r["partial_week"]})
     partial_out = [{"from": a, "to": b, "days": d} for a, b, d in partial]
@@ -245,11 +283,28 @@ def diagnose(
     by_campaign: dict[str, list[dict[str, Any]]] = {}
     for r in window:
         by_campaign.setdefault(r["campaign_name"], []).append(r)
-    campaigns = [_campaign(name, group, caps) for name, group in by_campaign.items()]
+
+    ads_money = _ads_money(money_rows or (), periods[0][0], periods[-1][1])
+    money_note: str | None = None
+    if money_rows is not None and ads_money is None:
+        money_note = ("O relatório por anúncio não cobre o mesmo intervalo ou não foi publicado; "
+                      "esta leitura usa o dinheiro do relatório de campanha.")
+    if ads_money is not None and any(name not in ads_money for name in by_campaign):
+        ads_money = None
+        money_note = ("O relatório por anúncio não tem todas as campanhas do relatório de campanha; "
+                      "esta leitura usa o dinheiro do relatório de campanha.")
+    money_source = "ads_report" if ads_money is not None else "campaign_report"
+
+    campaigns = [
+        _campaign(name, group, caps, money=(ads_money or {}).get(name))
+        for name, group in by_campaign.items()
+    ]
     campaigns.sort(key=lambda c: (-c["_spend"], c["campaign"]))
 
     total_spend = sum((c["_spend"] for c in campaigns), Decimal(0))
     total_revenue = sum((Decimal(c["attributed_revenue"]) for c in campaigns), Decimal(0))
+    report_spend = sum((Decimal(r["spend"]) for r in window), Decimal(0))
+    report_revenue = sum((Decimal(r["revenue"]) for r in window), Decimal(0))
     verdicts = []
     for code, label in VERDICTS.items():
         members = [c for c in campaigns if c["verdict"] == code]
@@ -258,6 +313,27 @@ def diagnose(
                              "spend_pct": _pct_of(sum((c["_spend"] for c in members), Decimal(0)), total_spend)})
     for c in campaigns:
         del c["_spend"]
+
+    reconciliation = {
+        "money_source": money_source,
+        "campaign_report": {"spend": _money(report_spend), "attributed_revenue": _money(report_revenue)},
+        "ads_report": (
+            {"spend": _money(total_spend), "attributed_revenue": _money(total_revenue)}
+            if money_source == "ads_report" else None
+        ),
+        "difference": (
+            {"spend": _money(total_spend - report_spend),
+             "attributed_revenue": _money(total_revenue - report_revenue)}
+            if money_source == "ads_report" else None
+        ),
+        "note": money_note or (
+            "Os dois relatórios do Mercado Livre não fecham no mesmo período. Os valores desta tela vêm do "
+            "relatório por anúncio, a mesma fonte das outras telas de Ads; a diferença contra o relatório de "
+            "campanha fica visível para conferência."
+            if money_source == "ads_report" else
+            "O dinheiro desta tela vem do relatório de campanha; as telas de Ads usam o relatório por anúncio."
+        ),
+    }
 
     return {
         "status": "ok",
@@ -272,6 +348,8 @@ def diagnose(
             "roas": str((total_revenue / total_spend).quantize(_CENT, rounding=ROUND_HALF_UP)) if total_spend > 0 else None,
             "acos_percent": str((total_spend * 100 / total_revenue).quantize(_CENT, rounding=ROUND_HALF_UP)) if total_revenue > 0 else None,
         },
+        "money_source": money_source,
+        "reconciliation": reconciliation,
         "campaigns": campaigns,
         "verdicts": verdicts,
         "share": summarize_classes(r for r in window if r["shares_available"] or Decimal(r["impressions"]) > 0),

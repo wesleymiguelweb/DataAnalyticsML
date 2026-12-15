@@ -158,10 +158,25 @@ def get_campaign_diagnosis(
     if cap_month:
         caps = {row["campaign"]: str(row["amount"]) for row in store.list_ads_budget(workspace_id, profile_id, cap_month)
                 if row["campaign"] != management.ACCOUNT_BUDGET_KEY and row["amount"] is not None}
-    result = campaign_diagnosis.diagnose(rows, weeks=weeks, caps=caps, cap_month=cap_month)
+    # O dinheiro sai do relatório por anúncio, a mesma fonte das outras telas de Ads. O relatório
+    # de campanha continua sendo a fonte do ROAS objetivo, do orçamento e da participação.
+    money_rows: list[dict[str, Any]] = []
+    if rows:
+        money_rows = store.list_ads_metrics(
+            workspace_id=workspace_id,
+            profile_id=profile_id,
+            start_date=min(str(r["week_from"]) for r in rows),
+            end_date=max(str(r["week_to"]) for r in rows),
+        )
+    result = campaign_diagnosis.diagnose(rows, weeks=weeks, caps=caps, cap_month=cap_month, money_rows=money_rows)
     result["data_as_of"] = result["period"]["to"] if result["period"] else None
     result["calculated_at"] = datetime.now(UTC).isoformat()
-    result["source"] = "Relatório de campanha (Mercado Ads › Campanhas), importado das planilhas"
+    result["source"] = (
+        "Relatório por anúncio (Mercado Ads) para gasto e receita; relatório de campanha para ROAS objetivo, "
+        "orçamento e participação de impressões"
+        if result["money_source"] == "ads_report"
+        else "Relatório de campanha (Mercado Ads › Campanhas), importado das planilhas"
+    )
     return result
 
 

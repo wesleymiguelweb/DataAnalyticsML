@@ -116,6 +116,9 @@ def _paid_totals(ad_facts: list[dict[str, Any]]) -> dict[str, Any]:
         "attributed_revenue": ZERO,
         "direct_attributed_revenue": ZERO,
         "indirect_attributed_revenue": ZERO,
+        # Receita de linhas em que a origem não separou direta/indireta: fica explícita para o
+        # rateio não parecer completo nem sumir sem explicação. direta + indireta + sem rateio = total.
+        "unallocated_attributed_revenue": ZERO,
         "direct_revenue_rows": 0,
         "indirect_revenue_rows": 0,
         "impressions_rows": 0,
@@ -177,12 +180,15 @@ def _paid_totals(ad_facts: list[dict[str, Any]]) -> dict[str, Any]:
         if revenue is not None:
             totals["attributed_revenue"] += revenue
             totals["revenue_rows"] += 1
-        for field in ("direct_attributed_revenue", "indirect_attributed_revenue"):
-            value = _as_decimal(payload.get(field))
-            if value is not None:
-                totals[field] += value
-                row_key = "direct_revenue_rows" if field.startswith("direct_") else "indirect_revenue_rows"
-                totals[row_key] += 1
+        direct_value = _as_decimal(payload.get("direct_attributed_revenue"))
+        indirect_value = _as_decimal(payload.get("indirect_attributed_revenue"))
+        if direct_value is not None and indirect_value is not None:
+            totals["direct_attributed_revenue"] += direct_value
+            totals["direct_revenue_rows"] += 1
+            totals["indirect_attributed_revenue"] += indirect_value
+            totals["indirect_revenue_rows"] += 1
+        # Linha com receita que a origem não dividiu (ou cuja diferença passou de R$ 1,00): o total
+        # entra e a parcela sem rateio sai do residual no fim, em `_split_residual`.
         currency = _text(payload.get("currency") or payload.get("currency_code"))
         if currency:
             totals["currency_codes"].add(currency.upper())
@@ -215,7 +221,40 @@ def _paid_totals(ad_facts: list[dict[str, Any]]) -> dict[str, Any]:
     if not totals["currency_coverage_complete"]:
         totals["has_spend"] = False
         totals["has_revenue"] = False
+    _split_residual(totals)
     return totals
+
+
+def _split_residual(totals: dict[str, Any]) -> None:
+    """Fecha a conta do rateio: direta + indireta + sem rateio = total.
+
+    O residual é ``total − direta − indireta``, e não a soma das linhas sem divisão: assim a
+    diferença de arredondamento de R$ 1,00 que a origem deixa em algumas linhas também aparece, em
+    vez de sumir da conta. Sem total de receita publicável, ou sem nenhuma linha rateada, não há
+    residual a declarar (``None``).
+    """
+    if not totals["has_revenue"] or not (totals["direct_revenue_rows"] or totals["indirect_revenue_rows"]):
+        totals["unallocated_attributed_revenue"] = None
+        return
+    residual = (totals["attributed_revenue"] - totals["direct_attributed_revenue"]
+                - totals["indirect_attributed_revenue"])
+    totals["unallocated_attributed_revenue"] = residual if residual > ZERO else ZERO
+
+
+def _revenue_split_status(totals: dict[str, Any]) -> str:
+    """Estado do rateio: completo, parcial (sobrou parcela sem rateio) ou indisponível."""
+    if (
+        not totals["rows"]
+        or not totals["has_revenue"]
+        or not (totals["direct_revenue_rows"] or totals["indirect_revenue_rows"])
+    ):
+        return "unavailable"
+    complete = (
+        totals["direct_revenue_rows"] == totals["rows"]
+        and totals["indirect_revenue_rows"] == totals["rows"]
+        and totals["unallocated_attributed_revenue"] == ZERO
+    )
+    return "complete" if complete else "partial"
 
 
 def _select_non_overlapping_ads_facts(
@@ -359,6 +398,8 @@ def _ads_period_series(ad_facts: list[dict[str, Any]]) -> dict[str, list[dict[st
             "indirect_attributed_revenue": _money_str(
                 totals["indirect_attributed_revenue"] if totals["has_indirect_revenue"] else None
             ),
+            "unallocated_attributed_revenue": _money_str(totals["unallocated_attributed_revenue"]),
+            "revenue_split_status": _revenue_split_status(totals),
             "acos_percent": _percent_str(acos * HUNDRED) if acos is not None else None,
             "roas_multiple": _multiple_str(roas),
             "ctr_percent": _percent_str(ctr * HUNDRED) if ctr is not None else None,
@@ -707,6 +748,8 @@ def build_conversion_funnel(
             "indirect_attributed_revenue": _money_str(
                 paid["indirect_attributed_revenue"] if paid["has_indirect_revenue"] else None
             ),
+            "unallocated_attributed_revenue": _money_str(paid["unallocated_attributed_revenue"]),
+            "revenue_split_status": _revenue_split_status(paid),
             "spend": _money_str(paid_spend),
             "ctr_percent": _percent_str(ctr * HUNDRED) if ctr is not None else None,
             "conversion_percent": _percent_str(cvr * HUNDRED) if cvr is not None else None,

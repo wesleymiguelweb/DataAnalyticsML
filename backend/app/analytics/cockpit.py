@@ -121,6 +121,27 @@ def _declared_period(payload: dict[str, Any]) -> tuple[str | None, str | None]:
     return start, end
 
 
+def _coverage_end(ads_facts: list[dict[str, Any]], order_facts: list[dict[str, Any]]) -> str | None:
+    """Último dia coberto pelos fatos, não o fim do balde.
+
+    Um relatório de 01–11/12 tem `period_end` 11/12: usar o fim do mês (31/12) declararia como
+    observado um dia que a fonte ainda não cobre.
+    """
+    dates: list[str] = []
+    for fact in ads_facts:
+        payload = _payload(fact)
+        _, end = _declared_period(payload)
+        value = end or payload.get("date") or fact.get("fact_date")
+        if value:
+            dates.append(str(value))
+    for fact in order_facts:
+        payload = _payload(fact)
+        value = payload.get("order_date") or fact.get("fact_date")
+        if value:
+            dates.append(str(value))
+    return max(dates) if dates else None
+
+
 def _new_bucket() -> dict[str, Any]:
     return {
         "impressions": 0,
@@ -793,7 +814,7 @@ def build_cockpit(
         "granularity": granularity,
         "period": {"from": date_from, "to": date_to},
         "currency_code": next((row["currency"] for row in series if row["currency"]), None),
-        "data_as_of": max((row["period_end"] for row in series), default=None),
+        "data_as_of": _coverage_end(ads_for_series, order_facts),
         "calculated_at": datetime.now(UTC).isoformat(),
         "ads_source": ads_source,
         "sales_source": "published_order_items",
