@@ -23,6 +23,14 @@ const BODY = {
   calculated_at: '2026-12-09T13:00:00+00:00',
   source: 'Relatório de campanha (Mercado Ads › Campanhas), importado das planilhas',
   cap_month: '2026-11',
+  money_source: 'campaign_report',
+  reconciliation: {
+    money_source: 'campaign_report',
+    campaign_report: { spend: '900.00', attributed_revenue: '6000.00' },
+    ads_report: null,
+    difference: null,
+    note: 'O dinheiro desta tela vem do relatório de campanha; as telas de Ads usam o relatório por anúncio.',
+  },
   totals: { campaigns: 2, spend: '900.00', attributed_revenue: '6000.00', roas: '6.67', acos_percent: '15.00' },
   verdicts: [
     { code: 'abaixo_do_objetivo', label: 'Retorno abaixo do objetivo', campaigns: 1, spend_pct: '66.7' },
@@ -122,6 +130,31 @@ describe('CampaignDiagnosisView', () => {
     expect(within(block).getAllByText(/3 de 6/)).toHaveLength(2)
     expect(within(block).getAllByText(/% do gasto/).length).toBe(2)
     expect(within(block).getAllByText(/%/)).toHaveLength(2) // só as duas fatias do gasto; nenhum percentual de participação
+  })
+
+  it('quando o dinheiro vem do relatório por anúncio mostra a diferença para o de campanha', async () => {
+    const body: Record<string, unknown> = structuredClone(BODY)
+    body.money_source = 'ads_report'
+    body.reconciliation = {
+      money_source: 'ads_report',
+      campaign_report: { spend: '900.00', attributed_revenue: '6000.00' },
+      ads_report: { spend: '880.00', attributed_revenue: '5900.00' },
+      difference: { spend: '-20.00', attributed_revenue: '-100.00' },
+      note: 'Os dois relatórios do Mercado Livre não fecham no mesmo período.',
+    }
+    stub(body)
+    render(wrap(<CampaignDiagnosisView />))
+    const block = await screen.findByRole('region', { name: 'Conferência entre os dois relatórios de Ads' })
+    expect(within(block).getByText(/não fecham no mesmo período/i)).toBeInTheDocument()
+    expect(within(block).getByText(/gasto R\$ 880,00/)).toBeInTheDocument()
+    expect(within(block).getByText(/gasto -R\$ 20,00/)).toBeInTheDocument()
+  })
+
+  it('quando o dinheiro vem do relatório de campanha não inventa conferência', async () => {
+    stub(BODY)
+    render(wrap(<CampaignDiagnosisView />))
+    await screen.findByRole('region', { name: 'O que fazer primeiro' })
+    expect(screen.queryByRole('region', { name: 'Conferência entre os dois relatórios de Ads' })).not.toBeInTheDocument()
   })
 
   it('a evidência de cada campanha fica a um clique e diz de onde veio o veredito', async () => {

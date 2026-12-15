@@ -213,3 +213,21 @@ def test_same_content_ads_export_for_a_published_period_is_a_no_op(client: TestC
     assert committed.status_code == 201 and committed.json()["idempotent"] is True and committed.json()["same_content"] is True
     budget = client.get("/api/v1/management/ads-budget?month=2026-11").json()
     assert budget["totals"]["spend"] == "300.00"  # nada contado em dobro
+
+
+def test_summary_with_only_ads_says_what_is_ready_and_what_is_missing(client: TestClient) -> None:
+    """Sem vendas o resumo de KPIs não existe — mas dizer "nenhuma venda publicada" escondia os Ads já importados."""
+    ads = ads_period(date(2026, 11, 1), date(2026, 11, 30),
+                     ads_row("Campanha A", "MLB1", spend="300.00", revenue="900.00",
+                             direct_revenue="900.00", indirect_revenue="0"))
+    assert publish(client, ads, "ads_nov.xlsx").status_code == 201
+    body = client.get("/api/v1/management/summary").json()
+    assert body["status"] == "empty"
+    assert "30/11/2026" in body["message"] and "planilha de vendas" in body["message"]
+    assert body["available"]["ads"]["period_to"] == "2026-11-30"
+
+
+def test_summary_with_nothing_published_keeps_the_import_hint(client: TestClient) -> None:
+    body = client.get("/api/v1/management/summary").json()
+    assert body["status"] == "empty"
+    assert "Nenhuma venda publicada" in body["message"]

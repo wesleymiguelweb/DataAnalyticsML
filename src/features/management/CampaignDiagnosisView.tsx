@@ -39,6 +39,15 @@ type Diagnosis = {
   calculated_at: string
   source: string
   cap_month: string | null
+  /** De onde veio o dinheiro: o relatório por anúncio (mesma fonte das outras telas) ou o de campanha. */
+  money_source: 'ads_report' | 'campaign_report'
+  reconciliation: {
+    money_source: 'ads_report' | 'campaign_report'
+    campaign_report: { spend: string; attributed_revenue: string }
+    ads_report: { spend: string; attributed_revenue: string } | null
+    difference: { spend: string; attributed_revenue: string } | null
+    note: string
+  } | null
   totals: { campaigns: number; spend: string; attributed_revenue: string; roas: string | null; acos_percent: string | null } | null
   verdicts: Array<{ code: string; label: string; campaigns: number; spend_pct: string | null }>
   share: { rows_with_share: number; rows_without_share: number; classes: ShareClass[] }
@@ -234,6 +243,28 @@ function Content({ data, totals, onNavigate }: {
         <summary>Como ler este diagnóstico</summary>
         <ul>{data.how_to_read.map((line) => <li key={line}>{line}</li>)}</ul>
       </details>
+      {data.reconciliation && data.money_source === 'ads_report' && data.reconciliation.difference && (
+        <Reveal delay={180}>
+        <section className="mv-card cd-panel" aria-label="Conferência entre os dois relatórios de Ads">
+          <h3>Os dois relatórios de Ads não fecham</h3>
+          <p className="cd-muted">{data.reconciliation.note}</p>
+          <ul className="cd-verdicts">
+            <li>
+              <strong>Relatório por anúncio (esta tela)</strong>
+              <span>gasto {formatMoney(data.reconciliation.ads_report?.spend ?? null)} · receita {formatMoney(data.reconciliation.ads_report?.attributed_revenue ?? null)}</span>
+            </li>
+            <li>
+              <strong>Relatório de campanha</strong>
+              <span>gasto {formatMoney(data.reconciliation.campaign_report.spend)} · receita {formatMoney(data.reconciliation.campaign_report.attributed_revenue)}</span>
+            </li>
+            <li>
+              <strong>Diferença</strong>
+              <span>gasto {formatMoney(data.reconciliation.difference.spend)} · receita {formatMoney(data.reconciliation.difference.attributed_revenue)}</span>
+            </li>
+          </ul>
+        </section>
+        </Reveal>
+      )}
       <SourceNote>
         {data.source} · dados até {formatDate(data.data_as_of)} · calculado em {formatDateTime(data.calculated_at)}
       </SourceNote>

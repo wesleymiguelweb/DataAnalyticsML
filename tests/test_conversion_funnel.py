@@ -430,3 +430,92 @@ def test_cockpit_route(monkeypatch, tmp_path):
     assert body["series"][0]["label"] == "M11/2026"
     assert body["kpis"]["spend"] == "100.00"
     assert "revenue_split" in body and "health" in body and "profit" in body
+
+
+# --------------------------------------------------------------- rateio direta/indireta sem perda
+
+def _ads_fact(payload: dict, *, grain: str = "ad", entity: str = "MLB1") -> dict:
+    return {
+        "fact_id": f"f-{entity}-{payload.get('date', 'x')}-{payload.get('attributed_revenue')}",
+        "metric_grain": grain,
+        "entity_id": entity,
+        "fact_date": payload.get("date", "2026-11-01"),
+        "payload": payload,
+    }
+
+
+def test_revenue_without_a_split_stays_visible_instead_of_disappearing():
+    """O total é preservado; a parcela que a origem não rateou aparece em vez de sumir sem explicação."""
+    ad_facts = [
+        _ads_fact({"date": "2026-11-01", "campaign_id": "C1", "ad_id": "MLB1",
+                   "impressions": "1000", "clicks": "10", "spend": "10.00",
+                   "attributed_revenue": "100.00", "attributed_orders": "1",
+                   "direct_attributed_revenue": "60.00", "indirect_attributed_revenue": "40.00",
+                   "currency": "BRL"}),
+        # Linha com receita e sem divisão: a origem não separou (ou o gap passou de R$ 1,00).
+        _ads_fact({"date": "2026-11-02", "campaign_id": "C1", "ad_id": "MLB2",
+                   "impressions": "1000", "clicks": "10", "spend": "10.00",
+                   "attributed_revenue": "50.00", "attributed_orders": "1",
+                   "currency": "BRL"}, entity="MLB2"),
+    ]
+    funnel = build_conversion_funnel(ad_facts, [], workspace_id="ws_principal", profile_id="loja_oficial")
+    paid = funnel["paid"]
+    assert paid["attributed_revenue"] == "150.00"
+    # A divisão continua indisponível como número: publicar 60/40 como "a" divisão esconderia os 50.
+    assert paid["direct_attributed_revenue"] is None
+    assert paid["indirect_attributed_revenue"] is None
+    assert paid["unallocated_attributed_revenue"] == "50.00"
+    assert paid["revenue_split_status"] == "partial"
+
+
+def test_a_complete_split_says_complete_and_has_nothing_unallocated():
+    ad_facts = [
+        _ads_fact({"date": "2026-11-01", "campaign_id": "C1", "ad_id": "MLB1",
+                   "impressions": "1000", "clicks": "10", "spend": "10.00",
+                   "attributed_revenue": "100.00", "attributed_orders": "1",
+                   "direct_attributed_revenue": "60.00", "indirect_attributed_revenue": "40.00",
+                   "currency": "BRL"}),
+    ]
+    paid = build_conversion_funnel(ad_facts, [], workspace_id="ws_principal", profile_id="loja_oficial")["paid"]
+    assert paid["revenue_split_status"] == "complete"
+    assert paid["unallocated_attributed_revenue"] == "0.00"
+    # Com a divisão completa, direta + indireta = total: nenhum real fica fora do rateio.
+    assert (Decimal(paid["direct_attributed_revenue"]) + Decimal(paid["indirect_attributed_revenue"])
+            == Decimal(paid["attributed_revenue"]))
+
+
+def test_the_split_classes_do_not_depend_on_the_paid_stage_being_available():
+    """Sem nenhuma linha de Ads não há rateio nem parcela sem rateio — zero seria um número inventado."""
+    paid = build_conversion_funnel([], [], workspace_id="ws_principal", profile_id="loja_oficial")["paid"]
+    assert paid["revenue_split_status"] == "unavailable"
+    assert paid["unallocated_attributed_revenue"] is None
+
+
+def test_a_rounding_gap_inside_a_split_row_still_closes_the_account():
+    """direta + indireta + sem rateio = total, inclusive quando a origem arredonda a linha."""
+    ad_facts = [
+        _ads_fact({"date": "2026-11-01", "campaign_id": "C1", "ad_id": "MLB1",
+                   "impressions": "1000", "clicks": "10", "spend": "10.00",
+                   "attributed_revenue": "50.00", "attributed_orders": "1",
+                   "direct_attributed_revenue": "14.00", "indirect_attributed_revenue": "35.00",
+                   "currency": "BRL"}),
+    ]
+    paid = build_conversion_funnel(ad_facts, [], workspace_id="ws_principal", profile_id="loja_oficial")["paid"]
+    assert paid["revenue_split_status"] == "partial"
+    assert paid["unallocated_attributed_revenue"] == "1.00"
+    assert (Decimal(paid["direct_attributed_revenue"]) + Decimal(paid["indirect_attributed_revenue"])
+            + Decimal(paid["unallocated_attributed_revenue"]) == Decimal(paid["attributed_revenue"]))
+
+
+# --------------------------------------------------------------- data_as_of é o último dia coberto
+
+def test_cockpit_data_as_of_is_the_last_covered_day_not_the_end_of_the_bucket(tmp_path):
+    """Um relatório de 01–11/12 não declara 31/12 como observado."""
+    ad_facts = [
+        _ads_fact({"period_start": "2026-12-01", "period_end": "2026-12-11", "campaign_id": "C1",
+                   "ad_id": "MLB1", "impressions": "1000", "clicks": "10", "spend": "10.00",
+                   "attributed_revenue": "100.00", "attributed_orders": "1", "currency": "BRL"}),
+    ]
+    cockpit = build_cockpit(ad_facts, [], [], workspace_id="ws_principal", profile_id="loja_oficial",
+                            granularity="month")
+    assert cockpit["data_as_of"] == "2026-12-11"

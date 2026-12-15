@@ -28,6 +28,57 @@ logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION = "1.15.0"
 DEFAULT_DB_PATH = Path(__file__).resolve().parents[3] / "data" / "sqlite" / "app.db"
+#: Retenção do cache analítico. A chave já carrega a versão dos dados; a retenção só impede que
+#: leituras de versões antigas fiquem no arquivo para sempre.
+CACHE_RETENTION_DAYS = 3
+
+#: Tabelas que mudam o resultado de uma leitura analítica, com o carimbo a consultar quando a linha
+#: é editada no lugar e se vale contar linhas (só onde apagar é permitido, para detectar exclusão).
+_FINGERPRINT_TABLES: tuple[tuple[str, str | None, bool], ...] = (
+    ("analyses", "updated_at", True),
+    ("analysis_runs", None, True),
+    ("import_batches", "committed_at", True),
+    ("targets", None, True),
+    ("guardrails", None, True),
+    ("manual_entries", "created_at", True),
+    ("ads_metrics_daily", "created_at", False),
+    ("ads_daily_facts", "created_at", False),
+    ("organic_daily_facts", "created_at", False),
+    ("silver_facts", "created_at", False),
+    ("ads_budget_plan", None, True),
+    ("ads_action", None, True),
+    ("ads_efficiency_target", None, True),
+    ("ads_setting", None, True),
+    ("budget_state", "updated_at", True),
+    ("brand_budget_rule", None, True),
+    ("brand_plan", None, True),
+    ("brand_plan_line", None, True),
+    ("brand_mapping", None, True),
+    ("brand_alias", None, True),
+    ("decision_status", "updated_at", True),
+    ("general_cost", "created_at", True),
+    ("weekly_notes", None, True),
+    ("company_profile", "updated_at", True),
+)
+
+
+def _table_stamp(
+    connection: sqlite3.Connection, table: str, stamp: str | None, count_rows: bool,
+) -> str:
+    """Carimbo de uma tabela na impressão digital dos dados; tabela ausente conta como vazia.
+
+    O nome da tabela vem da constante `_FINGERPRINT_TABLES`, nunca de entrada do usuário.
+    """
+    selected = ["COALESCE(MAX(rowid), 0)"]
+    if stamp:
+        selected.append(f"COALESCE(MAX({stamp}), '')")
+    if count_rows:
+        selected.append("COUNT(*)")
+    try:
+        row = connection.execute(f"SELECT {', '.join(selected)} FROM {table}").fetchone()
+    except sqlite3.OperationalError:
+        return f"{table}:"
+    return f"{table}:" + ",".join(str(value) for value in row)
 
 
 def _resolve_db_path(db_path: Path | None) -> Path:
@@ -2603,14 +2654,19 @@ class LocalStore:
 
     def set_cache(self, key: str, payload: dict[str, Any]) -> None:
         key = f"{key}:{cache_suffix()}"
+        now = datetime.now(UTC)
         with self._connection() as connection:
             connection.execute(
                 """INSERT INTO query_cache(cache_key, payload, created_at) VALUES (?, ?, ?)
                    ON CONFLICT(cache_key) DO UPDATE SET payload = excluded.payload,
                    created_at = excluded.created_at""",
                 (key, json.dumps(payload, sort_keys=True, default=str),
-                 datetime.now(UTC).isoformat()),
+                 now.isoformat()),
             )
+            # Entradas vencidas nunca mais são lidas (a chave carrega a versão dos dados) e só
+            # ocupariam espaço: some com o que passou da retenção a cada gravação.
+            cutoff = (now - timedelta(days=CACHE_RETENTION_DAYS)).isoformat()
+            connection.execute("DELETE FROM query_cache WHERE created_at < ?", (cutoff,))
 
     def invalidate_cache(self, prefix: str | None = None) -> None:
         with self._connection() as connection:
@@ -2620,23 +2676,18 @@ class LocalStore:
                 connection.execute("DELETE FROM query_cache")
 
     def data_fingerprint(self) -> str:
+        """Identidade do que muda uma leitura analítica sem entrar um lote novo.
+
+        Cobre custo, verba, alvo, guarda-corpo, entrada manual aprovada, plano de marca, anotação
+        semanal e a DRE da empresa — o que uma tela lê e pode mudar entre duas aberturas sem que
+        `data_version` mude. `MAX(rowid)` pega inserção em qualquer tabela; o carimbo de tempo só é
+        consultado onde a linha é editada no lugar (senão o custo de `MAX(coluna)` sem índice seria
+        pago em toda leitura); `COUNT(*)` só nas tabelas pequenas, onde apagar é permitido.
+        """
         parts: list[str] = []
-        queries = (
-            "SELECT MAX(updated_at) FROM analyses",
-            "SELECT MAX(committed_at) FROM import_batches WHERE status = 'active'",
-            "SELECT MAX(created_at) FROM targets",
-            "SELECT MAX(created_at) FROM guardrails",
-            "SELECT MAX(created_at) FROM manual_entries WHERE status = 'approved'",
-            "SELECT MAX(created_at) FROM ads_metrics_daily",
-            "SELECT MAX(updated_at) FROM company_profile WHERE id = 1",
-        )
         with self._connection() as connection:
-            for query in queries:
-                try:
-                    row = connection.execute(query).fetchone()
-                    parts.append(str(row[0]) if row and row[0] else "")
-                except sqlite3.OperationalError:
-                    parts.append("")
+            for table, stamp, count_rows in _FINGERPRINT_TABLES:
+                parts.append(_table_stamp(connection, table, stamp, count_rows))
         return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
 
     # ------------------------------------------------------------------

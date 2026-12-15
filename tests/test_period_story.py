@@ -234,3 +234,25 @@ def test_the_function_agrees_with_the_route(client: TestClient) -> None:
     assert direct["status"] == via_route["status"] == "ok"
     assert direct["headline"] == via_route["headline"]
     assert [c["id"] for c in direct["chapters"]] == [c["id"] for c in via_route["chapters"]]
+
+
+def test_the_attribution_chapter_declares_the_part_the_source_did_not_split(client: TestClient) -> None:
+    """O total de receita atribuída é a verdade da fonte; o que ela não rateou tem que aparecer.
+
+    Antes, com uma linha sem divisão, o capítulo falava só em "não separou" e o número sumia: na
+    base real isso escondia uma parcela de cinco dígitos do total.
+    """
+    publish(client, ads_period(
+        date(2026, 1, 1), date(2026, 1, 31),
+        # divisão completa
+        ads_row("A", "MLB1", spend="100.00", revenue="100.00",
+                direct_revenue="60.00", indirect_revenue="40.00"),
+        # a origem deixou R$ 1,00 de diferença de arredondamento: o total fica, a divisão não
+        ads_row("A", "MLB2", spend="50.00", revenue="50.00",
+                direct_revenue="14.00", indirect_revenue="35.00"),
+    ), "ads_jan.xlsx")
+    attribution = chapters(read(client))["atribuicao"]
+    assert attribution["status"] == "partial"
+    assert "R$ 50,00" in attribution["text"] and "R$ 150,00" in attribution["text"]
+    labels = {item["label"] for item in attribution["evidence"]}
+    assert "Receita sem rateio direta/indireta" in labels

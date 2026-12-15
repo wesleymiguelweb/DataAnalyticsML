@@ -787,6 +787,20 @@ def _chapter_attribution(funnel: dict[str, Any]) -> dict[str, Any]:
     paid = funnel.get("paid") or {}
     total = _d(paid.get("attributed_revenue"))
     direct, indirect = _d(paid.get("direct_attributed_revenue")), _d(paid.get("indirect_attributed_revenue"))
+    unallocated = _d(paid.get("unallocated_attributed_revenue"))
+    if (
+        total is not None and total != ZERO and (direct is None or indirect is None)
+        and unallocated is not None and unallocated > ZERO
+    ):
+        return {"id": "atribuicao", "title": title, "status": "partial",
+                "text": (f"O relatório não separou {money(unallocated, compact=False)} dos {money(total)} de receita "
+                         "atribuída entre venda direta e indireta. O total está preservado; o rateio fica indisponível "
+                         "só nessa parte, e as duas leituras continuam sendo atribuição da plataforma — "
+                         "nenhuma delas prova que a venda só aconteceu por causa do anúncio."),
+                "evidence": _evidence(
+                    (glossary.measure("receita_ads").nome, money(total)),
+                    ("Receita sem rateio direta/indireta", money(unallocated, compact=False)),
+                )}
     if total is None or direct is None or indirect is None or total == ZERO:
         return {"id": "atribuicao", "title": title, "status": "unavailable",
                 "text": ("O relatório não separou receita direta de indireta neste período — quando a diferença "
