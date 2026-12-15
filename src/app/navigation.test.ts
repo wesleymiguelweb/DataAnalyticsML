@@ -53,10 +53,13 @@ describe('navegação: uma fonte só para menu, rotas e telas', () => {
     expect(navAreas.map((area) => area.id)).toEqual(['month', 'sales', 'ads', 'result', 'analyses', 'data'])
   })
 
-  it('Análises tem uma aba por tipo, e a descritiva preserva o endereço antigo da bancada', () => {
+  it('Análises abre pelo painel estratégico e mantém uma aba por tipo, com a descritiva no endereço antigo da bancada', () => {
     const analyses = navAreas.find((area) => area.id === 'analyses')!
-    expect(analyses.tabs.map((tab) => tab.label)).toEqual(['Descritiva', 'Exploratória', 'Diagnóstica', 'Preditiva'])
-    expect(analyses.tabs.map((tab) => tab.view)).toEqual(['analysis', 'analysis-exploratory', 'analysis-diagnostic', 'analysis-predictive'])
+    expect(analyses.tabs.map((tab) => tab.label)).toEqual(['Painel estratégico', 'Descritiva', 'Exploratória', 'Diagnóstica', 'Preditiva'])
+    expect(analyses.tabs.map((tab) => tab.view)).toEqual(['premium-panel', 'analysis', 'analysis-exploratory', 'analysis-diagnostic', 'analysis-predictive'])
+    expect(pathOf('premium-panel')).toBe('/analises/painel')
+    expect(viewOfPath('/analises/painel')).toBe('premium-panel')
+    expect(areaOf('premium-panel').id).toBe('analyses')
     expect(pathOf('analysis')).toBe('/ferramentas/analise')
     expect(viewOfPath('/analises/preditiva')).toBe('analysis-predictive')
     expect(areaOf('analysis').id).toBe('analyses')

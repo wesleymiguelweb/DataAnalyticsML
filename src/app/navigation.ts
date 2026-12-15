@@ -58,6 +58,7 @@ export const navAreas: NavArea[] = [
     { view: 'calculator', label: 'Calculadora de preço', path: '/ferramentas/calculadora' },
   ] },
   { id: 'analyses', label: 'Análises', icon: FlaskConical, tabs: [
+    { view: 'premium-panel', label: 'Painel estratégico', path: '/analises/painel' },
     { view: 'analysis', label: 'Descritiva', path: '/ferramentas/analise' },
     { view: 'analysis-exploratory', label: 'Exploratória', path: '/analises/exploratoria' },
     { view: 'analysis-diagnostic', label: 'Diagnóstica', path: '/analises/diagnostica' },

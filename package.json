@@ -21,6 +21,7 @@
     "@tanstack/react-table": "^9.3.1",
     "echarts": "^6.1.0",
     "echarts-for-react": "^3.1.0",
+    "framer-motion": "^15.0.3",
     "lucide-react": "^1.78.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
