@@ -70,6 +70,7 @@ export const screens: Record<string, ScreenLoader> = {
   indicators: () => import('../features/management/WeeklyIndicatorsView').then((m) => nav(m.WeeklyIndicatorsView)),
   'indicators-legacy': () => import('../features/indicators/IndicatorsView').then((m) => plainPadded(m.IndicatorsView)),
   analysis: () => import('../features/analysis/AnalysisWorkbench').then((m) => adapt(m.AnalysisWorkbench, { initialType: 'descriptive' }, false)),
+  'premium-panel': () => import('../features/premium/PremiumPanelView').then((m) => navPadded(m.PremiumPanelView)),
   'analysis-exploratory': () => import('../features/analysis/AnalysisWorkbench').then((m) => adapt(m.AnalysisWorkbench, { initialType: 'exploratory' }, false)),
   'analysis-diagnostic': () => import('../features/analysis/AnalysisWorkbench').then((m) => adapt(m.AnalysisWorkbench, { initialType: 'diagnostic' }, false)),
   'analysis-predictive': () => import('../features/analysis/AnalysisWorkbench').then((m) => adapt(m.AnalysisWorkbench, { initialType: 'predictive' }, false)),
