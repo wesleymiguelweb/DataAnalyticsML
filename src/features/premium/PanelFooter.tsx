@@ -20,7 +20,7 @@ export function PanelFooter({ cockpit }: { cockpit: CockpitStamp }) {
       initial={reduceMotion ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={reduceMotion ? { duration: 0 } : { delay: 0.25, duration: 0.4 }}
-      className="border-t border-line-subtle pt-4"
+      className="rounded-xl border border-panel-line bg-panel-card px-3.5 py-3 backdrop-blur-md"
     >
       <SourceNote>
         Cockpit de Product Ads e história do período, já agregados no servidor · moeda{' '}

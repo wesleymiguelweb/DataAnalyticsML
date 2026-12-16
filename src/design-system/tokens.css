@@ -175,6 +175,29 @@
   --ds-violet-soft: var(--ds-violet-50);
   --ds-neutral-soft: var(--ds-n-100);
 
+  /*
+   * PAINEL ESTRATÉGICO — a ilha de vidro da referência Vision UI.
+   *
+   * O painel é uma superfície própria: fundo azul profundo com aurora, cartões translúcidos e acento
+   * azul→teal. A marca do produto continua lima; estes tokens não vazam para as outras telas. O fim do
+   * gradiente é escuro o bastante para o ícone/texto branco continuar legível (≥ 4,5:1), e o ciano vivo
+   * da referência fica só na aurora decorativa, onde não há texto.
+   */
+  --ds-panel-canvas: #eef4ff;
+  --ds-panel-card: rgb(255 255 255 / 0.72);
+  --ds-panel-line: rgb(37 99 235 / 0.12);
+  --ds-panel-line-strong: rgb(37 99 235 / 0.24);
+  --ds-panel-aurora: radial-gradient(900px 460px at 6% -10%, rgb(33 82 255 / 0.14), transparent 62%),
+    radial-gradient(760px 400px at 100% 0%, rgb(33 212 253 / 0.12), transparent 58%),
+    radial-gradient(900px 520px at 50% 118%, rgb(121 40 202 / 0.08), transparent 62%);
+  --ds-panel-accent: #2563eb;
+  --ds-panel-accent-2: #0e7490;
+  --ds-panel-accent-ink: #ffffff;
+  --ds-panel-accent-text: var(--ds-blue-700);
+  --ds-panel-accent-soft: rgb(37 99 235 / 0.09);
+  --ds-panel-highlight: rgb(255 255 255 / 0.6);
+  --ds-panel-shadow: 0 20px 48px -28px rgb(30 64 175 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.65);
+
   /* Elevação em três níveis: cartão, elemento flutuante, modal. */
   --ds-shadow-1: 0 1px 2px rgb(15 23 42 / 0.04), 0 1px 3px rgb(15 23 42 / 0.03);
   --ds-shadow-2: 0 4px 8px -2px rgb(15 23 42 / 0.06), 0 14px 28px -10px rgb(15 23 42 / 0.14);
@@ -273,6 +296,25 @@
   --ds-violet-500: #a78bfa;
   --ds-violet-600: #b9a2ff;
   --ds-violet-700: #cdbcff;
+
+  /*
+   * Ilha do painel: o navy da referência (#1a1f37) com a aurora mais forte. O cartão é translúcido para
+   * a aurora atravessar; o texto continua nos tokens do tema (claros aqui), então o contraste não muda.
+   */
+  --ds-panel-canvas: #0b1128;
+  --ds-panel-card: rgb(26 31 55 / 0.62);
+  --ds-panel-line: rgb(148 178 255 / 0.14);
+  --ds-panel-line-strong: rgb(148 178 255 / 0.26);
+  --ds-panel-aurora: radial-gradient(1000px 520px at 4% -12%, rgb(33 82 255 / 0.3), transparent 62%),
+    radial-gradient(820px 460px at 100% 0%, rgb(33 212 253 / 0.16), transparent 58%),
+    radial-gradient(900px 560px at 52% 120%, rgb(67 24 255 / 0.16), transparent 64%);
+  --ds-panel-accent: #2152ff;
+  --ds-panel-accent-2: #0e7490;
+  --ds-panel-accent-ink: #ffffff;
+  --ds-panel-accent-text: var(--ds-blue-600);
+  --ds-panel-accent-soft: rgb(33 82 255 / 0.2);
+  --ds-panel-highlight: rgb(255 255 255 / 0.08);
+  --ds-panel-shadow: 0 28px 70px -34px rgb(0 0 0 / 0.85), inset 0 1px 0 rgb(255 255 255 / 0.07);
 
   /* Semânticos que não são só "outra rampa". */
   --ds-surface-raised: var(--ds-n-100);

@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { CalendarRange, Check, ChevronLeft, ChevronRight, X } from 'lucide-react'
-import { Button } from '../../design-system/Button'
 import { cx } from '../../design-system/cx'
 import { formatDate } from '../../lib/format'
 import { useEscapeKey } from '../../lib/useEscapeKey'
@@ -39,7 +39,7 @@ export function DatePanel() {
   const [open, setOpen] = useState(false)
   const [visible, setVisible] = useState(() => visibleMonth(period.from))
   const triggerRef = useRef<HTMLButtonElement>(null)
-  const panelRef = useRef<HTMLDivElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
   const rangeQuery = useDataRange()
   const sales = rangeQuery.data?.data_range.vendas ?? null
 
@@ -62,11 +62,13 @@ export function DatePanel() {
     if (!open) return
     form.reset({ from: period.from ?? '', to: period.to ?? '' })
     setVisible(visibleMonth(period.from ?? sales?.to ?? null))
-    const onPointerDown = (event: MouseEvent) => {
-      if (panelRef.current && !panelRef.current.contains(event.target as Node)) setOpen(false)
+    // Diálogo centralizado (portal): a página atrás não rola e o foco entra no diálogo.
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    dialogRef.current?.focus()
+    return () => {
+      document.body.style.overflow = previousOverflow
     }
-    document.addEventListener('mousedown', onPointerDown)
-    return () => document.removeEventListener('mousedown', onPointerDown)
     // Ao abrir: o formulário e o calendário partem do recorte que está valendo.
   }, [open])
 
@@ -109,11 +111,33 @@ export function DatePanel() {
 
   const dateInput = cx(
     'h-8 w-full min-w-0 rounded-md border bg-surface px-1.5 text-xs text-ink transition-colors',
-    'border-line-strong focus:border-brand-strong',
+    'border-panel-line-strong focus:border-panel-accent',
   )
 
+  /**
+   * Tab circula dentro do diálogo: com `aria-modal`, o foco não deve escapar para o fundo.
+   */
+  const keepFocusInside = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Tab') return
+    const dialog = dialogRef.current
+    if (!dialog) return
+    const items = Array.from(
+      dialog.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), a[href]'),
+    )
+    if (items.length === 0) return
+    const first = items[0]
+    const last = items[items.length - 1]
+    if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
+
   return (
-    <div className="relative" ref={panelRef}>
+    <div className="relative">
       <motion.button
         ref={triggerRef}
         type="button"
@@ -123,9 +147,11 @@ export function DatePanel() {
         aria-haspopup="dialog"
         aria-label={`Período: ${period.label}. Trocar período`}
         title="Período aplicado a todas as telas"
-        className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-full border border-line-strong bg-surface px-4 text-xs text-ink shadow-sm transition-colors hover:bg-surface-subtle dark:glass"
+        className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-full border border-panel-line bg-panel-card px-3.5 text-xs text-ink shadow-sm backdrop-blur-md transition-colors hover:border-panel-line-strong"
       >
-        <CalendarRange size={15} aria-hidden="true" className="shrink-0 text-brand-strong" />
+        <span className="panel-chip grid size-6 shrink-0 place-items-center rounded-md" aria-hidden="true">
+          <CalendarRange size={14} />
+        </span>
         <AnimatePresence mode="wait" initial={false}>
           <motion.span
             key={`${period.from ?? '-'}..${period.to ?? '-'}..${period.label}`}
@@ -143,178 +169,206 @@ export function DatePanel() {
         )}
       </motion.button>
 
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            role="dialog"
-            aria-label="Escolher período"
-            initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.98 }}
-            transition={spring}
-            style={{ transformOrigin: 'top right' }}
-            className="absolute top-12 right-0 z-40 w-[min(360px,calc(100vw-2rem))] rounded-xl border border-line bg-surface p-4 shadow-lg dark:glass max-md:fixed max-md:inset-x-3 max-md:top-[76px] max-md:w-auto"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <p className="text-sm font-semibold text-ink">Período de análise</p>
-                <p className="mt-0.5 text-xs text-muted">
-                  Vale para todas as telas.{' '}
-                  {sales
-                    ? <>Vendas publicadas: {formatDate(sales.from)} a {formatDate(sales.to)}.</>
-                    : 'Nenhuma venda publicada ainda.'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={close}
-                aria-label="Fechar seletor de período"
-                className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-subtle hover:text-ink"
-              >
-                <X size={15} aria-hidden="true" />
-              </button>
-            </div>
-
-            <ul className="mt-3 grid max-h-[168px] list-none gap-0.5 overflow-auto p-0" aria-label="Atalhos de período">
-              {presets.map((item) => (
-                <li key={item.label}>
-                  <button
-                    type="button"
-                    onClick={() => choose(item)}
-                    aria-current={isActive(item) ? 'true' : undefined}
-                    className={cx(
-                      'grid w-full cursor-pointer grid-cols-[1fr_auto] items-center gap-x-2 rounded-md px-2 py-1.5 text-left text-xs text-ink transition-colors hover:bg-surface-subtle',
-                      isActive(item) && 'bg-neutral-soft',
-                    )}
-                  >
-                    <span>{item.label}</span>
-                    {periodText(item) !== item.label && (
-                      <small className="col-start-1 text-xs text-muted">{periodText(item)}</small>
-                    )}
-                    {isActive(item) && <Check size={14} aria-hidden="true" className="col-start-2 row-span-2 row-start-1 text-info" />}
-                  </button>
-                </li>
-              ))}
-            </ul>
-
-            <form
-              className="mt-3 border-t border-line-subtle pt-3"
-              noValidate
-              onSubmit={form.handleSubmit((values) => {
-                setPeriod({ from: values.from, to: values.to, label: 'Personalizado' })
-                close()
-              })}
+      {createPortal(
+        <AnimatePresence>
+          {open && (
+            <motion.div
+              key="periodo-fundo"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: reduceMotion ? 0 : 0.18 }}
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget) close()
+              }}
+              className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto overscroll-contain bg-overlay p-3 backdrop-blur-sm sm:items-center sm:p-4"
             >
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  aria-label="Mês anterior"
-                  onClick={() => setVisible((v) => shiftMonth(v.year, v.month, -1))}
-                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-ink transition-colors hover:bg-surface-subtle"
-                >
-                  <ChevronLeft size={15} aria-hidden="true" />
-                </button>
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.p
-                    key={`${visible.year}-${visible.month}`}
-                    initial={reduceMotion ? false : { opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
-                    transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 340, damping: 30 }}
-                    className="text-sm font-semibold text-ink capitalize"
-                    aria-live="polite"
-                  >
-                    {monthTitle(visible.year, visible.month)}
-                  </motion.p>
-                </AnimatePresence>
-                <button
-                  type="button"
-                  aria-label="Próximo mês"
-                  onClick={() => setVisible((v) => shiftMonth(v.year, v.month, 1))}
-                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-ink transition-colors hover:bg-surface-subtle"
-                >
-                  <ChevronRight size={15} aria-hidden="true" />
-                </button>
-              </div>
-
-              <div className="mt-1 grid grid-cols-7 gap-0.5" role="group" aria-label={`Calendário de ${monthTitle(visible.year, visible.month)}`}>
-                {WEEKDAY_LABELS.map((label) => (
-                  <span key={label} aria-hidden="true" className="py-1 text-center text-xs font-semibold text-faint">
-                    {label}
-                  </span>
-                ))}
-                {cells.map((iso, index) => {
-                  if (!iso) return <span key={`vazio-${index}`} aria-hidden="true" />
-                  const endpoint = iso === from || iso === to
-                  const inRange = Boolean(from && to && iso > from && iso < to)
-                  return (
-                    <motion.button
-                      key={iso}
+              <motion.div
+                ref={dialogRef}
+                role="dialog"
+                aria-modal="true"
+                aria-label="Escolher período"
+                tabIndex={-1}
+                onKeyDown={keepFocusInside}
+                initial={reduceMotion ? false : { opacity: 0, y: 12, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0 }}
+                transition={spring}
+                className="relative my-auto w-full max-w-[420px] overflow-hidden rounded-xl border border-panel-line bg-surface shadow-lg outline-none"
+              >
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 z-10 h-0.5 bg-linear-to-r from-panel-accent via-panel-accent-2 to-panel-accent"
+                />
+                <div className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-semibold text-ink">Período de análise</p>
+                      <p className="mt-0.5 text-xs text-muted">
+                        Vale para todas as telas.{' '}
+                        {sales
+                          ? <>Vendas publicadas: {formatDate(sales.from)} a {formatDate(sales.to)}.</>
+                          : 'Nenhuma venda publicada ainda.'}
+                      </p>
+                    </div>
+                    <button
                       type="button"
-                      whileTap={reduceMotion ? undefined : { scale: 0.9 }}
-                      onClick={() => pickDay(iso)}
-                      aria-pressed={endpoint}
-                      aria-label={iso === today ? `${dayLabel(iso)} (hoje)` : dayLabel(iso)}
-                      className={cx(
-                        'h-9 w-full cursor-pointer rounded-md text-xs tabular transition-colors',
-                        endpoint
-                          ? 'bg-lime font-bold text-lime-ink shadow-sm'
-                          : inRange
-                            ? 'bg-brand-soft text-brand-ink'
-                            : 'text-ink hover:bg-surface-subtle',
-                        iso === today && !endpoint && 'ring-1 ring-line-strong',
-                      )}
+                      onClick={close}
+                      aria-label="Fechar seletor de período"
+                      className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted transition-colors hover:bg-panel-accent-soft hover:text-panel-accent-text"
                     >
-                      {Number(iso.slice(8, 10))}
-                    </motion.button>
-                  )
-                })}
-              </div>
+                      <X size={15} aria-hidden="true" />
+                    </button>
+                  </div>
 
-              <div className="mt-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
-                <label className="grid min-w-0 gap-1 text-xs text-muted">
-                  De
-                  <input
-                    type="date"
-                    className={dateInput}
-                    aria-label="Data inicial"
-                    aria-invalid={Boolean(errors.from)}
-                    aria-describedby={errors.from ? 'painel-periodo-erro-inicio' : undefined}
-                    {...form.register('from')}
-                  />
-                </label>
-                <label className="grid min-w-0 gap-1 text-xs text-muted">
-                  Até
-                  <input
-                    type="date"
-                    className={dateInput}
-                    aria-label="Data final"
-                    aria-invalid={Boolean(errors.to)}
-                    aria-describedby={errors.to ? 'painel-periodo-erro-fim' : undefined}
-                    {...form.register('to')}
-                  />
-                </label>
-                <Button variant="primary" size="sm" type="submit" disabled={!form.formState.isValid}>
-                  Aplicar
-                </Button>
-              </div>
-              {errors.from && (
-                <p id="painel-periodo-erro-inicio" role="alert" className="mt-1.5 text-xs text-negative-strong">
-                  {errors.from.message}
-                </p>
-              )}
-              {errors.to && (
-                <p id="painel-periodo-erro-fim" role="alert" className="mt-1.5 text-xs text-negative-strong">
-                  {errors.to.message}
-                </p>
-              )}
-              <p className="mt-2 text-xs text-muted">
-                No calendário: toque no primeiro dia e depois no último; o intervalo entre eles entra no recorte.
-              </p>
-            </form>
-          </motion.div>
-        )}
-      </AnimatePresence>
+                  <ul className="mt-3 grid max-h-[168px] list-none gap-0.5 overflow-auto p-0" aria-label="Atalhos de período">
+                    {presets.map((item) => (
+                      <li key={item.label}>
+                        <button
+                          type="button"
+                          onClick={() => choose(item)}
+                          aria-current={isActive(item) ? 'true' : undefined}
+                          className={cx(
+                            'grid w-full cursor-pointer grid-cols-[1fr_auto] items-center gap-x-2 rounded-md px-2 py-1.5 text-left text-xs text-ink transition-colors hover:bg-panel-accent-soft',
+                            isActive(item) && 'bg-panel-accent-soft text-panel-accent-text',
+                          )}
+                        >
+                          <span>{item.label}</span>
+                          {periodText(item) !== item.label && (
+                            <small className="col-start-1 text-xs text-muted">{periodText(item)}</small>
+                          )}
+                          {isActive(item) && <Check size={14} aria-hidden="true" className="col-start-2 row-span-2 row-start-1 text-panel-accent-text" />}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+
+                  <form
+                    className="mt-3 border-t border-panel-line pt-3"
+                    noValidate
+                    onSubmit={form.handleSubmit((values) => {
+                      setPeriod({ from: values.from, to: values.to, label: 'Personalizado' })
+                      close()
+                    })}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        aria-label="Mês anterior"
+                        onClick={() => setVisible((v) => shiftMonth(v.year, v.month, -1))}
+                        className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-ink transition-colors hover:bg-panel-accent-soft hover:text-panel-accent-text"
+                      >
+                        <ChevronLeft size={15} aria-hidden="true" />
+                      </button>
+                      <AnimatePresence mode="wait" initial={false}>
+                        <motion.p
+                          key={`${visible.year}-${visible.month}`}
+                          initial={reduceMotion ? false : { opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                          transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 340, damping: 30 }}
+                          className="text-sm font-semibold text-ink capitalize"
+                          aria-live="polite"
+                        >
+                          {monthTitle(visible.year, visible.month)}
+                        </motion.p>
+                      </AnimatePresence>
+                      <button
+                        type="button"
+                        aria-label="Próximo mês"
+                        onClick={() => setVisible((v) => shiftMonth(v.year, v.month, 1))}
+                        className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-ink transition-colors hover:bg-panel-accent-soft hover:text-panel-accent-text"
+                      >
+                        <ChevronRight size={15} aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    <div className="mt-1 grid grid-cols-7 gap-0.5" role="group" aria-label={`Calendário de ${monthTitle(visible.year, visible.month)}`}>
+                      {WEEKDAY_LABELS.map((label) => (
+                        <span key={label} aria-hidden="true" className="py-1 text-center text-xs font-semibold text-faint">
+                          {label}
+                        </span>
+                      ))}
+                      {cells.map((iso, index) => {
+                        if (!iso) return <span key={`vazio-${index}`} aria-hidden="true" />
+                        const endpoint = iso === from || iso === to
+                        const inRange = Boolean(from && to && iso > from && iso < to)
+                        return (
+                          <motion.button
+                            key={iso}
+                            type="button"
+                            whileTap={reduceMotion ? undefined : { scale: 0.9 }}
+                            onClick={() => pickDay(iso)}
+                            aria-pressed={endpoint}
+                            aria-label={iso === today ? `${dayLabel(iso)} (hoje)` : dayLabel(iso)}
+                            className={cx(
+                              'h-9 w-full cursor-pointer rounded-md text-xs tabular transition-colors',
+                              endpoint
+                                ? 'bg-panel-accent font-bold text-panel-accent-ink shadow-sm'
+                                : inRange
+                                  ? 'bg-panel-accent-soft text-panel-accent-text'
+                                  : 'text-ink hover:bg-panel-accent-soft',
+                              iso === today && !endpoint && 'ring-1 ring-panel-accent/40',
+                            )}
+                          >
+                            {Number(iso.slice(8, 10))}
+                          </motion.button>
+                        )
+                      })}
+                    </div>
+
+                    <div className="mt-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
+                      <label className="grid min-w-0 gap-1 text-xs text-muted">
+                        De
+                        <input
+                          type="date"
+                          className={dateInput}
+                          aria-label="Data inicial"
+                          aria-invalid={Boolean(errors.from)}
+                          aria-describedby={errors.from ? 'painel-periodo-erro-inicio' : undefined}
+                          {...form.register('from')}
+                        />
+                      </label>
+                      <label className="grid min-w-0 gap-1 text-xs text-muted">
+                        Até
+                        <input
+                          type="date"
+                          className={dateInput}
+                          aria-label="Data final"
+                          aria-invalid={Boolean(errors.to)}
+                          aria-describedby={errors.to ? 'painel-periodo-erro-fim' : undefined}
+                          {...form.register('to')}
+                        />
+                      </label>
+                      <button
+                        type="submit"
+                        disabled={!form.formState.isValid}
+                        className="panel-primary inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-md px-3 text-xs font-semibold whitespace-nowrap transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        Aplicar
+                      </button>
+                    </div>
+                    {errors.from && (
+                      <p id="painel-periodo-erro-inicio" role="alert" className="mt-1.5 text-xs text-negative-strong">
+                        {errors.from.message}
+                      </p>
+                    )}
+                    {errors.to && (
+                      <p id="painel-periodo-erro-fim" role="alert" className="mt-1.5 text-xs text-negative-strong">
+                        {errors.to.message}
+                      </p>
+                    )}
+                    <p className="mt-2 text-xs text-muted">
+                      No calendário: toque no primeiro dia e depois no último; o intervalo entre eles entra no recorte.
+                    </p>
+                  </form>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>,
+        document.body,
+      )}
     </div>
   )
 }

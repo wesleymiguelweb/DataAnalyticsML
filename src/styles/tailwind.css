@@ -68,6 +68,16 @@
   --color-violet: var(--ds-violet);
   --color-violet-soft: var(--ds-violet-soft);
   --color-neutral-soft: var(--ds-neutral-soft);
+  /* Ilha do painel estratégico (referência Vision UI). */
+  --color-panel-canvas: var(--ds-panel-canvas);
+  --color-panel-card: var(--ds-panel-card);
+  --color-panel-line: var(--ds-panel-line);
+  --color-panel-line-strong: var(--ds-panel-line-strong);
+  --color-panel-accent: var(--ds-panel-accent);
+  --color-panel-accent-2: var(--ds-panel-accent-2);
+  --color-panel-accent-ink: var(--ds-panel-accent-ink);
+  --color-panel-accent-text: var(--ds-panel-accent-text);
+  --color-panel-accent-soft: var(--ds-panel-accent-soft);
 
   --font-*: initial;
   --font-sans: var(--ds-font-sans);
@@ -160,6 +170,36 @@
   border: 1px solid var(--color-line);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
+}
+
+/*
+ * Ilha do painel estratégico (referência Vision UI): fundo azul com aurora, cartões de vidro e acento
+ * azul→ciano. Ficam em utilitários para o TSX compor a tela sem escrever cor (regra R1).
+ */
+@utility panel-canvas {
+  background-color: var(--ds-panel-canvas);
+  background-image: var(--ds-panel-aurora);
+}
+
+@utility panel-card {
+  background-color: var(--ds-panel-card);
+  border: 1px solid var(--ds-panel-line);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--ds-panel-shadow);
+}
+
+/* Ícone sobre o gradiente: branco nos dois extremos (≥ 4,5:1, conferido em tokens.contrast.test.ts). */
+@utility panel-chip {
+  background-image: linear-gradient(135deg, var(--ds-panel-accent) 0%, var(--ds-panel-accent-2) 100%);
+  color: var(--ds-panel-accent-ink);
+  box-shadow: inset 0 1px 0 var(--ds-panel-highlight);
+}
+
+@utility panel-primary {
+  background-image: linear-gradient(135deg, var(--ds-panel-accent) 0%, var(--ds-panel-accent-2) 100%);
+  color: var(--ds-panel-accent-ink);
+  border: 1px solid transparent;
+  box-shadow: 0 10px 22px -12px var(--ds-panel-accent), inset 0 1px 0 var(--ds-panel-highlight);
 }
 
 /* ── Base ────────────────────────────────────────────────────────────────── */
