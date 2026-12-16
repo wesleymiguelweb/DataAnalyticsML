@@ -49,6 +49,7 @@ async function mockApi(page: Page) {
       '/api/v1/auth/status': { enabled: false, authenticated: false, operators: 0, principal: null },
       '/api/v1/company/profile': { tax_regime_label: 'Fixture sintética' },
       '/api/v1/query/catalog': { data_range: { vendas: null, ads: [] } },
+      '/api/v1/management/story': { status: 'empty', message: 'Base sintética vazia para testar navegação.' },
       '/api/v1/analytics/account-trend': TREND,
       '/api/v1/management/weekly-indicators': WEEKLY,
       '/api/v1/management/projection': PROJECTION,
@@ -126,6 +127,7 @@ for (const theme of ['light', 'dark'] as const) {
       await panel.getByRole('tab', { name: 'Tabela', exact: true }).click()
       const table = panel.getByRole('table', { name: 'Fatores da conta em índice base 100' })
       await expect(table).toContainText('jun/26 (2026-06)')
+      await expect(table).not.toContainText('R$')
       await toggleTheme(page)
       await panel.getByRole('tab', { name: 'Gráfico', exact: true }).click()
       await painted(chart)
