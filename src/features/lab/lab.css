@@ -1,7 +1,7 @@
 @layer legacy {
 .lab, .lab > * { min-width: 0; }
 .lab-layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 14px; align-items: start; margin-top: 12px; }
-.lab-main { display: grid; gap: 12px; min-width: 0; }
+.lab-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
 .lab-catalog { display: grid; gap: 8px; max-height: 78vh; overflow: auto; position: sticky; top: 12px; }
 .lab-search { display: flex; align-items: center; gap: 6px; border: 1px solid var(--ds-n-200); border-radius: var(--ds-radius-sm); padding: 0 8px; height: 32px; color: var(--ds-n-500); }
 .lab-search input { border: 0; outline: 0; font-size: 12px; width: 100%; background: transparent; }
@@ -24,7 +24,7 @@
 .lab-agg--chave { background: var(--ds-n-100); color: var(--ds-n-600); }
 .lab-agg--soma { background: var(--ds-n-100); color: var(--ds-green-700); }
 .lab-agg--nao_somar { background: var(--ds-amber-50); color: var(--ds-amber-800); }
-.lab-editor { display: grid; gap: 8px; }
+.lab-editor { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 8px; }
 .lab-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .lab-toolbar select, .lab-naming input { height: 34px; border: 1px solid var(--ds-n-200); border-radius: var(--ds-radius-sm); padding: 0 8px; font-size: 12px; max-width: 280px; }
 .lab-toolbar__spacer { flex: 1; }
