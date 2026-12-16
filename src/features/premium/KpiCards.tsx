@@ -1,8 +1,11 @@
 import { motion, useReducedMotion } from 'framer-motion'
 import { Crosshair, MousePointerClick, Percent, Target, TrendingUp, Wallet, type LucideIcon } from 'lucide-react'
 import { MEDIDAS } from '../../../frontend/contracts/glossary'
-import { MetricCard, type Tone } from '../../design-system/primitives'
-import { decimalSign, formatMoney, formatMultiple, formatPercent, type DecimalString } from '../../lib/format'
+import { Term } from '../../design-system/primitives'
+import { cx } from '../../design-system/cx'
+import {
+  formatDecimal, formatMoney, formatMultiple, formatPercent, type DecimalString,
+} from '../../lib/format'
 
 type KpiValue = string | number | null | undefined
 
@@ -14,7 +17,6 @@ type KpiCardSpec = {
   value: KpiValue
   format: 'money' | 'percent' | 'multiple'
   hint: string
-  tone?: Tone
 }
 
 /** Só o que os cartões consomem do cockpit (payload já validado pelo schema no carregamento). */
@@ -25,8 +27,10 @@ type CockpitKpis = {
 
 /**
  * Os seis indicadores que o cockpit já publica no período — a tela só apresenta o que o
- * servidor agregou (nada de razão recalculada aqui). Sem o componente (ex.: TACOS sem a
- * receita total da conta), o cartão mostra o travessão e o motivo, nunca zero.
+ * servidor agregou (nada de razão recalculada aqui). O cartão é a peça de vidro da referência:
+ * rótulo pequeno, número grande, ícone no gradiente azul→ciano. Sem o componente (ex.: TACOS sem
+ * a receita total da conta), o cartão mostra o travessão com o motivo, nunca zero — e o ícone
+ * fica neutro para a ausência ser visível de longe.
  */
 export function KpiCards({ cockpit, periodKey }: { cockpit: CockpitKpis; periodKey: string }) {
   const reduceMotion = useReducedMotion()
@@ -40,16 +44,15 @@ export function KpiCards({ cockpit, periodKey }: { cockpit: CockpitKpis; periodK
     },
     {
       medida: 'receita_ads', icon: TrendingUp, value: kpis.attributed_revenue, format: 'money',
-      hint: 'Atribuição da plataforma ao Ads; não é lucro', tone: 'violet',
+      hint: 'Atribuição da plataforma ao Ads; não é lucro',
     },
     {
       medida: 'roas', icon: Target, value: kpis.roas, format: 'multiple',
-      hint: 'Receita de Ads ÷ gasto', tone: 'positive',
+      hint: 'Receita de Ads ÷ gasto',
     },
     {
       medida: 'acos', icon: Percent, value: kpis.acos_percent, format: 'percent',
       hint: 'Gasto ÷ receita de Ads',
-      tone: decimalSign(dec(kpis.acos_percent)) === 1 ? 'warning' : 'neutral',
     },
     {
       medida: 'tacos', icon: Crosshair, value: kpis.tacos_percent, format: 'percent',
@@ -74,8 +77,9 @@ export function KpiCards({ cockpit, periodKey }: { cockpit: CockpitKpis; periodK
       {cards.map((card, index) => {
         const medida = MEDIDAS[card.medida]
         const Icon = card.icon
+        const missing = formatDecimal(dec(card.value), 2) == null
         return (
-          <motion.div
+          <motion.article
             key={`${periodKey}-${card.medida}`}
             initial={reduceMotion ? false : { opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
@@ -83,18 +87,44 @@ export function KpiCards({ cockpit, periodKey }: { cockpit: CockpitKpis; periodK
             transition={
               reduceMotion
                 ? { duration: 0 }
-                : { type: 'spring', stiffness: 260, damping: 26, delay: index * 0.06 }
+                : { type: 'spring', stiffness: 260, damping: 26, delay: index * 0.05 }
             }
+            className="panel-card group relative overflow-hidden p-4 backdrop-blur-xl backdrop-saturate-150 sm:p-5"
           >
-            <MetricCard
-              label={medida?.nome ?? card.medida}
-              about={medida?.descricao}
-              icon={<Icon size={16} aria-hidden="true" />}
-              value={renderValue(card)}
-              hint={card.hint}
-              tone={card.tone ?? 'neutral'}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-px bg-linear-to-r from-transparent via-panel-accent-2 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100"
             />
-          </motion.div>
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-12 -right-10 size-28 rounded-full bg-panel-accent-soft opacity-60 blur-2xl transition-opacity duration-300 group-hover:opacity-100"
+            />
+
+            <div className="relative flex items-start justify-between gap-3">
+              <span className="text-xs font-medium text-muted">
+                <Term name={medida?.nome ?? card.medida} description={medida?.descricao} />
+              </span>
+              <span
+                className={cx(
+                  'grid size-9 shrink-0 place-items-center rounded-lg shadow-sm',
+                  missing ? 'bg-neutral-soft text-muted' : 'panel-chip',
+                )}
+                aria-hidden="true"
+              >
+                <Icon size={17} />
+              </span>
+            </div>
+
+            <p
+              className={cx(
+                'relative mt-3 tabular text-3xl font-bold tracking-tight',
+                missing ? 'text-muted' : 'text-ink',
+              )}
+            >
+              {renderValue(card)}
+            </p>
+            <p className="relative mt-1 min-h-8 text-xs leading-relaxed text-muted">{card.hint}</p>
+          </motion.article>
         )
       })}
     </section>

@@ -86,4 +86,16 @@ describe('DatePanel', () => {
     await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'))
     expect(getPeriod()).toEqual(ALL_HISTORY)
   })
+
+  it('abre como diálogo modal, trava a página atrás e devolve o foco ao fechar', async () => {
+    const { user, trigger } = await openPanel()
+    const dialog = screen.getByRole('dialog', { name: 'Escolher período' })
+    expect(dialog).toHaveAttribute('aria-modal', 'true')
+    expect(dialog).toHaveFocus()
+    expect(document.body.style.overflow).toBe('hidden')
+
+    await user.click(screen.getByRole('button', { name: 'Fechar seletor de período' }))
+    await waitFor(() => expect(trigger).toHaveFocus())
+    expect(document.body.style.overflow).toBe('')
+  })
 })

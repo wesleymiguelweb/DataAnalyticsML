@@ -139,6 +139,13 @@ describe('PremiumPanelView', () => {
     expect(screen.getByText(/Histórico insuficiente/)).toBeInTheDocument()
   })
 
+  it('abre com o título e o período no topo, sem repetir a trilha da barra do app', async () => {
+    render(wrap(<PremiumPanelView onNavigate={vi.fn()} />))
+    expect(await screen.findByRole('heading', { name: 'Painel estratégico' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Você está em' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Trocar período/u })).toBeInTheDocument()
+  })
+
   it('declara fonte, moeda e carimbo no rodapé', async () => {
     render(wrap(<PremiumPanelView onNavigate={vi.fn()} />))
     expect(await screen.findByText(/dados até 30\/11\/2026/)).toBeInTheDocument()

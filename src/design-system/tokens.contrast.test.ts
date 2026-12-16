@@ -77,6 +77,10 @@ const TEXT: Pair[] = [
   { what: 'marca forte como texto sobre o cartão', front: '--ds-brand-strong', back: '--ds-surface', min: 4.5 },
   { what: 'tinta da lima sobre lima sólida', front: '--ds-lime-ink', back: '--ds-lime', min: 4.5 },
   { what: 'tinta da lima sobre lima forte', front: '--ds-lime-ink', back: '--ds-lime-strong', min: 4.5 },
+  // Ilha do painel: o acento azul é texto sobre a tela; o branco do gradiente é o ícone/rótulo do preenchimento.
+  { what: 'acento do painel como texto sobre a tela', front: '--ds-panel-accent-text', back: '--ds-panel-canvas', min: 4.5 },
+  { what: 'texto do painel sobre o preenchimento do acento', front: '--ds-panel-accent-ink', back: '--ds-panel-accent', min: 4.5 },
+  { what: 'texto do painel sobre o fim do gradiente', front: '--ds-panel-accent-ink', back: '--ds-panel-accent-2', min: 4.5 },
 ]
 
 /** Elemento gráfico e borda que carrega informação (ícone de estado, anel de foco). */
