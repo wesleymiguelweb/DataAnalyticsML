@@ -7,6 +7,7 @@ import { periodKey } from '../../lib/period'
 import { usePeriodStory } from '../management/periodStoryQuery'
 import { usePeriod } from '../period/usePeriod'
 import { KpiCards } from './KpiCards'
+import { MonthlyPerformance } from './MonthlyPerformance'
 import { PanelFooter } from './PanelFooter'
 import { PanelHeader } from './PanelHeader'
 import { StrategicAnalyses } from './StrategicAnalyses'
@@ -54,7 +55,7 @@ export function PremiumPanelView({ onNavigate }: { onNavigate: (view: string) =>
           <SectionTitle
             eyebrow="Ads no período"
             title="Indicadores"
-            description="Gasto, receita de Ads e as razões entre eles, no recorte escolhido ao lado."
+            description="Acompanhe a evolução de Ads e consulte os valores que compõem cada leitura."
           />
           <QueryBoundary
             query={cockpitQuery}
@@ -65,7 +66,14 @@ export function PremiumPanelView({ onNavigate }: { onNavigate: (view: string) =>
               description: 'Importe o relatório de Ads (Mercado Ads › Anúncios patrocinados) para ver gasto, receita de Ads, ACOS e ROAS aqui.',
             }}
           >
-            {(cockpit) => <KpiCards cockpit={cockpit} periodKey={periodKey(period)} />}
+            {(cockpit) => (
+              <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+                <MonthlyPerformance cockpit={cockpit} />
+                <div className="min-w-0 [&>section]:grid-cols-[repeat(auto-fit,minmax(min(100%,160px),1fr))]">
+                  <KpiCards cockpit={cockpit} periodKey={periodKey(period)} />
+                </div>
+              </div>
+            )}
           </QueryBoundary>
         </section>
 
