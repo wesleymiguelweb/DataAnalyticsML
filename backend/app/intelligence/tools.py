@@ -20,14 +20,17 @@ from typing import Any, Protocol
 import yaml
 
 from backend.app.analytics.ad_profitability import build_ad_profitability
+from backend.app.analytics.base_inventory import build_base_inventory
 from backend.app.analytics.cockpit import build_cockpit
 from backend.app.analytics.forecast import ForecastError, build_forecast
 from backend.app.analytics.knowledge_service import (
     KnowledgeQueryError,
+    base_documents,
     retrieve_knowledge,
     saved_run_documents,
 )
 from backend.app.intelligence.contracts import RunStatus
+from backend.app.semantic import glossary
 
 CATALOG_PATH = Path(__file__).resolve().parents[3] / "metrics" / "metric_catalog.yml"
 _METRIC_ID = re.compile(r"^[a-z][a-z0-9_]{2,80}$")
@@ -237,17 +240,24 @@ def _knowledge_search(context: ToolContext, arguments: Mapping[str, Any]) -> Too
     top_k = int(arguments.get("top_k", 3))
     if not 1 <= top_k <= 5:
         raise ToolArgumentError("top_k deve estar entre 1 e 5.")
-    # RAG documental: corpus global aprovado + execuções salvas só deste workspace/perfil.
+    # RAG documental: corpus global aprovado + execuções salvas e inventário da base só deste workspace/perfil.
     list_runs = getattr(context.store, "list_analysis_runs", None)
-    extra: tuple = ()
+    runs: tuple = ()
     if callable(list_runs):
         try:
-            extra = saved_run_documents(
+            runs = saved_run_documents(
                 list_runs(50), workspace_id=context.workspace_id, profile_id=context.profile_id)
         except Exception:  # noqa: BLE001 - contexto opcional: sem execuções legíveis, segue só o corpus global
-            extra = ()
+            runs = ()
+    bases: tuple = ()
+    if callable(getattr(context.store, "page_import_batches", None)):
+        try:
+            bases = base_documents(build_base_inventory(
+                context.store, workspace_id=context.workspace_id, profile_id=context.profile_id))
+        except Exception:  # noqa: BLE001 - contexto opcional: sem inventário legível, segue sem ele
+            bases = ()
     try:
-        result = retrieve_knowledge(query, top_k=top_k, extra_documents=extra)
+        result = retrieve_knowledge(query, top_k=top_k, extra_documents=runs + bases)
     except KnowledgeQueryError as exc:
         raise ToolArgumentError(str(exc)) from exc
     status: RunStatus = "ok" if result.get("sources") else "unavailable"
@@ -255,14 +265,45 @@ def _knowledge_search(context: ToolContext, arguments: Mapping[str, Any]) -> Too
         "answer": result.get("answer"),
         "sources": result.get("sources", []),
         "retrieval_method": result.get("retrieval_method"),
-        "saved_runs_in_corpus": len(extra),
+        "saved_runs_in_corpus": len(runs),
+        "base_documents_in_corpus": len(bases),
     }
-    summary = f"{len(data['sources'])} trecho(s) recuperado(s) de catálogos, contratos e análises salvas do escopo."
+    summary = (f"{len(data['sources'])} trecho(s) recuperado(s) de catálogos, contratos, inventário da base e "
+               "análises salvas do escopo.")
     return ToolObservation(
         status=status,
         summary=summary,
         data=data,
-        source="metrics/*.yml + docs/contracts + analysis_runs do escopo (BM25/RAG documental)",
+        source="metrics/*.yml + docs/contracts + inventário da base + analysis_runs do escopo (BM25/RAG documental)",
+    )
+
+
+def _base_inventory(context: ToolContext, arguments: Mapping[str, Any]) -> ToolObservation:
+    """Relatórios do Mercado Livre publicados no escopo: períodos, lacunas, lotes e o que falta exportar."""
+    _reject_unknown(arguments, ("source",))
+    keys = tuple(glossary.load().fontes)
+    raw = arguments.get("source")
+    source = None if raw in (None, "") else str(raw)
+    if source is not None and source not in keys:
+        raise ToolArgumentError("source deve ser uma das fontes do glossário: " + ", ".join(keys) + ".")
+    if not callable(getattr(context.store, "page_import_batches", None)):
+        return ToolObservation(
+            status="unavailable",
+            summary="Inventário da base indisponível neste armazenamento.",
+            data={},
+            source="import_batches",
+        )
+    inventory = build_base_inventory(
+        context.store, workspace_id=context.workspace_id, profile_id=context.profile_id, source=source)
+    published = int(inventory["published"])
+    total = len(inventory["sources"])
+    status: RunStatus = "ok" if published else "unavailable"
+    summary = f"{published} de {total} relatório(s) do Mercado Livre publicados neste perfil."
+    return ToolObservation(
+        status=status,
+        summary=summary,
+        data=inventory,
+        source="import_batches (lotes ativos do escopo) + metrics/glossary.yml",
     )
 
 
@@ -581,6 +622,13 @@ def build_registry() -> dict[str, ToolSpec]:
             description="Informa contagem e intervalo de datas dos fatos processados.",
             allowed_arguments=("dataset",),
             handler=_data_coverage,
+        ),
+        "base_inventory": ToolSpec(
+            name="base_inventory",
+            description=("Lista os relatórios do Mercado Livre publicados no perfil, com períodos, lacunas, lotes e "
+                         "onde exportar o que falta."),
+            allowed_arguments=("source",),
+            handler=_base_inventory,
         ),
         "cockpit_summary": ToolSpec(
             name="cockpit_summary",
