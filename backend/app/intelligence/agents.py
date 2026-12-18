@@ -28,6 +28,7 @@ ROLES: dict[str, AgentRoleSpec] = {
         allowed_tools=(
             "metric_definition",
             "knowledge_search",
+            "base_inventory",
             "data_coverage",
             "cockpit_summary",
             "ads_profitability",
@@ -42,6 +43,7 @@ ROLES: dict[str, AgentRoleSpec] = {
         allowed_tools=(
             "metric_definition",
             "knowledge_search",
+            "base_inventory",
             "data_coverage",
             "cockpit_summary",
             "ads_profitability",
@@ -52,7 +54,7 @@ ROLES: dict[str, AgentRoleSpec] = {
         name="Auditor de cobertura e lacunas",
         objective="Informar cobertura, frescor e lacunas sem concluir rentabilidade.",
         skill_id="data_quality",
-        allowed_tools=("metric_definition", "knowledge_search", "data_coverage"),
+        allowed_tools=("metric_definition", "knowledge_search", "base_inventory", "data_coverage"),
         max_steps=4,
     ),
     "previsao": AgentRoleSpec(
@@ -60,6 +62,6 @@ ROLES: dict[str, AgentRoleSpec] = {
         name="Analista de previsão",
         objective="Apresentar previsão com baseline, erro, incerteza e histórico.",
         skill_id="forecast_review",
-        allowed_tools=("metric_definition", "knowledge_search", "data_coverage", "forecast"),
+        allowed_tools=("metric_definition", "knowledge_search", "base_inventory", "data_coverage", "forecast"),
     ),
 }

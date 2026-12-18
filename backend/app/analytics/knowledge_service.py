@@ -7,7 +7,9 @@ sempre citável por ``source_path`` e esta camada nunca calcula métrica nem
 analisa linhas do vendedor. Execuções de análise já salvas podem entrar como
 documentos extras **do mesmo workspace/perfil** (ver ``saved_run_documents``),
 para responder "o que já foi concluído neste período" apenas com evidência
-recuperada; execução sem escopo declarado nunca entra no corpus.
+recuperada; execução sem escopo declarado nunca entra no corpus. O inventário
+da base do escopo também entra como documentos extras (``base_documents``):
+um por relatório do Mercado Livre, montados na hora da pergunta.
 
 Um adaptador de embeddings/generação local (ex.: PrivateGPT) pode ocupar este
 mesmo ponto de recuperação no futuro, atrás da mesma interface; enquanto não
@@ -27,6 +29,8 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+
+from backend.app.analytics.base_inventory import describe_source, months_covered
 
 ROOT = Path(__file__).resolve().parents[3]
 CATALOGS = (
@@ -261,6 +265,36 @@ def saved_run_documents(
             source_path=f"analysis_runs#{run_id}",
             excerpt=excerpt,
             tokens=Counter(_tokens(f"{question} {excerpt}")),
+        ))
+    return tuple(documents)
+
+
+def base_documents(inventory: dict[str, Any]) -> tuple[KnowledgeDocument, ...]:
+    """Inventário da base do escopo (``base_inventory``) como documentos recuperáveis: um por relatório do Mercado Livre.
+
+    São montados na hora da pergunta a partir do inventário atual: um período novo publicado entra na busca seguinte
+    sem reindexar nada. Quem chama passa o inventário do próprio workspace/perfil; nada de outro escopo entra.
+    """
+    documents: list[KnowledgeDocument] = []
+    for entry in inventory.get("sources") or []:
+        if not isinstance(entry, dict) or not entry.get("id"):
+            continue
+        key = str(entry["id"])
+        label = str(entry.get("label") or key)
+        published = entry.get("status") == "published"
+        title = f"{'Base publicada' if published else 'Base não publicada'}: {label}"
+        parts = [describe_source(entry), str(entry.get("description") or "")]
+        months = months_covered(entry) if published else []
+        if months:
+            parts.append("Meses com algum dia publicado: " + ", ".join(months) + ".")
+        parts.append(f"Onde exportar: {entry.get('where_to_export')}.")
+        excerpt = " ".join(part for part in parts if part)[:1600]
+        documents.append(KnowledgeDocument(
+            source_id=f"base:{key}",
+            title=title,
+            source_path=f"base_inventory#{key}",
+            excerpt=excerpt,
+            tokens=Counter(_tokens(f"{title} {key} {entry.get('kind') or ''} {excerpt}")),
         ))
     return tuple(documents)
 

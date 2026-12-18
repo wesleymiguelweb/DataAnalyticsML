@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
+from backend.app.analytics.base_inventory import inventory_lines
 from backend.app.intelligence.agents import ROLES, AgentRoleSpec
 from backend.app.intelligence.contracts import (
     AgentAnswer,
@@ -58,13 +59,30 @@ def _normalize(text: str) -> str:
     return "".join(char for char in decomposed if not unicodedata.combining(char))
 
 
+# "o que é ACOS?" e "o que são…" pedem definição; "o que exportar?" não ("o que e" solto pegava a palavra seguinte).
+_DEFINITION = re.compile(r"\bo que (?:e|sao|significa|entra)\b")
+_COVERAGE_TERMS = (
+    "cobertura", "qualidade", "lacuna", "faltando", "frescor", "atualizado", "ate quando",
+    # o que tem na base: relatórios do Mercado Livre publicados e de que períodos (ferramenta base_inventory)
+    "quais periodos", "que periodos", "periodos publicados", "periodos importados", "o que tem na base",
+    "o que foi importado", "o que foi publicado", "importado por ultimo", "publicado por ultimo", "ultima importacao",
+    "falta exportar", "o que exportar", "qual relatorio exportar", "quais relatorios", "quais planilhas",
+    "planilhas publicadas", "relatorios publicados", "bases publicadas", "inventario",
+)
+# "tem vendas de setembro?", "existe Ads de outubro?": pergunta se a base cobre um mês.
+_HAS_MONTH = re.compile(
+    r"\b(?:tem|existe|existem|ha)\b.*\b(?:janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|"
+    r"novembro|dezembro)\b"
+)
+
+
 def detect_intent(question: str) -> Intent:
     text = _normalize(question)
-    if any(term in text for term in ("o que e", "significa", "formula", "definicao", "como calcula")):
+    if _DEFINITION.search(text) or any(term in text for term in ("significa", "formula", "definicao", "como calcula")):
         return "definition"
     if any(term in text for term in ("previs", "proje", "forecast", "vai vender", "proximos dias")):
         return "forecast"
-    if any(term in text for term in ("cobertura", "qualidade", "lacuna", "faltando", "frescor", "atualizado", "ate quando")):
+    if any(term in text for term in _COVERAGE_TERMS) or _HAS_MONTH.search(text):
         return "coverage"
     if any(
         term in text
@@ -141,6 +159,15 @@ class DeterministicReasoner:
                     )
                 )
         else:
+            if self.intent == "coverage":
+                plan.append(
+                    Decision(
+                        kind="tool",
+                        tool="base_inventory",
+                        arguments={},
+                        rationale="Listar os relatórios do Mercado Livre publicados, com períodos e lacunas.",
+                    )
+                )
             dataset = "product_ads" if self.intent == "ads" else "all"
             plan.append(
                 Decision(
@@ -268,6 +295,10 @@ def _compose_definition(state: _RunState) -> str:
 
 
 def _compose_coverage(state: _RunState) -> str:
+    inventory = state.first("base_inventory")
+    if inventory is not None and (inventory.data or {}).get("sources"):
+        # O inventário é a leitura de negócio da cobertura: relatório por relatório, com períodos e lacunas.
+        return "\n".join(inventory_lines(inventory.data))
     coverage = state.first("data_coverage")
     if coverage is None:
         return "Cobertura não consultada."

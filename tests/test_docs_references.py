@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 LIVING = (
     "README.md", "AGENTS.md", "frontend/STACK.md", "docs/DEPLOY.md", "docs/GUIA_PLANILHAS.md", "docs/INTELLIGENCE.md",
+    "docs/TREINAMENTO_E_EVOLUCAO.md",
     "docs/ANALYSIS_AND_ACCURACY.md", "docs/DECISION_GUIDE.md", "docs/references/icd-bi-guide.md",
     "docs/references/PRODUCT_DATA_GUIDELINES.md",
 )

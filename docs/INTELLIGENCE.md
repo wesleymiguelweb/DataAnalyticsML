@@ -20,10 +20,10 @@ A arquitetura foi inspirada em agentes pessoais modernos (memória persistente, 
 |---|---|
 | Memória em Markdown/JSON | `backend/app/intelligence/memory.py`: `events.jsonl` + uma nota `runs/<run_id>.md` por execução |
 | Raciocínio ReAct | `backend/app/intelligence/react.py`: plano → ferramenta → observação → resposta; traço visível |
-| Ferramentas | `backend/app/intelligence/tools.py`: cockpit, rentabilidade de Ads, previsão, catálogo e busca lexical |
+| Ferramentas | `backend/app/intelligence/tools.py`: inventário da base, cockpit, rentabilidade de Ads, previsão, catálogo e busca lexical |
 | Skills | `backend/app/intelligence/skills/*.md`: playbooks por papel, carregados sob demanda |
 | Subagentes | `backend/app/intelligence/agents.py`: `analista`, `diagnostico_ads`, `qualidade_dados`, `previsao` |
-| Modelo/LLM | Ausente na v0; o raciocinador determinístico é o padrão. Um adaptador futuro continua obrigado a chamar ferramentas e citar evidências |
+| Modelo/LLM | Ausente na v0; o raciocinador determinístico é o padrão. Um adaptador futuro continua obrigado a chamar ferramentas e citar evidências, e rodará na própria máquina ou na própria rede sem custo, ou numa API externa só com autorização e teto ([ADR 0031](adr/0031-treinamento-sobre-a-base-e-evolucao.md)). O que é "treino" e "evolução" está em [TREINAMENTO_E_EVOLUCAO.md](TREINAMENTO_E_EVOLUCAO.md) |
 | Execução isolada | Mesmo `LocalStore`/workspace da aplicação; nenhuma credencial nova |
 
 ## 3. Fluxo de uma pergunta
@@ -34,6 +34,7 @@ POST /api/v1/intelligence/ask
         ├─ autentica principal e autoriza workspace
         ├─ carrega skill do papel (Markdown)
         ├─ planeja ferramentas allowlisted
+        │     ├─ base_inventory
         │     ├─ data_coverage
         │     ├─ cockpit_summary
         │     ├─ ads_profitability
@@ -52,7 +53,8 @@ POST /api/v1/intelligence/ask
 | Ferramenta | Fonte | Limite |
 |---|---|---|
 | `metric_definition` | `metrics/metric_catalog.yml` | não calcula; só explica fórmula, unidade, grão e nulos |
-| `knowledge_search` | catálogos de métricas, análises e entrada manual + contratos (`docs/contracts/*.md`) + execuções salvas do mesmo workspace/perfil | RAG documental BM25: recupera trecho citável; sem embeddings, sem modelo generativo e sem linhas do vendedor |
+| `knowledge_search` | catálogos de métricas, análises e entrada manual + contratos (`docs/contracts/*.md`) + execuções salvas e inventário da base do mesmo workspace/perfil | RAG documental BM25: recupera trecho citável; sem embeddings, sem modelo generativo e sem linhas do vendedor |
+| `base_inventory` | lotes ativos do perfil (`import_batches`) + fontes de `metrics/glossary.yml` | relatório por relatório do Mercado Livre: períodos unidos, lacunas, lotes, avisos e onde exportar o que falta; sem nome de arquivo; `source` só aceita fonte do glossário |
 | `data_coverage` | `silver_facts` + `ads_metrics_daily` | até 50.000 linhas por dataset; truncamento explícito |
 | `cockpit_summary` | `build_cockpit` | agrega fatos publicados; TACOS exige receita total aprovada |
 | `ads_profitability` | `build_ad_profitability` | grão de anúncio; sem custos, contribuição fica indeterminada |
@@ -66,16 +68,21 @@ A recuperação (`backend/app/analytics/knowledge_service.py`) é a camada **R**
 
 - **Corpus:** documentos dos três catálogos semânticos (uma entrada por métrica/template/campo) + contratos de dataset/tela fatiados por seção e parágrafo (`contract:<arquivo>:<seção>:<n>`, com citação `docs/contracts/<arquivo>.md#<seção>`). Match de um termo genérico sozinho não basta: exige dois termos da pergunta ou um termo de identificação do documento — acima disso, o resultado é `insufficient_context`, nunca uma resposta plausível sem fonte.
 - **Análises durante períodos:** execuções já salvas (`analysis_runs`) entram como documentos extras **somente do mesmo workspace/perfil** (`saved_run_documents`), para recuperar conclusões anteriores com a mesma pergunta. Execução sem escopo declarado nunca entra (fail closed); o endpoint público `/api/v1/analytics/knowledge/query` não recebe execuções, só o corpus global aprovado.
+- **Inventário da base:** cada relatório do Mercado Livre do glossário vira um documento do escopo (`base_documents`, a partir de `backend/app/analytics/base_inventory.py`): "Base publicada: Ads por anúncio", com períodos, meses cobertos e onde exportar, ou "Base não publicada: …". Os documentos são montados na hora da pergunta, então um período novo publicado entra na busca seguinte sem reindexar nada.
 - **Geração:** continua determinística — a resposta cita apenas observações das ferramentas. Um adaptador local de embeddings/geração (ex.: PrivateGPT instalado na máquina) pode ocupar o ponto de recuperação atrás da mesma interface no futuro; enquanto não estiver configurado, avaliado e testado, fica desligado. Em nenhuma fase dado do vendedor sai da máquina por esta camada.
 
 ## 5. Papéis e Skills
 
 | Papel | Skill | Ferramentas |
 |---|---|---|
-| `analista` | `cockpit_review` | todas as seis |
-| `diagnostico_ads` | `ads_diagnosis` | cobertura, cockpit, rentabilidade, definição, conhecimento |
-| `qualidade_dados` | `data_quality` | cobertura, definição, conhecimento |
-| `previsao` | `forecast_review` | cobertura, previsão, definição, conhecimento |
+| `analista` | `cockpit_review` | todas as sete |
+| `diagnostico_ads` | `ads_diagnosis` | inventário, cobertura, cockpit, rentabilidade, definição, conhecimento |
+| `qualidade_dados` | `data_quality` | inventário, cobertura, definição, conhecimento |
+| `previsao` | `forecast_review` | inventário, cobertura, previsão, definição, conhecimento |
+
+Perguntas sobre o que tem na base ("quais períodos estão publicados?", "tem vendas de setembro?", "o que falta
+exportar?") vão para a intenção de cobertura, que chama `base_inventory` antes de `data_coverage` e responde relatório
+por relatório. "O que é…", "o que são…" e "o que entra…" continuam sendo pedidos de definição.
 
 O papel limita as ferramentas antes da execução. Uma pergunta de previsão feita ao papel `qualidade_dados` não executa `forecast`.
 
@@ -150,11 +157,16 @@ A rota reutiliza `get_principal` e `authorize_workspace`; não cria autenticaç�
 - path traversal é recusado;
 - argumento SQL é recusado.
 
+`tests/test_base_inventory.py` cobre o inventário da base: período novo do mesmo relatório aparece na resposta seguinte
+sem configuração; períodos de arquivos diferentes se unem e a lacuna é nomeada; o mesmo período em dois lotes não soma;
+nada de outro perfil ou workspace aparece; nome de arquivo e dados de comprador nunca entram; a busca acha relatório
+publicado e não publicado.
+
 ## 10. Limites e próximos passos
 
 Ainda não implementado:
 
-- adaptador de LLM com tool calling (o raciocinador determinístico é o padrão);
+- adaptador de LLM com tool calling, na própria máquina, na própria rede ou numa API externa autorizada (o raciocinador determinístico é o padrão e a reserva; ADR 0031);
 - exposição como servidor MCP do produto (o contrato está em `docs/MCP.md`);
 - painel React para conversar com o copiloto;
 - avaliação automatizada de respostas (groundedness, citation accuracy);
