@@ -207,6 +207,9 @@ export const conversionFunnelSchema = z.object({
     recognized_orders: z.number().int().nullable(),
     cancelled_orders: z.number().int().nullable(),
     returned_orders: z.number().int().nullable(),
+    revenue_orders: z.number().int().nullable().optional(),
+    mixed_status_orders: z.number().int().nullable().optional(),
+    mixed_status_revenue: decimalString.nullable().optional(),
     net_revenue: decimalString.nullable(),
     average_order_value: decimalString.nullable(),
     currency_code: z.string().nullable(),
@@ -1538,6 +1541,30 @@ export const sourceReconciliationSchema = z.object({
       diff_pct: decimalString.nullable(),
     })),
   }),
+  // Cancelados e devolvidos: evolução do negócio (declarado) × planilha de vendas (por pedido), no mesmo mês.
+  cancellations: z.object({
+    status: z.enum(["ok", "unavailable"]),
+    reason: z.string().nullable(),
+    notes: z.array(z.string()),
+    rows: z.array(z.object({
+      month: z.string(),
+      label: z.string(),
+      negocio: z.object({
+        canceled_count: decimalString.nullable(),
+        returned_count: decimalString.nullable(),
+        canceled_value: decimalString.nullable(),
+        returned_value: decimalString.nullable(),
+      }),
+      vendas: z.object({
+        orders: z.number().int(),
+        cancelled_orders: z.number().int(),
+        returned_orders: z.number().int(),
+        cancelled_value: decimalString,
+        returned_value: decimalString,
+      }),
+      verdict: z.enum(["zero_no_relatorio", "lado_a_lado", "sem_declaracao"]),
+    })),
+  }).optional(),
   verdicts: z.array(z.object({
     id: z.string(),
     tone: z.enum(["neutral", "positive", "negative", "warning"]),

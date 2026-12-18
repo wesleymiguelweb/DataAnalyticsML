@@ -16,6 +16,9 @@ calculada, classificada e atribuída a uma causa conhecida:
 3. **A própria planilha de evolução do negócio não fecha entre os blocos**: a soma dos meses, a soma das faixas
    de preço e a soma dos tipos de comprador dão três totais diferentes para o mesmo período. Nenhum deles é
    "o certo"; cada bloco responde a uma pergunta e arredonda por conta própria.
+4. **Cancelados e devolvidos** aparecem na evolução do negócio (por mês) e na planilha de vendas (por pedido).
+   Quando o relatório declara zero e a planilha tem pedidos cancelados ou devolvidos no mesmo mês, o zero não
+   representa a conta e a leitura avisa; valores dos dois lados aparecem lado a lado, sem vencedor.
 
 Regra desta leitura: nunca escolher um vencedor em silêncio. Cada linha diz o valor de cada fonte, a diferença,
 a causa provável e em que telas aquela fonte é usada — para a conferência com o painel do Mercado Livre ser
@@ -29,6 +32,8 @@ from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
+from backend.app.analytics.account_health import monthly_status_counts
+from backend.app.analytics.br_text import money as br_money
 from backend.app.analytics.business_intelligence import latest_period_blocks
 from backend.app.core.local_db import LocalStore
 
@@ -302,6 +307,55 @@ def _internal_block(store: LocalStore, workspace_id: str, profile_id: str) -> di
     }
 
 
+# --------------------------------------------------------------------------------------------
+# 4. Cancelados e devolvidos: evolução do negócio × planilha de vendas
+# --------------------------------------------------------------------------------------------
+
+def _cancellations_block(store: LocalStore, workspace_id: str, profile_id: str) -> dict[str, Any]:
+    business = {str(r["period_date"])[:7]: r for r in store.list_business(workspace_id, profile_id, "month")
+                if r.get("period_date")}
+    sheet = monthly_status_counts(
+        store.list_order_lines(workspace_id, profile_id=profile_id, date_from=WIDE[0], date_to=WIDE[1])
+    )
+    rows: list[dict[str, Any]] = []
+    for month in sorted(set(business) & set(sheet)):
+        b, s = business[month], sheet[month]
+        canceled, returned = _d(b.get("canceled_count")), _d(b.get("returned_count"))
+        sheet_has = bool(s["cancelled_orders"] or s["returned_orders"])
+        if canceled is None and returned is None:
+            verdict = "sem_declaracao"
+        elif (canceled or ZERO) == ZERO and (returned or ZERO) == ZERO and sheet_has:
+            verdict = "zero_no_relatorio"
+        else:
+            verdict = "lado_a_lado"
+        rows.append({
+            "month": month,
+            "label": _label(month),
+            "negocio": {
+                "canceled_count": _q(canceled, "1"), "returned_count": _q(returned, "1"),
+                "canceled_value": _q(_d(b.get("canceled_value"))), "returned_value": _q(_d(b.get("returned_value"))),
+            },
+            "vendas": {
+                "orders": s["orders"], "cancelled_orders": s["cancelled_orders"],
+                "returned_orders": s["returned_orders"],
+                "cancelled_value": _q(s["cancelled_value"]), "returned_value": _q(s["returned_value"]),
+            },
+            "verdict": verdict,
+        })
+    return {
+        "status": "ok" if rows else "unavailable",
+        "reason": None if rows else ("Para conferir cancelados e devolvidos, publique a evolução do negócio e a "
+                                     "planilha de vendas de um mesmo mês."),
+        "rows": rows,
+        "notes": [
+            ("A planilha de vendas conta o pedido no mês da venda, com um status só (cancelado > devolvido > "
+             "reconhecido), como a DRE por pedido e a saúde da conta. Valores = itens fora da receita reconhecida."),
+            ("Só o zero do relatório contra pedidos cancelados ou devolvidos na planilha, no mesmo mês, é marcado "
+             "como divergência; valores diferentes de zero dos dois lados aparecem lado a lado, sem vencedor."),
+        ],
+    }
+
+
 def build_source_reconciliation(store: LocalStore, *, workspace_id: str, profile_id: str) -> dict[str, Any]:
     """Conferência de fontes do perfil: uma linha por valor que tem mais de uma origem."""
     calculated_at = datetime.now(UTC).isoformat(timespec="seconds")
@@ -313,14 +367,15 @@ def build_source_reconciliation(store: LocalStore, *, workspace_id: str, profile
     }
     ads = _ads_block(store, workspace_id, profile_id, partial_months)
     internal = _internal_block(store, workspace_id, profile_id)
-    blocks = (revenue, ads, internal)
+    cancellations = _cancellations_block(store, workspace_id, profile_id)
+    blocks = (revenue, ads, internal, cancellations)
     if all(b["status"] == "unavailable" for b in blocks):
         return {
             "status": "unavailable",
             "calculated_at": calculated_at,
             "reason": ("Nenhum relatório do Mercado Livre publicado. Importe em Dados › Importar planilhas para "
                        "conferir as fontes entre si."),
-            "revenue": revenue, "ads": ads, "internal": internal, "verdicts": [],
+            "revenue": revenue, "ads": ads, "internal": internal, "cancellations": cancellations, "verdicts": [],
         }
     return {
         "status": "ok",
@@ -329,7 +384,8 @@ def build_source_reconciliation(store: LocalStore, *, workspace_id: str, profile
         "revenue": revenue,
         "ads": ads,
         "internal": internal,
-        "verdicts": _verdicts(revenue, ads, internal),
+        "cancellations": cancellations,
+        "verdicts": _verdicts(revenue, ads, internal, cancellations),
         "rules": {
             "scope": ("Esta tela compara fontes entre si, não o sistema contra o painel do Mercado Livre: o "
                       "painel é ao vivo e revisa a atribuição depois da exportação."),
@@ -340,7 +396,8 @@ def build_source_reconciliation(store: LocalStore, *, workspace_id: str, profile
     }
 
 
-def _verdicts(revenue: dict[str, Any], ads: dict[str, Any], internal: dict[str, Any]) -> list[dict[str, Any]]:
+def _verdicts(revenue: dict[str, Any], ads: dict[str, Any], internal: dict[str, Any],
+              cancellations: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     rows = revenue.get("rows") or []
     comparable = [r for r in rows if r["verdict"] in ("igual", "divergente")]
@@ -379,5 +436,19 @@ def _verdicts(revenue: dict[str, Any], ads: dict[str, Any], internal: dict[str, 
             "tone": "neutral",
             "text": (f"A evolução do negócio difere de si mesma em {internal['spread_pct']}% entre os blocos "
                      "(meses, faixas de preço e tipos de comprador). Use um bloco por pergunta, sem somar."),
+        })
+    zero = [r for r in ((cancellations or {}).get("rows") or []) if r["verdict"] == "zero_no_relatorio"]
+    if zero:
+        cancelled = sum(r["vendas"]["cancelled_orders"] for r in zero)
+        returned = sum(r["vendas"]["returned_orders"] for r in zero)
+        value = sum((Decimal(r["vendas"]["cancelled_value"]) + Decimal(r["vendas"]["returned_value"]) for r in zero), ZERO)
+        out.append({
+            "id": "cancellations",
+            "tone": "warning",
+            "text": (f"Cancelados e devolvidos: a evolução do negócio declara zero em {', '.join(r['label'] for r in zero)}, "
+                     f"mas a planilha de vendas tem {cancelled} pedido(s) cancelado(s) e {returned} devolvido(s) "
+                     f"nesses meses ({br_money(value, compact=False)} fora da receita reconhecida). O zero desse "
+                     "relatório não representa a conta: para cancelamentos e devoluções, use a planilha de vendas "
+                     "(DRE por pedido e saúde da conta)."),
         })
     return out

@@ -246,4 +246,6 @@ def summary(store: LocalStore, workspace_id: str, profile_id: str) -> dict[str, 
         "reference": ev.reference,
         "monthly": list(ev.monthly),
         "complete": bool(ev.spans) and all(r["complete"] for r in refs),
+        # Último dia coberto pelos lotes de vendas publicados (sem lote, desconhecido).
+        "data_as_of": max((e.isoformat() for _, e in ev.spans), default=None),
     }

@@ -35,6 +35,8 @@ const SUMMARY = {
   ],
   products: { gains: [], drops: [] },
   spend_without_sales: [{ listing_id: 'MLB1', title: 'Produto A', spend: '500.00', clicks: '120', enough_clicks: true }],
+  spend_without_sales_status: 'evaluated',
+  spend_without_sales_reason: null,
   spend_without_sales_total: '500.00',
   spend_without_sales_count: 1,
   spend_without_sales_judged_total: '500.00',
@@ -52,9 +54,9 @@ const STORY = {
   next_steps: [],
 }
 
-function mockApi() {
+function mockApi(summary: Record<string, unknown> = SUMMARY) {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-    const body = String(url).includes('period-story') ? STORY : SUMMARY
+    const body = String(url).includes('period-story') ? STORY : summary
     return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
   }))
 }
@@ -109,6 +111,26 @@ describe('ManagementView (Resumo)', () => {
     await user.keyboard('{Enter}')
     await user.keyboard(' ')
     expect(onNavigate.mock.calls.map(([view]) => view)).toEqual(['ads-budget', 'ads-budget', 'ads-budget'])
+  })
+
+  it('gasto sem venda não avaliado aparece como indisponível, com o motivo, e não como R$ 0,00', async () => {
+    mockApi({
+      ...SUMMARY,
+      spend_without_sales: [],
+      spend_without_sales_status: 'unavailable',
+      spend_without_sales_reason: 'Os Ads cobrem 01/12/2026 a 11/12/2026 e as vendas publicadas não cobrem exatamente esses dias.',
+      spend_without_sales_total: null,
+      spend_without_sales_count: null,
+      spend_without_sales_judged_total: null,
+      spend_without_sales_judged_count: null,
+      spend_without_sales_min_clicks: null,
+    })
+    render(wrap(<ManagementView onNavigate={vi.fn()} />))
+
+    const card = await screen.findByRole('region', { name: 'Gasto de Ads sem venda nenhuma' })
+    expect(within(card).getByText(/Indisponível neste período\. Os Ads cobrem 01\/12\/2026 a 11\/12\/2026/)).toBeTruthy()
+    expect(within(card).queryByText(/R\$\s*0,00/)).toBeNull()
+    expect(within(card).queryByRole('table')).toBeNull()
   })
 
   it('a história do período abre o Resumo, antes dos números', async () => {

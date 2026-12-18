@@ -368,8 +368,14 @@ def get_account_health(
     store = getattr(request.app.state, "local_store", None)
     if store is None:
         raise HTTPException(status_code=503, detail="Persistência local indisponível.")
+    # A leitura já respeita o seletor de período do topo (o recorte vale para os fatos); `available_period`
+    # diz o que existe publicado fora dele, como na DRE por pedido.
     rows = store.list_order_facts_for_analysis(workspace_id, profile_id=profile_id)
-    return _with_mask(request, build_account_health(rows, workspace_id=workspace_id, profile_id=profile_id))
+    result = build_account_health(rows, workspace_id=workspace_id, profile_id=profile_id)
+    result["available_period"] = store.get_silver_fact_date_range(
+        workspace_id, "order_items", profile_id
+    ) or {"from": None, "to": None}
+    return _with_mask(request, result)
 
 
 @router.get("/ad-profitability")

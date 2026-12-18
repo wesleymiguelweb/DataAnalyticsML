@@ -201,6 +201,44 @@ def test_period_dre_route(monkeypatch, tmp_path):
     body = response.json()
     assert body["granularity"] == "month"
     assert body["series"][0]["faturamento"] == "1000.00"
+    # Dados até a última venda publicada (15/11), não até o fim do mês de calendário (30/11).
+    assert body["period"]["to"] == "2026-11-30"
+    assert body["data_as_of"] == "2026-11-15"
+
+
+def test_period_dre_quarter_ends_on_the_real_last_day_and_data_as_of_is_the_last_sale() -> None:
+    from backend.app.analytics.sales_completeness import Evidence
+
+    facts = [
+        _fact("Q1", "2026-10-01", "100.00", "40.00"),
+        _fact("Q2", "2026-12-16", "200.00", "80.00"),
+    ]
+    ads = [{"payload": {"date": "2026-12-30", "spend": "30.00", "currency": "BRL"}}]
+    covered = Evidence(spans=((date(2026, 10, 1), date(2026, 12, 31)),), reference=None)
+    report = build_period_dre(facts, [], ads, _profile(), workspace_id="ws_principal", profile_id="loja_oficial",
+                              granularity="quarter", sales_evidence=covered)
+    (quarter,) = report["series"]
+    assert (quarter["key"], quarter["label"]) == ("2026-Q4", "Q4/2026")
+    assert (quarter["period_start"], quarter["period_end"]) == ("2026-10-01", "2026-12-31")
+    # O gasto de 30/12 é do trimestre: com o fim no dia 28 ele ficava de fora.
+    assert quarter["gasto_ads"] == "30.00"
+    assert quarter["incomplete"] is False
+
+    # Sem evidência de cobertura, vendas até 16/12 não fecham o trimestre (fim real 31/12).
+    partial = build_period_dre(facts, [], ads, _profile(), workspace_id="ws_principal", profile_id="loja_oficial",
+                               granularity="quarter")
+    assert partial["series"][0]["incomplete"] is True
+    assert partial["period"] == {"from": "2026-10-01", "to": "2026-12-31"}
+    assert partial["data_as_of"] == "2026-12-16"
+
+    leap = build_period_dre([_fact("L1", "2028-02-10", "10.00", "1.00")], [], [], _profile(),
+                            workspace_id="ws_principal", profile_id="loja_oficial", granularity="quarter")
+    assert leap["series"][0]["period_end"] == "2028-03-31"
+    monthly = build_period_dre([_fact("F1", "2028-02-10", "10.00", "1.00")], [], [], _profile(),
+                               workspace_id="ws_principal", profile_id="loja_oficial")
+    assert monthly["series"][0]["period_end"] == "2028-02-29"
+    assert build_period_dre([], [], [], _profile(), workspace_id="ws_principal",
+                            profile_id="loja_oficial")["data_as_of"] is None
 
 
 def test_period_dre_compares_only_fully_covered_months() -> None:

@@ -23,6 +23,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from backend.app.analytics.ad_profitability import build_ad_profitability
+from backend.app.analytics.br_text import money as br_money
 from backend.app.analytics.order_dre import CANCELLED_STATUSES, RETURNED_STATUSES
 from backend.app.analytics.statistics import wilson_interval
 
@@ -422,45 +423,87 @@ def _ads_period_series(ad_facts: list[dict[str, Any]]) -> dict[str, list[dict[st
     return {"weekly": weekly_rows, "monthly": monthly_rows}
 
 
+def _recognized_line_revenue(payload: dict[str, Any]) -> Decimal | None:
+    """Receita líquida de um item reconhecido, pela mesma regra da DRE por pedido.
+
+    Com desconto mapeado no lote, líquido = valor do item − desconto; desconto mapeado e vazio deixa o item sem
+    valor (não vira desconto zero). Sem desconto mapeado, o valor do item já é o líquido declarado.
+    """
+    amount = _as_decimal(payload.get("line_amount"))
+    if amount is None:
+        return None
+    mapped = {str(field) for field in (payload.get("mapped_fields") or []) if str(field)}
+    if "discount_amount" in mapped:
+        discount = _as_decimal(payload.get("discount_amount"))
+        return None if discount is None else amount - discount
+    return amount
+
+
+def _order_status(statuses: set[str]) -> str:
+    """Status do pedido a partir dos itens, sem depender da ordem das linhas: cancelado > devolvido > reconhecido."""
+    if "cancelled" in statuses:
+        return "cancelled"
+    if "returned" in statuses:
+        return "returned"
+    return "recognized"
+
+
 def _published_totals(order_facts: list[dict[str, Any]]) -> dict[str, Any]:
+    """Pedidos e receita reconhecida das vendas publicadas.
+
+    A receita é reconhecida item a item, como na DRE por pedido: num pedido com um item entregue e outro
+    devolvido, o entregue é receita e o devolvido não. A contagem é por pedido, com prioridade fixa (a mesma
+    da saúde da conta), para cancelados + devolvidos + reconhecidos = pedidos. O pedido misto conta como
+    cancelado/devolvido, e a receita dos itens reconhecidos dele fica visível em ``mixed_status_revenue``.
+    """
     orders: dict[str, dict[str, Any]] = {}
     currency_codes: set[str] = set()
     currency_rows = 0
-    for fact in order_facts:
+    for index, fact in enumerate(order_facts):
         payload = _payload(fact)
         order_id = _text(payload.get("order_id"))
-        key = order_id or f"row:{fact.get('fact_id') or fact.get('source_row') or len(orders)}"
+        key = order_id or f"row:{fact.get('fact_id') or fact.get('source_row') or index}"
         entry = orders.setdefault(
             key,
-            {"status": "recognized", "net_revenue": ZERO, "has_revenue": False, "currency": None},
+            {"statuses": set(), "revenue": ZERO, "recognized_lines": 0, "missing_revenue": False},
         )
         status = _classify_status(payload.get("order_status"))
-        if status == "cancelled" or (status == "recognized" and entry["status"] == "cancelled") or (status == "returned" and entry["status"] != "cancelled"):
-            entry["status"] = status
-        revenue = _as_decimal(payload.get("line_amount"))
-        if revenue is not None:
-            entry["net_revenue"] += revenue
-            entry["has_revenue"] = True
+        entry["statuses"].add(status)
+        if status == "recognized":
+            entry["recognized_lines"] += 1
+            revenue = _recognized_line_revenue(payload)
+            if revenue is None:
+                entry["missing_revenue"] = True
+            else:
+                entry["revenue"] += revenue
         currency = _text(payload.get("currency") or payload.get("currency_code"))
         if currency:
-            entry["currency"] = currency.upper()
             currency_codes.add(currency.upper())
             currency_rows += 1
 
-    recognized = [entry for entry in orders.values() if entry["status"] == "recognized"]
-    cancelled = [entry for entry in orders.values() if entry["status"] == "cancelled"]
-    returned = [entry for entry in orders.values() if entry["status"] == "returned"]
-    net_revenue = sum((entry["net_revenue"] for entry in recognized), ZERO)
+    status_of = {key: _order_status(entry["statuses"]) for key, entry in orders.items()}
+    counts = {kind: sum(1 for value in status_of.values() if value == kind) for kind in ("recognized", "cancelled", "returned")}
+    # Pedidos com ao menos um item reconhecido: é o denominador do ticket médio da DRE por pedido.
+    with_revenue = [entry for entry in orders.values() if entry["recognized_lines"]]
+    mixed = [entry for key, entry in orders.items() if entry["recognized_lines"] and status_of[key] != "recognized"]
+    net_revenue = sum((entry["revenue"] for entry in with_revenue), ZERO)
     mixed_currency = len(currency_codes) > 1
     currency_coverage_complete = bool(order_facts) and currency_rows == len(order_facts) and not mixed_currency
     currency = next(iter(currency_codes)) if len(currency_codes) == 1 else None
     return {
         "orders": len(orders),
-        "recognized_orders": len(recognized),
-        "cancelled_orders": len(cancelled),
-        "returned_orders": len(returned),
+        "recognized_orders": counts["recognized"],
+        "cancelled_orders": counts["cancelled"],
+        "returned_orders": counts["returned"],
+        "revenue_orders": len(with_revenue),
+        "mixed_status_orders": len(mixed),
+        "mixed_status_revenue": sum((entry["revenue"] for entry in mixed), ZERO),
         "net_revenue": net_revenue,
-        "has_revenue": (all(entry["has_revenue"] for entry in recognized) if recognized else False) and currency_coverage_complete,
+        "has_revenue": (
+            bool(with_revenue)
+            and not any(entry["missing_revenue"] for entry in with_revenue)
+            and currency_coverage_complete
+        ),
         "currency": currency,
         "mixed_currency": mixed_currency,
         "currency_coverage_complete": currency_coverage_complete,
@@ -552,9 +595,11 @@ def build_conversion_funnel(
     acos = _ratio(paid_spend, paid_revenue) if paid_spend is not None and paid_revenue else None
     roas = _ratio(paid_revenue, paid_spend)
     aov_paid = _ratio(paid_revenue, Decimal(paid_orders)) if paid_revenue is not None and paid_orders else None
+    # Mesmo denominador da DRE por pedido: pedidos com ao menos um item reconhecido (inclui o pedido misto,
+    # cuja receita reconhecida está no numerador).
     aov_published = (
-        _ratio(published["net_revenue"], Decimal(published["recognized_orders"]))
-        if published["has_revenue"] and published["recognized_orders"]
+        _ratio(published["net_revenue"], Decimal(published["revenue_orders"]))
+        if published["has_revenue"] and published["revenue_orders"]
         else None
     )
 
@@ -714,6 +759,24 @@ def build_conversion_funnel(
     available_to = next(
         (value for value in (ads_period["to"], sales_period["to"]) if value), None
     )
+    # Último dia observado nos fatos desta leitura (Ads ou vendas), não o fim do recorte pedido: um
+    # recorte até 31/12 com vendas até 16/12 não declara 31/12 como dado existente.
+    data_as_of = max((value for value in (ads_period["to"], sales_period["to"]) if value), default=None)
+    mixed_value = published["mixed_status_revenue"]
+    mixed_text = (
+        br_money(mixed_value, compact=False)
+        if published["currency"] == "BRL"
+        else f"{_money_str(mixed_value)} {published['currency'] or ''}".strip()
+    )
+    mixed_warning = (
+        [(
+            f"{published['mixed_status_orders']} pedido(s) têm item reconhecido e item cancelado ou devolvido: "
+            "contam como cancelado/devolvido na contagem de pedidos, mas os itens reconhecidos "
+            f"({mixed_text}) entram na receita reconhecida, como na DRE por pedido."
+        )]
+        if order_facts and published["mixed_status_orders"]
+        else []
+    )
 
     return {
         "status": status,
@@ -726,7 +789,7 @@ def build_conversion_funnel(
         "sales_source_period": sales_period,
         "currency_code": currency,
         "mixed_currency": mixed_currency,
-        "data_as_of": None,
+        "data_as_of": data_as_of,
         "ads_source": ads_source,
         "ads_metric_grain": selected_ads_grain,
         "ads_time_series": ads_time_series,
@@ -768,6 +831,11 @@ def build_conversion_funnel(
             "recognized_orders": published["recognized_orders"] if order_facts else None,
             "cancelled_orders": published["cancelled_orders"] if order_facts else None,
             "returned_orders": published["returned_orders"] if order_facts else None,
+            "revenue_orders": published["revenue_orders"] if order_facts else None,
+            "mixed_status_orders": published["mixed_status_orders"] if order_facts else None,
+            "mixed_status_revenue": (
+                _money_str(published["mixed_status_revenue"]) if published["has_revenue"] else None
+            ),
             "net_revenue": _money_str(published["net_revenue"]) if published["has_revenue"] else None,
             "average_order_value": _money_str(aov_published),
             "currency_code": published["currency"],
@@ -786,7 +854,7 @@ def build_conversion_funnel(
             "Atribuição de Ads não prova incrementabilidade causal da mídia.",
         ] + ([
             f"Há fatos nativos em mais de um grão; os totais usam somente o grão {selected_ads_grain} para evitar dupla contagem. A cobertura pode ser parcial."
-        ] if multiple_ads_grains and selected_ads_grain else []),
+        ] if multiple_ads_grains and selected_ads_grain else []) + mixed_warning,
     }
 
 

@@ -134,6 +134,9 @@ if _CORS_ORIGINS:
 
 local_store = LocalStore()
 local_store.initialize()
+# O cache de leituras guarda respostas calculadas pelo código que estava rodando. Atualizar o app exige reiniciar o
+# servidor: limpar aqui garante que nenhuma resposta da versão anterior volte com a regra antiga.
+local_store.invalidate_cache()
 bootstrap_admin(local_store)
 app.state.local_store = local_store
 app.state.company_profile = local_store.load_company_profile() or CompanyProfile()

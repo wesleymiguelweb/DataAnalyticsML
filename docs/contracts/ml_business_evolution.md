@@ -26,8 +26,9 @@ O período vem escrito na terceira linha de cada aba ("de 1 de janeiro de 2026 a
 * Novos + existentes ≠ compradores únicos, ou conversão do arquivo ≠ vendas ÷ visitas (tolerância 0,05 p.p.): aviso por mês.
 * Compradores por faixa de preço somam mais que os compradores únicos (o mesmo comprador compra em várias faixas): não são partição e não se somam.
 * Faixas de preço e tipos de comprador de exportações com **períodos diferentes** ficam lado a lado na base (a chave tem o período) e nunca se somam. Quem lê (Inteligência comercial, conferência interna) usa um período só: o mais recente, no empate o mais longo (`business_intelligence.latest_period_blocks`, ADR 0030). A nota da tela cita os outros períodos publicados.
+* `canceled_*`/`returned_*` são gravados como o arquivo traz, inclusive zero. Em exportação real de 01/01 a 17/12/2026 as quatro colunas vieram zeradas em todos os meses, enquanto a planilha de vendas do mesmo período tinha pedidos cancelados e devolvidos em out–dez. Por isso o zero só é afirmado como valor quando nada o contradiz: a Conferência de fontes compara mês a mês com a planilha de vendas (`source_reconciliation._cancellations_block`, veredito `zero_no_relatorio`) e a Inteligência comercial troca a frase "zero declarado é valor" por um aviso e deixa de destacar o zero. Para cancelamentos e devoluções vale a planilha de vendas (DRE por pedido e saúde da conta, mesma classificação de status).
 * Versão mais recente de cada chave vale; exportar o mesmo arquivo de novo não duplica.
 
 ## Testes
 
-`tests/test_ml_business_report.py` (planilhas sintéticas) e `src/features/import/MlReportImport.test.tsx`.
+`tests/test_ml_business_report.py` (planilhas sintéticas) e `src/features/import/MlReportImport.test.tsx`. Zero contradito pela planilha de vendas: `tests/test_business_intelligence.py::test_a_declared_zero_contradicted_by_the_sales_sheet_is_flagged_not_asserted`.

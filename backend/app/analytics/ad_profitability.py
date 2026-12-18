@@ -71,6 +71,8 @@ def build_ad_profitability(
     # campanha + anúncio, preservando o grão quando o mesmo MLB aparece em mais
     # de uma campanha. `ad_id` continua sendo o código do anúncio.
     ads: dict[str, dict[str, Any]] = {}
+    # Dias de fato observados nos Ads que entraram (para declarar o período e até quando os dados vão).
+    observed_days: list[str] = []
     for fact in ad_facts:
         payload = _payload(fact) if isinstance(fact, dict) and "payload" in fact else fact
         ad_id = str(payload.get("ad_id") or payload.get("entity_id") or "").strip()
@@ -84,6 +86,7 @@ def build_ad_profitability(
             continue
         if date_to and observed_start and observed_start > date_to:
             continue
+        observed_days.extend(day for day in (observed_start, observed_end) if len(day) == 10)
         entity_id = str(payload.get("entity_id") or "").strip() or ad_id
         spend = _as_decimal(payload.get("spend"))
         revenue = _as_decimal(payload.get("total_attributed_revenue") or payload.get("attributed_revenue"))
@@ -282,6 +285,7 @@ def build_ad_profitability(
     if items and not has_listing_match:
         unavailable.extend(["order_revenue_per_listing", "order_costs_per_listing"])
 
+    currencies = {str(item["currency"]).upper() for item in items if item.get("currency")}
     return {
         # Ha gasto/receita observados, mas a margem por anuncio nao esta completa:
         # nao rotular como resultado completo.
@@ -289,10 +293,23 @@ def build_ad_profitability(
         "coverage_status": "partial_actual" if items else "unavailable",
         "workspace_id": workspace_id,
         "profile_id": profile_id,
+        "period": {
+            "from": min(observed_days) if observed_days else None,
+            "to": max(observed_days) if observed_days else None,
+        },
+        "data_as_of": max(observed_days) if observed_days else None,
+        "currency_code": next(iter(currencies)) if len(currencies) == 1 else None,
+        "mixed_currency": len(currencies) > 1,
         "ad_count": len(items),
         "status_counts": status_counts,
-        "total_spend": _money_str(sum((_as_decimal(item["spend"]) or ZERO for item in items), ZERO)),
-        "total_attributed_revenue": _money_str(sum((_as_decimal(item["attributed_revenue"]) or ZERO for item in items), ZERO)),
+        # Sem nenhum anúncio no recorte, a soma não é R$ 0,00: é ausência de dado.
+        "total_spend": (
+            _money_str(sum((_as_decimal(item["spend"]) or ZERO for item in items), ZERO)) if items else None
+        ),
+        "total_attributed_revenue": (
+            _money_str(sum((_as_decimal(item["attributed_revenue"]) or ZERO for item in items), ZERO))
+            if items else None
+        ),
         "items": items,
         "allocation_recommendations": recommendations,
         "warnings": warnings,

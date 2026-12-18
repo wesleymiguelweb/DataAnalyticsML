@@ -531,7 +531,22 @@ def summary(store: LocalStore, *, period: Period | None, workspace_id: str, prof
     # venda é o resultado mais provável mesmo para um anúncio bom — não é motivo para pausar.
     spend_without_sales: list[dict[str, Any]] = []
     min_clicks: Decimal | None = None
-    if ads_ok and alignment.get("aligned"):
+    # Sem Ads no período, ou com Ads e vendas cobrindo dias diferentes, não se sabe se o anúncio vendeu: a lista
+    # fica indisponível (total e contagens nulos, com o motivo), nunca "R$ 0,00 em 0 anúncios".
+    without_sales_evaluated = ads_ok and bool(alignment.get("aligned"))
+    if not ads_ok:
+        without_sales_reason: str | None = (
+            "Nenhum relatório de Ads cabe inteiro neste período: sem gasto por anúncio, não há como apontar gasto sem venda."
+        )
+    elif not without_sales_evaluated:
+        without_sales_reason = (
+            f"Os Ads cobrem {_br(alignment.get('ads_from'))} a {_br(alignment.get('ads_to'))} e as vendas publicadas "
+            "não cobrem exatamente esses dias: sem as vendas do mesmo período, não dá para saber se o anúncio vendeu. "
+            "Escolha o período dos Ads no seletor do topo."
+        )
+    else:
+        without_sales_reason = None
+    if without_sales_evaluated:
         by_ad = _run(store, current.period, "vendas_x_ads", ["gasto_ads", "faturamento_bruto", "receita_ads", "cliques", "pedidos_ads"],
                      ["anuncio"], workspace_id=workspace_id, profile_id=profile_id)
         clicks_total = sum((_d(r["values"].get("cliques")) or ZERO for r in by_ad["rows"]), ZERO)
@@ -722,10 +737,12 @@ def summary(store: LocalStore, *, period: Period | None, workspace_id: str, prof
         "weeks": weeks,
         "products": {"gains": gains, "drops": drops},
         "spend_without_sales": spend_without_sales[:8],
-        "spend_without_sales_total": _s(wasted),
-        "spend_without_sales_count": len(spend_without_sales),
-        "spend_without_sales_judged_total": _s(wasted_judged),
-        "spend_without_sales_judged_count": len(judged),
+        "spend_without_sales_status": "evaluated" if without_sales_evaluated else "unavailable",
+        "spend_without_sales_reason": without_sales_reason,
+        "spend_without_sales_total": _s(wasted) if without_sales_evaluated else None,
+        "spend_without_sales_count": len(spend_without_sales) if without_sales_evaluated else None,
+        "spend_without_sales_judged_total": _s(wasted_judged) if without_sales_evaluated else None,
+        "spend_without_sales_judged_count": len(judged) if without_sales_evaluated else None,
         "spend_without_sales_min_clicks": None if min_clicks is None else str(int(min_clicks)),
         "budget": {"month": budget["month"], "totals": budget["totals"], "coverage": budget["ads_coverage"]},
         "actions": actions,

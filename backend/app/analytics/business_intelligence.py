@@ -18,7 +18,9 @@ vendas por pedido. O que cada bloco pode e não pode responder:
   vínculo anúncio → SKU → custo, a margem por produto fica indisponível, nunca estimada em silêncio.
 - **Vazamentos**: só achados com evidência na base — campanha que ficou abaixo do ROAS objetivo dela, gasto em
   anúncio sem venda atribuída, queda de conversão entre meses fechados (rotulada como estimativa) e cancelados
-  e devolvidos como o relatório declara.
+  e devolvidos como o relatório declara. Quando ele declara zero e a planilha de vendas, se publicada, tem
+  pedidos cancelados ou devolvidos no mesmo mês, o cartão avisa que o zero não representa a conta, cita os
+  pedidos da planilha e deixa de destacar o zero como valor.
 - **Tendência e comparação com o ano anterior**: tendência exige três meses fechados; com menos, responde
   `insufficient_history` dizendo quantos faltam — média de dois meses não é tendência. A comparação com o ano
   anterior (bloco ``seasonality``) põe cada mês fechado ao lado do mesmo mês do ano anterior e só existe com os dois
@@ -36,6 +38,7 @@ from itertools import pairwise
 from typing import Any
 
 from backend.app.analytics import account_trend
+from backend.app.analytics.account_health import monthly_status_counts
 from backend.app.analytics.br_text import money, num, pct
 from backend.app.core.local_db import LocalStore
 
@@ -490,20 +493,44 @@ def _leaks(store: LocalStore, workspace_id: str, profile_id: str, months: list[d
         gross_rows = [m for m in canceled if m["_gross"] is not None]
         gross = sum((m["_gross"] for m in gross_rows), ZERO)
         share = _div((total + returned) * HUNDRED, gross)
+        declared_zero = total == ZERO and returned == ZERO
+        # O zero do relatório só é afirmado como valor quando nada o contradiz: com a planilha de vendas publicada
+        # e pedidos cancelados/devolvidos no mesmo mês, o zero não representa a conta (Conferência de fontes).
+        sheet = monthly_status_counts(
+            store.list_order_lines(workspace_id, profile_id=profile_id, date_from="0001-01-01", date_to="9999-12-31")
+        ) if declared_zero else {}
+        contradicted = [m for m in canceled
+                        if (sheet.get(m["month"]) or {}).get("cancelled_orders")
+                        or (sheet.get(m["month"]) or {}).get("returned_orders")]
+        if contradicted:
+            zero_text = (
+                f" Mas a planilha de vendas tem {sum(sheet[m['month']]['cancelled_orders'] for m in contradicted)} "
+                f"pedido(s) cancelado(s) e {sum(sheet[m['month']]['returned_orders'] for m in contradicted)} "
+                f"devolvido(s) em {', '.join(m['label'] for m in contradicted)}: o zero deste relatório não "
+                "representa a conta. Para cancelamentos e devoluções, use a planilha de vendas (veja a Conferência "
+                "de fontes)."
+            )
+        elif declared_zero:
+            zero_text = " Zero declarado pela origem não é ausência de dado: é o valor que o relatório traz."
+        else:
+            zero_text = ""
         out.append({
             "id": "canceled-returned",
-            "severity": "medium" if (share or ZERO) >= Decimal(3) else "low",
+            "severity": "medium" if contradicted or (share or ZERO) >= Decimal(3) else "low",
             "title": "Cancelados e devolvidos",
             "text": (f"O relatório declara {money(total)} cancelados e {money(returned)} devolvidos nos meses "
                      f"cobertos" + (f" — {pct(share, 2)} das vendas brutas." if share is not None else ".")
-                     + (" Zero declarado pela origem não é ausência de dado: é o valor que o relatório traz."
-                        if total == ZERO and returned == ZERO else "")),
-            "value": _q(total + returned),
+                     + zero_text),
+            # Zero contradito pela planilha não vira o número de destaque do cartão.
+            "value": None if contradicted else _q(total + returned),
             "unit": "money",
             "basis": "observado",
             "source": "Relatório de evolução do negócio",
             "evidence": [{"month": m["month"], "canceled_value": m["canceled_value"],
-                          "returned_value": m["returned_value"]} for m in canceled],
+                          "returned_value": m["returned_value"]} for m in canceled]
+                        + [{"month": m["month"], "source": "planilha de vendas",
+                            "cancelled_orders": sheet[m["month"]]["cancelled_orders"],
+                            "returned_orders": sheet[m["month"]]["returned_orders"]} for m in contradicted],
         })
 
     with_conversion = [b for b in bands if b["conversion_pct"] is not None and b["gross"] is not None]

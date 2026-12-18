@@ -92,6 +92,7 @@ def test_summary_endpoint_exposes_spans_and_reference(store: LocalStore) -> None
     body = TestClient(app).get("/api/v1/management/sales-completeness").json()
     assert body["spans"] == [{"from": "2026-11-10", "to": "2026-11-10"}]
     assert body["reference"] is None and body["complete"] is True
+    assert body["data_as_of"] == "2026-11-10"
 
 
 def test_monthly_account_report_checks_each_month_the_sales_file_claims(store: LocalStore) -> None:

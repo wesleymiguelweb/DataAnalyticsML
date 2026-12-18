@@ -54,17 +54,23 @@ export const orderDreSchema = z.object({
   warnings: z.array(z.string()),
 })
 
+const healthPeriodSchema = z.object({ from: z.string().nullable(), to: z.string().nullable() })
+
+// Sem pedido identificável o servidor devolve contagens e taxas nulas (indisponível, nunca 0).
 export const accountHealthSchema = z.object({
   status: z.string(),
   score: z.string().nullable(),
   label: z.string(),
-  total_orders: z.number().int(),
-  cancelled_orders: z.number().int(),
-  returned_orders: z.number().int(),
-  recognized_orders: z.number().int(),
+  total_orders: z.number().int().nullable(),
+  cancelled_orders: z.number().int().nullable(),
+  returned_orders: z.number().int().nullable(),
+  recognized_orders: z.number().int().nullable(),
   cancellation_rate_percent: z.string().nullable(),
   return_rate_percent: z.string().nullable(),
   unavailable_components: z.array(z.string()),
+  period: healthPeriodSchema.optional(),
+  available_period: healthPeriodSchema.optional(),
+  data_as_of: z.string().nullable().optional(),
 })
 
 export type AccountHealth = z.infer<typeof accountHealthSchema>
