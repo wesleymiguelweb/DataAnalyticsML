@@ -19,8 +19,10 @@ vendas por pedido. O que cada bloco pode e não pode responder:
 - **Vazamentos**: só achados com evidência na base — campanha que ficou abaixo do ROAS objetivo dela, gasto em
   anúncio sem venda atribuída, queda de conversão entre meses fechados (rotulada como estimativa) e cancelados
   e devolvidos como o relatório declara.
-- **Tendência e sazonalidade**: tendência exige três meses fechados; sazonalidade, doze. Com menos, responde
-  `insufficient_history` dizendo quantos faltam — média de dois meses não é tendência.
+- **Tendência e comparação com o ano anterior**: tendência exige três meses fechados; com menos, responde
+  `insufficient_history` dizendo quantos faltam — média de dois meses não é tendência. A comparação com o ano
+  anterior (bloco ``seasonality``) põe cada mês fechado ao lado do mesmo mês do ano anterior e só existe com os dois
+  na base: doze meses de um ano só não formam nenhum par (ADR 0030).
 - **Participação de mercado**: nenhum relatório exportável do Mercado Livre traz venda de concorrente ou total
   da categoria. Fica `unavailable` por falta de fonte, com o que seria necessário.
 """
@@ -42,7 +44,8 @@ HUNDRED = Decimal(100)
 MONTH_ABBR = ("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez")
 PRODUCT_ROWS = 50          # linhas enviadas à tela; o total e a concentração vêm calculados
 TREND_MIN_MONTHS = 3       # tendência: menos que isso é comparação de dois pontos
-SEASONALITY_MIN_MONTHS = 12
+# Comparação com o ano anterior: um mês e o mesmo mês do ano anterior, no mínimo 13 meses de distância de ponta a ponta.
+YEAR_OVER_YEAR_MIN_SPAN = 13
 LEAK_MIN_SPEND = Decimal("1.00")  # gasto sem venda abaixo disso é ruído de arredondamento
 
 RESULT_COMPONENTS = (
@@ -199,22 +202,59 @@ def _share_rows(items: list[dict[str, Any]], key: str, label_of) -> list[dict[st
     return rows
 
 
-def _where_money_is(store: LocalStore, workspace_id: str, profile_id: str) -> dict[str, Any]:
+def _br_day(iso: str) -> str:
+    return f"{iso[8:10]}/{iso[5:7]}/{iso[:4]}"
+
+
+def latest_period_blocks(store: LocalStore, workspace_id: str, profile_id: str) -> dict[str, Any]:
+    """Faixas de preço e tipos de comprador de um período só: o mais recente (no empate, o mais longo).
+
+    Cada exportação da Evolução do negócio traz esses blocos para o período inteiro dela, com chave por período. Dois
+    arquivos de períodos diferentes (ex.: um trimestre e o ano até hoje) ficam lado a lado na base e nunca se somam:
+    somariam as mesmas vendas e os mesmos compradores duas vezes (ADR 0030).
+    """
     bands = store.list_business(workspace_id, profile_id, "price_band")
     buyer_types = store.list_business(workspace_id, profile_id, "buyer_type")
+    periods = sorted({(str(r["period_start"]), str(r["period_end"])) for r in bands + buyer_types
+                      if r.get("period_start") and r.get("period_end")})
+    if not periods:
+        return {"period": None, "bands": bands, "buyer_types": buyer_types, "other_periods": []}
+    # Ordenados pelo início: no empate do fim, o primeiro encontrado é o que começa antes (o mais longo).
+    chosen = max(periods, key=lambda p: p[1])
+
+    def in_chosen(row: dict[str, Any]) -> bool:
+        return (str(row.get("period_start")), str(row.get("period_end"))) == chosen
+
+    return {
+        "period": {"from": chosen[0], "to": chosen[1]},
+        "bands": [r for r in bands if in_chosen(r)],
+        "buyer_types": [r for r in buyer_types if in_chosen(r)],
+        "other_periods": [{"from": start, "to": end} for start, end in periods if (start, end) != chosen],
+    }
+
+
+def _where_money_is(store: LocalStore, workspace_id: str, profile_id: str) -> dict[str, Any]:
+    blocks = latest_period_blocks(store, workspace_id, profile_id)
+    bands, buyer_types = blocks["bands"], blocks["buyer_types"]
     if not bands and not buyer_types:
         return {"status": "unavailable",
                 "reason": ("Relatório de evolução do negócio não publicado: sem ele não há corte de receita por "
                            "faixa de preço nem por tipo de comprador."),
                 "bands": [], "buyer_types": []}
-    period = next((r for r in (bands + buyer_types) if r.get("period_start")), {})
+    period = blocks["period"] or {"from": None, "to": None}
+    note = ("Blocos do relatório de evolução do negócio, do período inteiro exportado — não do período do "
+            "topo da tela. Cada bloco arredonda por conta própria: não somar um com o outro.")
+    others = blocks["other_periods"]
+    if others:
+        listed = ", ".join(f"{_br_day(p['from'])} a {_br_day(p['to'])}" for p in others)
+        note += (f" Outro(s) período(s) publicado(s): {listed}. Vale o mais recente; períodos diferentes nunca se "
+                 "somam (contariam as mesmas vendas duas vezes).")
     return {
         "status": "ok",
-        "period": {"from": period.get("period_start"), "to": period.get("period_end")},
+        "period": period,
         "bands": _share_rows(bands, "band", lambda r: _band_label(str(r.get("band") or ""))),
         "buyer_types": _share_rows(buyer_types, "buyer_type", lambda r: str(r.get("buyer_type") or "")),
-        "note": ("Blocos do relatório de evolução do negócio, do período inteiro exportado — não do período do "
-                 "topo da tela. Cada bloco arredonda por conta própria: não somar um com o outro."),
+        "note": note,
     }
 
 
@@ -574,17 +614,61 @@ def _focus(months: list[dict[str, Any]], where: dict[str, Any], products: dict[s
 # Tendência, sazonalidade e participação de mercado
 # --------------------------------------------------------------------------------------------
 
-def _trend(months: list[dict[str, Any]]) -> dict[str, Any]:
-    complete = [m for m in months if m["complete"] and m["_gross"] is not None]
-    seasonality = {
+def _year_over_year(complete: list[dict[str, Any]]) -> dict[str, Any]:
+    """Cada mês fechado contra o mesmo mês do ano anterior, quando os dois estão na base e fechados.
+
+    Comparar dezembro com dezembro tira a época do ano da comparação, o que mês contra mês não faz. Precisa do mesmo
+    mês do ano anterior: meses de um ano só, mesmo que sejam os doze, não formam nenhum par (a mensagem antiga dava a
+    entender o contrário, ADR 0030). Mês incompleto não entra.
+    """
+    by_month = {m["month"]: m for m in complete}
+    pairs: list[dict[str, Any]] = []
+    for m in complete:
+        previous = by_month.get(f"{int(m['month'][:4]) - 1}{m['month'][4:]}")
+        if previous is None:
+            continue
+        change = _div((m["_gross"] - previous["_gross"]) * HUNDRED, previous["_gross"])
+        pairs.append({
+            "month": m["month"], "label": m["label"],
+            "previous_month": previous["month"], "previous_label": previous["label"],
+            "gross": m["gross"], "previous_gross": previous["gross"], "change_pct": _q(change, "0.1"),
+            "sales_count": m["sales_count"], "previous_sales_count": previous["sales_count"],
+        })
+    year = int(complete[-1]["month"][:4]) if complete else datetime.now(UTC).year
+    how_to_fix = (f"Exporte Métricas › Desempenho dos produtos por mês e o Evolução do negócio de 01/01/{year - 1} a "
+                  f"31/12/{year - 1} e importe em Dados › Importar planilhas: os meses de {year - 1} entram na mesma "
+                  f"série, sem substituir os de {year}. Na Evolução da conta, escolha o mesmo mês dos dois anos.")
+    if pairs:
+        return {
+            "status": "ok",
+            "months_complete": len(complete),
+            "months_needed": YEAR_OVER_YEAR_MIN_SPAN,
+            "reason": (f"{len(pairs)} mês(es) fechado(s) com o mesmo mês do ano anterior na base. Faturamento é o do "
+                       "relatório da conta (inclui canceladas e devolvidas)."),
+            "how_to_fix": how_to_fix,
+            "pairs": pairs,
+        }
+    if complete:
+        one_year = len({m["month"][:4] for m in complete}) == 1
+        reason = (f"Comparar com o ano anterior exige o mesmo mês do ano anterior, fechado, na base. Os meses fechados "
+                  f"vão de {complete[0]['label']} a {complete[-1]['label']} ({len(complete)}), e nenhum tem o mesmo mês "
+                  "do ano anterior" + (": meses de um ano só, mesmo que sejam os doze, não formam nenhum par."
+                                       if one_year else "."))
+    else:
+        reason = "Comparar com o ano anterior exige o mesmo mês dos dois anos, fechado, na base; não há mês fechado."
+    return {
         "status": "insufficient_history",
         "months_complete": len(complete),
-        "months_needed": SEASONALITY_MIN_MONTHS,
-        "reason": (f"Sazonalidade exige {SEASONALITY_MIN_MONTHS} meses fechados para comparar cada mês com o "
-                   f"mesmo mês de outro ano; a base tem {len(complete)}."),
-        "how_to_fix": ("Exporte Métricas › Desempenho dos produtos por mês desde janeiro (e o Evolução do "
-                       "negócio do mesmo intervalo) e importe em Dados › Importar planilhas."),
+        "months_needed": YEAR_OVER_YEAR_MIN_SPAN,
+        "reason": reason,
+        "how_to_fix": how_to_fix,
+        "pairs": [],
     }
+
+
+def _trend(months: list[dict[str, Any]]) -> dict[str, Any]:
+    complete = [m for m in months if m["complete"] and m["_gross"] is not None]
+    seasonality = _year_over_year(complete)
     if len(complete) < TREND_MIN_MONTHS:
         return {
             "status": "insufficient_history",
@@ -592,14 +676,19 @@ def _trend(months: list[dict[str, Any]]) -> dict[str, Any]:
             "months_needed": TREND_MIN_MONTHS,
             "reason": (f"Tendência exige {TREND_MIN_MONTHS} meses fechados; a base tem {len(complete)}. "
                        "Com dois pontos não há tendência, só a variação de um mês para o outro."),
-            "how_to_fix": seasonality["how_to_fix"],
+            "how_to_fix": ("Exporte Métricas › Desempenho dos produtos por mês desde janeiro (e o Evolução do "
+                           "negócio do mesmo intervalo) e importe em Dados › Importar planilhas."),
             "points": [{"month": m["month"], "label": m["label"], "gross": m["gross"]} for m in complete],
             "seasonality": seasonality,
         }
     values = [m["_gross"] for m in complete]
     first, last = values[0], values[-1]
     steps = len(values) - 1
-    cagr = _div((last - first) * HUNDRED, first * steps) if first else None
+    # Por mês de calendário, não por ponto: com um buraco na série (ex.: jan–mar de um ano e jan–mar do seguinte), dividir
+    # pelo número de pontos daria a variação de 14 meses como se fossem 5.
+    elapsed = ((int(complete[-1]["month"][:4]) - int(complete[0]["month"][:4])) * 12
+               + int(complete[-1]["month"][5:7]) - int(complete[0]["month"][5:7]))
+    cagr = _div((last - first) * HUNDRED, first * elapsed) if first and elapsed else None
     ups = sum(1 for a, b in pairwise(values) if b > a)
     return {
         "status": "ok",

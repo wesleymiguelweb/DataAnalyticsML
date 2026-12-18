@@ -35,15 +35,12 @@ from __future__ import annotations
 
 import calendar
 import hashlib
-import io
 import re
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
-
-from openpyxl import load_workbook
 
 from backend.app.imports import base_profile, xlsx_tables
 from backend.app.imports.quarantine import reasons as quarantine_reasons
@@ -96,6 +93,8 @@ class TrafficReport:
     # Linha "Valores totais do período" contra a soma das linhas: {campo: {"report": str, "rows": str}}.
     totals_checked: list[str] = field(default_factory=list)
     totals_mismatch: dict[str, dict[str, str]] = field(default_factory=dict)
+    # Campos cujo total é fórmula (SUM das próprias linhas): não é conferência e não é comparado.
+    totals_formula: list[str] = field(default_factory=list)
     intent_below_buyers: list[str] = field(default_factory=list)  # meses (AAAA-MM-01)
     period_source: str = "file"  # "file" | "informed" | "file_name" | "data" (datas das linhas, relatório por dia)
     #: Perfil da base: campo → nome da coluna no arquivo, e todas as colunas do arquivo (base_profile).
@@ -162,7 +161,7 @@ def _find(content: bytes) -> tuple[Any, Any, int, list[Any], tuple[date, date] |
     Reconhece pelo cabeçalho (primeira coluna Data ou Mês, com visitas únicas e quantidade de vendas), com o título
     do Mercado Livre ou sem ele (base tratada como Tabela).
     """
-    workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+    workbook = xlsx_tables.open_workbook(content)
     for sheet in workbook.worksheets:
         top = list(sheet.iter_rows(max_row=12, values_only=True))
         for index, row in enumerate(top, start=1):
@@ -237,12 +236,13 @@ def parse(content: bytes, file_name: str, hints: ReportHints | None = None) -> T
         start, end = period
         year, previous_month = start.year, start.month
         totals_row: tuple[Any, ...] | None = None
+        totals_number = 0
         out_of_period: list[dict[str, Decimal | None]] = []
         typed_totals = 0
         for number, row in enumerate(table.rows(header_row + 1), start=header_row + 1):
             first = row[0] if row else None
             if first not in (None, "") and _key(first).startswith("valores totais"):
-                totals_row = tuple(row)
+                totals_row, totals_number = tuple(row), number
                 continue
             if first in (None, ""):
                 continue
@@ -318,7 +318,8 @@ def parse(content: bytes, file_name: str, hints: ReportHints | None = None) -> T
                 + ("ficam indisponíveis." if len(missing_money) > 1 else "fica indisponível.")
             )
         if totals_row is not None:
-            _reconcile(report, totals_row, cols, out_of_period)
+            formulas = xlsx_tables.formula_columns(content, sheet.title, totals_number)
+            _reconcile(report, totals_row, cols, out_of_period, formulas)
         if report.intent_below_buyers:
             labels = [_month_label(m) for m in report.intent_below_buyers]
             months = labels[0] if len(labels) == 1 else ", ".join(labels[:-1]) + " e " + labels[-1]
@@ -343,11 +344,19 @@ def _month_label(iso: str) -> str:
 
 
 def _reconcile(report: TrafficReport, totals_row: tuple[Any, ...], cols: dict[str, int],
-               out_of_period: list[dict[str, Decimal | None]]) -> None:
-    """Linha de totais do relatório contra a soma das linhas lidas (as fora do período também, que ela inclui)."""
+               out_of_period: list[dict[str, Decimal | None]], formulas: set[int] | frozenset[int] = frozenset()) -> None:
+    """Linha de totais do relatório contra a soma das linhas lidas (as fora do período também, que ela inclui).
+
+    Total que é fórmula (``SUM`` das próprias linhas) não é conferência: calculado, ele é a soma por construção; sem
+    cálculo, o valor guardado no arquivo não é o resultado (a exportação de dez/2026 grava "56" em todas as colunas). O
+    app não recalcula fórmula, então essas colunas ficam fora da comparação, com um aviso neutro.
+    """
     for name in ADDITIVE:
         index = cols.get(name)
         if index is None or index >= len(totals_row):
+            continue
+        if index in formulas:
+            report.totals_formula.append(name)
             continue
         reported = _number(totals_row[index])
         if reported is None:
@@ -363,6 +372,12 @@ def _reconcile(report: TrafficReport, totals_row: tuple[Any, ...], cols: dict[st
         report.warnings.append(
             f"A soma das linhas difere da linha \"Valores totais do período\" em: {fields}. Os dados usados são os das "
             "linhas; confira se o arquivo foi editado depois da exportação."
+        )
+    if report.totals_formula:
+        report.warnings.append(
+            "A linha \"Valores totais do período\" vem com fórmulas de soma das próprias linhas, e o valor guardado no "
+            "arquivo não é o resultado delas. O app não recalcula fórmulas e uma soma das linhas não confere nada: "
+            "essa linha ficou fora da conferência. Os dados usados são os das linhas."
         )
 
 
@@ -396,6 +411,7 @@ def summary(report: TrafficReport) -> dict[str, Any]:
             "checked": list(report.totals_checked),
             "mismatch": dict(report.totals_mismatch),
             "ok": bool(report.totals_checked) and not report.totals_mismatch,
+            "formula": list(report.totals_formula),
         },
         "intent_below_buyers": list(report.intent_below_buyers),
         "warnings": list(report.warnings),

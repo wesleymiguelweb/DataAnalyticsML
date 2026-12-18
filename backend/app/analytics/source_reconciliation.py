@@ -29,6 +29,7 @@ from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
+from backend.app.analytics.business_intelligence import latest_period_blocks
 from backend.app.core.local_db import LocalStore
 
 ZERO = Decimal(0)
@@ -250,10 +251,17 @@ def _ads_block(store: LocalStore, workspace_id: str, profile_id: str,
 # --------------------------------------------------------------------------------------------
 
 def _internal_block(store: LocalStore, workspace_id: str, profile_id: str) -> dict[str, Any]:
+    # Um período só (o mais recente): faixas e tipos de exportações de períodos diferentes nunca se somam, e os meses
+    # entram só os do mesmo período, para os três totais falarem do mesmo intervalo (ADR 0030).
+    latest = latest_period_blocks(store, workspace_id, profile_id)
+    period = latest["period"]
+    months = store.list_business(workspace_id, profile_id, "month")
+    if period is not None:
+        months = [r for r in months if period["from"][:7] <= str(r.get("period_date"))[:7] <= period["to"][:7]]
     blocks = {
-        "months": ("Soma dos meses", store.list_business(workspace_id, profile_id, "month")),
-        "price_band": ("Soma das faixas de preço", store.list_business(workspace_id, profile_id, "price_band")),
-        "buyer_type": ("Soma dos tipos de comprador", store.list_business(workspace_id, profile_id, "buyer_type")),
+        "months": ("Soma dos meses", months),
+        "price_band": ("Soma das faixas de preço", latest["bands"]),
+        "buyer_type": ("Soma dos tipos de comprador", latest["buyer_types"]),
     }
     rows: list[dict[str, Any]] = []
     reference: Decimal | None = None
@@ -275,15 +283,22 @@ def _internal_block(store: LocalStore, workspace_id: str, profile_id: str) -> di
     totals = [Decimal(r["gross"]) for r in rows if r["gross"] is not None]
     if len(totals) > 1 and max(totals):
         spread = (max(totals) - min(totals)) * HUNDRED / max(totals)
+    note = ("O mesmo relatório dá três totais para o mesmo período, porque cada bloco responde a uma "
+            "pergunta e arredonda por conta própria. Nenhum é 'o certo': a soma dos meses é a série "
+            "temporal, as faixas respondem onde está o dinheiro e os tipos de comprador, quem compra. "
+            "Não somar blocos entre si.")
+    if period is not None:
+        def br(iso: str) -> str:
+            return f"{iso[8:10]}/{iso[5:7]}/{iso[:4]}"
+
+        note += f" Período conferido: {br(period['from'])} a {br(period['to'])}"
+        note += " (o mais recente publicado; outros períodos não entram)." if latest["other_periods"] else "."
     return {
         "status": "ok" if any(r["gross"] is not None for r in rows) else "unavailable",
         "reason": None if any(r["gross"] is not None for r in rows) else "Relatório de evolução do negócio não publicado.",
         "rows": rows,
         "spread_pct": _q(spread, "0.01"),
-        "note": ("O mesmo relatório dá três totais para o mesmo período, porque cada bloco responde a uma "
-                 "pergunta e arredonda por conta própria. Nenhum é 'o certo': a soma dos meses é a série "
-                 "temporal, as faixas respondem onde está o dinheiro e os tipos de comprador, quem compra. "
-                 "Não somar blocos entre si."),
+        "note": note,
     }
 
 

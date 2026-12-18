@@ -124,7 +124,7 @@ const PAYLOAD = {
     reason: 'Tendência exige 3 meses fechados; a base tem 1.',
     how_to_fix: 'Exporte o desempenho dos produtos por mês desde janeiro.',
     points: [{ month: '2026-10', label: 'out/26', gross: '120000.00' }],
-    seasonality: { status: 'insufficient_history', months_complete: 1, months_needed: 12, reason: 'Sazonalidade exige 12 meses fechados.', how_to_fix: 'Exporte o ano inteiro.' },
+    seasonality: { status: 'insufficient_history', months_complete: 1, months_needed: 13, reason: 'Comparar com o ano anterior exige o mesmo mês do ano anterior.', how_to_fix: 'Exporte o ano anterior.', pairs: [] },
   },
   market_share: {
     status: 'unavailable',
@@ -205,6 +205,56 @@ describe('BusinessIntelligenceView (inteligência comercial)', () => {
     expect(screen.getByText('Sem fonte: não é possível calcular')).toBeInTheDocument()
     expect(screen.getByText(/Nenhum relatório exportável traz venda de concorrente/)).toBeInTheDocument()
     expect(screen.getByText('Venda total da categoria por período.')).toBeInTheDocument()
+  })
+
+  const trendOk = {
+    status: 'ok', months_complete: 12, direction: 'alta', avg_change_pct: '1.2', months_up: 7, months_down: 4,
+    points: [{ month: '2026-01', label: 'jan/26', gross: '45000.00' }],
+    note: 'Variação média por mês entre o primeiro e o último mês fechado.',
+  }
+
+  it('doze meses de um ano só: diz que comparar com o ano anterior precisa do mesmo mês do ano anterior', async () => {
+    mockFetch({
+      ...PAYLOAD,
+      trend: {
+        ...trendOk,
+        seasonality: {
+          status: 'insufficient_history', months_complete: 12, months_needed: 13, pairs: [],
+          reason: 'Os meses fechados vão de jan/26 a dez/26 (12), e nenhum tem o mesmo mês do ano anterior: meses de um ano só, mesmo que sejam os doze, não formam nenhum par.',
+          how_to_fix: 'Exporte Métricas › Desempenho dos produtos por mês e o Evolução do negócio de 01/01/2025 a 31/12/2025.',
+        },
+      },
+    })
+    render(wrap(<BusinessIntelligenceView onNavigate={() => {}} />))
+    await waitFor(() => expect(screen.getByText('Comparação com o ano anterior indisponível')).toBeInTheDocument())
+    expect(screen.getByText(/meses de um ano só, mesmo que sejam os doze, não formam nenhum par/)).toBeInTheDocument()
+    expect(screen.getByText(/de 01\/01\/2025 a 31\/12\/2025/)).toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: /mesmo mês do ano anterior/ })).toBeNull()
+  })
+
+  it('com o mesmo mês do ano anterior na base, põe cada mês ao lado do par dele', async () => {
+    mockFetch({
+      ...PAYLOAD,
+      trend: {
+        ...trendOk,
+        seasonality: {
+          status: 'ok', months_complete: 15, months_needed: 13,
+          reason: '1 mês(es) fechado(s) com o mesmo mês do ano anterior na base.', how_to_fix: 'Exporte o ano anterior.',
+          pairs: [{
+            month: '2026-01', label: 'jan/26', previous_month: '2025-01', previous_label: 'jan/25',
+            gross: '45000.00', previous_gross: '40000.00', change_pct: '12.5', sales_count: '450', previous_sales_count: '400',
+          }],
+        },
+      },
+    })
+    render(wrap(<BusinessIntelligenceView onNavigate={() => {}} />))
+    const table = await screen.findByRole('table', { name: 'Faturamento de cada mês contra o mesmo mês do ano anterior' })
+    const row = table.querySelector('tbody tr')
+    expect(row).toHaveTextContent('jan/26 × jan/25')
+    expect(row).toHaveTextContent(/45\.000,00/)
+    expect(row).toHaveTextContent(/40\.000,00/)
+    expect(row).toHaveTextContent('+12,5%')
+    expect(screen.queryByText('Comparação com o ano anterior indisponível')).toBeNull()
   })
 
   it('heatmap campanha × mês mostra gasto e abre o detalhe da célula', async () => {

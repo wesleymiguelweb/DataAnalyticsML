@@ -31,15 +31,12 @@ Cuidados que o leitor trata:
 from __future__ import annotations
 
 import hashlib
-import io
 import re
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, time
 from decimal import Decimal, InvalidOperation
 from typing import Any
-
-from openpyxl import load_workbook
 
 from backend.app.imports import base_profile, xlsx_tables
 from backend.app.imports.report_hints import InputNeeded, ReportHints
@@ -165,7 +162,7 @@ def _codes_from_labels(row: tuple[Any, ...]) -> list[str]:
 
 def _find(content: bytes) -> tuple[Any, Any, int, list[str]] | None:
     """Pasta, aba, linha do cabeçalho (1-based) e códigos por coluna. A aba "Anúncios" é procurada primeiro."""
-    workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+    workbook = xlsx_tables.open_workbook(content)
     sheets = sorted(workbook.worksheets, key=lambda ws: _key(ws.title) != SHEET)
     for sheet in sheets:
         for number, row in enumerate(sheet.iter_rows(max_row=HEADER_SEARCH_ROWS, values_only=True), start=1):

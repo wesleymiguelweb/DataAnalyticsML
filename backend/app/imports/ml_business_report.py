@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import calendar
 import hashlib
-import io
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -36,9 +35,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from openpyxl import load_workbook
-
-from backend.app.imports import base_profile
+from backend.app.imports import base_profile, xlsx_tables
 from backend.app.imports.quarantine import reasons as quarantine_reasons
 
 SOURCE_VERSION = "ml_evolucao_negocio/v1"
@@ -158,7 +155,7 @@ def _find_header(sheet: Any, first_key: str, must_have: str | None = None) -> tu
 
 def _find(content: bytes) -> tuple[Any, Any, int, list[Any]] | None:
     """Aba ``Negócio`` (título "Métricas de negócio" e cabeçalho que começa em Mês)."""
-    workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+    workbook = xlsx_tables.open_workbook(content)
     for sheet in workbook.worksheets:
         top = list(sheet.iter_rows(max_row=1, values_only=True))
         if not top or _key((top[0] or (None,))[0]) != TITLE:

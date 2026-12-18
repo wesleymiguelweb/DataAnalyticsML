@@ -16,6 +16,14 @@ declarados no próprio arquivo. Ela traz quatro armadilhas, tratadas aqui uma ve
 O modo ``read_only`` do openpyxl (usado para ler arquivos grandes em fluxo) não carrega as Tabelas; elas são lidas
 do próprio xlsx: as relações de cada aba apontam para ``xl/tables/*.xml``. A aba em si nunca é carregada aqui, e cada
 parte lida tem teto de tamanho.
+
+Duas armadilhas do próprio arquivo exportado, também tratadas aqui uma vez (``open_workbook``, ``formula_columns``):
+
+- **Área declarada menor que os dados:** o modo de fluxo lê só até a área que a aba declara (``<dimension>``). A
+  exportação de dez/2026 do Desempenho dos produtos declara ``A1:J203`` com dados até a coluna N, e Compradores únicos,
+  Unidades vendidas e Vendas brutas sumiam sem erro.
+- **Total por fórmula:** a linha de totais vem como ``SUM(...)`` com um valor guardado que não é a soma ("56"). O app não
+  recalcula fórmula; uma soma das próprias linhas também não é conferência independente.
 """
 
 from __future__ import annotations
@@ -31,7 +39,9 @@ from decimal import Decimal
 from typing import Any
 from xml.etree import ElementTree
 
+from openpyxl import load_workbook
 from openpyxl.utils.cell import range_boundaries
+from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
 
 MAX_PART_BYTES = 2 * 1024 * 1024  # workbook, rels e definições de Tabela são pequenos; acima disso não é planilha
 NS = {
@@ -82,6 +92,49 @@ def _rels(archive: zipfile.ZipFile, part: str) -> dict[str, tuple[str, str]]:
         path = target.lstrip("/") if target.startswith("/") else posixpath.normpath(posixpath.join(folder, target))
         out[rel.get("Id") or ""] = (path, rel.get("Type") or "")
     return out
+
+
+def _read_every_column(sheet: Any) -> None:
+    """Faz o modo de fluxo ler cada linha até a última célula que existe, e não até a área que a aba declara."""
+    reset = getattr(sheet, "reset_dimensions", None)
+    if callable(reset):
+        reset()
+
+
+def open_workbook(content: bytes) -> Any:
+    """Planilha aberta em fluxo (somente leitura, valores guardados no arquivo, sem executar fórmula nem macro).
+
+    Cada aba é lida até a última célula real. Com isso a linha tem a largura do que traz: coluna além do fim da linha é
+    vazia, e os leitores já tratam assim (``row[i] if i < len(row) else None``).
+    """
+    workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+    for sheet in workbook.worksheets:
+        _read_every_column(sheet)
+    return workbook
+
+
+def formula_columns(content: bytes, sheet: str, row: int) -> set[int]:
+    """Posições (a partir de 0) das células da linha ``row`` da aba ``sheet`` que são fórmulas.
+
+    Com valores guardados (``data_only``) uma fórmula aparece como o último resultado gravado no arquivo, que pode não
+    ser o resultado dela. Para saber se a célula é fórmula a aba é relida em fluxo sem ``data_only``, até a linha pedida.
+    Serve para linhas de controle de planilhas pequenas (linha de totais); não lê a aba inteira de novo para dados.
+    """
+    workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=False)
+    try:
+        if sheet not in workbook.sheetnames:
+            return set()
+        worksheet = workbook[sheet]
+        _read_every_column(worksheet)
+        for values in worksheet.iter_rows(min_row=row, max_row=row, values_only=True):
+            return {
+                index for index, value in enumerate(values)
+                if isinstance(value, (ArrayFormula, DataTableFormula))
+                or (isinstance(value, str) and value.startswith("="))
+            }
+        return set()
+    finally:
+        workbook.close()
 
 
 def regions(content: bytes) -> list[Region]:

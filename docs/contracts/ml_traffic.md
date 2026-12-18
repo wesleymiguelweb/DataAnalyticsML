@@ -67,7 +67,14 @@ avisa, e a decomposição cai para visitas × conversão × ticket quando só fa
   dia 1º para ter o mês inteiro.
 * **Totais.** A linha "Valores totais do período" é controle de reconciliação e não vira dado. Cada coluna somável
   preenchida nela é comparada com a soma das linhas, inclusive linhas fora do período. Diferença vira aviso, e o resumo
-  da prévia traz `reconciliation: {checked, mismatch, ok}`.
+  da prévia traz `reconciliation: {checked, mismatch, ok, formula}`.
+* **Total por fórmula (exportação de dez/2026).** A linha de totais vem como `SUM(B7:B18)` com um valor guardado que
+  não é a soma ("56" em todas as colunas). Coluna cujo total é fórmula fica fora da comparação e entra em
+  `reconciliation.formula`, com aviso neutro: o app não recalcula fórmula, e a soma das próprias linhas não é
+  conferência independente (ADR 0030).
+* **Área declarada menor que os dados (exportação de dez/2026).** A aba declara `A1:J203` e os dados vão até a coluna
+  N. A leitura ignora a área declarada (`xlsx_tables.open_workbook`); sem isso, compradores, unidades e vendas brutas
+  sumiam e a versão nova, sem vendas brutas, substituía meses que tinham o valor (ADR 0030).
 * **Intenção de compra.**
   - Mês com `intent_visitors < buyers` é avisado (`intent_below_buyers`). Todo comprador clica em comprar, então a
     medida mudou.

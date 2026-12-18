@@ -130,3 +130,16 @@ def test_the_business_report_is_compared_against_itself(client: TestClient) -> N
     assert "não somar" in body["internal"]["note"].lower() or "Não somar" in body["internal"]["note"]
     verdicts = {item["id"]: item for item in body["verdicts"]}
     assert "blocos" in verdicts["internal"]["text"]
+
+
+def test_the_internal_check_uses_one_period_and_its_own_months(client: TestClient) -> None:
+    # Duas exportações de períodos diferentes (até 31/01 e até 28/02): as faixas e os tipos de comprador de cada uma
+    # ficam lado a lado na base. Somar as duas dobrava as faixas (400 mil contra 99 mil dos meses).
+    publish(client, business_xlsx(BUSINESS[:1], end_text="31 de janeiro de 2026", with_december=False), "jan.xlsx")
+    publish(client, business_xlsx(BUSINESS, end_text="28 de fevereiro de 2026", with_december=False), "fev.xlsx")
+    internal = read(client)["internal"]
+    blocks = {row["block"]: row for row in internal["rows"]}
+    assert blocks["price_band"]["parts"] == 4 and blocks["price_band"]["gross"] == "200000.00"
+    assert blocks["buyer_type"]["parts"] == 2 and blocks["buyer_type"]["gross"] == "128000.00"
+    assert blocks["months"]["parts"] == 2 and blocks["months"]["gross"] == "99000.00"
+    assert "Período conferido: 01/01/2026 a 28/02/2026 (o mais recente publicado" in internal["note"]

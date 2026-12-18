@@ -92,11 +92,14 @@ def test_business_report_alone_carries_the_monthly_series_and_the_concentration(
     kinds = {k["key"]: k for k in body["where_money_is"]["buyer_types"]}
     assert kinds["Novos"]["share_pct"] == "97.7" and kinds["Frequentes"]["buyers"] == "34"
 
-    # três meses fechados: tendência existe; sazonalidade exige doze e diz quantos faltam
+    # três meses fechados: tendência existe; a comparação com o ano anterior exige o mesmo mês do ano anterior
     assert body["trend"]["status"] == "ok" and body["trend"]["months_complete"] == 3
     assert body["trend"]["direction"] == "baixa"
-    assert body["trend"]["seasonality"]["status"] == "insufficient_history"
-    assert body["trend"]["seasonality"]["months_needed"] == 12
+    seasonality = body["trend"]["seasonality"]
+    assert seasonality["status"] == "insufficient_history" and seasonality["pairs"] == []
+    assert seasonality["months_needed"] == 13
+    assert "jan/26 a mar/26" in seasonality["reason"] and "nenhum par" in seasonality["reason"]
+    assert "01/01/2025 a 31/12/2025" in seasonality["how_to_fix"]
 
 
 def test_profit_and_loss_stops_where_the_source_stops(client: TestClient) -> None:
@@ -240,6 +243,47 @@ def test_market_share_and_seasonality_say_what_is_missing(client: TestClient) ->
     assert "concorrente" in share["reason"] or "categoria" in share["reason"]
     assert share["what_would_be_needed"] and share["do_not_confuse"]
     assert body["trend"]["seasonality"]["how_to_fix"]
+
+
+def test_twelve_months_of_one_year_do_not_make_a_year_over_year_comparison(client: TestClient) -> None:
+    # Exportar "desde janeiro" dá doze meses de um ano só: nenhum mês tem o mesmo mês do ano anterior. A mensagem antiga
+    # ("sazonalidade exige 12 meses fechados") levava a crer que esse arquivo comparava com o ano anterior.
+    rows = [(month, 10_000, 800, 400, 380, 500, f"{40_000 + month * 1_000}.00") for month in range(1, 13)]
+    publish(client, monthly_full_xlsx(2026, rows, date(2027, 1, 1)), "ano.xlsx")
+    seasonality = read(client)["trend"]["seasonality"]
+    assert seasonality["months_complete"] == 12
+    assert seasonality["status"] == "insufficient_history" and seasonality["pairs"] == []
+    assert "meses de um ano só, mesmo que sejam os doze, não formam nenhum par" in seasonality["reason"]
+
+
+def test_year_over_year_puts_each_closed_month_beside_the_same_month_of_the_previous_year(client: TestClient) -> None:
+    previous_year = [(1, 9_000, 700, 400, 360, 520, "40000.00"), (2, 9_500, 700, 500, 450, 640, "50000.00"),
+                     (3, 7_000, 600, 300, 280, 400, "30000.00")]
+    publish(client, monthly_full_xlsx(2025, previous_year, date(2025, 4, 1)), "2025.xlsx")
+    publish(client, monthly_full_xlsx(2026, TRAFFIC, date(2026, 4, 1)), "2026.xlsx")
+    trend = read(client)["trend"]
+    seasonality = trend["seasonality"]
+    assert seasonality["status"] == "ok"
+    pairs = seasonality["pairs"]
+    assert [(p["month"], p["previous_month"]) for p in pairs] == [
+        ("2026-01", "2025-01"), ("2026-02", "2025-02"), ("2026-03", "2025-03")]
+    assert [p["change_pct"] for p in pairs] == ["12.5", "8.0", "6.7"]
+    assert (pairs[0]["gross"], pairs[0]["previous_gross"]) == ("45000.00", "40000.00")
+    assert (pairs[0]["sales_count"], pairs[0]["previous_sales_count"]) == ("450", "400")
+    assert pairs[0]["label"] == "jan/26" and pairs[0]["previous_label"] == "jan/25"
+    # variação média por mês de calendário: de 40 mil (jan/25) a 32 mil (mar/26) em 14 meses, não em 5 pontos
+    assert trend["avg_change_pct"] == "-1.4"
+
+
+def test_price_bands_of_two_exports_with_different_periods_are_never_summed(client: TestClient) -> None:
+    publish(client, business_xlsx(BUSINESS[:2], end_text="28 de fevereiro de 2026", with_december=False), "fev.xlsx")
+    publish(client, business_xlsx(BUSINESS, end_text="31 de março de 2026", with_december=False), "mar.xlsx")
+    where = read(client)["where_money_is"]
+    assert where["period"] == {"from": "2026-01-01", "to": "2026-03-31"}  # o mais recente
+    assert len(where["bands"]) == 4 and len(where["buyer_types"]) == 2  # um período, não oito faixas
+    bands = {b["key"]: b for b in where["bands"]}
+    assert bands["Maior que 129"]["gross"] == "80000.00" and bands["Maior que 129"]["share_pct"] == "40.0"
+    assert "01/01/2026 a 28/02/2026" in where["note"] and "nunca se" in where["note"]
 
 
 def test_trend_needs_three_closed_months(client: TestClient) -> None:

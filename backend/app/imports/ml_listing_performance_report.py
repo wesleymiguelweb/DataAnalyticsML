@@ -34,7 +34,6 @@ Cuidados que o leitor trata (todos conferidos contra a exportação real de 31/1
 from __future__ import annotations
 
 import hashlib
-import io
 import re
 import unicodedata
 from collections.abc import Sequence
@@ -43,8 +42,6 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from functools import partial
 from typing import Any
-
-from openpyxl import load_workbook
 
 from backend.app.imports import base_profile, xlsx_tables
 from backend.app.imports.report_hints import ReportHints, resolve_period
@@ -183,7 +180,7 @@ def _find(content: bytes) -> tuple[Any, Any, int, list[Any], tuple[date, date] |
     primeiras linhas, com o título do Mercado Livre, com o título sem valor (``#NAME?``, dez/2026) ou sem título
     nenhum (base tratada como Tabela).
     """
-    workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+    workbook = xlsx_tables.open_workbook(content)
     for sheet in workbook.worksheets:
         top = list(sheet.iter_rows(max_row=15, values_only=True))
         for index, row in enumerate(top, start=1):
@@ -313,7 +310,9 @@ def parse(content: bytes, file_name: str, hints: ReportHints | None = None) -> L
             header, {**text_cols, **count_cols, **money_cols, **percent_cols})
         table = xlsx_tables.reader(content, sheet, header_row)
         every = {**TEXT_COLUMNS, **COUNT_COLUMNS, **MONEY_COLUMNS, **PERCENT_COLUMNS}
-        report.columns_missing = [name for key, name in every.items() if key not in keys]
+        # Um campo com dois nomes possíveis ("Anúncio" ou "Publicação") só falta se nenhum dos dois estiver no arquivo.
+        present = {name for key, name in every.items() if key in keys}
+        report.columns_missing = [name for name in dict.fromkeys(every.values()) if name not in present]
         days = (end - start).days + 1
         raw_gross = next((str(v) for v in header if _key(v) == "vendas brutas"), "")
         if "ARS" in raw_gross.upper():

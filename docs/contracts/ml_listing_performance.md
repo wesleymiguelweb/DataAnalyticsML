@@ -99,6 +99,14 @@ Unidades vendidas do arquivo real somam 2.486 no período 31/10–30/11, contra 
 novembro: a diferença de 52 é compatível com o 31/10 estar só no relatório por anúncio. Não há reconciliação
 automática quando o período cruza dois meses.
 
+**Como conferência de completude da planilha de Vendas** (`sales_completeness`, ADR 0015 e 0030): vale o período que a
+planilha cobre inteiro. Um período maior que ela (ex.: o ano até hoje) só é usado quando não há nenhuma conferência
+exata (nenhum mês fechado do relatório da conta coberto inteiro pela planilha), e a mensagem diz que a comparação não é
+no mesmo intervalo.
+
+**Colunas ausentes:** um campo com dois nomes aceitos (título: `Anúncio` ou `Publicação`) só entra em `columns_missing`
+se nenhum dos dois estiver no arquivo.
+
 ## API
 
 `GET /api/v1/listings/performance` — envelope de paginação do servidor (`items`, `page`, `page_size`, `total`,

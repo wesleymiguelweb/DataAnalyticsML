@@ -114,6 +114,54 @@ def test_monthly_account_report_checks_each_month_the_sales_file_claims(store: L
     assert body["complete"] is False and body["monthly"][0]["ratio_pct"] == "3.0"
 
 
+def test_a_report_longer_than_the_sales_file_does_not_fail_months_that_check_exactly(store: LocalStore) -> None:
+    from tests.test_ml_traffic_report import monthly_full_xlsx
+
+    # A planilha cobre novembro inteiro e confere com o mês do ML (97%). O desempenho das publicações do ano inteiro
+    # soma muito mais do que uma planilha de um mês alcança: antes ele virava a referência e reprovava tudo.
+    commit(store, sales(("1", "1 de novembro de 2026 10:00 hs.", 5000.0), ("2", "30 de novembro de 2026 10:00 hs.", 4700.0)),
+           "v.xlsx")
+    commit(store, monthly_full_xlsx(2026, [(11, 1000, 60, 30, 27, 36, "10000.00")], date(2026, 12, 5)), "conta.xlsx")
+    commit(store, perf_xlsx([perf_row("1001", "Tapete", "9000", "400", "R$ 120.000")],
+                            start="1 de janeiro de 2026", end="17 de dezembro de 2026"), "ano.xlsx")
+    ev = sales_completeness.evidence(store, WS, PROFILE)
+    assert ev.monthly[0]["complete"] is True
+    assert ev.reference is None  # o ano inteiro não compara o mesmo intervalo da planilha; o mês conferido decide
+    assert ev.covers("2026-11-01", "2026-11-30") is True
+    assert TestClient(app).get("/api/v1/management/sales-completeness").json()["complete"] is True
+
+
+def test_without_an_exact_check_a_longer_report_still_catches_a_short_slice(store: LocalStore) -> None:
+    # Caso da ADR 0015: planilha de 30/11 a 09/12 exportada por data de atualização (R$ 100) e o desempenho das
+    # publicações de 01/10 a 09/12 (R$ 10.000). Nenhuma conferência compara o mesmo intervalo, então vale a mais
+    # recente, e a mensagem diz que a comparação não é no mesmo intervalo.
+    commit(store, sales(("1", "30 de novembro de 2026 10:00 hs.", 50.0), ("2", "9 de dezembro de 2026 10:00 hs.", 50.0)),
+           "v.xlsx")
+    commit(store, perf_xlsx([perf_row("1001", "Tapete", "1000", "40", "R$ 10.000")],
+                            start="1 de outubro de 2026", end="9 de dezembro de 2026"), "d.xlsx")
+    ev = sales_completeness.evidence(store, WS, PROFILE)
+    assert ev.monthly == ()
+    assert ev.reference is not None and ev.reference["exact"] is False and ev.reference["complete"] is False
+    assert (ev.reference["days"], ev.reference["days_covered"]) == (70, 10)
+    assert ev.covers("2026-12-01", "2026-12-09") is False
+    reasons = ev.period(date(2026, 12, 1), date(2026, 12, 9))["reasons"]
+    assert any("cobre 10 desses 70 dias" in r and "mesmo intervalo da planilha" in r for r in reasons)
+
+
+def test_a_month_the_sales_file_covers_only_in_part_is_not_checked_against_the_whole_month(store: LocalStore) -> None:
+    from tests.test_ml_traffic_report import monthly_full_xlsx
+
+    # Planilha de 16/11 a 30/11 e o novembro inteiro do ML: somar menos é a falta dos dias 1 a 15, que o intervalo dos
+    # lotes já aponta, e não prova de recorte. Antes, a conferência reprovava também os dias que a planilha cobre.
+    commit(store, sales(("1", "16 de novembro de 2026 10:00 hs.", 2500.0), ("2", "30 de novembro de 2026 10:00 hs.", 2400.0)),
+           "v.xlsx")
+    commit(store, monthly_full_xlsx(2026, [(11, 1000, 60, 30, 27, 36, "10000.00")], date(2026, 12, 5)), "conta.xlsx")
+    ev = sales_completeness.evidence(store, WS, PROFILE)
+    assert ev.monthly == ()
+    assert ev.covers("2026-11-16", "2026-11-30") is True
+    assert ev.covers("2026-11-01", "2026-11-30") is False  # os dias 1 a 15 continuam faltando (evidência 1)
+
+
 def test_monthly_check_passes_when_sales_add_up_and_tiny_ratio_keeps_two_decimals(store: LocalStore) -> None:
     from tests.test_ml_traffic_report import monthly_full_xlsx
 

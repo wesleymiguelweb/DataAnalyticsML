@@ -13,7 +13,6 @@ exportação e se repete em todas as linhas da campanha.
 from __future__ import annotations
 
 import hashlib
-import io
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -21,7 +20,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from backend.app.imports import base_profile
+from backend.app.imports import base_profile, xlsx_tables
 from backend.app.imports.quarantine import reasons as quarantine_reasons
 
 # v2: dias cobertos pela aba Ajuda. v3: linhas com a mesma campanha × semana × espaço são somadas (antes a última
@@ -145,9 +144,7 @@ def _coverage(workbook: Any, data_sheet: Any) -> tuple[date, date] | None:
 
 
 def _find(content: bytes) -> tuple[Any, Any, list[Any]] | None:
-    from openpyxl import load_workbook
-
-    workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+    workbook = xlsx_tables.open_workbook(content)
     for sheet in workbook.worksheets:
         for row in sheet.iter_rows(min_row=1, max_row=5, values_only=True):
             keys = {_key(v) for v in row if v is not None}
