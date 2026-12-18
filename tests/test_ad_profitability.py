@@ -56,3 +56,17 @@ def test_ad_profitability_endpoint(monkeypatch, tmp_path) -> None:
     assert payload["ad_count"] == 1
     assert payload["items"][0]["ad_id"] == "MLB1"
     assert payload["items"][0]["has_listing_match"] is True
+    # A leitura declara o período observado, até quando os dados vão e a moeda.
+    assert payload["period"] == {"from": "2026-11-01", "to": "2026-11-01"}
+    assert payload["data_as_of"] == "2026-11-01"
+    assert payload["currency_code"] == "BRL" and payload["mixed_currency"] is False
+    assert payload["total_spend"] == "10.00"
+
+
+def test_ad_profitability_without_ads_has_no_total_instead_of_zero() -> None:
+    from backend.app.analytics.ad_profitability import build_ad_profitability
+
+    empty = build_ad_profitability([], [], workspace_id="ws_principal", profile_id="loja_oficial")
+    assert empty["status"] == "unavailable"
+    assert empty["total_spend"] is None and empty["total_attributed_revenue"] is None
+    assert empty["data_as_of"] is None and empty["currency_code"] is None

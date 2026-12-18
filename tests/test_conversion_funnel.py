@@ -519,3 +519,78 @@ def test_cockpit_data_as_of_is_the_last_covered_day_not_the_end_of_the_bucket(tm
     cockpit = build_cockpit(ad_facts, [], [], workspace_id="ws_principal", profile_id="loja_oficial",
                             granularity="month")
     assert cockpit["data_as_of"] == "2026-12-11"
+
+
+# --------------------------------------------------------------- pedido misto: receita item a item
+
+def _order_line(order_id: str, status: str, amount: str, *, day: str, row: int) -> dict:
+    return {"fact_id": f"{order_id}-{row}", "source_row": row, "fact_date": day, "payload": {
+        "order_id": order_id, "order_date": day, "order_status": status, "line_amount": amount,
+        "quantity": "1", "currency": "BRL",
+    }}
+
+
+MIXED_ORDERS = [
+    _order_line("P1", "Entregue", "100.00", day="2026-11-02", row=2),
+    _order_line("P2", "Entregue", "40.00", day="2026-11-03", row=3),    # pedido misto: item entregue...
+    _order_line("P2", "Devolvida", "60.00", day="2026-11-03", row=4),   # ...e item devolvido
+    _order_line("P3", "Cancelada", "30.00", day="2026-11-04", row=5),
+    _order_line("P4", "Cancelada", "20.00", day="2026-11-05", row=6),   # cancelado antes do reconhecido:
+    _order_line("P4", "Entregue", "10.00", day="2026-11-05", row=7),    # a ordem das linhas não muda o status
+]
+
+
+def test_published_revenue_is_recognized_item_by_item_like_the_order_dre():
+    """O item entregue de um pedido com item devolvido é receita; antes o pedido inteiro saía da receita."""
+    from backend.app.analytics.order_dre import build_order_dre
+
+    funnel = build_conversion_funnel([], MIXED_ORDERS, workspace_id="ws_principal", profile_id="loja_oficial",
+                                     date_from="2026-11-01", date_to="2026-11-30")
+    published = funnel["published"]
+    # Contagem por pedido, com prioridade fixa: cancelados + devolvidos + reconhecidos = pedidos.
+    assert (published["orders"], published["recognized_orders"], published["cancelled_orders"],
+            published["returned_orders"]) == (4, 1, 2, 1)
+    # Receita item a item: 100 (P1) + 40 (P2 entregue) + 10 (P4 entregue).
+    assert published["net_revenue"] == "150.00"
+    assert (published["mixed_status_orders"], published["mixed_status_revenue"]) == (2, "50.00")
+    assert published["revenue_orders"] == 3 and published["average_order_value"] == "50.00"
+    assert any("2 pedido(s)" in w and "R$ 50,00" in w for w in funnel["warnings"])
+
+    dre = build_order_dre(MIXED_ORDERS, [], workspace_id="ws_principal", profile_id="loja_oficial")
+    assert dre["metrics"]["net_revenue"] == published["net_revenue"]
+    assert dre["metrics"]["average_order_value"] == published["average_order_value"]
+
+    stages = {stage["key"]: stage for stage in funnel["stages"]}
+    assert stages["net_revenue"]["value"] == "150.00"
+
+    reversed_funnel = build_conversion_funnel([], list(reversed(MIXED_ORDERS)), workspace_id="ws_principal",
+                                              profile_id="loja_oficial")
+    assert reversed_funnel["published"] == published
+
+
+def test_funnel_data_as_of_is_the_last_observed_day_not_the_requested_end():
+    funnel = build_conversion_funnel([], MIXED_ORDERS, workspace_id="ws_principal", profile_id="loja_oficial",
+                                     date_from="2026-11-01", date_to="2026-11-30")
+    assert funnel["period"] == {"from": "2026-11-01", "to": "2026-11-30"}
+    assert funnel["data_as_of"] == "2026-11-05"
+
+    ads_only = build_conversion_funnel(
+        [_ads_fact({"date": "2026-11-09", "campaign_id": "C1", "ad_id": "MLB1", "impressions": "100",
+                    "clicks": "5", "spend": "5.00", "attributed_revenue": "50.00", "currency": "BRL"})],
+        MIXED_ORDERS, workspace_id="ws_principal", profile_id="loja_oficial",
+    )
+    assert ads_only["data_as_of"] == "2026-11-09"
+
+    empty = build_conversion_funnel([], [], workspace_id="ws_principal", profile_id="loja_oficial")
+    assert empty["data_as_of"] is None
+
+
+def test_a_recognized_item_without_value_leaves_revenue_unavailable_not_partial():
+    lines = [
+        _order_line("P1", "Entregue", "100.00", day="2026-11-02", row=2),
+        {**_order_line("P2", "Entregue", "0", day="2026-11-02", row=3),
+         "payload": {"order_id": "P2", "order_date": "2026-11-02", "order_status": "Entregue", "currency": "BRL"}},
+    ]
+    published = build_conversion_funnel([], lines, workspace_id="ws_principal", profile_id="loja_oficial")["published"]
+    assert published["net_revenue"] is None and published["average_order_value"] is None
+    assert published["recognized_orders"] == 2

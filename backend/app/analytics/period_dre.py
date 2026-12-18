@@ -71,23 +71,23 @@ def _period_key(raw: str | None, granularity: str) -> str | None:
     return f"{day.year:04d}-{day.month:02d}"
 
 
+def _month_end(year: int, month: int) -> date:
+    return (date(year, month, 28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+
+
 def _period_bounds(key: str, granularity: str) -> tuple[str, str]:
     if granularity == "year":
         year = int(key)
         return f"{year:04d}-01-01", f"{year:04d}-12-31"
     if granularity == "quarter":
-        year, quarter = key.split("-")
-        quarter_number = int(quarter[1])
-        first_month = 3 * (quarter_number - 1) + 1
-        last_month = first_month + 2
-        return (
-            f"{int(year):04d}-{first_month:02d}-01",
-            f"{int(year):04d}-{last_month:02d}-28",
-        )
+        year_text, quarter = key.split("-")
+        year = int(year_text)
+        first_month = 3 * (int(quarter[1]) - 1) + 1
+        # Último dia real do trimestre (31/03, 30/06, 30/09, 31/12): terminar no dia 28 deixava de fora o gasto
+        # de Ads dos últimos dias e dava o trimestre como completo com vendas só até o dia 28.
+        return date(year, first_month, 1).isoformat(), _month_end(year, first_month + 2).isoformat()
     year, month = (int(part) for part in key.split("-"))
-    start = date(year, month, 1)
-    end = (start.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
-    return start.isoformat(), end.isoformat()
+    return date(year, month, 1).isoformat(), _month_end(year, month).isoformat()
 
 
 def _period_label(key: str, granularity: str) -> str:
@@ -373,6 +373,9 @@ def build_period_dre(
             "to": periods[-1]["period_end"] if periods else None,
         },
         "data_coverage": {"from": data_from, "to": data_to},
+        # Último dia com venda publicada, não o fim do período de calendário: dezembro com vendas até 16/12 não
+        # declara dados até 31/12.
+        "data_as_of": data_to,
         "kpis": kpis,
         "series": periods,
         "unavailable_components": unavailable,

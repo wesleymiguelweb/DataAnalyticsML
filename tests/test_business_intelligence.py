@@ -195,6 +195,34 @@ def test_leaks_are_measured_with_evidence_and_the_estimate_is_labeled(client: Te
     assert canceled["value"] == "0.00" and "Zero declarado" in canceled["text"]
 
 
+def test_a_declared_zero_contradicted_by_the_sales_sheet_is_flagged_not_asserted(client: TestClient) -> None:
+    """A evolução do negócio declara zero cancelados; a planilha de vendas do mesmo mês tem pedidos cancelados."""
+    from tests.test_ml_sales_report import sale
+    from tests.test_ml_sales_report import workbook as sales_workbook
+
+    publish(client, business_xlsx(BUSINESS), "negocio.xlsx")
+    publish(client, sales_workbook([
+        sale("1", "10 de janeiro de 2026 10:00 hs.", "Entregue", 1, 100.0, -10.0, "", 90.0),
+        sale("2", "11 de janeiro de 2026 10:00 hs.", "Cancelada pelo comprador", 1, 50.0, 0, "", 0),
+        sale("3", "12 de janeiro de 2026 10:00 hs.", "Devolvido", 1, 30.0, 0, "", 0),
+    ]), "vendas.xlsx")
+
+    canceled = {leak["id"]: leak for leak in read(client)["leaks"]}["canceled-returned"]
+    assert canceled["value"] is None and canceled["severity"] == "medium"
+    assert "1 pedido(s) cancelado(s) e 1 devolvido(s)" in canceled["text"]
+    assert "não representa a conta" in canceled["text"] and "Zero declarado" not in canceled["text"]
+
+    recon = client.get("/api/v1/analytics/source-reconciliation").json()
+    jan = next(row for row in recon["cancellations"]["rows"] if row["month"] == "2026-01")
+    assert jan["verdict"] == "zero_no_relatorio"
+    assert jan["negocio"]["canceled_count"] == "0" and jan["negocio"]["returned_count"] == "0"
+    assert (jan["vendas"]["orders"], jan["vendas"]["cancelled_orders"], jan["vendas"]["returned_orders"]) == (3, 1, 1)
+    assert (jan["vendas"]["cancelled_value"], jan["vendas"]["returned_value"]) == ("50.00", "30.00")
+    verdict = next(v for v in recon["verdicts"] if v["id"] == "cancellations")
+    assert verdict["tone"] == "warning"
+    assert "1 pedido(s) cancelado(s) e 1 devolvido(s)" in verdict["text"] and "R$ 80,00" in verdict["text"]
+
+
 def test_conversion_drop_between_closed_months_is_an_estimate(client: TestClient) -> None:
     publish(client, monthly_full_xlsx(2026, TRAFFIC, date(2026, 4, 1)), "desempenho.xlsx")
     body = read(client)

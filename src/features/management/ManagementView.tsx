@@ -282,7 +282,15 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
         <MoverTable title="Anúncios que mais caíram" rows={data.products.drops} tone="bad" />
       </div>
 
-      {data.spend_without_sales.length > 0 && (
+      {data.spend_without_sales_status === 'unavailable' && (
+        <section className="mv-card" aria-labelledby="mv-without-sales">
+          <h3 id="mv-without-sales">Gasto de Ads sem venda nenhuma</h3>
+          <p className="mv-muted">
+            Indisponível neste período. {data.spend_without_sales_reason ?? 'Sem Ads e vendas do mesmo período para comparar.'}
+          </p>
+        </section>
+      )}
+      {data.spend_without_sales_status !== 'unavailable' && data.spend_without_sales.length > 0 && (
         <section className="mv-card">
           <h3>Gasto de Ads sem venda nenhuma</h3>
           <p className="mv-muted">

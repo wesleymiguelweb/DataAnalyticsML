@@ -81,6 +81,11 @@ def test_summary_compares_periods_and_lists_gaps_and_actions(client: TestClient)
     assert body["ads"]["spend"] == "42.00" and body["ads"]["tacos"] is None
     assert body["margin"]["left_after_ads_before_cost"] is None
     assert body["spend_without_sales"] == []
+    # Não avaliado não é "R$ 0,00 em 0 anúncios": total e contagens ficam nulos, com o motivo.
+    assert body["spend_without_sales_status"] == "unavailable"
+    assert "01/11/2026 a 30/11/2026" in body["spend_without_sales_reason"]
+    assert body["spend_without_sales_total"] is None and body["spend_without_sales_count"] is None
+    assert body["spend_without_sales_judged_total"] is None and body["spend_without_sales_judged_count"] is None
     assert body["sales_scope"]["current"]["complete"] is False
     assert body["sales_scope"]["current"]["days_covered"] == 12
     # Vendas vão até 12/11 e o período até 30/11: a comparação avisa que faltam vendas.
@@ -90,6 +95,8 @@ def test_summary_compares_periods_and_lists_gaps_and_actions(client: TestClient)
     # Semana dentro de novembro: o relatório mensal de Ads não entra e vira pendência com o período sugerido.
     week = client.get("/api/v1/management/summary?period_from=2026-11-09&period_to=2026-11-15").json()
     assert week["ads"]["spend"] is None
+    assert week["spend_without_sales_status"] == "unavailable" and week["spend_without_sales_total"] is None
+    assert "Nenhum relatório de Ads" in week["spend_without_sales_reason"]
     gap = next(g for g in week["data_gaps"] if g["id"] == "ads_periodo")
     assert gap["suggested_period"] == {"from": "2026-11-01", "to": "2026-11-30"}
 
@@ -114,6 +121,8 @@ def test_summary_crosses_ads_and_sales_only_with_full_sales_coverage(client: Tes
     assert body["ads"]["spend"] == "45.00" and body["ads"]["tacos"] == "10.00"
     assert body["margin"]["left_after_ads_before_cost"] == "360.00"
     assert [x["listing_id"] for x in body["spend_without_sales"]] == ["MLB77"]
+    assert body["spend_without_sales_status"] == "evaluated" and body["spend_without_sales_reason"] is None
+    assert (body["spend_without_sales_total"], body["spend_without_sales_count"]) == ("15.00", 1)
     # Gasto sem venda só vira "tirar dos Ads" com cliques que fariam esperar 2+ vendas; com poucos cliques a ação
     # diz para acompanhar, não para pausar.
     without = body["spend_without_sales"][0]

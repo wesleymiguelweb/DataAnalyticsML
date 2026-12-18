@@ -71,6 +71,12 @@ publicação foi simulada numa cópia da base antes de tocar a base real, e most
   exportações conhecidas, enquanto a planilha de Vendas tem cancelamentos. Tratar esse zero como ausência exige
   decisão própria.
 
+  *Adendo (18/12/2026):* o zero não virou ausência: continua gravado como o arquivo traz, mas só é afirmado quando
+  nada o contradiz. A Conferência de fontes compara, mês a mês, a evolução do negócio com a planilha de Vendas
+  (`source_reconciliation._cancellations_block`, veredito `zero_no_relatorio`), e a Inteligência comercial troca a
+  frase "zero declarado é valor" por um aviso e deixa de destacar o zero. Regra no contrato
+  `docs/contracts/ml_business_evolution.md`.
+
 ## Alternativas descartadas
 
 - **Ler sem o modo de fluxo** (`read_only=False`): resolve a área, mas carrega a planilha inteira na memória; o

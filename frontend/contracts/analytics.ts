@@ -96,6 +96,12 @@ export interface ConversionFunnelPayload {
     recognized_orders: number | null;
     cancelled_orders: number | null;
     returned_orders: number | null;
+    /** Pedidos com ao menos um item reconhecido (denominador do ticket médio, igual à DRE por pedido). */
+    revenue_orders?: number | null;
+    /** Pedidos contados como cancelado/devolvido que também têm item reconhecido. */
+    mixed_status_orders?: number | null;
+    /** Receita dos itens reconhecidos desses pedidos mistos; já está dentro de `net_revenue`. */
+    mixed_status_revenue?: DecimalString | null;
     net_revenue: DecimalString | null;
     average_order_value: DecimalString | null;
     currency_code: string | null;

@@ -61,6 +61,11 @@ Percorrendo a jornada do usuário sobre a base real processada, as telas de Ads 
    devolve o JSON do cálculo original, com o mesmo `calculated_at` — não um horário novo para o
    mesmo número.
 
+   *Adendo (18/12/2026):* a chave não carrega a versão do código, e o cache fica no SQLite — sobrevive
+   ao reinício. Depois de atualizar o app, uma leitura calculada pela regra antiga voltaria por até
+   1 hora. A inicialização (`main.py`) passa a limpar o cache inteiro (`invalidate_cache()`): atualizar
+   exige reiniciar, então nenhuma resposta da versão anterior é servida.
+
 ## Consequências
 
 - As cinco leituras de Ads da jornada (funil, cockpit, diagnóstico, resumo, narrativa) passam a

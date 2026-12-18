@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { fieldList } from '../../lib/labels'
 import { api } from '../../lib/api'
-import { compareDecimals, formatDate, formatMoney, formatPercent, type DecimalString } from '../../lib/format'
+import { compareDecimals, formatDate, formatInteger, formatMoney, formatPercent, type DecimalString } from '../../lib/format'
 import {
   MetricCard,
   SectionHeading,
@@ -17,6 +17,11 @@ const SECTION = 'rounded-lg border border-line bg-surface p-3.5'
 const SECTION_TITLE = 'm-0 mb-3 text-xs font-bold text-text'
 
 type Props = { onNavigate: (view: string) => void }
+
+// Contagem ou taxa ausente (sem pedido identificável) aparece como "—", nunca como 0 ou 0%.
+const healthCount = (value: number | null) => formatInteger(value)
+const healthShare = (count: number | null, rate: DecimalString | null) =>
+  count == null ? '—' : `${formatInteger(count)} (${formatPercent(rate, { decimals: 2 })})`
 
 // no default date range
 
@@ -132,11 +137,14 @@ export function OrderDreView({ onNavigate }: Props) {
           <div className="grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-3">
             <MetricCard label="Score" value={healthQuery.data.score ?? '—'} tone={Number(healthQuery.data.score ?? 0) >= 80 ? 'positive' : Number(healthQuery.data.score ?? 0) >= 50 ? 'warning' : 'negative'} />
             <MetricCard label="Status" value={healthQuery.data.label} tone="neutral" />
-            <MetricCard label="Pedidos" value={String(healthQuery.data.total_orders)} tone="neutral" />
-            <MetricCard label="Cancelamentos" value={`${healthQuery.data.cancelled_orders} (${healthQuery.data.cancellation_rate_percent ?? '0'}%)`} tone="neutral" />
-            <MetricCard label="Devoluções" value={`${healthQuery.data.returned_orders} (${healthQuery.data.return_rate_percent ?? '0'}%)`} tone="neutral" />
+            <MetricCard label="Pedidos" value={healthCount(healthQuery.data.total_orders)} tone="neutral" />
+            <MetricCard label="Cancelamentos" value={healthShare(healthQuery.data.cancelled_orders, healthQuery.data.cancellation_rate_percent)} tone="neutral" />
+            <MetricCard label="Devoluções" value={healthShare(healthQuery.data.returned_orders, healthQuery.data.return_rate_percent)} tone="neutral" />
           </div>
           <p className="m-0 mt-3 text-xs leading-normal text-faint">
+            {healthQuery.data.period?.from && healthQuery.data.period.to
+              ? `Pedidos de ${formatDate(healthQuery.data.period.from)} a ${formatDate(healthQuery.data.period.to)}. `
+              : ''}
             Score baseado em cancelamentos e devoluções publicados. Mediação, atrasos e reclamações não estão disponíveis em planilhas.
           </p>
         </section>
