@@ -1,6 +1,7 @@
 # ADR 0031 — Treinamento sobre a base e evolução: modelos estatísticos cobrados pelo realizado, e motor de conversa plugável sem treino com a base
 
-- **Status:** proposta (aguarda aprovação)
+- **Status:** aceita em 2026-12-18, sem os motores local e de rede própria (decisão do vendedor na aprovação; ver
+  decisões 6 e 7)
 - **Data:** 2026-12-17
 - **Contexto:** definição completa em [docs/TREINAMENTO_E_EVOLUCAO.md](../TREINAMENTO_E_EVOLUCAO.md).
   Código citado: `backend/app/analytics/statistics.py`, `backend/app/analytics/forecast.py`,
@@ -47,25 +48,26 @@ modelo nenhum, e neles a conversa precisa continuar possível sem perder a preci
    modelo só entra se o conjunto não piorar.
 6. **Motor de conversa plugável, sem treino com a base.** Os números vêm sempre do motor de números do app
    (ferramentas, catálogo e evidências). O modelo de linguagem é opcional, interpreta a pergunta e redige com
-   marcadores de evidência; nunca calcula, nunca escreve SQL e nunca é treinado com a base. Ele roda onde houver
-   recurso, nesta ordem: local, rede própria, API externa. Sem nenhum, responde o raciocinador determinístico, que
-   também é a reserva. Um adaptador só serve a todos: o formato de mensagens da API do Claude, que o Ollama também
-   aceita.
+   marcadores de evidência; nunca calcula, nunca escreve SQL e nunca é treinado com a base. Na aprovação, o vendedor
+   descartou o modelo local e o de rede própria: nenhum modelo é instalado nesta máquina nem em outra da rede. O motor
+   padrão é o raciocinador determinístico, que também é a reserva; o único modelo possível é o da API externa, nas
+   condições abaixo, por um adaptador no formato de mensagens da API do Claude.
    - **Precisão:** o app preenche os marcadores; número fora de marcador e fora da pergunta recusa a resposta; um motor
      só é habilitado depois de passar no conjunto de perguntas de referência.
-   - **Local e rede própria (custo zero):** endereço local ou de rede privada cadastrado, `OLLAMA_NO_CLOUD=1` e nome de
-     modelo com `:cloud` recusado.
-   - **API externa:** desligada por padrão e ligada só com autorização explícita por workspace e aviso visível. Envia o
+   - **Local e rede própria:** descartados na aprovação. As travas previstas para eles (endereço cadastrado,
+     `OLLAMA_NO_CLOUD=1`, recusa de modelo `:cloud`) só voltam se a decisão for revista.
+   - **API externa:** desligada por padrão e ligada só com provedor e teto mensal definidos pelo vendedor, autorização
+     explícita por workspace e aviso visível. Envia o
      mínimo, com custos mascarados e nomes trocados por apelidos. Tem teto mensal, reaproveita a resposta para a mesma
      pergunta e a mesma versão dos dados, e registra localmente cada chamada. Só plano pago cujos termos não usem os
      dados para treinar modelos.
    - **MCP:** canal complementar para o cliente de IA do vendedor; o app entrega números conferidos, mas não confere o
      texto final.
-7. **Ordem das fases** (prioridade definida em 17/12/2026: o chat primeiro):
+7. **Ordem das fases** (prioridade definida em 17/12/2026 e revista na aprovação: o chat primeiro):
    - C1: perguntas de referência e ferramentas do copiloto para as análises novas (começou pelo inventário da base);
-   - C2: adaptador e motores local e de rede própria;
+   - C2: descartada na aprovação (sem IA local);
    - C4: servidor MCP, quando houver cliente para ele;
-   - C3: motor de API externa, só se nenhum computador próprio aguentar o modelo;
+   - C3: adaptador e motor de API externa, só quando o vendedor definir provedor e teto e autorizar;
    - T1: registro e avaliação, com o treino fora da requisição de tela;
    - T2: rebaixamento e leitura;
    - T3 (série mensal) entra quando a base tiver 13 meses.
@@ -76,21 +78,22 @@ modelo nenhum, e neles a conversa precisa continuar possível sem perder a preci
   - modelos retreinados a cada publicação e cobrados pelo realizado;
   - índice da busca atualizado com a base;
   - um conjunto de perguntas que cresce com o uso.
-- Nos motores local e de rede própria, nada sai da sua rede e nada é cobrado. A API externa é a única exceção, e só com
-  autorização, envio mínimo e teto.
+- Sem modelo local, a conversa padrão é a do raciocinador determinístico: nada sai da máquina e nada é cobrado. A API
+  externa é a única forma de ter um modelo de linguagem, e só com autorização, envio mínimo e teto.
 - Trocar de motor de conversa muda o texto da resposta, não os números.
 - T1 precisa de armazenamento próprio para registros e avaliações: mudança de schema local, com versão e teste de
   migração.
 - Com o treino fora da requisição de tela (T1), abrir a previsão deixa de gravar execução e de invalidar o cache das
   outras telas.
-- O modelo local fica limitado ao que a CPU roda. A qualidade é medida pelo conjunto de perguntas, não presumida.
+- A qualidade de um motor com modelo é medida pelo conjunto de perguntas, não presumida.
 
 ## Alternativas descartadas
 
 - **Ajuste fino (fine-tuning, LoRA) de modelo de linguagem com as planilhas:** não ensina aritmética, envelhece a cada
   exportação, exige hardware dedicado e tira o número da trilha auditável.
 - **API externa como motor padrão:** cobraria por toda pergunta e mandaria dados para fora (AGENTS.md §11) mesmo quando
-  há motor local ou de rede própria.
+  o raciocinador determinístico basta.
+- **Motor local ou de rede própria (Ollama):** proposto como C2 e descartado pelo vendedor na aprovação (18/12/2026).
 - **Plano gratuito de API:** há provedor que usa o conteúdo enviado no plano gratuito para melhorar os próprios produtos.
   Os termos da API Gemini vigentes desde 23/03/2026 dizem isso e pedem para não enviar informação confidencial.
 - **AutoML:** rejeitado em `docs/references/icd-bi-guide.md`.
@@ -110,10 +113,11 @@ modelo nenhum, e neles a conversa precisa continuar possível sem perder a preci
   - a mesma identidade não grava duas vezes;
   - abrir a previsão não muda o `data_fingerprint()`.
 - **T2:** rebaixamento depois de 14 previsões vencidas sem ganho de 5%, e volta quando o modelo ganha de novo.
-- **C2:** endereço fora do cadastro recusado, nome `:cloud` recusado e resposta com número fora de marcador recusada.
+- **C2:** descartada na aprovação.
 - **C3:**
   - sem autorização, a API não é chamada;
-  - ao atingir o teto, responde o motor seguinte;
+  - resposta com número fora de marcador é recusada e trocada pela determinística;
+  - ao atingir o teto, responde o raciocinador determinístico;
   - nome real de campanha ou anúncio não aparece no que é enviado;
   - cada chamada fica registrada.
 - **C4:** ferramenta MCP recusa argumento fora da lista, e workspace fora do escopo do principal é recusado.
