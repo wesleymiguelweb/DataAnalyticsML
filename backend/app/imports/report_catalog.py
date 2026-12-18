@@ -7,13 +7,11 @@ lidos aqui; nenhum valor de linha.
 
 from __future__ import annotations
 
-import io
 import re
 import unicodedata
 from typing import Any
 
-from openpyxl import load_workbook
-
+from backend.app.imports import xlsx_tables
 from backend.app.semantic import glossary
 
 NOT_NEEDED = "nao_precisa"
@@ -41,7 +39,7 @@ def identify(content: bytes, file_name: str) -> dict[str, Any] | None:
     if not file_name.lower().endswith((".xlsx", ".xlsm")):
         return None
     try:
-        workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+        workbook = xlsx_tables.open_workbook(content)
     except Exception:  # noqa: BLE001 - arquivo ilegível como XLSX não é relatório conhecido
         return None
     try:

@@ -25,6 +25,7 @@ O período vem escrito na terceira linha de cada aba ("de 1 de janeiro de 2026 a
 * `Média de vendas por comprador` que repete `Valor médio por venda` em todos os meses não é gravada (aviso). Valor por comprador = `gross ÷ unique_buyers`.
 * Novos + existentes ≠ compradores únicos, ou conversão do arquivo ≠ vendas ÷ visitas (tolerância 0,05 p.p.): aviso por mês.
 * Compradores por faixa de preço somam mais que os compradores únicos (o mesmo comprador compra em várias faixas): não são partição e não se somam.
+* Faixas de preço e tipos de comprador de exportações com **períodos diferentes** ficam lado a lado na base (a chave tem o período) e nunca se somam. Quem lê (Inteligência comercial, conferência interna) usa um período só: o mais recente, no empate o mais longo (`business_intelligence.latest_period_blocks`, ADR 0030). A nota da tela cita os outros períodos publicados.
 * Versão mais recente de cada chave vale; exportar o mesmo arquivo de novo não duplica.
 
 ## Testes

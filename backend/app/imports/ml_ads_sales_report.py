@@ -21,7 +21,6 @@ Regras de leitura (AGENTS.md §5 e §8):
 from __future__ import annotations
 
 import hashlib
-import io
 import itertools
 import re
 import unicodedata
@@ -100,9 +99,7 @@ def _is_header(keys: set[str]) -> bool:
 
 
 def _open(content: bytes) -> Any:
-    from openpyxl import load_workbook
-
-    return load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+    return xlsx_tables.open_workbook(content)
 
 
 def _scan(workbook: Any) -> tuple[Any, int, list[Any]] | None:

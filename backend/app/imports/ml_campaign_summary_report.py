@@ -23,7 +23,6 @@ Regras de leitura (AGENTS.md §5 e §8):
 from __future__ import annotations
 
 import hashlib
-import io
 import re
 import unicodedata
 from collections.abc import Callable
@@ -32,7 +31,7 @@ from decimal import Decimal
 from typing import Any
 
 from backend.app.analytics.campaign_share import summarize_classes
-from backend.app.imports import base_profile
+from backend.app.imports import base_profile, xlsx_tables
 from backend.app.imports.ml_dates import parse_ml_date
 from backend.app.imports.ml_numbers import parse_ml_decimal
 
@@ -130,9 +129,7 @@ def _scan(workbook: Any) -> list[tuple[Any, int, list[Any]]]:
 
 
 def _open(content: bytes) -> Any:
-    from openpyxl import load_workbook
-
-    return load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+    return xlsx_tables.open_workbook(content)
 
 
 def detect(content: bytes, file_name: str) -> bool:

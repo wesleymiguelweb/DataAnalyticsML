@@ -5,7 +5,10 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import time
+import zipfile
+from collections.abc import Callable
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -287,6 +290,56 @@ def test_totals_row_that_does_not_match_the_rows_is_warned_not_used() -> None:
     assert summary["reconciliation"]["mismatch"] == {"gross": {"report": "9999", "rows": "7500.75"}}
     assert summary["gross"] == "7500.75"  # o total usado é a soma das linhas
     assert any("Valores totais do período" in w for w in report.warnings)
+
+
+def _as_ml_exports(content: bytes, edit: Callable[[str], str]) -> bytes:
+    """Reescreve o XML da aba como o exportador do Mercado Livre grava (o openpyxl grava certo)."""
+    source = zipfile.ZipFile(io.BytesIO(content))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target:
+        for item in source.infolist():
+            data = source.read(item.filename)
+            if item.filename == "xl/worksheets/sheet1.xml":
+                data = edit(data.decode("utf-8")).encode("utf-8")
+            target.writestr(item, data)
+    return out.getvalue()
+
+
+def test_columns_beyond_the_area_the_sheet_declares_are_read() -> None:
+    # Exportação de dez/2026: a aba declara A1:J203 e os dados vão até a coluna N. A leitura em fluxo parava em J,
+    # e compradores, unidades e vendas brutas sumiam ("esta exportação não traz vendas brutas"). Publicada, a versão
+    # sem vendas brutas substituía meses que tinham o valor.
+    rows = [(9, 1000, 60, 30, 27, 36, "3600.50"), (10, 1100, 70, 33, 30, 40, "3900.25")]
+    content = _as_ml_exports(monthly_full_xlsx(2026, rows, date(2026, 10, 31)),
+                             lambda xml: re.sub(r'<dimension ref="[^"]+"\s*/>', '<dimension ref="A1:J203"/>', xml))
+    assert b'<dimension ref="A1:J203"/>' in zipfile.ZipFile(io.BytesIO(content)).read("xl/worksheets/sheet1.xml")
+    report = ml_traffic_report.parse(content, "m.xlsx")
+    assert report.columns_missing == []
+    assert [r["buyers"] for r in report.rows] == ["27", "30"]
+    assert [r["units"] for r in report.rows] == ["36", "40"]
+    assert [r["gross"] for r in report.rows] == ["3600.5", "3900.25"]
+    assert not any("não traz" in w for w in report.warnings)
+
+
+def test_formula_totals_whose_stored_value_is_not_the_sum_are_left_out_of_the_check() -> None:
+    # Exportação de dez/2026: "Valores totais do período" é =SUM(B7:B18) com "56" guardado no arquivo, em toda coluna.
+    # Comparar dava "a soma difere… confira se o arquivo foi editado", e o arquivo não foi editado.
+    rows = [(9, 1000, 60, 30, 27, 36, "3600.50"), (10, 1100, 70, 33, 30, 40, "3900.25")]
+    totals = [f"=SUM({column}7:{column}8)" for column in "BCDEFGHIJKLM"]
+
+    def stored_56(xml: str) -> str:
+        return re.sub(r'<c r="([A-Z]+\d+)"([^>]*)><f>(SUM\([^<]*\))</f><v\s*/>', r'<c r="\1"\2 t="str"><f>\3</f><v>56</v>',
+                      xml)
+
+    content = _as_ml_exports(monthly_full_xlsx(2026, rows, date(2026, 10, 31), totals), stored_56)
+    assert load_workbook(io.BytesIO(content), data_only=True)["Produto"]["B9"].value == "56"  # o que o arquivo traz
+    report = ml_traffic_report.parse(content, "m.xlsx")
+    summary = ml_traffic_report.summary(report)
+    assert summary["reconciliation"]["mismatch"] == {} and summary["reconciliation"]["checked"] == []
+    assert {"visits_unique", "sales_count", "units", "gross"} <= set(summary["reconciliation"]["formula"])
+    assert summary["gross"] == "7500.75"  # os dados são os das linhas
+    assert any("fórmulas" in w and "Valores totais do período" in w for w in report.warnings)
+    assert not any("confira se o arquivo foi editado" in w for w in report.warnings)
 
 
 def test_old_monthly_export_without_gross_says_so() -> None:

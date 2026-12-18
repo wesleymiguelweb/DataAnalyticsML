@@ -13,6 +13,7 @@ import {
   type BusinessIntelligenceMonth,
   type BusinessIntelligenceResponse,
   type BusinessIntelligenceShareRow,
+  type BusinessIntelligenceYearOverYearPair,
 } from '../../../frontend/contracts/analytics.schema'
 import { api } from '../../lib/api'
 import { C } from '../../lib/chartTheme'
@@ -122,6 +123,39 @@ function MonthTable({ months }: { months: BusinessIntelligenceMonth[] }) {
           </table>
         </div>
       )}
+    </div>
+  )
+}
+
+/** Cada mês fechado ao lado do mesmo mês do ano anterior: a comparação que tira a época do ano da conta. */
+function YearOverYearTable({ pairs }: { pairs: BusinessIntelligenceYearOverYearPair[] }) {
+  return (
+    <div className="overflow-auto rounded-md border border-line-subtle">
+      <table className="w-full border-collapse text-xs">
+        <caption className="sr-only">Faturamento de cada mês contra o mesmo mês do ano anterior</caption>
+        <thead className="bg-surface-subtle">
+          <tr>
+            <th scope="col" className="px-3 py-2 text-left font-semibold text-muted">Mês</th>
+            <th scope="col" className="px-3 py-2 text-right font-semibold text-muted">Faturamento</th>
+            <th scope="col" className="px-3 py-2 text-right font-semibold text-muted">Ano anterior</th>
+            <th scope="col" className="px-3 py-2 text-right font-semibold text-muted">Variação</th>
+            <th scope="col" className="px-3 py-2 text-right font-semibold text-muted">Vendas</th>
+            <th scope="col" className="px-3 py-2 text-right font-semibold text-muted">Vendas no ano anterior</th>
+          </tr>
+        </thead>
+        <tbody>
+          {pairs.map((pair) => (
+            <tr key={pair.month} className="border-t border-line-subtle">
+              <th scope="row" className="px-3 py-1.5 text-left font-semibold text-ink">{pair.label} <span className="font-normal text-faint">× {pair.previous_label}</span></th>
+              <td className="px-3 py-1.5 text-right tabular-nums">{money(pair.gross)}</td>
+              <td className="px-3 py-1.5 text-right tabular-nums">{money(pair.previous_gross)}</td>
+              <td className="px-3 py-1.5 text-right">{pair.change_pct == null ? '—' : <Change value={pair.change_pct} from={null} />}</td>
+              <td className="px-3 py-1.5 text-right tabular-nums">{count(pair.sales_count)}</td>
+              <td className="px-3 py-1.5 text-right tabular-nums">{count(pair.previous_sales_count)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }
@@ -556,16 +590,23 @@ export function BusinessIntelligenceView({ onNavigate }: Props) {
         </Panel>
       )}
 
-      <Panel title="Tendência e sazonalidade do ano">
+      <Panel title="Tendência e comparação com o ano anterior">
         {trend?.status === 'ok' ? (
           <>
             <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(190px,1fr))]">
               <Tile label="Direção" value={trend.direction ?? '—'} hint={`${trend.months_up ?? 0} mês(es) de alta, ${trend.months_down ?? 0} de baixa.`} />
               <Tile label="Variação média por mês" value={pct(trend.avg_change_pct)} hint={trend.note} />
             </div>
-            <Callout tone="info" title="Sazonalidade ainda indisponível">
-              {trend.seasonality.reason} <span className="text-faint">{trend.seasonality.how_to_fix}</span>
-            </Callout>
+            {trend.seasonality.status === 'ok' && trend.seasonality.pairs?.length ? (
+              <>
+                <p className="m-0 text-sm text-muted">{trend.seasonality.reason}</p>
+                <YearOverYearTable pairs={trend.seasonality.pairs} />
+              </>
+            ) : (
+              <Callout tone="info" title="Comparação com o ano anterior indisponível">
+                {trend.seasonality.reason} <span className="text-faint">{trend.seasonality.how_to_fix}</span>
+              </Callout>
+            )}
           </>
         ) : (
           <Callout tone="info" title="Histórico insuficiente para tendência">

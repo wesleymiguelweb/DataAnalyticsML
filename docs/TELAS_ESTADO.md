@@ -109,4 +109,5 @@ grande sem limite:
    consultas prontas de Produtos.
 2. **Custo por SKU** — Dados › Custos e despesas. Destrava margem por produto e saúde do anúncio.
 3. **Desempenho por anúncio** — relatório de desempenho dos anúncios. Destrava o Funil por anúncio.
-4. **Desempenho dos produtos mês a mês desde janeiro** — destrava tendência e sazonalidade do ano.
+4. **Desempenho dos produtos mês a mês desde janeiro** — destrava a tendência do ano. A comparação com o ano
+   anterior exige também os meses do ano anterior (o mesmo relatório com o período do ano anterior; ADR 0030).

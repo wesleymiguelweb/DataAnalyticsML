@@ -1,6 +1,7 @@
 # ADR 0015 — Completude da base de vendas antes de cruzar com Ads e comparar períodos
 
-- Status: aceito
+- Status: aceito (conferência refinada pela ADR 0030: só compara no mesmo intervalo que a planilha cobre inteiro; o
+  relatório maior que a planilha vale apenas sem nenhuma conferência exata)
 - Data: 2026-12-09
 
 ## Contexto

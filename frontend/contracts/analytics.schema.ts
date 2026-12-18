@@ -1319,12 +1319,26 @@ const biProductRow = z.object({
   margin_status: z.string(),
 });
 
+// Comparação de cada mês fechado com o mesmo mês do ano anterior (ADR 0030): só existe com os dois meses na base.
+const biYearOverYearPair = z.object({
+  month: z.string(),
+  label: z.string(),
+  previous_month: z.string(),
+  previous_label: z.string(),
+  gross: decimalString.nullable(),
+  previous_gross: decimalString.nullable(),
+  change_pct: decimalString.nullable(),
+  sales_count: decimalString.nullable(),
+  previous_sales_count: decimalString.nullable(),
+});
+
 const biSeasonality = z.object({
   status: z.enum(["ok", "insufficient_history"]),
   months_complete: z.number().int(),
   months_needed: z.number().int(),
   reason: z.string(),
   how_to_fix: z.string(),
+  pairs: z.array(biYearOverYearPair).optional(),
 });
 
 export const businessIntelligenceSchema = z.object({
@@ -1451,6 +1465,7 @@ export const businessIntelligenceSchema = z.object({
 export type BusinessIntelligenceResponse = z.infer<typeof businessIntelligenceSchema>;
 export type BusinessIntelligenceMonth = z.infer<typeof biMonth>;
 export type BusinessIntelligenceShareRow = z.infer<typeof biShareRow>;
+export type BusinessIntelligenceYearOverYearPair = z.infer<typeof biYearOverYearPair>;
 
 // ---------------------------------------------------------------------------
 // Conferência de fontes (GET /api/v1/analytics/source-reconciliation)

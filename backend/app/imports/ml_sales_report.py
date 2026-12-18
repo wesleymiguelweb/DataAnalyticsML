@@ -25,7 +25,6 @@ Nenhum valor ausente vira zero.
 from __future__ import annotations
 
 import hashlib
-import io
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -272,9 +271,7 @@ def detect(content: bytes, file_name: str) -> bool:
 
 
 def _open(content: bytes) -> tuple[Any, Any, int, list[Any]]:
-    from openpyxl import load_workbook
-
-    workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+    workbook = xlsx_tables.open_workbook(content)
     for sheet in workbook.worksheets:
         for number, row in enumerate(sheet.iter_rows(min_row=1, max_row=25, values_only=True), start=1):
             keys = {_key(v) for v in row if v is not None}

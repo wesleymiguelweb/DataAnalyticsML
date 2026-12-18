@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
-import io
 import itertools
 import re
 import unicodedata
@@ -353,14 +352,7 @@ def parse_ml_ads_workbook(content: bytes, *, file_name: str = "") -> MlAdsReport
     if len(content) > MAX_FILE_BYTES:
         raise MlAdsReportError("O arquivo excede o limite de 25 MB.")
     try:
-        import openpyxl
-    except ImportError as exc:  # pragma: no cover - dependência declarada no projeto
-        raise MlAdsReportError("openpyxl é necessário para ler o relatório XLSX.") from exc
-
-    try:
-        workbook = openpyxl.load_workbook(
-            io.BytesIO(content), read_only=True, data_only=True
-        )
+        workbook = xlsx_tables.open_workbook(content)
     except Exception as exc:
         raise MlAdsReportError(f"Não foi possível abrir o XLSX: {exc}") from exc
 

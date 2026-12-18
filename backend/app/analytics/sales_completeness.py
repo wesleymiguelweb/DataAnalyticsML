@@ -7,8 +7,14 @@
    (vendas brutas da conta, mês a mês). Se a planilha de vendas soma bem menos no mesmo intervalo, ela é um
    recorte (ex.: exportada por data de atualização do status), não todas as vendas. Nesse caso qualquer
    período que cruze o intervalo conferido fica sem total confiável: não há como saber que dias faltam.
-   O mês só é conferido quando a planilha de vendas tem algum dia nele (mês sem nenhum lote já fica
-   incompleto pela evidência 1).
+
+   **Conferência exata primeiro.** Só compara no mesmo intervalo quem a planilha cobre inteiro: o mês fechado do
+   relatório da conta com todos os dias na planilha, e o período de desempenho das publicações com todos os dias na
+   planilha (o mais recente; no empate, o mais longo). Num intervalo que a planilha não cobre inteiro, somar menos
+   é só a falta dos dias que a evidência 1 já aponta: um relatório do ano inteiro reprovaria qualquer planilha de três
+   meses e derrubaria meses que conferem. Sem nenhuma conferência exata, vale o relatório de desempenho mais recente,
+   mesmo maior que a planilha (ADR 0015: é o que pega um recorte curto), com a mensagem dizendo que a comparação não
+   é no mesmo intervalo (ADR 0030).
 
 Quem usa: TACOS, participação dos Ads, resultado após Ads, comparação entre períodos e a manchete da
 História do mês. Sem vendas completas, essas leituras ficam indisponíveis em vez de exibir um total
@@ -48,6 +54,20 @@ def _ratio(part: Decimal, whole: Decimal) -> Decimal:
     return ratio.quantize(Decimal("0.01") if abs(ratio) < 1 else Decimal("0.1"))
 
 
+def _covered_days(spans: tuple[tuple[date, date], ...] | list[tuple[date, date]], start: date, end: date) -> int:
+    days = 0
+    for s, e in spans:
+        lo, hi = max(s, start), min(e, end)
+        if lo <= hi:
+            days += (hi - lo).days + 1
+    return days
+
+
+def _inside(spans: tuple[tuple[date, date], ...] | list[tuple[date, date]], start: date, end: date) -> bool:
+    """O intervalo inteiro está nos lotes de vendas: só aí uma conferência compara o mesmo intervalo dos dois lados."""
+    return _covered_days(spans, start, end) == (end - start).days + 1
+
+
 def _merge(spans: list[dict[str, str]]) -> list[tuple[date, date]]:
     """Une intervalos que se tocam ou se sobrepõem (dias corridos)."""
     merged: list[tuple[date, date]] = []
@@ -77,12 +97,7 @@ class Evidence:
         return None
 
     def covered_days(self, start: date, end: date) -> int:
-        days = 0
-        for s, e in self.spans:
-            lo, hi = max(s, start), min(e, end)
-            if lo <= hi:
-                days += (hi - lo).days + 1
-        return days
+        return _covered_days(self.spans, start, end)
 
     def reference_fails(self, start: date, end: date) -> bool:
         return self.failing_reference(start, end) is not None
@@ -116,12 +131,21 @@ class Evidence:
             if holes:
                 reasons.append("Há dias sem nenhum lote de vendas entre os arquivos importados.")
         failing = self.failing_reference(start, end)
-        if failing:
+        if failing and failing.get("exact", True):
             reasons.append(
                 f"O {failing['source_short']} do Mercado Livre registra {_money(Decimal(failing['ml_gross']))} de vendas "
                 f"de {_br(failing['from'])} a {_br(failing['to'])}; a planilha de vendas soma "
                 f"{_money(Decimal(failing['file_gross']))} no mesmo intervalo "
                 f"({str(failing['ratio_pct']).replace('.', ',')}%). Ela é um recorte, não todas as vendas."
+            )
+        elif failing:
+            reasons.append(
+                f"O {failing['source_short']} do Mercado Livre registra {_money(Decimal(failing['ml_gross']))} de vendas "
+                f"de {_br(failing['from'])} a {_br(failing['to'])}, e a planilha de vendas cobre "
+                f"{failing['days_covered']} desses {failing['days']} dias, somando {_money(Decimal(failing['file_gross']))} "
+                f"({str(failing['ratio_pct']).replace('.', ',')}%). Sem uma conferência no mesmo intervalo da planilha, "
+                "não dá para saber se faltam vendas nos dias que ela cobre: exporte o relatório de desempenho das "
+                "publicações do mesmo período da planilha, ou o de desempenho dos produtos por mês."
             )
         return {
             "complete": covered == days and failing is None,
@@ -136,13 +160,24 @@ class Evidence:
         }
 
 
-def _reference(store: LocalStore, workspace_id: str, profile_id: str) -> dict[str, Any] | None:
-    """Faturamento da planilha de vendas contra o do relatório de desempenho mais recente, no mesmo intervalo."""
+def _reference(store: LocalStore, workspace_id: str, profile_id: str, spans: list[tuple[date, date]],
+               exact_monthly: bool) -> dict[str, Any] | None:
+    """Faturamento da planilha de vendas contra o do relatório de desempenho das publicações.
+
+    Vale o período que a planilha cobre inteiro (comparação no mesmo intervalo). Sem nenhum, e sem mês conferido
+    exatamente, vale o mais recente mesmo assim (``exact = False``): é o único sinal contra um recorte curto.
+    """
     periods = store.list_listing_performance_periods(workspace_id, profile_id)
     if not periods:
         return None
+    inside = [p for p in periods
+              if _inside(spans, date.fromisoformat(p["period_start"]), date.fromisoformat(p["period_end"]))]
+    if not inside and exact_monthly:
+        return None  # os meses conferidos decidem; um relatório maior que a planilha não sabe dos dias dela
+    pool = inside or periods
     # Mais recente; no empate, o mais longo — a mesma escolha da tela de desempenho.
-    chosen = max(sorted(periods, key=lambda p: p["period_start"]), key=lambda p: p["period_end"])
+    chosen = max(sorted(pool, key=lambda p: p["period_start"]), key=lambda p: p["period_end"])
+    start, end = date.fromisoformat(chosen["period_start"]), date.fromisoformat(chosen["period_end"])
     rows = store.list_listing_performance(workspace_id, profile_id, chosen["period_start"], chosen["period_end"])
     gross_values = [Decimal(str(r["gross"])) for r in rows if r.get("gross") not in (None, "")]
     if not gross_values:
@@ -158,6 +193,7 @@ def _reference(store: LocalStore, workspace_id: str, profile_id: str) -> dict[st
         "from": chosen["period_start"], "to": chosen["period_end"],
         "ml_gross": str(ml_gross), "file_gross": str(file_gross), "ratio_pct": str(ratio),
         "min_pct": str(MIN_REFERENCE_PCT), "complete": ratio >= MIN_REFERENCE_PCT,
+        "exact": bool(inside), "days": (end - start).days + 1, "days_covered": _covered_days(spans, start, end),
         "source": "Relatório Desempenho das publicações (faturamento bruto por anúncio)",
         "source_short": "relatório de desempenho das publicações",
     }
@@ -165,9 +201,10 @@ def _reference(store: LocalStore, workspace_id: str, profile_id: str) -> dict[st
 
 def _monthly_references(store: LocalStore, workspace_id: str, profile_id: str,
                         spans: list[tuple[date, date]]) -> tuple[dict[str, Any], ...]:
-    """Vendas brutas mensais da conta contra a planilha, nos meses inteiros do relatório em que a planilha tem dia.
+    """Vendas brutas mensais da conta contra a planilha, nos meses inteiros do relatório que a planilha cobre inteiros.
 
-    Mês exportado no último dia entra: o valor do ML é um mínimo, então uma planilha completa passa com folga.
+    Mês exportado no último dia entra: o valor do ML é um mínimo, então uma planilha completa passa com folga. Mês com
+    dia fora da planilha não é conferido: somaria menos pela falta dos dias, que a evidência 1 já aponta.
     """
     out = []
     for month in account_months(store, workspace_id, profile_id):
@@ -176,7 +213,7 @@ def _monthly_references(store: LocalStore, workspace_id: str, profile_id: str,
             continue
         start = date.fromisoformat(month["month"] + "-01")
         end = start.replace(day=month["days_in_month"])
-        if not any(lo <= end and start <= hi for lo, hi in spans):
+        if not _inside(spans, start, end):
             continue
         lines = store.list_order_lines(workspace_id, profile_id=profile_id, date_from=start.isoformat(),
                                        date_to=end.isoformat())
@@ -195,8 +232,9 @@ def _monthly_references(store: LocalStore, workspace_id: str, profile_id: str,
 
 def evidence(store: LocalStore, workspace_id: str, profile_id: str) -> Evidence:
     spans = _merge(store.list_order_line_spans(workspace_id, profile_id))
-    return Evidence(spans=tuple(spans), reference=_reference(store, workspace_id, profile_id),
-                    monthly=_monthly_references(store, workspace_id, profile_id, spans))
+    monthly = _monthly_references(store, workspace_id, profile_id, spans)  # mês conferido é sempre exato
+    return Evidence(spans=tuple(spans), reference=_reference(store, workspace_id, profile_id, spans, bool(monthly)),
+                    monthly=monthly)
 
 
 def summary(store: LocalStore, workspace_id: str, profile_id: str) -> dict[str, Any]:

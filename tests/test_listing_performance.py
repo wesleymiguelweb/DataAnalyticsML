@@ -78,6 +78,14 @@ def test_parse_reads_text_numbers_period_and_blank_cells() -> None:
     assert "natural_key" in big and big["natural_key"].startswith("desempenho_anuncio|2026-10-31|2026-11-30|2001|")
 
 
+def test_title_column_named_anuncio_is_not_reported_missing() -> None:
+    # O título tem dois nomes possíveis ("Anúncio" e "Publicação", dez/2026). Com "Anúncio" no arquivo, a prévia dizia
+    # que o título faltava porque o outro nome não estava lá.
+    parsed = report.parse(xlsx(SAMPLE), "d.xlsx")
+    assert parsed.rows[0]["title"] == "Tapete Sala Ação"
+    assert "title" not in parsed.columns_missing
+
+
 def test_percentages_are_percentage_points_and_can_exceed_100() -> None:
     line = row("3001", "Item", "10", "1", "R$ 34")
     line[12], line[13], line[14] = "9,9%", "333%", "10%"
