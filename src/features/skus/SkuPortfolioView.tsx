@@ -275,6 +275,117 @@ function riskMapOption(items: SkuPortfolioItem[], currency: string) {
   }
 }
 
+function tacosVsMarginPoint(item: SkuPortfolioItem) {
+  if (item.tacos_percent == null || item.contribution_margin_percent == null) {
+    return null
+  }
+  return {
+    sku: item.sku,
+    displayName: item.display_name,
+    signal: item.signal,
+    tacos: item.tacos_percent,
+    margin: item.contribution_margin_percent,
+    revenue: item.net_revenue,
+    contribution: item.contribution_after_ads,
+    spend: item.ads_spend,
+  }
+}
+
+type TacosPoint = NonNullable<ReturnType<typeof tacosVsMarginPoint>>
+
+function tacosVsMarginMapOption(items: SkuPortfolioItem[], currency: string) {
+  const points = items.map(tacosVsMarginPoint).filter((point): point is TacosPoint => point !== null)
+  const colors: Record<SkuSignal, string> = {
+    pre_ads_deficit: C.redStrong,
+    post_ads_deficit: C.red,
+    break_even: C.amberStrong,
+    no_media: C.n500,
+    profitable: C.greenStrong,
+  }
+  const series = SIGNAL_ORDER.map((signal) => ({
+    name: SIGNAL_META[signal].shortLabel,
+    type: 'scatter',
+    data: points
+      .filter((point) => point.signal === signal)
+      .map((point) => ({
+        value: [Number(point.tacos), Number(point.margin)],
+        raw: point,
+      })),
+    symbolSize: 15,
+    itemStyle: { color: colors[signal], borderColor: C.white, borderWidth: 1.5 },
+    emphasis: { scale: 1.45 },
+  }))
+
+  return {
+    tooltip: {
+      trigger: 'item',
+      backgroundColor: C.tooltipBg,
+      borderWidth: 0,
+      textStyle: { color: C.tooltipInk, fontSize: 12 },
+      formatter: (input: unknown) => {
+        const params = Array.isArray(input) ? input[0] : input
+        const raw = (params as { data?: { raw?: TacosPoint } })?.data?.raw
+        if (!raw) return ''
+        return [
+          `<strong>${escapeHtml(raw.sku)}</strong>`,
+          escapeHtml(raw.displayName),
+          `Receita líquida: ${formatMoney(raw.revenue, currency)}`,
+          `Gasto em Ads: ${formatMoney(raw.spend, currency)}`,
+          `TACOS: ${formatPercent(raw.tacos)}`,
+          `Margem de Contribuição: ${formatPercent(raw.margin)}`,
+        ].join('<br/>')
+      },
+    },
+    legend: {
+      bottom: 0,
+      itemWidth: 9,
+      itemHeight: 9,
+      textStyle: { color: C.n500, fontSize: 12 },
+    },
+    grid: { left: 12, right: 20, top: 18, bottom: 48, containLabel: true },
+    xAxis: {
+      type: 'value',
+      name: 'TACOS (%)',
+      nameLocation: 'middle',
+      nameGap: 26,
+      nameTextStyle: { color: C.n400, fontSize: 12 },
+      min: 0,
+      axisLabel: { color: C.n400, fontSize: 12, formatter: '{value}%' },
+      splitLine: { lineStyle: { color: C.n100 } },
+    },
+    yAxis: {
+      type: 'value',
+      name: 'Margem de Contribuição (%)',
+      nameLocation: 'middle',
+      nameGap: 40,
+      nameTextStyle: { color: C.n400, fontSize: 12 },
+      axisLabel: { color: C.n400, fontSize: 12, formatter: '{value}%' },
+      splitLine: { lineStyle: { color: C.n100 } },
+    },
+    series: [
+      ...series,
+      {
+        name: 'Margem Zero',
+        type: 'scatter',
+        data: [],
+        markLine: {
+          silent: true,
+          symbol: 'none',
+          lineStyle: { color: C.n400, type: 'dashed' },
+          label: {
+            formatter: 'margem zero',
+            position: 'insideEndTop',
+            color: C.n500,
+            fontSize: 12,
+          },
+          data: [{ yAxis: 0 }],
+        },
+      },
+    ],
+  }
+}
+
+
 function signalCount(totals: SkuTotals, signal: SkuSignal): number {
   return totals.signals[signal] ?? 0
 }
@@ -840,6 +951,29 @@ export function SkuPortfolioView({
               />
             )}
           </section>
+
+          <section className="sku-panel sku-map">
+            <SectionHeading
+              eyebrow="Atribuição Avançada"
+              title="TACOS vs. Margem de Contribuição por SKU"
+              description="Compara o TACOS (Gasto Total em Ads ÷ Receita Líquida) com a Margem de Contribuição Líquida de cada SKU. SKUs com TACOS acima da margem operam com prejuízo gerencial."
+              actions={
+                <SourceNote title="Métricas calculadas por SKU com base nas premissas e CMV declarados.">
+                  Página atual · {data.items.length} SKUs
+                </SourceNote>
+              }
+            />
+            {data.items.some((item) => tacosVsMarginPoint(item) !== null) ? (
+              <Chart label="Gráfico dinâmico TACOS vs Margem de Contribuição por SKU" option={tacosVsMarginMapOption(data.items, currency)} style={{ height: 320 }} />
+            ) : (
+              <EmptyState
+                title="Sem dados plotáveis"
+                description="Nenhum SKU desta página possui TACOS e margem de contribuição calculados simultaneamente."
+                icon={<Boxes size={22} />}
+              />
+            )}
+          </section>
+
 
           <section className="sku-panel sku-list">
             <SectionHeading

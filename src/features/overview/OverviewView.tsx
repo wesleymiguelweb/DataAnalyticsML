@@ -17,7 +17,66 @@ import '../ads/AdvertisingView.css'
 import '../planning/PlanningView.css'
 
 import { C } from '../../lib/chartTheme'
+function MarginDiagnosticsCentral({
+  summary,
+  admin,
+  onNavigate,
+}: {
+  summary?: Summary
+  admin?: AdminOverviewPayload
+  onNavigate: (view: string) => void
+}) {
+  const tacos = Number(summary?.global_tacos_percent ?? 0)
+  const missingCogsCount = admin?.data_readiness?.filter((r) => r.status === 'missing_cogs').length ?? 0
+  const hasHighTacos = tacos > 15
+  const hasAlerts = hasHighTacos || missingCogsCount > 0
+
+  return (
+    <section className="cg-panel" style={{ marginBottom: 16, background: 'var(--card-bg, #ffffff)', border: '1px solid var(--line-color, #e2e8f0)', padding: 18, borderRadius: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+        <div>
+          <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: 'var(--ink)' }}>Central Inteligente de Diagnósticos &amp; Alertas de Margem</h3>
+          <p style={{ margin: '2px 0 0', fontSize: 13, color: 'var(--ink-muted)' }}>Monitoramento automático de TACOS, CMV pendente e saúde financeira da conta.</p>
+        </div>
+        <span className={`cg-badge cg-badge--${hasAlerts ? 'warning' : 'positive'}`}>
+          {hasAlerts ? 'Atenção necessária' : 'Operação saudável'}
+        </span>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12, marginTop: 12 }}>
+        <div style={{ background: 'var(--bg-subtle, #f8fafc)', padding: 12, borderRadius: 8, border: '1px solid var(--line-color, #e2e8f0)' }}>
+          <strong style={{ fontSize: 13, display: 'block', color: 'var(--ink)' }}>TACOS Global ({formatPercent(summary?.global_tacos_percent ?? null)})</strong>
+          <p style={{ margin: '4px 0 8px', fontSize: 12, color: 'var(--ink-muted)' }}>
+            {hasHighTacos ? 'O gasto total em publicidade está acima de 15% da receita líquida.' : 'Investimento em publicidade proporcionalmente equilibrado com a receita.'}
+          </p>
+          <button type="button" className="secondary-button" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => onNavigate('advertising')}>
+            Ver Campanhas de Ads →
+          </button>
+        </div>
+        <div style={{ background: 'var(--bg-subtle, #f8fafc)', padding: 12, borderRadius: 8, border: '1px solid var(--line-color, #e2e8f0)' }}>
+          <strong style={{ fontSize: 13, display: 'block', color: 'var(--ink)' }}>Custos de CMV por SKU</strong>
+          <p style={{ margin: '4px 0 8px', fontSize: 12, color: 'var(--ink-muted)' }}>
+            {missingCogsCount > 0 ? `${missingCogsCount} itens sem custo unitário (COGS) cadastrado.` : 'Todos os SKUs principais possuem CMV cadastrado.'}
+          </p>
+          <button type="button" className="secondary-button" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => onNavigate('skus')}>
+            Abrir Portfólio de SKUs →
+          </button>
+        </div>
+        <div style={{ background: 'var(--bg-subtle, #f8fafc)', padding: 12, borderRadius: 8, border: '1px solid var(--line-color, #e2e8f0)' }}>
+          <strong style={{ fontSize: 13, display: 'block', color: 'var(--ink)' }}>Simulador de Preço &amp; Margem</strong>
+          <p style={{ margin: '4px 0 8px', fontSize: 12, color: 'var(--ink-muted)' }}>
+            Simule o impacto de alterações de preço, comissão ou taxas na margem líquida unitária.
+          </p>
+          <button type="button" className="primary-button" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => onNavigate('calculator')}>
+            Abrir Calculadora de Produto →
+          </button>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 export function Overview(props: {
+
   summary?: Summary
   analyses: Analysis[]
   company?: CompanyContext | null
@@ -131,7 +190,10 @@ export function Overview(props: {
         <>
           <DataContextBar analyses={analyses} company={company} />
 
+          <MarginDiagnosticsCentral summary={summary} admin={admin} onNavigate={onNavigate} />
+
           {/* Cargoos 4-KPI Row */}
+
           <section className="cg-kpi-4" aria-label="Indicadores principais">
             <article className="cg-kpi-card">
               <div className="cg-kpi-card__head"><span>Vendas Brutas ML</span><Info size={13} /></div>

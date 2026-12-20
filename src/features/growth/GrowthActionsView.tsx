@@ -130,7 +130,8 @@ export function GrowthActionsView({ onNavigate }: Props) {
     },
   })
 
-  const actions = actionsQuery.data?.items ?? []
+  const itemsData = actionsQuery.data?.items
+  const actions = useMemo(() => itemsData ?? [], [itemsData])
   const summary = actionsQuery.data?.summary
   const budget = budgetQuery.data
   const selectedAction = useMemo(

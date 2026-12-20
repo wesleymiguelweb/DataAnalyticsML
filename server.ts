@@ -7,6 +7,7 @@ import { MAX_UPLOAD_BYTES, type Hints } from './server/mlParsers'
 import { mlStore } from './server/mlStore'
 import { planningStore } from './server/planningStore'
 import { proportionZTest, wilsonInterval } from './server/stats'
+import { labSqlEngine } from './server/labSql'
 import {
   budgetStore,
   buildAllocationRecommendation,
@@ -1536,7 +1537,51 @@ app.post('/api/v1/planning/quarantine/:id/resolve', (req: Request, res: Response
 })
 app.get('/api/v1/intelligence/skills', (_req: Request, res: Response) => res.json(buildIntelligenceSkills()))
 app.get('/api/v1/intelligence/memory', (_req: Request, res: Response) => res.json({ items: [] }))
-app.get('/api/v1/lab/catalog', (_req: Request, res: Response) => res.json({ tables: [], views: [], note: 'Banco SQLite/DuckDB indisponível neste ambiente.' }))
+app.get('/api/v1/lab/catalog', (_req: Request, res: Response) => {
+  try {
+    res.json(labSqlEngine.getCatalog())
+  } catch (err) {
+    res.status(500).json({ detail: err instanceof Error ? err.message : 'Erro ao obter catálogo.' })
+  }
+})
+app.post('/api/v1/lab/query', (req: Request, res: Response) => {
+  try {
+    const { sql, limit } = (req.body ?? {}) as { sql?: string; limit?: number }
+    if (!sql || typeof sql !== 'string') {
+      return res.status(422).json({ detail: 'Consulta SQL obrigatória.' })
+    }
+    const result = labSqlEngine.executeQuery(sql, limit)
+    res.json(result)
+  } catch (err) {
+    res.status(422).json({ detail: err instanceof Error ? err.message : 'Erro na execução do SQL.' })
+  }
+})
+app.post('/api/v1/lab/profile', (req: Request, res: Response) => {
+  try {
+    const { sql } = (req.body ?? {}) as { sql?: string }
+    if (!sql || typeof sql !== 'string') {
+      return res.status(422).json({ detail: 'Consulta SQL obrigatória para análise de perfil.' })
+    }
+    const prof = labSqlEngine.profileQuery(sql)
+    res.json(prof)
+  } catch (err) {
+    res.status(422).json({ detail: err instanceof Error ? err.message : 'Erro na geração de perfil.' })
+  }
+})
+app.post('/api/v1/lab/export', (req: Request, res: Response) => {
+  try {
+    const { sql } = (req.body ?? {}) as { sql?: string }
+    if (!sql || typeof sql !== 'string') {
+      return res.status(422).json({ detail: 'Consulta SQL obrigatória para exportação.' })
+    }
+    const csv = labSqlEngine.exportCsv(sql)
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+    res.setHeader('Content-Disposition', 'attachment; filename="laboratorio_consulta.csv"')
+    res.send(csv)
+  } catch (err) {
+    res.status(422).json({ detail: err instanceof Error ? err.message : 'Erro na exportação CSV.' })
+  }
+})
 app.get('/api/v1/admin/backup/status', (_req: Request, res: Response) => res.json({ enabled: false, last_backup: null, count: 0 }))
 app.get('/api/v1/admin/audit', (_req: Request, res: Response) => res.json({ items: [], total: 0, page: 1, page_size: 25, total_pages: 1 }))
 app.get('/api/v1/advertising/budgets/pools', (req: Request, res: Response) => {

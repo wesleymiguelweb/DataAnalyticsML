@@ -12,6 +12,7 @@ import {
   formatDate,
   formatDateTime,
   formatInteger,
+  formatMoney,
 } from '../../lib/format'
 import {
   Callout,
@@ -40,15 +41,17 @@ import { usePeriod } from '../period/usePeriod'
 import type { GrowthActionDraft } from '../growth/types'
 import './SkuPortfolio.css'
 
-type DetailTab = 'summary' | 'costs' | 'listings' | 'media' | 'quality'
+type DetailTab = 'summary' | 'costs' | 'listings' | 'media' | 'quality' | 'simulator'
 
 const TABS: Array<{ id: DetailTab; label: string }> = [
   { id: 'summary', label: 'Resumo' },
   { id: 'costs', label: 'Ponte de custos' },
+  { id: 'simulator', label: 'Simulador' },
   { id: 'listings', label: 'Publicações & Conversão' },
   { id: 'media', label: 'Mídia' },
   { id: 'quality', label: 'Qualidade' },
 ]
+
 
 function fmtPtBr(value: string | number | null | undefined, digits = 2): string {
   if (value == null || value === '') return '—'
@@ -99,7 +102,12 @@ function DetailBody({
   const currency = detail.context.currency_code ?? 'BRL'
   const metrics = detail.metrics
 
+  if (tab === 'simulator') {
+    return <SkuPriceSimulator detail={detail} />
+  }
+
   if (tab === 'summary') {
+
     const id = detail.identity
     return (
       <div className="sku-drawer__stack">
@@ -767,7 +775,121 @@ function DetailBody({
   )
 }
 
+function SkuPriceSimulator({ detail }: { detail: SkuDetailResponse }) {
+  const currency = detail.context.currency_code ?? 'BRL'
+  const metrics = detail.metrics
+  const baseUnits = Math.max(1, metrics.units_sold || 1)
+  const baseRevenue = Number(metrics.net_revenue ?? 0)
+  const baseUnitPrice = baseRevenue > 0 ? baseRevenue / baseUnits : 100
+  const baseCogs = Number(metrics.total_cogs ?? 0) > 0 ? Number(metrics.total_cogs) / baseUnits : baseUnitPrice * 0.3
+  const baseCosts = Number(metrics.total_variable_costs ?? 0) > 0 ? Number(metrics.total_variable_costs) / baseUnits : baseUnitPrice * 0.4
+  const baseAds = Number(metrics.ads_spend ?? 0) > 0 ? Number(metrics.ads_spend) / baseUnits : 0
+
+  const [priceDeltaPct, setPriceDeltaPct] = useState<number>(0)
+  const [feeDeltaPct, setFeeDeltaPct] = useState<number>(0)
+  const [cogsDeltaPct, setCogsDeltaPct] = useState<number>(0)
+
+  const simulatedUnitPrice = baseUnitPrice * (1 + priceDeltaPct / 100)
+  const simulatedCogs = baseCogs * (1 + cogsDeltaPct / 100)
+  const simulatedOtherCosts = baseCosts * (1 + feeDeltaPct / 100)
+  const simulatedGrossMargin = simulatedUnitPrice - simulatedCogs - simulatedOtherCosts - baseAds
+  const simulatedMarginPct = simulatedUnitPrice > 0 ? (simulatedGrossMargin / simulatedUnitPrice) * 100 : 0
+
+  return (
+    <div className="sku-drawer__stack">
+      <Callout tone="info" title="Simulador de Impacto por SKU">
+        Ajuste o preço, o CMV e as taxas para prever o impacto na margem de contribuição líquida unitária deste SKU em tempo real.
+      </Callout>
+
+      <div className="sku-mini-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+        <div className="sku-mini">
+          <span>Preço base unitário</span>
+          <strong>{formatMoney(String(baseUnitPrice), currency)}</strong>
+        </div>
+        <div className="sku-mini">
+          <span>Preço simulado</span>
+          <strong style={{ color: priceDeltaPct > 0 ? 'var(--positive)' : priceDeltaPct < 0 ? 'var(--negative)' : undefined }}>
+            {formatMoney(String(simulatedUnitPrice), currency)}
+          </strong>
+        </div>
+        <div className="sku-mini">
+          <span>Nova Margem Estimada</span>
+          <strong style={{ color: simulatedMarginPct >= 15 ? 'var(--positive)' : simulatedMarginPct > 0 ? 'var(--warning)' : 'var(--negative)' }}>
+            {fmtPtBr(simulatedMarginPct, 2)}%
+          </strong>
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12, background: 'var(--bg-subtle, #f8fafc)', padding: 14, borderRadius: 8, border: '1px solid var(--line-color, #e2e8f0)' }}>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+          <span style={{ fontWeight: 600, display: 'flex', justifyContent: 'space-between' }}>
+            <span>Variação do Preço de Venda</span>
+            <span style={{ fontWeight: 700, color: priceDeltaPct >= 0 ? 'var(--positive)' : 'var(--negative)' }}>{priceDeltaPct > 0 ? `+${priceDeltaPct}%` : `${priceDeltaPct}%`}</span>
+          </span>
+          <input
+            type="range"
+            min="-30"
+            max="50"
+            step="1"
+            value={priceDeltaPct}
+            onChange={(e) => setPriceDeltaPct(Number(e.target.value))}
+            style={{ width: '100%', accentColor: 'var(--primary)' }}
+          />
+        </label>
+
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+          <span style={{ fontWeight: 600, display: 'flex', justifyContent: 'space-between' }}>
+            <span>Variação de Taxas e Tarifas (Comissão/Frete)</span>
+            <span style={{ fontWeight: 700 }}>{feeDeltaPct > 0 ? `+${feeDeltaPct}%` : `${feeDeltaPct}%`}</span>
+          </span>
+          <input
+            type="range"
+            min="-20"
+            max="30"
+            step="1"
+            value={feeDeltaPct}
+            onChange={(e) => setFeeDeltaPct(Number(e.target.value))}
+            style={{ width: '100%', accentColor: 'var(--primary)' }}
+          />
+        </label>
+
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+          <span style={{ fontWeight: 600, display: 'flex', justifyContent: 'space-between' }}>
+            <span>Variação do CMV (Custo do Produto)</span>
+            <span style={{ fontWeight: 700 }}>{cogsDeltaPct > 0 ? `+${cogsDeltaPct}%` : `${cogsDeltaPct}%`}</span>
+          </span>
+          <input
+            type="range"
+            min="-30"
+            max="50"
+            step="1"
+            value={cogsDeltaPct}
+            onChange={(e) => setCogsDeltaPct(Number(e.target.value))}
+            style={{ width: '100%', accentColor: 'var(--primary)' }}
+          />
+        </label>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+        <div style={{ padding: 12, borderRadius: 8, border: '1px solid var(--line-color, #e2e8f0)', background: '#fff' }}>
+          <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>Contribuição unitária base</span>
+          <strong style={{ display: 'block', fontSize: 15, marginTop: 4 }}>
+            {formatMoney(String(baseUnitPrice - baseCogs - baseCosts - baseAds), currency)}
+          </strong>
+        </div>
+        <div style={{ padding: 12, borderRadius: 8, border: '1px solid var(--line-color, #e2e8f0)', background: '#fff' }}>
+          <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>Contribuição unitária simulada</span>
+          <strong style={{ display: 'block', fontSize: 15, marginTop: 4, color: simulatedGrossMargin >= 0 ? 'var(--positive)' : 'var(--negative)' }}>
+            {formatMoney(String(simulatedGrossMargin), currency)}
+          </strong>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function SkuDetailDrawer({
+
   sku,
   onClose,
   onOpenAnalysis,

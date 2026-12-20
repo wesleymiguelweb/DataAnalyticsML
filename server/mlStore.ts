@@ -216,6 +216,50 @@ export class MlStore {
     }
   }
 
+  getVersion(): number {
+    return this.version
+  }
+
+  getRawSalesLines(): readonly SalesLine[] {
+    return this.salesLines
+  }
+
+  getRawTrafficRows(): readonly TrafficRow[] {
+    return this.trafficRows
+  }
+
+  getRawListingPerfRows(): readonly ListingPerfRow[] {
+    return this.listingPerfRows
+  }
+
+  getRawBusinessRows(): readonly BusinessRow[] {
+    return this.businessRows
+  }
+
+  getRawAdsRows(): readonly AdsRow[] {
+    return this.adsRows
+  }
+
+  getRawCampaignSummaryRows(): readonly CampaignSummaryRow[] {
+    return this.campaignSummaryRows
+  }
+
+  getRawCampaignPlacementRows(): readonly CampaignPlacementRow[] {
+    return this.campaignPlacementRows
+  }
+
+  getRawAdsSalesRows(): readonly AdsSalesRow[] {
+    return this.adsSalesRows
+  }
+
+  getRawTopSalesRows(): readonly TopSalesRow[] {
+    return this.topSalesRows
+  }
+
+  getRawPromoRecRows(): readonly PromoRecRow[] {
+    return this.promoRecRows
+  }
+
   private activeBatches(kind?: ReportKind): BatchRecord[] {
     return this.batches.filter((b) => b.status === 'active' && (!kind || b.dataset_type === kind))
   }
