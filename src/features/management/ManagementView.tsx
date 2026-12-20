@@ -8,6 +8,7 @@ import { MEDIDAS } from '../../../frontend/contracts/glossary'
 import { decimalSign, formatDate, formatDecimal, formatMoney, formatPercent } from '../../lib/format'
 import { setPeriod } from '../../lib/period'
 import { BUDGET_STATUS } from './budgetStatus'
+import { MlBreakdownCards, MlMonthlyReconciliationTable } from '../../design-system/MlBreakdownCards'
 import { PeriodStory } from './PeriodStory'
 import { salesIncomplete, useManagementSummary, type Kpi, type Mover } from './summary'
 
@@ -78,19 +79,21 @@ function MoverTable({ title, rows, tone }: { title: string; rows: Mover[]; tone:
     <div className="mv-card">
       <h3>{title}</h3>
       {rows.length === 0 ? <p className="mv-muted">Nenhum anúncio neste grupo.</p> : (
-        <table className="mv-table">
-          <thead><tr><th>Anúncio</th><th className="num">Agora</th><th className="num">Antes</th><th className="num">Variação</th></tr></thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.listing_id}>
-                <td><span className="mv-title" title={row.title ?? undefined}>{row.title ?? row.listing_id}</span><small>{row.listing_id}</small></td>
-                <td className="num">{formatMoney(row.current, 'BRL', '—')}</td>
-                <td className="num">{formatMoney(row.previous, 'BRL', '—')}</td>
-                <td className={`num ${tone === 'good' ? 'mv-pos' : 'mv-neg'}`}>{formatMoney(row.change_abs, 'BRL', '—')}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="table-wrap">
+          <table className="mv-table">
+            <thead><tr><th>Anúncio</th><th className="num">Agora</th><th className="num">Antes</th><th className="num">Variação</th></tr></thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.listing_id}>
+                  <td><span className="mv-title" title={row.title ?? undefined}>{row.title ?? row.listing_id}</span><small>{row.listing_id}</small></td>
+                  <td className="num">{formatMoney(row.current, 'BRL', '—')}</td>
+                  <td className="num">{formatMoney(row.previous, 'BRL', '—')}</td>
+                  <td className={`num ${tone === 'good' ? 'mv-pos' : 'mv-neg'}`}>{formatMoney(row.change_abs, 'BRL', '—')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   )
@@ -162,12 +165,15 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
 
       <Step index={1} title="O que aconteceu" hint={`Números de ${data.period.label} comparados a ${data.previous_period.label}.`}>
       <section className="mv-tiles" aria-label="Vendas do período">
-        <KpiTile delay={0} label={MEDIDAS.faturamento_bruto.nome} kpi={k.faturamento_bruto} kind="money" partial={partial} hint={MEDIDAS.faturamento_bruto.descricao} />
+        <KpiTile delay={0} label="Vendas brutas (ML)" kpi={k.faturamento_bruto} kind="money" partial={partial} hint="Soma bruta no padrão do Mercado Livre (inclui canceladas e devolvidas)." />
         <KpiTile delay={60} label={MEDIDAS.pedidos.nome} kpi={k.pedidos} kind="count" partial={partial} hint={MEDIDAS.pedidos.descricao} />
         <KpiTile delay={120} label={MEDIDAS.ticket_pedido.nome} kpi={k.ticket_medio} kind="money" partial={partial} hint={MEDIDAS.ticket_pedido.descricao} />
-        <KpiTile delay={180} label="Cancelado/devolvido" kpi={k.cancelamento_pct} kind="percent" inverse partial={partial} hint="Vendas brutas das vendas canceladas ou devolvidas ÷ vendas brutas da planilha." />
-        <KpiTile delay={240} label="Repasse do ML" kpi={k.repasse_pct} kind="percent" partial={partial} hint="Total que o Mercado Livre informa repassar ÷ vendas brutas da planilha (depois de tarifa, frete, cancelamentos e bônus)." />
+        <KpiTile delay={180} label="Cancelado/devolvido" kpi={k.cancelamento_pct} kind="percent" inverse partial={partial} hint="Pedidos cancelados ou devolvidos ÷ total de pedidos na planilha." />
+        <KpiTile delay={240} label="Repasse do ML" kpi={k.repasse_pct} kind="percent" partial={partial} hint="Total que o Mercado Livre informa repassar ÷ vendas líquidas (depois de tarifa, frete, cancelamentos e bônus)." />
       </section>
+
+      <MlBreakdownCards breakdown={data.ml_breakdown} />
+      <MlMonthlyReconciliationTable rows={data.monthly_breakdown} />
 
       <section className="mv-tiles mv-tiles--ads" aria-label="Ads e margem">
         <Reveal delay={0} className="h-full">
@@ -299,19 +305,21 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
               ? <>Só {data.spend_without_sales_judged_count} deles ({formatMoney(data.spend_without_sales_judged_total)}) tiveram {data.spend_without_sales_min_clicks}+ cliques — o bastante para esperar 2 vendas com a conversão da conta. Com menos cliques, zero venda é o resultado normal e não justifica pausar.</>
               : 'Sem cliques e vendas por Ads suficientes para medir a conversão da conta.'}
           </p>
-          <table className="mv-table">
-            <thead><tr><th>Anúncio</th><th className="num">Cliques</th><th className="num">Gasto</th><th>Amostra</th></tr></thead>
-            <tbody>
-              {data.spend_without_sales.map((row) => (
-                <tr key={row.listing_id}>
-                  <td><span className="mv-title" title={row.title ?? undefined}>{row.title ?? row.listing_id}</span><small>{row.listing_id}</small></td>
-                  <td className="num">{row.clicks ?? '—'}</td>
-                  <td className="num">{formatMoney(row.spend)}</td>
-                  <td>{row.enough_clicks ? 'suficiente' : 'poucos cliques'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-wrap">
+            <table className="mv-table">
+              <thead><tr><th>Anúncio</th><th className="num">Cliques</th><th className="num">Gasto</th><th>Amostra</th></tr></thead>
+              <tbody>
+                {data.spend_without_sales.map((row) => (
+                  <tr key={row.listing_id}>
+                    <td><span className="mv-title" title={row.title ?? undefined}>{row.title ?? row.listing_id}</span><small>{row.listing_id}</small></td>
+                    <td className="num">{row.clicks ?? '—'}</td>
+                    <td className="num">{formatMoney(row.spend)}</td>
+                    <td>{row.enough_clicks ? 'suficiente' : 'poucos cliques'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           <button type="button" className="link-button" onClick={() => onNavigate('ads-listings')}>Ver a análise anúncio por anúncio, com a evidência de cada um</button>
         </section>
       )}

@@ -66,6 +66,18 @@ export const FONTES = {
     "descricao": "Preço, promoção, atacado e preço em outros canais de cada anúncio, no dia em que a planilha foi baixada. Só leitura: o app não muda preço.",
     "kind": "ml_listing_prices",
     "onde_exportar": "Anúncios › Modificar em massa › Preços"
+  },
+  "top_vendas": {
+    "nome": "Top vendas e estoque por SKU",
+    "descricao": "Ranking de SKUs por faturamento bruto, unidades vendidas e estoque atual, capturado na data informada.",
+    "kind": "ml_top_sales",
+    "onde_exportar": "Relatórios externos / Planilha Top Vendas"
+  },
+  "promocoes_sugeridas": {
+    "nome": "Recomendações de promoções",
+    "descricao": "Lista de anúncios (ID e valor sugerido ao vendedor) elegíveis para campanhas promocionais, cruzada com CMV e estoque.",
+    "kind": "ml_promo_recommendations",
+    "onde_exportar": "Central de Promoções / Modelo de rentabilidade"
   }
 } as const satisfies Record<string, GlossaryTerm>
 
@@ -314,7 +326,9 @@ export const FONTE_POR_KIND = {
   "ml_traffic": "desempenho_produtos",
   "ml_listing_performance": "desempenho_publicacoes",
   "ml_business_evolution": "evolucao_negocio",
-  "ml_listing_prices": "precos"
+  "ml_listing_prices": "precos",
+  "ml_top_sales": "top_vendas",
+  "ml_promo_recommendations": "promocoes_sugeridas"
 } as const
 
 export type MedidaId = keyof typeof MEDIDAS

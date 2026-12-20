@@ -66,7 +66,10 @@ export function Overview(props: {
   ]
   const simple = financial?.simple
   const currency = financial?.currency_code ?? 'BRL'
-  const grossRevenue = simple?.gross_revenue ?? financial?.cards.find((card) => card.id === 'gross_revenue')?.value ?? null
+  const grossCard = financial?.cards.find((card) => card.id === 'gross_revenue')
+  const netCard = financial?.cards.find((card) => card.id === 'net_revenue')
+  const grossRevenue = simple?.gross_revenue ?? grossCard?.value ?? null
+  const netRevenue = netCard?.value ?? null
   const marginBeforeAds = simple?.margin_before_ads ?? null
   const marginAfterAds = simple?.margin_after_ads ?? null
   const openDecisionCount = admin?.decision_count.open_total ?? 0
@@ -131,13 +134,16 @@ export function Overview(props: {
           {/* Cargoos 4-KPI Row */}
           <section className="cg-kpi-4" aria-label="Indicadores principais">
             <article className="cg-kpi-card">
-              <div className="cg-kpi-card__head"><span>Faturamento Bruto</span><Info size={13} /></div>
+              <div className="cg-kpi-card__head"><span>Vendas Brutas ML</span><Info size={13} /></div>
               {grossRevenue == null ? (
                 <FrostedEmpty label="Sem faturamento neste período" action={() => onNavigate('import')} />
               ) : (
                 <>
                   <strong className="cg-kpi-card__val">{formatMoney(grossRevenue, currency)}</strong>
-                  <span className="cg-kpi-card__sub">Reconhecido no período</span>
+                  <span className="cg-kpi-card__sub">
+                    {netRevenue != null ? `Líquido ${formatMoney(netRevenue, currency)} · ` : ''}
+                    {netCard?.note ?? 'Bruto ML inclui canceladas e devolvidas'}
+                  </span>
                 </>
               )}
             </article>

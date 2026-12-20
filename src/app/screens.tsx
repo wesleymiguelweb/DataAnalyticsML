@@ -30,7 +30,6 @@ function adapt(
 const nav = (View: ComponentType<never>, extra?: Record<string, unknown>) => adapt(View, extra, true)
 /** Como `nav`, com a margem padrão da página: para telas cujo componente não tem `.content`. */
 const navPadded = (View: ComponentType<never>, extra?: Record<string, unknown>) => adapt(View, extra, true, true)
-const plainPadded = (View: ComponentType<never>) => adapt(View, {}, false, true)
 const plain = (View: ComponentType<never>) => adapt(View, {}, false)
 
 /** id da tela (navigation.ts) -> carregador. O teste de navegação garante que nenhuma aba fica sem tela. */
@@ -43,7 +42,7 @@ export const screens: Record<string, ScreenLoader> = {
   'account-trend': () => import('../features/trend/AccountTrendView').then((m) => navPadded(m.AccountTrendView)),
   routine: () => import('../features/routine/RoutineView').then((m) => navPadded(m.RoutineView)),
   overview: () => import('../features/overview/OverviewScreen').then((m) => nav(m.OverviewScreen)),
-  'sales-products': () => import('../features/query/QueryView').then((m) => nav(m.QueryView, { fixed: true, initialPreset: 'sku' })),
+  'sales-products': () => import('../features/skus/SkuPortfolioScreen').then((m) => nav(m.SkuPortfolioScreen)),
   'sales-listings': () => import('../features/listings/ListingPerformanceView').then((m) => nav(m.ListingPerformanceView)),
   'sales-period': () => import('../features/query/QueryView').then((m) => nav(m.QueryView, { fixed: true, initialPreset: 'mes' })),
   'sales-cancel': () => import('../features/query/QueryView').then((m) => nav(m.QueryView, { fixed: true, initialPreset: 'status' })),
@@ -55,7 +54,6 @@ export const screens: Record<string, ScreenLoader> = {
   'ads-cpc': () => import('../features/management/CpcControlView').then((m) => nav(m.CpcControlView)),
   'ads-listings': () => import('../features/adsintel/AdsIntelligenceView').then((m) => nav(m.AdsIntelligenceView)),
   'ads-campaigns': () => import('../features/management/CampaignsView').then((m) => nav(m.CampaignsView)),
-  advertising: () => import('../features/ads/AdvertisingScreen').then((m) => nav(m.AdvertisingScreen)),
   cockpit: () => import('../features/cockpit/CockpitView').then((m) => navPadded(m.CockpitView)),
   'dre-monthly': () => import('../features/tools/PeriodDreView').then((m) => navPadded(m.PeriodDreView)),
   dre: () => import('../features/dre/OrderDreView').then((m) => navPadded(m.OrderDreView)),
@@ -68,13 +66,9 @@ export const screens: Record<string, ScreenLoader> = {
   promotions: () => import('../features/promotions/Promotions').then((m) => plain(m.Promotions)),
   skills: () => import('../features/skills/SkillsView').then((m) => plain(m.SkillsView)),
   indicators: () => import('../features/management/WeeklyIndicatorsView').then((m) => nav(m.WeeklyIndicatorsView)),
-  'indicators-legacy': () => import('../features/indicators/IndicatorsView').then((m) => plainPadded(m.IndicatorsView)),
   analysis: () => import('../features/analysis/AnalysisWorkbench').then((m) => adapt(m.AnalysisWorkbench, { initialType: 'descriptive' }, false)),
   'premium-panel': () => import('../features/premium/PremiumPanelView').then((m) => navPadded(m.PremiumPanelView)),
-  'analysis-exploratory': () => import('../features/analysis/AnalysisWorkbench').then((m) => adapt(m.AnalysisWorkbench, { initialType: 'exploratory' }, false)),
-  'analysis-diagnostic': () => import('../features/analysis/AnalysisWorkbench').then((m) => adapt(m.AnalysisWorkbench, { initialType: 'diagnostic' }, false)),
-  'analysis-predictive': () => import('../features/analysis/AnalysisWorkbench').then((m) => adapt(m.AnalysisWorkbench, { initialType: 'predictive' }, false)),
   skus: () => import('../features/skus/SkuPortfolioScreen').then((m) => nav(m.SkuPortfolioScreen)),
+  growth: () => import('../features/growth/GrowthActionsView').then((m) => nav(m.GrowthActionsView)),
   budget: () => import('../features/budget/BudgetScreen').then((m) => plain(m.BudgetScreen)),
-  tools: () => import('../features/tools/ToolsView').then((m) => navPadded(m.ToolsView)),
 }

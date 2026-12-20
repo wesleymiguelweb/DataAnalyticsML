@@ -30,7 +30,10 @@ function lastSunday(iso: string): string {
  * Atalhos a partir da última venda publicada: as janelas da rotina (dia, semana fechada, 30, 60 e 90 dias) e os meses.
  * A semana fecha no domingo para casar com os relatórios semanais de Ads.
  */
-export function salesPresets(last: string): AnalysisPeriod[] {
+export function salesPresets(last: string | null | undefined): AnalysisPeriod[] {
+  if (!last || !/^\d{4}-\d{2}-\d{2}$/.test(last) || Number.isNaN(Date.parse(`${last}T12:00:00Z`))) {
+    return []
+  }
   const sunday = lastSunday(last)
   const prev = previousMonth(last)
   return [

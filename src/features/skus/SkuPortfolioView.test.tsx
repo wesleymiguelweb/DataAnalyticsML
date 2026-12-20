@@ -16,19 +16,19 @@ const wrap = (node: ReactNode) => (
 
 afterEach(() => { cleanup(); apiMock.mockReset() })
 
-describe('SkuPortfolioView sem análises cadastradas', () => {
-  it('mostra um estado vazio com as saídas, não KPIs e curva ABC zerados', async () => {
+describe('SkuPortfolioView sem relatórios importados', () => {
+  it('mostra um estado vazio com atalhos para importar planilhas ou cadastrar análise manual', async () => {
     apiMock.mockResolvedValue(EMPTY)
     const onNavigate = vi.fn()
     const openCreate = vi.fn()
     render(wrap(<SkuPortfolioView openCreate={openCreate} onOpenAnalysis={() => {}} onNavigate={onNavigate} />))
-    expect(await screen.findByText('Nenhuma análise de produto cadastrada')).toBeInTheDocument()
+    expect(await screen.findByText('Nenhum SKU encontrado nos relatórios importados')).toBeInTheDocument()
     expect(screen.queryByText('R$ 0,00')).not.toBeInTheDocument()
     expect(screen.queryByText('Curva ABC do portfólio')).not.toBeInTheDocument()
-    expect(screen.queryByText('PRO')).not.toBeInTheDocument()  // não há plano pago
-    await userEvent.click(screen.getByRole('button', { name: 'Ver ranking de SKUs das vendas' }))
-    expect(onNavigate).toHaveBeenCalledWith('query')
-    await userEvent.click(screen.getAllByRole('button', { name: /Nova análise/ }).at(-1)!)
+    expect(screen.queryByText('PRO')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Importar planilhas' }))
+    expect(onNavigate).toHaveBeenCalledWith('import')
+    await userEvent.click(screen.getByRole('button', { name: /Nova análise manual/ }))
     expect(openCreate).toHaveBeenCalled()
   })
 })

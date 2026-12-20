@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Chart } from '../../design-system/Chart'
 import { ArrowRight, BookOpen, CircleAlert, Table2 } from 'lucide-react'
@@ -10,6 +10,8 @@ import { Reveal } from '../../design-system/Reveal'
 import { MEDIDAS } from '../../../frontend/contracts/glossary'
 import { api } from '../../lib/api'
 import { formatDate, formatDateTime, formatDecimal, formatMoney, formatPercent } from '../../lib/format'
+import { MlBreakdownCards, MlMonthlyReconciliationTable, type MlBreakdownData } from '../../design-system/MlBreakdownCards'
+import { usePeriod } from '../period/usePeriod'
 import { ProfitSettings } from '../settings/ProfitSettings'
 
 import { C, alpha } from '../../lib/chartTheme'
@@ -55,6 +57,8 @@ type Story = {
   headline: { title: string; subtitle: string; incomplete?: boolean }
   sales_complete?: boolean
   sales_scope?: { days: number; days_covered: number; reasons: string[]; reference_failed: boolean }
+  ml_breakdown?: MlBreakdownData | null
+  monthly_breakdown?: MlBreakdownData[]
   kpis: Record<'gross' | 'orders' | 'ticket' | 'repasse_pct' | 'tacos' | 'acos', Kpi>
   chapters: {
     happened: { text: string[]; weeks: Week[] }
@@ -246,7 +250,17 @@ function moversOption(gains: Mover[], drops: Mover[]) {
 function paretoOption(points: Array<{ spend_pct: string; revenue_pct: string }>, marker: { spend_pct: string; revenue_pct: string } | null) {
   return {
     grid: { left: 8, right: 16, top: 24, bottom: 28, containLabel: true },
-    tooltip: { trigger: 'item' as const, backgroundColor: C.tooltipBg, borderWidth: 0, textStyle: { color: C.tooltipInk, fontSize: 12 }, formatter: ({ value }: { value: [number, number] }) => `${n(value[0], 0)}% do investimento<br/>${n(value[1], 0)}% da receita atribuída` },
+    tooltip: {
+      trigger: 'item' as const,
+      backgroundColor: C.tooltipBg,
+      borderWidth: 0,
+      textStyle: { color: C.tooltipInk, fontSize: 12 },
+      formatter: (params: { value?: [number, number] | number; data?: { coord?: [number, number] } }) => {
+        const pair = Array.isArray(params?.value) ? params.value : params?.data?.coord
+        if (!pair) return ''
+        return `${n(pair[0], 0)}% do investimento<br/>${n(pair[1], 0)}% da receita atribuída`
+      },
+    },
     xAxis: { type: 'value', min: 0, max: 100, name: '% do investimento acumulado', nameLocation: 'middle', nameGap: 26, nameTextStyle: axisText, axisLabel: { ...axisText, formatter: '{value}%' }, splitLine: { lineStyle: { color: P.grid } } },
     yAxis: { type: 'value', min: 0, max: 100, axisLabel: { ...axisText, formatter: '{value}%' }, splitLine: { lineStyle: { color: P.grid } } },
     series: [
@@ -289,10 +303,24 @@ const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
  * Com vendas que não cobrem o mês, a tela diz isso no topo e não exibe faturamento, TACOS nem comparação.
  */
 export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void }) {
+  const period = usePeriod()
   const [month, setMonth] = useState<string | null>(null)
+  useEffect(() => {
+    setMonth(null)
+  }, [period.from, period.to])
+
+  const qs = new URLSearchParams()
+  if (month) {
+    qs.set('month', month)
+  } else {
+    if (period.from) qs.set('period_from', period.from)
+    if (period.to) qs.set('period_to', period.to)
+  }
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+
   const query = useQuery({
-    queryKey: ['month-story', month],
-    queryFn: () => api<Story>(`/api/v1/management/story${month ? `?month=${month}` : ''}`),
+    queryKey: ['month-story', month, period.from, period.to],
+    queryFn: () => api<Story>(`/api/v1/management/story${suffix}`),
   })
   const story = query.data
   const complete = story?.status === 'ok' && story.sales_complete !== false
@@ -459,6 +487,9 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
             rows={ch.happened.weeks.map((w) => [ddmm(w.week_start), `${w.days} de 7`, formatMoney(w.faturamento_bruto), n(w.pedidos)])} />
         </>}
       </Chapter>
+
+      <MlBreakdownCards breakdown={story.ml_breakdown} title={`Conciliação Mercado Livre — ${story.label}`} />
+      <MlMonthlyReconciliationTable rows={story.monthly_breakdown} />
 
       <Chapter id="story-why" index={2} title="Por que mudou" lead={ch.why.text} wide={!charts?.why && !charts?.movers && !ch.why.traffic?.available}>
         {charts?.why && <>

@@ -10,7 +10,7 @@ import { BaseProfile, type BaseProfileData } from './BaseProfile'
 import { InformedDates } from './InformedDates'
 import { appendHints, NEED_TITLE, PERIOD_SOURCE_LABEL, type Hints, type Need, type PeriodSource } from './hints'
 
-type Kind = 'ml_sales' | 'ml_ads' | 'ml_ads_sales' | 'ml_campaigns' | 'ml_campaign_summary' | 'ml_traffic' | 'ml_listing_performance' | 'ml_business_evolution' | 'ml_listing_prices'
+type Kind = 'ml_sales' | 'ml_ads' | 'ml_ads_sales' | 'ml_campaigns' | 'ml_campaign_summary' | 'ml_traffic' | 'ml_listing_performance' | 'ml_business_evolution' | 'ml_listing_prices' | 'ml_top_sales' | 'ml_promo_recommendations'
 
 type Preview = {
   detected: Kind | null
@@ -81,6 +81,9 @@ type Preview = {
   median_gap_pct?: string | null
   on_sale?: number
   sold_only?: boolean
+  unique_skus?: number
+  total_stock?: string | null
+  seller_amounts?: number
   changes?: {
     new_items?: number
     updated_items?: number
@@ -97,7 +100,28 @@ type Preview = {
   profile?: BaseProfileData
 }
 
-type CommitResult = { batch_id: string; kind: Kind; idempotent: boolean; rows_valid: number; rows_quarantined?: number; period?: { from: string; to: string }; warnings?: string[] }
+type DataFrameStatus = {
+  store_version: number
+  schema_version: string
+  period_independent: boolean
+  total_rows_standardized: number
+  total_duplicates_removed: number
+  global_completeness_pct: string | null
+  unified_datasets: { by_month: number; by_week: number; by_listing: number }
+  variables_count: number
+  insights_count: number
+}
+
+type CommitResult = {
+  batch_id: string
+  kind: Kind
+  idempotent: boolean
+  rows_valid: number
+  rows_quarantined?: number
+  period?: { from: string; to: string }
+  warnings?: string[]
+  dataframe_status?: DataFrameStatus
+}
 
 type Item = {
   file: File
@@ -119,6 +143,8 @@ const UNIT: Record<Kind, string> = {
   ml_listing_performance: 'anúncios e variações',
   ml_business_evolution: 'linhas de meses, faixas de preço e tipos de comprador',
   ml_listing_prices: 'anúncios e variações com preço',
+  ml_top_sales: 'SKUs no Top Vendas',
+  ml_promo_recommendations: 'anúncios sugeridos para promoção',
 }
 
 /** Nome da medida pelo glossário, com a explicação ao passar o mouse. */
@@ -157,6 +183,9 @@ export function MlReportImport({ onOpenQueries }: { onOpenQueries?: () => void }
       form.append('file', file)
       appendHints(form, hints)
       const preview = await postForm<Preview>('/api/v1/ml-reports/preview', form)
+      if (!preview || typeof preview !== 'object' || !('detected' in preview)) {
+        throw new Error('Resposta inválida do servidor ao ler o arquivo.')
+      }
       const state: Item['state'] = preview.detected === null ? 'nao_usado'
         : preview.needs?.length ? 'falta_data' : preview.blocking ? 'bloqueado' : 'pronto'
       update(index, { preview, state })
@@ -223,10 +252,10 @@ export function MlReportImport({ onOpenQueries }: { onOpenQueries?: () => void }
 
       <label className="ml-import__drop">
         <UploadCloud size={18} aria-hidden="true" />
-        <span>{items.length > 1 ? `${items.length} arquivos` : single ? single.file.name : 'Escolher um ou mais arquivos .xlsx'}</span>
+        <span>{items.length > 1 ? `${items.length} arquivos` : single ? single.file.name : 'Escolher um ou mais arquivos .xlsx ou .csv'}</span>
         <input
           type="file"
-          accept=".xlsx,.xlsm"
+          accept=".xlsx,.xlsm,.csv"
           multiple
           onChange={(event) => {
             const picked = Array.from(event.currentTarget.files ?? [])
@@ -258,7 +287,14 @@ export function MlReportImport({ onOpenQueries }: { onOpenQueries?: () => void }
                     {(item.error || item.preview?.blocking || (item.state === 'nao_usado' && item.preview?.message)) && (
                       <small className="ml-import__why">{item.error ?? item.preview?.blocking ?? item.preview?.message}</small>
                     )}
-                    {item.result && <small className="ml-import__why">{item.result.idempotent ? 'Já estava publicado.' : `${formatInteger(item.result.rows_valid)} ${UNIT[item.result.kind]}.`}</small>}
+                    {item.result && (
+                      <small className="ml-import__why">
+                        {item.result.idempotent ? 'Já estava publicado.' : `${formatInteger(item.result.rows_valid)} ${UNIT[item.result.kind]}.`}
+                        {item.result.dataframe_status && (
+                          <> · DataFrame v{item.result.dataframe_status.store_version} ({formatInteger(item.result.dataframe_status.total_rows_standardized)} reg.)</>
+                        )}
+                      </small>
+                    )}
                     {item.preview && <QuarantineNote preview={item.preview} />}
                     <TwinNote items={items} index={index} />
                     {item.state === 'falta_data' && item.preview?.needs && (
@@ -363,10 +399,21 @@ function SingleFile({ item, busy, onPublish, onCancel, onInform, onOpenQueries }
     )
   }
   if (result) {
+    const df = result.dataframe_status
     return (
-      <Callout tone="positive" title={result.idempotent ? 'Este arquivo já estava publicado' : 'Publicado'} icon={<CheckCircle2 size={16} />}>
+      <Callout tone="positive" title={result.idempotent ? 'Este arquivo já estava publicado' : 'Publicado e padronizado no DataFrame'} icon={<CheckCircle2 size={16} />}>
         {formatInteger(result.rows_valid)} {UNIT[result.kind]} de {formatDate(result.period?.from)} a{' '}
-        {formatDate(result.period?.to)} · lote {result.batch_id}. Todas as telas já usam estes dados.{' '}
+        {formatDate(result.period?.to)} · lote {result.batch_id}.{' '}
+        {df && (
+          <>
+            DataFrame v{df.store_version} atualizado (independente do período):{' '}
+            <b>{formatInteger(df.total_rows_standardized)}</b> registros padronizados,{' '}
+            <b>{formatInteger(df.total_duplicates_removed)}</b> duplicata(s) removida(s),{' '}
+            <b>{df.unified_datasets.by_listing}</b> anúncios e <b>{df.unified_datasets.by_month}</b> meses cruzados
+            {df.global_completeness_pct != null ? ` · completude ${formatPercent(df.global_completeness_pct, { decimals: 1 })}` : ''}.{' '}
+          </>
+        )}
+        Todas as telas e cards já usam estes dados.{' '}
         {onOpenQueries && <button type="button" className="link-button" onClick={onOpenQueries}>Abrir Consultas</button>}
       </Callout>
     )
@@ -380,6 +427,8 @@ function SingleFile({ item, busy, onPublish, onCancel, onInform, onOpenQueries }
   const listingPerformance = preview.detected === 'ml_listing_performance'
   const business = preview.detected === 'ml_business_evolution'
   const prices = preview.detected === 'ml_listing_prices'
+  const topSales = preview.detected === 'ml_top_sales'
+  const promoRecs = preview.detected === 'ml_promo_recommendations'
   // Data que não veio escrita no arquivo pode ser corrigida aqui (nome de arquivo renomeado, exportação até outro dia).
   const source: PeriodSource | undefined = prices ? preview.captured_source : preview.period_source
   const correctable = source === 'file_name' || source === 'data' || source === 'informed'
@@ -391,8 +440,8 @@ function SingleFile({ item, busy, onPublish, onCancel, onInform, onOpenQueries }
     <div className="ml-import__preview">
       <div className="ml-import__title">
         <StatusPill tone="info"><Term name={preview.label ?? ''} description={preview.label_description} /></StatusPill>
-        {prices
-          ? <span>Retrato dos preços em <b>{formatDate(preview.period?.from)}</b>{preview.captured_at && preview.captured_source !== 'informed' ? ` às ${preview.captured_at.slice(11, 16)}` : ''}</span>
+        {prices || topSales || promoRecs
+          ? <span>Captura em <b>{formatDate(preview.period?.from)}</b>{preview.captured_at && preview.captured_source !== 'informed' ? ` às ${preview.captured_at.slice(11, 16)}` : ''}</span>
           : <span>Período: <b>{formatDate(preview.period?.from)} a {formatDate(preview.period?.to)}</b></span>}
         {source && source !== 'file' && <span className="text-xs text-muted">({PERIOD_SOURCE_LABEL[source]})</span>}
         {correctable && !correcting && (
@@ -407,7 +456,7 @@ function SingleFile({ item, busy, onPublish, onCancel, onInform, onOpenQueries }
       )}
       <dl className="ml-import__grid">
         <div><dt>Linhas lidas</dt><dd>{formatInteger(preview.rows_read)}</dd></div>
-        <div><dt>{sales ? 'Itens de venda válidos' : campaigns ? 'Linhas campanha × semana × espaço' : campaignSummary ? 'Linhas campanha × período' : adsSales ? 'Combinações patrocinado × vendido' : traffic ? (preview.grain === 'day' ? 'Dias' : 'Meses') : listingPerformance || prices ? 'Anúncios e variações' : business ? 'Meses, faixas e tipos de comprador' : 'Anúncios com atividade'}</dt><dd>{formatInteger(preview.rows_valid)}</dd></div>
+        <div><dt>{sales ? 'Itens de venda válidos' : campaigns ? 'Linhas campanha × semana × espaço' : campaignSummary ? 'Linhas campanha × período' : adsSales ? 'Combinações patrocinado × vendido' : traffic ? (preview.grain === 'day' ? 'Dias' : 'Meses') : listingPerformance || prices ? 'Anúncios e variações' : business ? 'Meses, faixas e tipos de comprador' : topSales ? 'SKUs válidos' : promoRecs ? 'Anúncios recomendados' : 'Anúncios com atividade'}</dt><dd>{formatInteger(preview.rows_valid)}</dd></div>
         <div><dt>Em quarentena</dt><dd>{formatInteger(preview.rows_quarantined)}</dd></div>
         {sales && (
           <>
@@ -478,6 +527,20 @@ function SingleFile({ item, busy, onPublish, onCancel, onInform, onOpenQueries }
             <div><dt>Meses · faixas · tipos</dt><dd>{formatInteger(preview.months)} · {formatInteger(preview.price_bands)} · {formatInteger(preview.buyer_types)}</dd></div>
             <div><dt>Compradores no último mês completo</dt><dd>{formatInteger(preview.unique_buyers_last_month == null ? null : Number(preview.unique_buyers_last_month))}</dd></div>
             <div><dt>Recompra no último mês completo</dt><dd>{formatPercent(preview.repurchase_pct_last_month ?? null, { decimals: 2 })}</dd></div>
+          </>
+        )}
+        {topSales && (
+          <>
+            <div><dt>SKUs distintos</dt><dd>{formatInteger(preview.unique_skus ?? preview.rows_valid)}</dd></div>
+            <div><dt>Unidades vendidas</dt><dd>{formatInteger(preview.units == null ? null : Number(preview.units))}</dd></div>
+            <div><dt>Faturamento bruto</dt><dd>{formatMoney(preview.gross_revenue ?? null)}</dd></div>
+            <div><dt>Estoque informado</dt><dd>{preview.total_stock != null ? formatInteger(Number(preview.total_stock)) : '—'}</dd></div>
+          </>
+        )}
+        {promoRecs && (
+          <>
+            <div><dt>Anúncios recomendados</dt><dd>{formatInteger(preview.listings ?? preview.rows_valid)}</dd></div>
+            <div><dt>Com valor vendedor sugerido</dt><dd>{formatInteger(preview.seller_amounts)}</dd></div>
           </>
         )}
       </dl>

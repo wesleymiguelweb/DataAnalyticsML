@@ -8,6 +8,7 @@ export type DataRange = {
   data_range: {
     vendas: { from: string; to: string } | null
     ads: Array<{ from: string; to: string }>
+    all?: { from: string; to: string } | null
   }
 }
 

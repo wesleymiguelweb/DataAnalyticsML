@@ -182,7 +182,7 @@ describe('MlReportImport — base tratada sem o título', () => {
     expect(bodies[1].get('period_start')).toBe('2026-10-31')
     expect(bodies[1].get('period_end')).toBe('2026-11-30')
     await user.click(screen.getByRole('button', { name: 'Publicar na base' }))
-    expect(await screen.findByText('Publicado')).toBeInTheDocument()
+    expect(await screen.findByText(/Publicado/)).toBeInTheDocument()
     expect(bodies[2].get('confirm')).toBe('true')
     expect(bodies[2].get('period_start')).toBe('2026-10-31')
     expect(bodies[0].get('period_start')).toBeNull()  // a primeira leitura não inventa data

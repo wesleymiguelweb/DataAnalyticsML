@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../lib/api'
+import { usePeriod } from '../period/usePeriod'
 
 export type Kpi = {
   current: string | null
@@ -37,6 +38,52 @@ export type ManagementSummary = {
   previous_period: Window
   period_source: 'escolhido' | 'mes_da_ultima_venda'
   kpis: Record<string, Kpi>
+  ml_breakdown?: {
+    month?: string
+    label?: string
+    source?: 'ml_sales' | 'ml_business_evolution' | 'unavailable' | string
+    gross_ml: string | null
+    net_valid: string | null
+    net_pct?: string | null
+    cancelled_orders: number
+    cancelled_amount: string | null
+    cancelled_pct?: string | null
+    returned_orders: number
+    returned_amount: string | null
+    returned_pct?: string | null
+    orders_all: number
+    orders_valid: number
+    units_all: number
+    units_valid: number
+    price_per_unit: string | null
+    omitted_cancels_returns?: boolean
+    adjusted?: boolean
+    adjustment_note?: string | null
+    note: string
+  }
+  monthly_breakdown?: Array<{
+    month: string
+    label: string
+    source: string
+    gross_ml: string | null
+    net_valid: string | null
+    net_pct: string | null
+    cancelled_orders: number
+    cancelled_amount: string | null
+    cancelled_pct: string | null
+    returned_orders: number
+    returned_amount: string | null
+    returned_pct: string | null
+    orders_all: number
+    orders_valid: number
+    units_all: number
+    units_valid: number
+    price_per_unit: string | null
+    omitted_cancels_returns?: boolean
+    adjusted?: boolean
+    adjustment_note?: string | null
+    note: string
+  }>
   ads: {
     spend: string | null
     attributed_revenue: string | null
@@ -66,9 +113,14 @@ export type ManagementSummary = {
 }
 
 export function useManagementSummary() {
+  const period = usePeriod()
+  const qs = new URLSearchParams()
+  if (period.from) qs.set('period_from', period.from)
+  if (period.to) qs.set('period_to', period.to)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
   return useQuery({
-    queryKey: ['management-summary'],
-    queryFn: () => api<ManagementSummary>('/api/v1/management/summary'),
+    queryKey: ['management-summary', period.from, period.to],
+    queryFn: () => api<ManagementSummary>(`/api/v1/management/summary${suffix}`),
   })
 }
 

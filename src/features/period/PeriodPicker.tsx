@@ -20,8 +20,12 @@ export function PeriodPicker() {
   const [custom, setCustom] = useState({ from: period.from ?? '', to: period.to ?? '' })
   const ref = useRef<HTMLDivElement>(null)
   const rangeQuery = useDataRange()
-  const sales = rangeQuery.data?.data_range.vendas ?? null
-  const adsPeriods = useMemo(() => rangeQuery.data?.data_range.ads ?? [], [rangeQuery.data])
+  const rawSales = rangeQuery.data?.data_range?.vendas
+  const rawAll = rangeQuery.data?.data_range?.all
+  const sales = rawSales?.from && rawSales?.to ? rawSales : null
+  const allRange = rawAll?.from && rawAll?.to ? rawAll : null
+  const baseRange = sales ?? allRange
+  const adsPeriods = useMemo(() => rangeQuery.data?.data_range?.ads ?? [], [rangeQuery.data])
 
   useEffect(() => {
     if (!open) return
@@ -34,12 +38,12 @@ export function PeriodPicker() {
 
   const presets = useMemo(() => {
     const items: AnalysisPeriod[] = [ALL_HISTORY]
-    if (sales) items.push(...salesPresets(sales.to))
+    if (baseRange) items.push(...salesPresets(baseRange.to))
     for (const ads of adsPeriods) {
       items.push({ from: ads.from, to: ads.to, label: `Período dos Ads (${formatDate(ads.from)} a ${formatDate(ads.to)})` })
     }
     return items
-  }, [sales, adsPeriods])
+  }, [baseRange, adsPeriods])
 
   const choose = (next: AnalysisPeriod) => {
     setPeriod(next)
@@ -53,17 +57,17 @@ export function PeriodPicker() {
   const dateInput = 'h-8 w-full min-w-0 rounded-sm border border-line-strong bg-surface px-1.5 text-xs text-ink'
 
   return (
-    <div className="relative" ref={ref}>
+    <div className="relative shrink-0" ref={ref}>
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         title="Período aplicado a todas as telas"
-        className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-xs text-ink transition-colors hover:border-ink aria-expanded:border-ink"
+        className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-xs whitespace-nowrap text-ink transition-colors hover:border-ink aria-expanded:border-ink"
       >
-        <CalendarRange size={15} aria-hidden="true" className="text-muted" />
-        <span className="font-semibold">{period.label}</span>
-        {periodText(period) !== period.label && <span className="text-muted max-md:hidden">{periodText(period)}</span>}
+        <CalendarRange size={15} aria-hidden="true" className="shrink-0 text-muted" />
+        <span className="shrink-0 font-semibold whitespace-nowrap">{period.label}</span>
+        {periodText(period) !== period.label && <span className="shrink-0 whitespace-nowrap text-muted max-lg:hidden">{periodText(period)}</span>}
       </button>
       {open && (
         <div
@@ -75,7 +79,9 @@ export function PeriodPicker() {
             Vale para todas as telas.{' '}
             {sales
               ? <>Vendas publicadas: {formatDate(sales.from)} a {formatDate(sales.to)}.</>
-              : 'Nenhuma venda publicada ainda.'}
+              : allRange
+                ? <>Base publicada: {formatDate(allRange.from)} a {formatDate(allRange.to)}.</>
+                : 'Nenhuma base com datas publicada ainda.'}
           </p>
           <ul className="m-0 grid max-h-[300px] list-none gap-0.5 overflow-auto p-0">
             {presets.map((item) => (

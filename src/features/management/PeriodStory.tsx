@@ -59,8 +59,8 @@ export function PeriodStory({ onNavigate }: { onNavigate?: (view: string) => voi
         )}
         {data && (
           <>
-            <p className="mv-story-headline">{data.headline.title}</p>
-            <p className="mv-muted">{data.headline.subtitle}</p>
+            {data.headline?.title && <p className="mv-story-headline">{data.headline.title}</p>}
+            {data.headline?.subtitle && <p className="mv-muted">{data.headline.subtitle}</p>}
             {told.map((chapter) => <StoryChapterBlock key={chapter.id} chapter={chapter} />)}
             {absent.length > 0 && (
               <details className="mv-story-absent">
@@ -73,11 +73,11 @@ export function PeriodStory({ onNavigate }: { onNavigate?: (view: string) => voi
                 {absent.map((chapter) => <StoryChapterBlock key={chapter.id} chapter={chapter} />)}
               </details>
             )}
-            {data.next_steps.length > 0 && (
+            {(data.next_steps ?? []).length > 0 && (
               <div className="mv-story-steps">
                 <h4>Por onde começar</h4>
                 <ul>
-                  {data.next_steps.map((step) => (
+                  {(data.next_steps ?? []).map((step) => (
                     <li key={step.id}>
                       <strong>{step.title}.</strong> {step.detail}{' '}
                       {onNavigate && (

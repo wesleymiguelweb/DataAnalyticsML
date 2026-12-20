@@ -160,27 +160,27 @@ export function AppShell() {
             'print:hidden',
           )}
         >
-          <div className="flex min-w-0 items-center gap-3">
-            <IconButton label="Alternar barra lateral" onClick={() => setSidebarCollapsed((c) => !c)} className="max-md:hidden">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <IconButton label="Alternar barra lateral" onClick={() => setSidebarCollapsed((c) => !c)} className="shrink-0 max-md:hidden">
               <PanelLeft size={16} />
             </IconButton>
-            <nav aria-label="Trilha de navegação" className="min-w-0">
-              <ol className="m-0 flex list-none items-center gap-2 p-0 text-sm text-muted">
-                <li className="truncate">{activeArea.label}</li>
-                <li aria-hidden="true" className="text-faint">›</li>
+            <nav aria-label="Trilha de navegação" className="min-w-0 overflow-hidden">
+              <ol className="m-0 flex list-none items-center gap-2 p-0 text-sm whitespace-nowrap text-muted">
+                <li className="shrink-0">{activeArea.label}</li>
+                <li aria-hidden="true" className="shrink-0 text-faint">›</li>
                 <li aria-current="page" className="truncate font-semibold text-ink">{activeTab?.label ?? activeArea.label}</li>
               </ol>
             </nav>
           </div>
           {/* No celular os controles quebram em linha em vez de estourar a largura: o alternador de tema
               e o de privacidade ficam acessíveis justo onde mais importam (tela compartilhada). */}
-          <div className="flex items-center gap-2 max-md:flex-wrap max-md:justify-end max-md:gap-1.5">
+          <div className="flex shrink-0 items-center gap-2 max-md:flex-wrap max-md:justify-end max-md:gap-1.5">
             <PeriodPicker />
             <span
               title={company?.tax_regime_label ?? 'Regime não declarado'}
-              className="inline-flex h-9 items-center gap-2 rounded-full border border-line-strong bg-surface px-3 text-xs font-semibold text-ink max-md:hidden"
+              className="inline-flex h-9 shrink-0 items-center gap-2 rounded-full border border-line-strong bg-surface px-3 text-xs font-semibold whitespace-nowrap text-ink max-md:hidden"
             >
-              <span aria-hidden="true" className="size-2 rounded-full bg-positive" />
+              <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-positive" />
               Loja Principal
             </span>
             <IconButton

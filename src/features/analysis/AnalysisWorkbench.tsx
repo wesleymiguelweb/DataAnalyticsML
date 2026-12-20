@@ -24,6 +24,8 @@ import {
 } from './schema'
 import { VisualsPanel } from './VisualCard'
 import { QuickAnalysis } from './QuickAnalysis'
+import { DataFrameEdaPanel } from './DataFrameEdaPanel'
+import { StatsCompareCard } from './StatsCompareCard'
 import { z } from 'zod'
 import {
   PLAYBOOK_PRESETS,
@@ -288,6 +290,8 @@ export function AnalysisWorkbench({ initialType = 'descriptive' }: { initialType
 
       <BaseCoverageStrip />
 
+      <DataFrameEdaPanel />
+
       {routineQuestions.length > 0 && (
         <section className="flex flex-wrap items-center gap-1.5" aria-label="Perguntas de rotina">
           <span className="text-xs font-bold tracking-wide text-faint uppercase">Responder em 1 clique</span>
@@ -307,6 +311,8 @@ export function AnalysisWorkbench({ initialType = 'descriptive' }: { initialType
       )}
 
       <QuickAnalysis />
+
+      <StatsCompareCard />
 
       <section className="an-controls" aria-label="Controles da análise">
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4" role="group" aria-label="Tipo de análise">
@@ -422,19 +428,19 @@ export function AnalysisWorkbench({ initialType = 'descriptive' }: { initialType
                 <table className="tabular-nums">
                   <thead>
                     <tr>
-                      <th>Métrica</th><th>n</th><th>Ausentes</th><th>Mín.</th><th>Mediana</th><th>P90</th><th>Máx.</th>
+                      <th>Métrica</th><th className="num">n</th><th className="num">Ausentes</th><th className="num">Mín.</th><th className="num">Mediana</th><th className="num">P90</th><th className="num">Máx.</th>
                     </tr>
                   </thead>
                   <tbody>
                     {run.profile.metrics.map((metric) => (
                       <tr key={metric.metric_id}>
                         <td>{metric.metric_id.replaceAll('_', ' ')}</td>
-                        <td>{metric.count}</td>
-                        <td>{metric.missing}</td>
-                        <td>{formatMetricValue(metric.unit, metric.min, currency)}</td>
-                        <td>{formatMetricValue(metric.unit, metric.median, currency)}</td>
-                        <td>{formatMetricValue(metric.unit, metric.p90, currency)}</td>
-                        <td>{formatMetricValue(metric.unit, metric.max, currency)}</td>
+                        <td className="num">{formatInteger(metric.count)}</td>
+                        <td className="num">{formatInteger(metric.missing)}</td>
+                        <td className="num">{formatMetricValue(metric.unit, metric.min, currency)}</td>
+                        <td className="num">{formatMetricValue(metric.unit, metric.median, currency)}</td>
+                        <td className="num">{formatMetricValue(metric.unit, metric.p90, currency)}</td>
+                        <td className="num">{formatMetricValue(metric.unit, metric.max, currency)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -493,14 +499,27 @@ export function AnalysisWorkbench({ initialType = 'descriptive' }: { initialType
               <p className="an-empty">Nenhum registro no recorte selecionado.</p>
             ) : (
               <div className="an-table-wrap">
-                <table>
+                <table className="tabular-nums">
                   <thead>
-                    <tr>{columns.map((column) => <th key={column}>{column.replaceAll('_', ' ')}</th>)}</tr>
+                    <tr>
+                      {columns.map((column) => {
+                        const isNumeric = run.rows.some((r) => typeof r[column] === 'number' || (typeof r[column] === 'string' && /^-?\d+(\.\d+)?$/.test(String(r[column]).trim())))
+                        return <th key={column} className={isNumeric ? 'num' : undefined}>{column.replaceAll('_', ' ')}</th>
+                      })}
+                    </tr>
                   </thead>
                   <tbody>
                     {run.rows.map((row, index) => (
                       <tr key={`${String(row.entity_id ?? '')}-${index}`}>
-                        {columns.map((column) => <td key={column}>{String(row[column] ?? '—')}</td>)}
+                        {columns.map((column) => {
+                          const raw = row[column]
+                          const isNumeric = typeof raw === 'number' || (typeof raw === 'string' && /^-?\d+(\.\d+)?$/.test(raw.trim()))
+                          return (
+                            <td key={column} className={isNumeric ? 'num' : undefined}>
+                              {raw == null ? '—' : String(raw)}
+                            </td>
+                          )
+                        })}
                       </tr>
                     ))}
                   </tbody>

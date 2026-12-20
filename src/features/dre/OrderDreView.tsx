@@ -138,8 +138,24 @@ export function OrderDreView({ onNavigate }: Props) {
             <MetricCard label="Score" value={healthQuery.data.score ?? '—'} tone={Number(healthQuery.data.score ?? 0) >= 80 ? 'positive' : Number(healthQuery.data.score ?? 0) >= 50 ? 'warning' : 'negative'} />
             <MetricCard label="Status" value={healthQuery.data.label} tone="neutral" />
             <MetricCard label="Pedidos" value={healthCount(healthQuery.data.total_orders)} tone="neutral" />
-            <MetricCard label="Cancelamentos" value={healthShare(healthQuery.data.cancelled_orders, healthQuery.data.cancellation_rate_percent)} tone="neutral" />
-            <MetricCard label="Devoluções" value={healthShare(healthQuery.data.returned_orders, healthQuery.data.return_rate_percent)} tone="neutral" />
+            <MetricCard
+              label="Cancelamentos"
+              value={
+                healthQuery.data.cancelled_orders == null && healthQuery.data.unavailable_components.includes('cancellations')
+                  ? 'Não informado'
+                  : healthShare(healthQuery.data.cancelled_orders, healthQuery.data.cancellation_rate_percent)
+              }
+              tone={healthQuery.data.cancelled_orders == null && healthQuery.data.unavailable_components.includes('cancellations') ? 'warning' : 'neutral'}
+            />
+            <MetricCard
+              label="Devoluções"
+              value={
+                healthQuery.data.returned_orders == null && healthQuery.data.unavailable_components.includes('returns')
+                  ? 'Não informado'
+                  : healthShare(healthQuery.data.returned_orders, healthQuery.data.return_rate_percent)
+              }
+              tone={healthQuery.data.returned_orders == null && healthQuery.data.unavailable_components.includes('returns') ? 'warning' : 'neutral'}
+            />
           </div>
           <p className="m-0 mt-3 text-xs leading-normal text-faint">
             {healthQuery.data.period?.from && healthQuery.data.period.to

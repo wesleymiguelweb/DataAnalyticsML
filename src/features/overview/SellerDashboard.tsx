@@ -9,6 +9,7 @@ import { Sparkline } from '../../design-system/Sparkline'
 import { Variation } from '../../design-system/Variation'
 import { api } from '../../lib/api'
 import { ChevronRight } from 'lucide-react'
+import { MlBreakdownCards, type MlBreakdownData } from '../../design-system/MlBreakdownCards'
 import { escapeHtml, formatDate, formatDateTime, formatDecimal, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
 
 import { C } from '../../lib/chartTheme'
@@ -72,6 +73,7 @@ type SellerDashboardData = {
   brands: Array<{ brand: string; spend: string | null; revenue: string | null; roas: string | null; acos_pct: string | null; cap_amount: string | null; status: string | null }>
   brands_note?: string | null
   sales_by_status?: SalesStatusRow[]
+  ml_breakdown?: MlBreakdownData | null
   notes: string[]
   source: string
 }
@@ -416,6 +418,12 @@ export function SellerDashboard() {
               </Reveal>
             </div>
 
+            {data.ml_breakdown && (
+              <div className="mt-4">
+                <MlBreakdownCards breakdown={data.ml_breakdown} title={`Conciliação Mercado Livre — ${monthLabel(activeMonth)}`} />
+              </div>
+            )}
+
             <LevelLadder levels={data.levels ?? []} tacosPct={data.tacos?.tacos_pct ?? data.kpis.tacos_pct ?? null} />
 
             <h4 className="bp-heading" style={{ marginTop: 16 }}>Gasto × receita por campanha</h4>
@@ -478,6 +486,7 @@ export function SellerDashboard() {
                     <tr>
                       <th>Status</th>
                       <th className="num">Pedidos</th>
+                      <th className="num">Unidades</th>
                       <th className="num">Receita bruta</th>
                       <th className="num">Ticket por pedido</th>
                       <th className="num">% dos pedidos</th>
@@ -493,6 +502,7 @@ export function SellerDashboard() {
                           </span>
                         </td>
                         <td className="num">{formatDecimal(row.orders, 0) ?? '—'}</td>
+                        <td className="num">{formatDecimal(String(row.items ?? 0), 0) ?? '—'}</td>
                         <td className="num">{formatMoney(row.gross_revenue, 'BRL', '—')}</td>
                         <td className="num">{formatMoney(row.avg_ticket, 'BRL', '—')}</td>
                         <td className="num">{formatPercent(row.share_pct, { decimals: 1 })}</td>

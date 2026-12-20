@@ -12,10 +12,8 @@ export type NavArea = {
 /**
  * Fonte única da navegação: o menu lateral, as abas, o breadcrumb e o roteador leem daqui.
  * As áreas dizem de qual assunto a tela trata (a loja como um todo, os produtos, a publicidade, o financeiro,
- * as análises por tipo e os dados); o endereço de cada tela não depende da área, então mudar uma aba de
+ * as análises e os dados); o endereço de cada tela não depende da área, então mudar uma aba de
  * lugar não quebra favorito nem F5.
- * Cada aba tem um id de tela (`view`, usado pelos atalhos `onNavigate`) e um endereço (`path`),
- * então voltar/avançar do navegador, favoritos e F5 mantêm a tela aberta.
  */
 export const navAreas: NavArea[] = [
   { id: 'month', label: 'Visão geral', icon: LayoutDashboard, tabs: [
@@ -45,11 +43,8 @@ export const navAreas: NavArea[] = [
     { view: 'ads-campaigns', label: 'Campanhas', path: '/ads/campanhas' },
     { view: 'ads-listings', label: 'Anúncios', path: '/ads/anuncios' },
     { view: 'cockpit', label: 'Funil de Ads', path: '/ads/funil' },
-    { view: 'advertising', label: 'Detalhe publicitário', path: '/ads/publicidade' },
   ] },
   { id: 'result', label: 'Financeiro', icon: BarChart3, tabs: [
-    // A inteligência comercial abre a área porque é a única leitura de resultado que as planilhas do
-    // Mercado Livre sustentam sozinhas; as DREs seguintes dependem da planilha de vendas por pedido.
     { view: 'intelligence', label: 'Inteligência comercial', path: '/inteligencia' },
     { view: 'dre-monthly', label: 'DRE do mês', path: '/resultado/dre-mes' },
     { view: 'dre', label: 'DRE por pedido e SKU', path: '/resultado/pedido-sku' },
@@ -59,10 +54,8 @@ export const navAreas: NavArea[] = [
   ] },
   { id: 'analyses', label: 'Análises', icon: FlaskConical, tabs: [
     { view: 'premium-panel', label: 'Painel estratégico', path: '/analises/painel' },
-    { view: 'analysis', label: 'Descritiva', path: '/ferramentas/analise' },
-    { view: 'analysis-exploratory', label: 'Exploratória', path: '/analises/exploratoria' },
-    { view: 'analysis-diagnostic', label: 'Diagnóstica', path: '/analises/diagnostica' },
-    { view: 'analysis-predictive', label: 'Preditiva', path: '/analises/preditiva' },
+    { view: 'analysis', label: 'Bancada analítica', path: '/ferramentas/analise' },
+    { view: 'growth', label: 'Ações de Growth', path: '/analises/growth' },
   ] },
   { id: 'data', label: 'Dados', icon: Database, tabs: [
     { view: 'import', label: 'Importar planilhas', path: '/dados/importar' },
@@ -70,19 +63,32 @@ export const navAreas: NavArea[] = [
     { view: 'settings', label: 'Configurações', path: '/dados/configuracoes' },
     { view: 'source-check', label: 'Conferência de fontes', path: '/dados/conferencia' },
     { view: 'lab', label: 'Laboratório SQL', path: '/dados/laboratorio' },
-    { view: 'tools', label: 'Ferramentas', path: '/ferramentas/outras' },
-    { view: 'indicators-legacy', label: 'Tendências (antigo)', path: '/ferramentas/tendencias-antigo' },
     { view: 'budget', label: 'Envelopes (avançado)', path: '/ferramentas/envelopes' },
   ] },
 ]
 
 export const DEFAULT_PATH = '/historia'
 
-/** Ids antigos de tela que viraram seções de outra: os atalhos `onNavigate('company')` continuam valendo. */
-const LEGACY_VIEW_PATHS: Record<string, string> = {
+/** Ids antigos e atalhos consolidados: redirecionam com segurança sem perder links internos. */
+export const LEGACY_VIEW_PATHS: Record<string, string> = {
   company: '/dados/configuracoes/margem',
   admin: '/dados/configuracoes/sistema',
+  advertising: '/ads/diagnostico',
+  'analysis-exploratory': '/ferramentas/analise',
+  'analysis-diagnostic': '/ferramentas/analise',
+  'analysis-predictive': '/ferramentas/analise',
+  tools: '/dados/importar',
+  'indicators-legacy': '/ferramentas/tendencias',
 }
+
+export const LEGACY_URL_REDIRECTS: Array<{ from: string; to: string }> = [
+  { from: 'ads/publicidade', to: '/ads/diagnostico' },
+  { from: 'analises/exploratoria', to: '/ferramentas/analise' },
+  { from: 'analises/diagnostica', to: '/ferramentas/analise' },
+  { from: 'analises/preditiva', to: '/ferramentas/analise' },
+  { from: 'ferramentas/outras', to: '/dados/importar' },
+  { from: 'ferramentas/tendencias-antigo', to: '/ferramentas/tendencias' },
+]
 
 const tabs = navAreas.flatMap((area) => area.tabs)
 

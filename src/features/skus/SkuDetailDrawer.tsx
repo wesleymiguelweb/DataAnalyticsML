@@ -23,11 +23,12 @@ import {
   SourceNote,
   StatusPill,
 } from '../../design-system/primitives'
+import { Chart } from '../../design-system/Chart'
+import { C, alpha } from '../../lib/chartTheme'
 import {
   SEVERITY_TONE,
   SIGNAL_META,
   actionLabel,
-  healthLabel,
   originLabel,
 } from './signals'
 import {
@@ -35,16 +36,34 @@ import {
   type SkuDetailResponse,
 } from './schema'
 import { readImpressionLoss } from '../ads/impressionLoss'
+import { usePeriod } from '../period/usePeriod'
+import type { GrowthActionDraft } from '../growth/types'
 import './SkuPortfolio.css'
 
-type DetailTab = 'summary' | 'costs' | 'media' | 'quality'
+type DetailTab = 'summary' | 'costs' | 'listings' | 'media' | 'quality'
 
 const TABS: Array<{ id: DetailTab; label: string }> = [
   { id: 'summary', label: 'Resumo' },
   { id: 'costs', label: 'Ponte de custos' },
+  { id: 'listings', label: 'Publicações & Conversão' },
   { id: 'media', label: 'Mídia' },
   { id: 'quality', label: 'Qualidade' },
 ]
+
+function fmtPtBr(value: string | number | null | undefined, digits = 2): string {
+  if (value == null || value === '') return '—'
+  const n = Number(value)
+  if (!Number.isFinite(n)) return '—'
+  return n.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+}
+
+function fmtDeltaPp(value: string | number | null | undefined): string {
+  if (value == null || value === '') return '—'
+  const n = Number(value)
+  if (!Number.isFinite(n)) return '—'
+  const sign = n > 0 ? '+' : ''
+  return `${sign}${fmtPtBr(n, 2)} p.p.`
+}
 
 function MiniMetric({
   label,
@@ -68,37 +87,126 @@ function DetailBody({
   detail,
   tab,
   onOpenAnalysis,
+  onNavigate,
+  onCreateGrowthAction,
 }: {
   detail: SkuDetailResponse
   tab: DetailTab
   onOpenAnalysis: (analysisId: string) => void
+  onNavigate?: (view: string) => void
+  onCreateGrowthAction?: (draft: GrowthActionDraft) => void
 }) {
   const currency = detail.context.currency_code ?? 'BRL'
   const metrics = detail.metrics
 
   if (tab === 'summary') {
+    const id = detail.identity
     return (
       <div className="sku-drawer__stack">
         <div className="sku-mini-grid">
-          <MiniMetric label="Receita líquida" hint="Declarada nas análises">
+          <MiniMetric label="Receita líquida" hint="Vendas no período">
             <Money value={metrics.net_revenue} currency={currency} />
           </MiniMetric>
-          <MiniMetric label="Contribuição antes de Ads" hint="Preço menos custos variáveis">
+          <MiniMetric label="Contribuição antes de Ads" hint="Receita menos custos variáveis">
             <Money value={metrics.contribution_before_ads} currency={currency} tone="auto" />
           </MiniMetric>
-          <MiniMetric label="Gasto efetivo em Ads" hint="Somente gasto, não verba alocada">
+          <MiniMetric label="Gasto efetivo em Ads" hint="Somente gasto realizado">
             <Money value={metrics.ads_spend} currency={currency} />
           </MiniMetric>
-          <MiniMetric label="Contribuição pós-Ads" hint="Resultado gerencial, não lucro contábil">
-            <Money value={metrics.contribution_after_ads} currency={currency} tone="auto" />
+          <MiniMetric
+            label="Contribuição pós-Ads"
+            hint={
+              metrics.contribution_after_ads != null
+                ? metrics.contribution_margin_percent != null
+                  ? `Margem ${fmtPtBr(metrics.contribution_margin_percent, 1)}%`
+                  : 'Resultado gerencial'
+                : metrics.balance_before_cogs != null
+                  ? 'Saldo pré-CMV (parcial)'
+                  : 'Sem receita ou CMV'
+            }
+          >
+            {metrics.contribution_after_ads != null ? (
+              <Money value={metrics.contribution_after_ads} currency={currency} tone="auto" />
+            ) : metrics.balance_before_cogs != null ? (
+              <Money value={metrics.balance_before_cogs} currency={currency} tone="auto" />
+            ) : (
+              '—'
+            )}
           </MiniMetric>
-          <MiniMetric label="Margem pós-Ads" hint="Sobre a receita líquida">
-            <Percent value={metrics.contribution_margin_percent} tone="auto" />
+          <MiniMetric
+            label="Estoque / cobertura"
+            hint={
+              detail.top_sales_snapshot
+                ? `Top Vendas${detail.top_sales_snapshot.rank != null ? ` · #${detail.top_sales_snapshot.rank}` : ''}${detail.top_sales_snapshot.captured_on ? ` · ${formatDate(detail.top_sales_snapshot.captured_on)}` : ''}`
+                : 'Top Vendas'
+            }
+          >
+            {id.stock != null ? `${formatInteger(id.stock)} un.${id.stock_days != null ? ` · ~${Math.round(Number(id.stock_days))} d` : ''}` : '—'}
           </MiniMetric>
-          <MiniMetric label="TACOS do SKU" hint="Gasto sobre receita líquida">
-            <Percent value={metrics.tacos_percent} />
+          <MiniMetric
+            label="Visitas / conversão"
+            hint={metrics.listing_period_label ? `Publicações · ${metrics.listing_period_label}` : 'Desempenho das publicações'}
+          >
+            {id.visits != null ? (
+              <>
+                {`${formatInteger(id.visits)} · ${id.conversion_percent != null ? `${fmtPtBr(id.conversion_percent, 2)}%` : '—'}`}
+                {id.conversion_delta_pp != null && (
+                  <span
+                    className={`sku-conv-delta ${Number(id.conversion_delta_pp) > 0 ? 'is-up' : Number(id.conversion_delta_pp) < 0 ? 'is-down' : ''}`}
+                  >
+                    {fmtDeltaPp(id.conversion_delta_pp)}
+                  </span>
+                )}
+              </>
+            ) : (
+              '—'
+            )}
+          </MiniMetric>
+          <MiniMetric label="CMV unitário" hint={id.unit_cogs != null ? 'Custo cadastrado' : 'Pendente em Custos'}>
+            {id.unit_cogs != null ? <Money value={id.unit_cogs} currency={currency} /> : 'Não cadastrado'}
+          </MiniMetric>
+          <MiniMetric label="Promoção ML" hint="Recomendações de Promoções">
+            {id.promo_eligible ? (id.promo_seller_amount ? <Money value={id.promo_seller_amount} currency={currency} /> : 'Elegível') : 'Não listado'}
           </MiniMetric>
         </div>
+
+        {(onNavigate || onCreateGrowthAction) && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {onCreateGrowthAction && (
+              <button
+                type="button"
+                className="primary-button"
+                onClick={() =>
+                  onCreateGrowthAction({
+                    title: `Ação de Growth para ${id.sku}`,
+                    hypothesis: id.recommended_next_step ?? 'Melhorar margem ou conversão deste SKU.',
+                    lever: id.scenario === 'stock_risk' ? 'estoque' : id.scenario === 'fix_conversion' ? 'cadastro' : id.promo_eligible ? 'promocao' : 'ads',
+                    priority: id.scenario === 'stock_risk' || id.scenario === 'cut_ads' ? 'alta' : 'media',
+                    target_type: 'sku',
+                    target_id: id.sku,
+                    target_label: id.display_name,
+                    metric_key: id.scenario === 'fix_conversion' ? 'conversion_rate' : id.scenario === 'stock_risk' ? 'stock_days' : 'net_revenue',
+                    metric_label: id.scenario === 'fix_conversion' ? 'Taxa de conversão (%)' : id.scenario === 'stock_risk' ? 'Cobertura de estoque (dias)' : 'Receita líquida (R$)',
+                    metric_unit: id.scenario === 'fix_conversion' ? 'percent' : id.scenario === 'stock_risk' ? 'days' : 'currency',
+                    direction: 'higher',
+                  })
+                }
+              >
+                Criar ação de Growth
+              </button>
+            )}
+            {onNavigate && id.unit_cogs == null && (
+              <button type="button" className="secondary-button" onClick={() => onNavigate('planning')}>
+                Cadastrar CMV
+              </button>
+            )}
+            {onNavigate && (
+              <button type="button" className="secondary-button" onClick={() => onNavigate('promotions')}>
+                Simular promoção
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="sku-capacity">
           <div>
@@ -124,6 +232,11 @@ function DetailBody({
         <section>
           <h3 className="sku-drawer__section-title">O que os números pedem</h3>
           <div className="sku-drawer__stack">
+            {detail.decision.highlights.length === 0 && (
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--ink-muted)' }}>
+                {id.recommended_next_step ?? 'Sem alertas críticos para este SKU no recorte selecionado.'}
+              </p>
+            )}
             {detail.decision.highlights.map((highlight) => (
               <Callout
                 key={highlight.code}
@@ -144,7 +257,7 @@ function DetailBody({
             <div><dt>Nome de exibição</dt><dd>{detail.identity.display_name}</dd></div>
             <div><dt>Campanhas</dt><dd>{detail.identity.campaigns.join(' · ') || 'Sem campanha declarada'}</dd></div>
             <div><dt>Anúncios</dt><dd>{detail.identity.ad_ids.join(' · ') || 'Sem ad_id declarado'}</dd></div>
-            <div><dt>Registros</dt><dd>{formatInteger(detail.identity.record_count)} análise(s)</dd></div>
+            <div><dt>Registros</dt><dd>{formatInteger(detail.identity.record_count)} linha(s)</dd></div>
             <div><dt>Atualizado</dt><dd>{formatDateTime(detail.identity.last_updated_at)}</dd></div>
           </dl>
         </section>
@@ -218,6 +331,258 @@ function DetailBody({
     )
   }
 
+  if (tab === 'listings') {
+    const history = detail.conversion_history ?? []
+    const listings = detail.listings ?? []
+    const topSales = detail.top_sales_snapshot ?? null
+
+    if (history.length === 0 && listings.length === 0 && !topSales) {
+      return (
+        <EmptyState
+          title="Sem publicações ou Top Vendas vinculados"
+          description="Importe Desempenho das Publicações e/ou Top Vendas com o mesmo SKU ou MLB ID para acompanhar histórico de conversão, qualidade dos anúncios e estoque."
+          icon={<Boxes size={22} />}
+        />
+      )
+    }
+
+    const chartOption = {
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        valueFormatter: (value: unknown) => {
+          if (value == null) return '—'
+          return String(value)
+        },
+        formatter: (params: Array<{ seriesName: string; value: number | null; marker: string; axisValue: string }>) => {
+          if (!Array.isArray(params) || params.length === 0) return ''
+          const lines = [params[0].axisValue]
+          for (const p of params) {
+            if (p.value == null) {
+              lines.push(`${p.marker} ${p.seriesName}: —`)
+            } else if (p.seriesName.includes('Conversão')) {
+              lines.push(`${p.marker} ${p.seriesName}: ${fmtPtBr(p.value, 2)}%`)
+            } else {
+              lines.push(`${p.marker} ${p.seriesName}: ${formatInteger(p.value)}`)
+            }
+          }
+          return lines.join('<br/>')
+        },
+      },
+      legend: { top: 0, left: 'center', itemGap: 18 },
+      grid: { top: 48, right: 52, bottom: 28, left: 52 },
+      xAxis: {
+        type: 'category',
+        data: history.map((h) => h.period_label),
+        axisLabel: { fontSize: 10.5 },
+      },
+      yAxis: [
+        {
+          type: 'value',
+          name: 'Visitas',
+          nameGap: 12,
+          nameTextStyle: { fontSize: 10.5, align: 'left', padding: [0, 0, 0, -24] },
+          axisLabel: { fontSize: 10.5 },
+        },
+        {
+          type: 'value',
+          name: 'Conv. %',
+          nameGap: 12,
+          nameTextStyle: { fontSize: 10.5, align: 'right', padding: [0, -24, 0, 0] },
+          axisLabel: {
+            fontSize: 10.5,
+            formatter: (v: number) => `${fmtPtBr(v, 1)}%`,
+          },
+          splitLine: { show: false },
+        },
+      ],
+      series: [
+        {
+          name: 'Visitas',
+          type: 'bar',
+          yAxisIndex: 0,
+          barMaxWidth: 38,
+          itemStyle: { color: alpha(C.blue, 0.7), borderRadius: [4, 4, 0, 0] },
+          data: history.map((h) => h.visits),
+        },
+        {
+          name: 'Conversão vendas (%)',
+          type: 'line',
+          yAxisIndex: 1,
+          smooth: true,
+          symbolSize: 8,
+          lineStyle: { color: C.greenStrong, width: 2.5 },
+          itemStyle: { color: C.greenStrong },
+          data: history.map((h) => (h.conversion_sales_percent != null ? Number(h.conversion_sales_percent) : null)),
+        },
+      ],
+    }
+
+    return (
+      <div className="sku-drawer__stack">
+        <section>
+          <h3 className="sku-drawer__section-title">Histórico de conversão por período</h3>
+          {history.length === 0 ? (
+            <Callout tone="info" title="Sem histórico de publicações para este SKU">
+              Importe relatórios de Desempenho das Publicações para acompanhar visitas e taxa de conversão ponderada (vendas / visitas).
+            </Callout>
+          ) : (
+            <>
+              <div className="sku-panel" style={{ padding: '12px 12px 4px', marginBottom: 10 }}>
+                <Chart
+                  label={`Histórico de visitas e conversão de vendas por período do SKU ${detail.sku}`}
+                  option={chartOption}
+                  style={{ height: 220, width: '100%' }}
+                />
+              </div>
+              <div className="sku-table-wrap">
+                <table className="sku-table sku-table--media sku-table--drawer-fit">
+                  <thead>
+                    <tr>
+                      <th>Período</th>
+                      <th className="sku-table__num">Dias</th>
+                      <th className="sku-table__num">Visitas</th>
+                      <th className="sku-table__num">Vendas</th>
+                      <th className="sku-table__num">Compr.</th>
+                      <th className="sku-table__num">Conv. vendas</th>
+                      <th className="sku-table__num">Δ p.p.</th>
+                      <th className="sku-table__num">Conv. compr.</th>
+                      <th className="sku-table__num">Vendas brutas</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {history.map((point) => (
+                      <tr key={point.period_key}>
+                        <td>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <strong>{point.period_label}</strong>
+                            {point.is_selected && <StatusPill tone="info">Recorte</StatusPill>}
+                          </div>
+                        </td>
+                        <td className="sku-table__num">{formatInteger(point.days)}</td>
+                        <td className="sku-table__num">{point.visits != null ? formatInteger(point.visits) : '—'}</td>
+                        <td className="sku-table__num">{formatInteger(point.sales_count)}</td>
+                        <td className="sku-table__num">{point.buyers != null ? formatInteger(point.buyers) : '—'}</td>
+                        <td className="sku-table__num">
+                          {point.conversion_sales_percent != null ? `${fmtPtBr(point.conversion_sales_percent, 2)}%` : '—'}
+                        </td>
+                        <td className="sku-table__num">
+                          {point.delta_pp != null ? (
+                            <span
+                              className={`sku-conv-delta ${Number(point.delta_pp) > 0 ? 'is-up' : Number(point.delta_pp) < 0 ? 'is-down' : ''}`}
+                              style={{ marginLeft: 0 }}
+                            >
+                              {fmtDeltaPp(point.delta_pp)}
+                            </span>
+                          ) : '—'}
+                        </td>
+                        <td className="sku-table__num">
+                          {point.conversion_buyers_percent != null ? `${fmtPtBr(point.conversion_buyers_percent, 2)}%` : '—'}
+                        </td>
+                        <td className="sku-table__num">
+                          <Money value={point.gross} currency={currency} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <SourceNote>
+                {history.length === 1
+                  ? 'Apenas 1 período de Desempenho das Publicações está carregado para este SKU. Importe outro mês ou o relatório anual para comparar evolução (Δ p.p.).'
+                  : 'A conversão de cada período é ponderada (SOMA(vendas) / SOMA(visitas)). O recorte marcado usa o período mais curto para evitar dupla contagem entre relatório mensal e anual.'}
+              </SourceNote>
+            </>
+          )}
+        </section>
+
+        {topSales && (
+          <section>
+            <h3 className="sku-drawer__section-title">Snapshot de Top Vendas</h3>
+            <div className="sku-mini-grid">
+              <MiniMetric label="Ranking" hint="Por vendas brutas">
+                {topSales.rank != null ? `#${topSales.rank}` : '—'}
+              </MiniMetric>
+              <MiniMetric label="Estoque" hint="No momento da captura">
+                {topSales.stock != null ? `${formatInteger(topSales.stock)} un.` : '—'}
+              </MiniMetric>
+              <MiniMetric label="Cobertura" hint="Estimativa pela venda média">
+                {topSales.stock_days != null ? `~${Math.round(Number(topSales.stock_days))} d` : '—'}
+              </MiniMetric>
+              <MiniMetric label="Unidades / Bruto" hint={topSales.seller ?? 'Top Vendas'}>
+                {`${formatInteger(topSales.units)} un.`}
+              </MiniMetric>
+            </div>
+            <div className="sku-mini-grid" style={{ marginTop: 8 }}>
+              <MiniMetric label="Vendas brutas" hint={topSales.captured_on ? `Captura em ${formatDate(topSales.captured_on)}` : 'Data não informada'}>
+                <Money value={topSales.gross} currency={currency} />
+              </MiniMetric>
+              <div className="sku-mini" style={{ gridColumn: 'span 3' }}>
+                <span>Descrição no Top Vendas</span>
+                <strong style={{ fontSize: 13 }}>{topSales.description ?? '—'}</strong>
+              </div>
+            </div>
+          </section>
+        )}
+
+        <section>
+          <h3 className="sku-drawer__section-title">Anúncios / Publicações no recorte ({listings.length})</h3>
+          {listings.length === 0 ? (
+            <p className="sku-drawer__note">Nenhum anúncio listado para este SKU no período de publicações selecionado.</p>
+          ) : (
+            <div className="sku-table-wrap">
+              <table className="sku-table sku-table--media sku-table--drawer-fit">
+                <thead>
+                  <tr>
+                    <th>ID / Título / Variação</th>
+                    <th>Status / Qualidade / Experiência</th>
+                    <th className="sku-table__num">Visitas</th>
+                    <th className="sku-table__num">Vendas</th>
+                    <th className="sku-table__num">Conv. vendas</th>
+                    <th className="sku-table__num">Receita bruta</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {listings.map((item) => (
+                    <tr key={`${item.listing_id}-${item.variation ?? ''}-${item.period_start}`}>
+                      <td>
+                        <div className="sku-ad-cell">
+                          <strong>{item.title}</strong>
+                          <small>
+                            {item.listing_id}
+                            {item.variation ? ` · ${item.variation}` : ''}
+                            {` · ${item.period_label}`}
+                          </small>
+                        </div>
+                      </td>
+                      <td>
+                        <div className="sku-ad-status">
+                          {item.status && <StatusPill tone="neutral">{item.status}</StatusPill>}
+                          <small>
+                            {item.quality ? `Qualidade: ${item.quality}` : 'Qualidade: —'}
+                            {item.experience ? ` · Exp.: ${item.experience}` : ''}
+                          </small>
+                        </div>
+                      </td>
+                      <td className="sku-table__num">{item.visits != null ? formatInteger(item.visits) : '—'}</td>
+                      <td className="sku-table__num">{item.sales_count != null ? formatInteger(item.sales_count) : '—'}</td>
+                      <td className="sku-table__num">
+                        {item.conversion_sales_pct != null ? `${fmtPtBr(item.conversion_sales_pct, 2)}%` : '—'}
+                      </td>
+                      <td className="sku-table__num">
+                        <Money value={item.gross} currency={currency} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </div>
+    )
+  }
+
   if (tab === 'media') {
     if (detail.ads.length === 0) {
       return (
@@ -232,21 +597,18 @@ function DetailBody({
       <div className="sku-drawer__stack">
         <Callout tone="info" title="Fatos do próprio anúncio, sem rateio">
           Cada linha usa o gasto e a receita declarados para aquele ad_id. O total de uma campanha
-          não é copiado para os anúncios e não há rateio entre eles.
+          ou a contribuição do SKU não é copiado para os anúncios individuais.
         </Callout>
         <div className="sku-table-wrap">
-          <table className="sku-table sku-table--media">
+          <table className="sku-table sku-table--media sku-table--drawer-fit">
             <thead>
               <tr>
-                <th>Anúncio / campanha</th>
-                <th className="sku-table__num">Unid.</th>
-                <th className="sku-table__num">Gasto</th>
+                <th style={{ width: '28%' }}>Anúncio / campanha</th>
+                <th className="sku-table__num">Impr. / Cliques</th>
+                <th className="sku-table__num">Gasto / CPC</th>
                 <th className="sku-table__num">Receita Ads</th>
-                <th className="sku-table__num">ACOS</th>
-                <th className="sku-table__num">Break-even</th>
-                <th className="sku-table__num">LISB %</th>
-                <th className="sku-table__num">LISAR %</th>
-                <th className="sku-table__num">Contribuição pós-Ads</th>
+                <th className="sku-table__num">ACOS / ROAS</th>
+                <th className="sku-table__num">Contrib.</th>
                 <th>Diagnóstico</th>
               </tr>
             </thead>
@@ -264,22 +626,39 @@ function DetailBody({
                     <div className="sku-ad-cell">
                       <strong>{ad.ad_title}</strong>
                       <small>{ad.ad_id ?? 'Sem ad_id'} · {ad.campaign_name ?? 'Sem campanha'}</small>
-                      <small>{ad.listing_type === 'premium' ? 'Premium' : 'Clássico'} · {actionLabel(ad.recommended_action)}</small>
+                      <small>{ad.listing_type === 'premium' ? 'Premium' : 'Clássico'}</small>
                     </div>
                   </td>
-                  <td className="sku-table__num">{formatInteger(ad.units)}</td>
-                  <td className="sku-table__num"><Money value={ad.ads_spend} currency={currency} /></td>
-                  <td className="sku-table__num"><Money value={ad.ads_revenue} currency={currency} /></td>
-                  <td className="sku-table__num"><Percent value={ad.acos_percent} /></td>
-                  <td className="sku-table__num"><Percent value={ad.break_even_acos_percent} /></td>
-                  <td className="sku-table__num" title="Impressões perdidas por falta de orçamento; quanto menor, melhor">
-                    <Percent value={ad.lost_impression_share_budget} />
-                  </td>
-                  <td className="sku-table__num" title="Impressões perdidas por posição/lance; quanto menor, melhor">
-                    <Percent value={ad.lost_impression_share_rank} />
+                  <td className="sku-table__num">
+                    <div className="sku-media-stack">
+                      <span>{ad.impressions != null ? formatInteger(ad.impressions) : '—'}</span>
+                      <small>
+                        {ad.clicks != null ? `${formatInteger(ad.clicks)} cl.` : '—'}
+                        {ad.ctr_percent != null ? ` · ${fmtPtBr(ad.ctr_percent, 2)}%` : ''}
+                      </small>
+                    </div>
                   </td>
                   <td className="sku-table__num">
-                    <Money value={ad.contribution_after_ads} currency={currency} tone="auto" />
+                    <div className="sku-media-stack">
+                      <Money value={ad.ads_spend} currency={currency} />
+                      <small>CPC {ad.cpc != null ? <Money value={ad.cpc} currency={currency} /> : '—'}</small>
+                    </div>
+                  </td>
+                  <td className="sku-table__num"><Money value={ad.ads_revenue} currency={currency} /></td>
+                  <td className="sku-table__num">
+                    <div className="sku-media-stack">
+                      <Percent value={ad.acos_percent} />
+                      <small>{ad.roas != null ? `${fmtPtBr(ad.roas, 2)}x` : '—'}</small>
+                    </div>
+                  </td>
+                  <td className="sku-table__num">
+                    {ad.contribution_after_ads != null ? (
+                      <Money value={ad.contribution_after_ads} currency={currency} tone="auto" />
+                    ) : (
+                      <span className="sku-muted" title="Contribuição é calculada no grão do SKU, não copiada para cada anúncio.">
+                        — grão SKU
+                      </span>
+                    )}
                   </td>
                   <td>
                     <div className="sku-ad-status">
@@ -296,10 +675,12 @@ function DetailBody({
                           ? 'Sem leitura'
                           : ad.acos_above_break_even
                             ? 'ACOS acima'
-                            : 'Dentro do limite'}
+                            : 'No limite'}
                       </StatusPill>
-                      <small>{healthLabel(ad.health_cluster)}</small>
-                      <StatusPill tone={loss.tone} title={loss.detail}>{loss.label}</StatusPill>
+                      {loss.label !== 'Sem leitura' && (
+                        <StatusPill tone={loss.tone} title={loss.detail}>{loss.label}</StatusPill>
+                      )}
+                      <small>{actionLabel(ad.recommended_action)}</small>
                     </div>
                   </td>
                 </tr>
@@ -309,11 +690,9 @@ function DetailBody({
           </table>
         </div>
         <p className="sku-drawer__note">
-          ACOS de equilíbrio é uma leitura unitária do anúncio; ele não incorpora devoluções e não
-          é uma média do SKU nem uma meta de gasto. A contribuição pós-Ads usa a receita líquida
-          (após devoluções) e o gasto declarados. LISB e LISAR são perdas de impressão, não custos:
-          quanto menores, melhor; o ideal é 0%. Antes de alterar verba ou lance, confirme ACOS,
-          TACOS e ROAS.
+          CTR = SOMA(cliques) / SOMA(impressões). CPC = SOMA(gasto) / SOMA(cliques). ACOS =
+          gasto / receita atribuída de Ads. A contribuição pós-Ads permanece no grão do SKU para
+          evitar dupla contagem ou cópia do total pai para anúncios individuais.
         </p>
       </div>
     )
@@ -392,11 +771,16 @@ export function SkuDetailDrawer({
   sku,
   onClose,
   onOpenAnalysis,
+  onNavigate,
+  onCreateGrowthAction,
 }: {
   sku: string
   onClose: () => void
   onOpenAnalysis: (analysisId: string) => void
+  onNavigate?: (view: string) => void
+  onCreateGrowthAction?: (draft: GrowthActionDraft) => void
 }) {
+  const period = usePeriod()
   const [tab, setTab] = useState<DetailTab>('summary')
 
   useEffect(() => {
@@ -412,10 +796,15 @@ export function SkuDetailDrawer({
     }
   }, [onClose])
 
+  const qs = new URLSearchParams()
+  if (period.from) qs.set('period_from', period.from)
+  if (period.to) qs.set('period_to', period.to)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+
   const query = useQuery({
-    queryKey: ['skus', 'detail', sku],
+    queryKey: ['skus', 'detail', sku, period.from, period.to],
     queryFn: async () => {
-      const response = await api<unknown>(`/api/v1/skus/${encodeURIComponent(sku)}`)
+      const response = await api<unknown>(`/api/v1/skus/${encodeURIComponent(sku)}${suffix}`)
       return skuDetailSchema.parse(response)
     },
   })
@@ -483,7 +872,15 @@ export function SkuDetailDrawer({
               </button>
             </Callout>
           )}
-          {detail && <DetailBody detail={detail} tab={tab} onOpenAnalysis={onOpenAnalysis} />}
+          {detail && (
+            <DetailBody
+              detail={detail}
+              tab={tab}
+              onOpenAnalysis={onOpenAnalysis}
+              onNavigate={onNavigate}
+              onCreateGrowthAction={onCreateGrowthAction}
+            />
+          )}
         </div>
       </aside>
     </div>
