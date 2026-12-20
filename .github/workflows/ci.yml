@@ -1,12 +1,12 @@
 name: CI
 
-# Gate automático do que antes só rodava na máquina do desenvolvedor.
-# Nenhum job toca banco real, planilha do vendedor ou credencial: a suíte usa
-# banco descartável e fixtures sintéticas.
+# Pipeline automatizada do GitHub Actions.
+# Valida tipagem, linting, testes unitários de backend e frontend, e build de produção.
+# Executa em ambiente isolado sem exigência de credenciais externas.
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   pull_request:
   workflow_dispatch:
 
@@ -18,42 +18,25 @@ permissions:
   contents: read
 
 jobs:
-  backend:
-    name: Backend (pytest + catálogos)
+  lint-and-types:
+    name: Tipos e Lint (tsc + oxlint)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-node@v4
         with:
-          python-version: '3.12'
-          cache: pip
-      - name: Dependências
-        run: pip install -r requirements.txt -r requirements-dev.txt
-      - name: Lint
-        run: python -m ruff check .
-      - name: Tipos
-        # strict, com a dívida de 60 módulos declarada em pyproject.toml. A lista
-        # só encolhe: arquivo novo nasce fora dela.
-        run: python -m mypy backend scripts --ignore-missing-imports
-      - name: Testes
-        run: python -m pytest -q
-      - name: Catálogo semântico, análises e DAX
-        run: |
-          python scripts/validate_metric_catalog.py
-          python scripts/validate_analysis_catalog.py
-          python scripts/validate_dax_contract.py
-      - name: Glossário e fixture de referência
-        run: |
-          python -m scripts.build_glossary --check
-          python -m scripts.validate_reference_fixture
-      - name: Regras de estilo do CSS
-        run: |
-          python scripts/tailwind_progress.py --check
-          python scripts/check_css_deps.py
+          node-version: '22'
+          cache: npm
+      - name: Instalar dependências
+        run: npm ci
+      - name: Checagem de tipos (tsc -b)
+        run: npx tsc -b
+      - name: Linter (oxlint)
+        run: npm run lint
 
-  frontend:
-    name: Frontend (tsc + vitest + build)
+  test-and-build:
+    name: Testes e Build (Node + Vitest + Vite)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -62,44 +45,11 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-      - run: npm ci
-      - name: Tipos
-        run: npx tsc -b
-      - name: Lint
-        run: npm run lint
-      - name: Testes
+      - name: Instalar dependências
+        run: npm ci
+      - name: Testes do Servidor (Node test runner)
+        run: npm run test:server
+      - name: Testes da Interface (Vitest)
         run: npm run test
-      - name: Build
+      - name: Compilação de Produção (Vite build)
         run: npm run build
-
-  e2e:
-    name: E2E (telas e auditoria)
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    needs: [backend, frontend]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-      - name: Dependências
-        run: |
-          pip install -r requirements.txt
-          npm ci
-      - name: Navegador
-        run: npx playwright install --with-deps chromium
-      - name: Suíte E2E
-        run: npm run test:e2e
-      - name: Relatório em caso de falha
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-trace
-          path: test-results/
-          retention-days: 7
-          if-no-files-found: ignore

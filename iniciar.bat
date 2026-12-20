@@ -1,4 +1,13 @@
 @echo off
-rem Duplo clique para abrir o Dash Analytics. Para usar no celular na mesma rede: iniciar.bat -Rede
+title Dash Analytics
+cd /d "%~dp0"
+echo ========================================================
+echo  Iniciando Dash Analytics (http://localhost:3000)
+echo ========================================================
+echo.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0iniciar.ps1" %*
-pause
+if %ERRORLEVEL% NEQ 0 (
+  echo.
+  echo Erro ao iniciar. Pressione qualquer tecla para fechar.
+  pause >nul
+)

@@ -12,6 +12,8 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:server": "tsx --test server/*.test.ts",
+    "test:all": "tsx --test server/*.test.ts && vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test"
   },

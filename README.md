@@ -1,39 +1,49 @@
 # Dash Analytics
 
-Cockpit operacional para análise financeira de vendedores do Mercado Livre. O modo sem vínculo processa arquivos localmente no backend e não chama a API do marketplace.
+Plataforma de gestão, análise e inteligência financeira para vendedores do Mercado Livre. O processamento opera em modo local-first ("sem vínculo"), garantindo total privacidade: nenhuma credencial externa é exigida e os cálculos operam diretamente sobre as planilhas importadas.
 
-## Executar em desenvolvimento
+## Como Executar Fora do AI Studio (Download do ZIP ou Git)
 
-Instale as dependências Python do projeto (Python 3.12 a 3.14; o 3.15 ainda não tem pacotes prontos) e as dependências JavaScript (`npm install`). Com tudo instalado, **um comando só** sobe backend e frontend (espera a API responder em `/health` antes de abrir o Vite, e encerra os dois com Ctrl+C):
+Para rodar o projeto em qualquer computador (Windows, macOS ou Linux), você só precisa do **Node.js** (versão 20 ou superior, recomendada LTS de [nodejs.org](https://nodejs.org)).
 
-```powershell
-npm run dev:all
-```
+### 1. Inicialização Rápida (Recomendado)
 
-Ou, em terminais separados:
+Abra o terminal na pasta do projeto e execute:
 
-```powershell
-python -m uvicorn backend.app.main:app --reload --port 8000
+```bash
+npm install
 npm run dev
 ```
 
-Abra `http://localhost:5173`. A documentação REST está em `http://localhost:8000/docs`.
+O Dash Analytics estará ativo imediatamente em:
+👉 **`http://localhost:3000`**
 
-Se o Vite mostrar `Port 5173 is in use`, outro processo está segurando a porta — o ponto crítico é ter o **backend na 8000**, não o contrário. Confira com `Get-NetTCPConnection -LocalPort 5173,8000 -State Listen` e encerre apenas o processo Vite órfão. Erros `http proxy error: ... ECONNREFUSED 127.0.0.1:8000` significam que o uvicorn não está rodando; inicie o primeiro terminal acima antes de abrir a interface. A URL exibida pelo Vite (por exemplo `5174`) é a que deve ser usada no navegador.
+- **Sem necessidade de senhas ou cadastros prévios**: o sistema abre pronto para uso no navegador.
+- **Backend e Frontend unificados**: `server.ts` gerencia as APIs financeiras e o Vite integrado na mesma porta.
+- **Modelos de planilhas para download**: na aba de importação, baixe os templates XLSX pré-formatados caso queira testar a ferramenta do zero.
 
-O perfil financeiro da empresa e as execuções de análise são persistidos localmente em `data/sqlite/app.db` (decisão registrada em [ADR 0002](./docs/adr/0002-local-first-sqlite-duckdb.md)). O diretório `data/` não é versionado. O perfil hosteado com PostgreSQL + Alembic permanece como trilha futura.
+### 2. Inicialização por Duplo Clique (Scripts Prontos)
 
-## Usar no dia a dia (sem custo)
+Se preferir não usar o terminal manualmente:
+- **Windows**: Duplo clique em `iniciar.bat` (ou execute `iniciar.ps1`). O script confere o Node.js, instala dependências se for a primeira vez e abre o navegador automaticamente.
+- **macOS / Linux**: No terminal, execute `./iniciar.sh`.
 
-Para uso pessoal, o app roda no seu computador: no Windows, dois cliques em `iniciar.bat` (macOS/Linux: `./iniciar.sh`). Na primeira vez ele prepara tudo; depois abre em `http://localhost:8000`. Para abrir no celular na mesma rede Wi-Fi, `iniciar.bat -Rede` (com login). A tela inicial é a **História do mês**: a análise do mês em capítulos, com gráficos e o que fazer.
+### 3. Build e Execução de Produção
 
-Imposto, margem mínima e embalagem ficam em Custos e dados › Configurações (e no painel de sugestão de ACOS). O custo do produto entra por planilha em Custos e dados › Custos e despesas.
+Para compilar e servir os arquivos estáticos otimizados:
 
-Para conferir se está tudo pronto (Python, interface compilada, banco, backup, pasta de entrada, porta), dois cliques em `verificar.bat` — ou `npm run verificar`. Ele só lê e, para cada item errado, diz o que fazer; serve principalmente quando o app **não** abre.
+```bash
+npm run build
+npm start
+```
 
-**Administrar no dia a dia** — abrir, conferir, importar todo mês, backup e restauração, atualizar o sistema, crescer e o que fazer quando algo dá errado: [docs/OPERACAO.md](./docs/OPERACAO.md).
+### 4. Testes e Verificação
 
-Publicar num servidor 24 horas (Render, servidor próprio ou Fly.io, todos pagos) e a rotina de backup estão em [docs/DEPLOY.md](./docs/DEPLOY.md); a decisão de arquitetura, na [ADR 0011](./docs/adr/0011-publicacao-web-de-instancia-unica.md).
+Para rodar todos os testes de integridade do backend e da interface:
+
+```bash
+npm run test:all
+```
 
 ## Documentação de desenvolvimento
 

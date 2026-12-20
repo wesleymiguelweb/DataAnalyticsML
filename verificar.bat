@@ -1,8 +1,17 @@
 @echo off
-rem Duplo clique para conferir se esta tudo pronto (Python, interface, banco, backup, pasta de entrada).
-rem Nao altera nada: so le e diz o que fazer quando algo esta faltando.
-setlocal
-set "PY=%~dp0.venv\Scripts\python.exe"
-if not exist "%PY%" set "PY=python"
-"%PY%" "%~dp0scripts\verificar.py" %*
+title Verificar Dash Analytics
+cd /d "%~dp0"
+echo ========================================================
+echo  Verificando integridade do Dash Analytics
+echo ========================================================
+echo.
+call npm run test:all
+if %ERRORLEVEL% EQU 0 (
+  echo.
+  echo [SUCESSO] Todos os testes e verificacoes passaram com 100%% de sucesso!
+) else (
+  echo.
+  echo [AVISO] Houve falhas na verificacao. Confira os logs acima.
+)
+echo.
 pause
