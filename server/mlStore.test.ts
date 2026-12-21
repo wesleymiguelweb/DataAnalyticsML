@@ -3,7 +3,10 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import ExcelJS from 'exceljs'
 import { MlStore } from './mlStore'
-import { buildCockpit, buildBusinessIntelligence, buildIndicatorReview } from './mlAnalytics'
+import { BudgetStore, buildCockpit, buildBusinessIntelligence, buildIndicatorReview, runAnalysisTemplate } from './mlAnalytics'
+import { buildBrandBudget } from './brandBudget'
+import { buildBrandPlan } from './brandPlan'
+import { buildProjection } from './projection'
 import {
   financialOverviewSchema,
   adminOverviewSchema,
@@ -635,6 +638,240 @@ test('Growth Action Center persists to local JSON, enforces max 3 secondary metr
     assert.equal(store2.listGrowthActions({ status: 'descartada', includeDiscarded: true }).length, 1)
   } finally {
     if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile)
+  }
+})
+
+test('MlStore persists published reports to disk and restores them on a new instance', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const tmpFile = path.join(os.tmpdir(), `ml-reports-state-test-${Date.now()}.json`)
+  try {
+    const store1 = new MlStore({ stateFile: tmpFile })
+    assert.equal(store1.getPersistence(), 'local-file')
+    assert.equal(store1.hasAnyLive(), false)
+
+    const committed = await store1.commitReport(await makeVendasBrBuffer(), 'vendas_test.xlsx')
+    assert.equal(committed.ok, true, committed.ok ? '' : committed.detail)
+    const batchId = committed.ok ? String(committed.data.batch_id) : ''
+    assert.ok(fs.existsSync(tmpFile))
+
+    // Nova instância (simula reiniciar o servidor): o lote publicado volta do disco.
+    const store2 = new MlStore({ stateFile: tmpFile })
+    assert.equal(store2.hasAnyLive(), true)
+    assert.equal(store2.hasSales(), true)
+    assert.equal(store2.getBatches().total, 1)
+    assert.equal(store2.getBatches().items[0].batch_id, batchId)
+    assert.equal(store2.getRawSalesLines().length, 4)
+
+    // Rollback também persiste: a outra instância já nasce sem o lote ativo.
+    const rolled = store2.rollbackBatch(batchId, 'lote de teste')
+    assert.equal(rolled.ok, true, rolled.ok ? '' : rolled.detail)
+    const store3 = new MlStore({ stateFile: tmpFile })
+    assert.equal(store3.hasAnyLive(), false)
+    assert.equal(store3.getBatches().items[0].status, 'rolled_back')
+
+    // Arquivo corrompido não derruba o servidor: começa vazio.
+    fs.writeFileSync(tmpFile, '{json invalido', 'utf-8')
+    const store4 = new MlStore({ stateFile: tmpFile })
+    assert.equal(store4.hasAnyLive(), false)
+  } finally {
+    if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile)
+  }
+})
+
+test('runAnalysisTemplate emits part_to_whole and sankey visuals from published reports', async () => {
+  const fs = await import('node:fs/promises')
+  const store = new MlStore()
+  const adsBuf = await fs.readFile(path.join(SAMPLE_DIR, 'ads_por_anuncio.xlsx'))
+  const campBuf = await fs.readFile(path.join(SAMPLE_DIR, 'campanhas_por_espaco.xlsx'))
+  assert.equal((await store.commitReport(adsBuf, 'ads_por_anuncio.xlsx')).ok, true)
+  assert.equal((await store.commitReport(campBuf, 'campanhas_por_espaco.xlsx')).ok, true)
+  assert.equal((await store.commitReport(await makeVendasBrBuffer(), 'vendas_test.xlsx')).ok, true)
+
+  const run = runAnalysisTemplate(store.getStateSnapshot(), {
+    template_id: 'seller_economics_overview',
+    grain: 'sku',
+  }) as Record<string, any>
+  const kinds = (run.visuals as Array<Record<string, any>>).map((v) => v.kind)
+  assert.ok(kinds.includes('part_to_whole'), `esperava part_to_whole em ${kinds.join(',')}`)
+  assert.ok(kinds.includes('sankey'), `esperava sankey em ${kinds.join(',')}`)
+  assert.ok(kinds.includes('bullet'), `esperava bullet em ${kinds.join(',')}`)
+  assert.ok(kinds.includes('radar'), `esperava radar em ${kinds.join(',')}`)
+
+  const part = (run.visuals as Array<Record<string, any>>).find((v) => v.kind === 'part_to_whole')
+  assert.deepEqual(
+    (part.data as Array<Record<string, any>>).map((d) => d.label),
+    ['Válidas', 'Canceladas', 'Devolvidas'],
+  )
+  const shareSum = (part.data as Array<Record<string, any>>).reduce(
+    (s, d) => s + Number(d.share_percent),
+    0,
+  )
+  assert.ok(Math.abs(shareSum - 100) < 0.05, `shares somam ${shareSum}`)
+
+  const flow = (run.visuals as Array<Record<string, any>>).find((v) => v.kind === 'sankey')
+  assert.equal(flow.data[0].source, 'Impressões')
+  assert.equal(flow.data[0].target, 'Cliques')
+  assert.ok(Number(flow.data[0].value) > 0)
+  assert.equal(Number(flow.summary.clicks), Number(flow.data[0].value))
+  assert.equal(flow.data[1]?.target, 'Pedidos atribuídos')
+  assert.ok(Number(flow.data[1]?.value) > 0)
+  assert.equal(Number(flow.summary.attributed_orders), Number(flow.data[1].value))
+
+  const bullet = (run.visuals as Array<Record<string, any>>).find((v) => v.kind === 'bullet')
+  assert.ok((bullet.data as Array<Record<string, any>>).length > 0)
+  assert.ok(Number(bullet.data[0].target) > 0)
+
+  const radar = (run.visuals as Array<Record<string, any>>).find((v) => v.kind === 'radar')
+  assert.ok((radar.data as Array<Record<string, any>>).length >= 2)
+  assert.deepEqual(
+    (radar.series as Array<Record<string, any>>).map((s) => s.key),
+    ['spend', 'attributed_revenue', 'clicks', 'total_orders'],
+  )
+})
+
+test('PlanningStore persists planning records to disk and restores them', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const tmpFile = path.join(os.tmpdir(), `planning-state-test-${Date.now()}.json`)
+  try {
+    const store1 = new PlanningStore({ stateFile: tmpFile })
+    store1.upsertMonthlyAdjustment({ month: '2026-11', gross_ml: '1000.00', note: 'teste' })
+    store1.upsertGeneralCost({ name: 'Aluguel', kind: 'fixo', category: 'Estrutura', amount: '500.00', valid_from: '2026-11' })
+    store1.createManualEntry({ entity_id: 'SKU-T', value: '12.50', valid_from: '2026-11-01' }, true)
+    store1.createTarget({ metric_id: 'net_sales', grain: 'account', period_start: '2026-11-01', period_end: '2026-11-30', target_value: '1000' })
+    store1.createGuardrail({ metric_id: 'acos', grain: 'account', effective_from: '2026-11-01', min_value: '5' })
+    const quarantine = store1.createQuarantine({ batch_id: 'batch-x', source_row: 1 })
+
+    const store2 = new PlanningStore({ stateFile: tmpFile })
+    assert.equal(store2.getMonthlyAdjustment('2026-11')?.note, 'teste')
+    assert.equal(store2.getGeneralCostsOverview('2026-11').total, '500.00')
+    assert.equal(store2.getSkuUnitCost('SKU-T'), 12.5)
+    assert.equal(store2.listTargets().length, 1)
+    assert.equal(store2.listGuardrails().length, 1)
+    assert.equal(store2.listQuarantine().length, 1)
+
+    store2.resolveQuarantine(quarantine.quarantine_id, 'corrigido')
+    store2.removeMonthlyAdjustment('2026-11')
+    const store3 = new PlanningStore({ stateFile: tmpFile })
+    assert.equal(store3.listQuarantine()[0].status, 'resolved')
+    assert.equal(store3.getMonthlyAdjustment('2026-11'), null)
+  } finally {
+    if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile)
+  }
+})
+
+test('BudgetStore persists pools, plans and allocations to disk', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const tmpFile = path.join(os.tmpdir(), `budget-state-test-${Date.now()}.json`)
+  try {
+    const store1 = new BudgetStore({ stateFile: tmpFile })
+    const pool = store1.createPool({ total_amount: '1000.00', name: 'Teste', idempotency_key: 'k1' })
+    const plan = store1.createPlan({ budget_pool_id: pool.id, total_allocated: '800.00' })
+    const alloc = store1.allocate({ budget_plan_id: plan.id, campaign_id: 'CAMP-1', amount: '300.00' })
+
+    const store2 = new BudgetStore({ stateFile: tmpFile })
+    assert.equal(store2.getPools()[0]?.id, pool.id)
+    assert.equal(store2.getPlans()[0]?.id, plan.id)
+    assert.equal(store2.getAllocations(plan.id)[0]?.id, alloc.id)
+    assert.equal(store2.getLedger(pool.id).length >= 3, true)
+    const again = store2.createPool({ total_amount: '1000.00', idempotency_key: 'k1' })
+    assert.equal(again.id, pool.id)
+    assert.equal(store2.getPools().length, 1)
+  } finally {
+    if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile)
+  }
+})
+
+test('brand budget/plan and projection compute from published reports with rules persisted', async () => {
+  const fs = await import('node:fs/promises')
+  const fsSync = await import('node:fs')
+  const os = await import('node:os')
+  const tmpFile = path.join(os.tmpdir(), `planning-brand-test-${Date.now()}.json`)
+  const planning = new PlanningStore({ stateFile: tmpFile })
+  try {
+    const store = new MlStore()
+    const adsBuf = await fs.readFile(path.join(SAMPLE_DIR, 'ads_por_anuncio.xlsx'))
+    const campBuf = await fs.readFile(path.join(SAMPLE_DIR, 'campanhas_por_espaco.xlsx'))
+    assert.equal((await store.commitReport(adsBuf, 'ads_por_anuncio.xlsx')).ok, true)
+    assert.equal((await store.commitReport(campBuf, 'campanhas_por_espaco.xlsx')).ok, true)
+    assert.equal((await store.commitReport(await makeVendasBrBuffer(), 'vendas_test.xlsx')).ok, true)
+
+    const budget = buildBrandBudget(store.getStateSnapshot(), { month: '2026-11' }) as Record<string, any>
+    assert.equal(budget.month, '2026-11')
+    assert.ok(Array.isArray(budget.rows) && budget.rows.length > 0, 'esperava linhas por marca')
+    const toyng = (budget.rows as Array<Record<string, any>>).find((r) => String(r.brand).toLowerCase() === 'toyng')
+    assert.ok(toyng, `Toyng não derivada das campanhas: ${JSON.stringify(budget.rows.map((r: any) => r.brand))}`)
+    assert.equal(toyng.suggestions.receive.length + toyng.suggestions.start_advertising.length + toyng.suggestions.cut.length >= 0, true)
+
+    const saved = planning.saveBrandBudgetRules({
+      month: '2026-11',
+      valid_to: null,
+      items: [{ brand: 'Toyng', cap_amount: '1000.00', floor_pct: null, floor_base: null, target_revenue: null, floor_amount: null }],
+      author: 'teste',
+    })
+    assert.equal(saved, 1)
+    const reloaded = new PlanningStore({ stateFile: tmpFile })
+    assert.equal(reloaded.listBrandBudgetRules('2026-11').length, 1)
+    assert.equal(reloaded.listBrandBudgetRules('2026-11')[0].cap_amount, '1000.00')
+    assert.equal(reloaded.listBrandRuleHistory('2026-11', 'Toyng').length, 1)
+
+    const plan = buildBrandPlan(store.getStateSnapshot(), {
+      month: '2026-11',
+      brand: 'Toyng',
+      mode: 'retorno',
+      targetAcos: '25',
+    }) as Record<string, any>
+    assert.equal(plan.brand, 'Toyng')
+    assert.equal(plan.mode, 'retorno')
+    assert.ok(Array.isArray(plan.campaigns))
+    assert.ok((plan.campaigns as Array<Record<string, any>>).some((c) => String(c.campaign).includes('Toyng')), 'esperava campanha Toyng [A] no plano')
+    assert.equal(plan.budget.amount, null)
+    assert.equal(plan.status, 'sem_verba')
+
+    const savedPlan = planning.saveBrandPlan({
+      month: '2026-11',
+      brand: 'Toyng',
+      mode: 'retorno',
+      status: 'rascunho',
+      note: 'teste',
+      author: 'teste',
+      budget_amount: plan.budget.amount,
+      target_acos_pct: plan.acos.target_acos_pct,
+      max_acos_pct: plan.acos.max_acos_pct,
+      goal_revenue: null,
+      totals: plan.totals,
+      days: plan.days,
+      payload: plan,
+    })
+    assert.ok(savedPlan.plan_id)
+    assert.equal(planning.getBrandPlan(savedPlan.plan_id)?.version, 1)
+
+    const action = planning.saveBrandAction({
+      month: '2026-11',
+      brand: 'Toyng',
+      campaign: 'Toyng [A]',
+      kind: 'orcamento',
+      amount: '180.00',
+      note: 'teste',
+      effective_date: '2026-11-10',
+      status: 'aplicada',
+      author: 'teste',
+    })
+    assert.equal(planning.listBrandActions('2026-11', 'Toyng').length, 1)
+    assert.equal(planning.deleteBrandAction(action.action_id), true)
+    assert.equal(planning.listBrandActions('2026-11', 'Toyng').length, 0)
+
+    const projection = buildProjection(store.getStateSnapshot()) as Record<string, any>
+    assert.ok(['ok', 'insufficient_history', 'empty'].includes(String(projection.status)))
+    assert.equal(projection.month, '2026-11')
+    assert.equal(projection.actual_to_date, '2000.00')
+    assert.equal(projection.baselines.ritmo_do_mes, null)
+    assert.equal(projection.projection, null)
+    assert.equal(projection.goal.status, 'sem_meta')
+  } finally {
+    if (fsSync.existsSync(tmpFile)) fsSync.unlinkSync(tmpFile)
   }
 })
 

@@ -248,6 +248,76 @@ export type UnrecognizedReport = {
 
 export const MAX_UPLOAD_BYTES = 60 * 1024 * 1024
 export const MAX_ROWS = 500_000
+export const MAX_COLUMNS = 256
+const MAX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
+const MAX_ZIP_RATIO = 100
+
+/** Assinatura XLSX/XLSM (ZIP) esperada pelo conteúdo, não só pela extensão. */
+export function hasZipSignature(buffer: Buffer): boolean {
+  return (
+    buffer.length >= 4 &&
+    buffer[0] === 0x50 &&
+    buffer[1] === 0x4b &&
+    ((buffer[2] === 0x03 && buffer[3] === 0x04) || (buffer[2] === 0x05 && buffer[3] === 0x06))
+  )
+}
+
+/** Metadados do ZIP sem descompactar: detecta VBA/macros e limites anti zip-bomb. */
+export function inspectZipEntries(buffer: Buffer): { entries: string[]; hasMacros: boolean } {
+  const entries: string[] = []
+  let hasMacros = false
+  let totalUncompressed = 0
+  const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength)
+  let offset = 0
+  while (offset + 30 <= buffer.length) {
+    if (view.getUint32(offset, true) !== 0x04034b50) break
+    const compressedSize = view.getUint32(offset + 18, true)
+    const uncompressedSize = view.getUint32(offset + 22, true)
+    const nameLen = view.getUint16(offset + 26, true)
+    const extraLen = view.getUint16(offset + 28, true)
+    const nameStart = offset + 30
+    const nameEnd = nameStart + nameLen
+    if (nameEnd > buffer.length) break
+    const name = buffer.subarray(nameStart, nameEnd).toString('utf-8')
+    entries.push(name)
+    if (/vbaProject|macros\/|vbaData/i.test(name)) hasMacros = true
+    totalUncompressed += uncompressedSize
+    if (totalUncompressed > MAX_UNCOMPRESSED_BYTES) {
+      throw new Error('O arquivo descompactado passa do limite seguro de leitura.')
+    }
+    if (buffer.length > 0 && totalUncompressed / buffer.length > MAX_ZIP_RATIO && totalUncompressed > 1024 * 1024) {
+      throw new Error('O arquivo parece compactado além do limite seguro de leitura.')
+    }
+    offset = nameEnd + extraLen + compressedSize
+    if (compressedSize === 0xffffffff || uncompressedSize === 0xffffffff) break
+  }
+  return { entries, hasMacros }
+}
+
+/** Valida o conteúdo antes do parser: extensão não prova formato nem ausência de macros. */
+export function assertSafeReportBuffer(buffer: Buffer, fileName: string): void {
+  const lower = fileName.toLowerCase()
+  if (lower.endsWith('.csv')) {
+    if (hasZipSignature(buffer)) {
+      throw new Error('O conteúdo é uma planilha compactada, não um CSV. Renomeie ou reexporte como CSV.')
+    }
+    if (buffer.includes(0)) {
+      throw new Error('O CSV contém bytes binários e não pode ser lido com segurança.')
+    }
+    return
+  }
+  if (lower.endsWith('.xlsx') || lower.endsWith('.xlsm')) {
+    if (!hasZipSignature(buffer)) {
+      throw new Error('O conteúdo não é uma planilha XLSX válida, embora o nome termine em .xlsx/.xlsm.')
+    }
+    const { hasMacros } = inspectZipEntries(buffer)
+    if (hasMacros) {
+      throw new Error('O arquivo contém macros/VBA e foi recusado. Exporte uma cópia .xlsx sem macros.')
+    }
+    return
+  }
+  throw new Error('Formato não suportado. Envie arquivos .xlsx, .xlsm sem macros ou .csv.')
+}
 
 const SUPPORTED_LIST = [
   'Vendas BR (Seller Center → Vendas → Exportar)',
@@ -572,7 +642,7 @@ function parseCsvRows(text: string): unknown[][] {
       }
     }
     cells.push(cur)
-    out.push(cells)
+    out.push(cells.slice(0, MAX_COLUMNS))
     if (out.length >= MAX_ROWS) break
   }
   return out
@@ -600,7 +670,9 @@ async function loadSheets(buffer: Buffer, fileName: string): Promise<SheetData[]
         pctRows.push([])
         continue
       }
-      const vals = Array.isArray(row.values) ? row.values.slice(1).map(cellToPrimitive) : []
+      const vals = Array.isArray(row.values)
+        ? row.values.slice(1, 1 + MAX_COLUMNS).map(cellToPrimitive)
+        : []
       const pcts: boolean[] = []
       for (let c = 1; c <= vals.length; c++) {
         const fmt = row.getCell(c).numFmt
@@ -2266,6 +2338,7 @@ export async function parseMlReport(
   if (buffer.length > MAX_UPLOAD_BYTES) {
     throw new Error(`O arquivo passa do limite de ${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))} MB.`)
   }
+  assertSafeReportBuffer(buffer, fileName)
   const fileHash = sha256(buffer)
   const sheets = await loadSheets(buffer, fileName)
 

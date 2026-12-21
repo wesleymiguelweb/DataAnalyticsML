@@ -32,6 +32,16 @@ samples/*
 # Estado local e banco de desenvolvimento (dados do vendedor)
 data/sqlite/
 data/backups/
+data/ml-reports-state.json
+data/ml-reports-state.json.*.tmp
+data/growth-actions.json
+data/growth-actions.json.*.tmp
+data/planning-state.json
+data/planning-state.json.*.tmp
+data/budget-state.json
+data/budget-state.json.*.tmp
+data/cpc-config.json
+data/cpc-config.json.*.tmp
 # Pasta de entrada: planilhas do Mercado Livre com dados de clientes — nunca versionar
 data/entrada/
 *.db

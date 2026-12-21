@@ -4,6 +4,10 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import ExcelJS from 'exceljs'
 import {
+  MAX_COLUMNS,
+  assertSafeReportBuffer,
+  hasZipSignature,
+  inspectZipEntries,
   parseMlDate,
   parseMlNumber,
   parseMlReport,
@@ -410,4 +414,32 @@ test('Synthetic ml_business_evolution nullifies only zeroed months in a mixed wo
   assert.equal(months[1].canceled_value, null)
   assert.equal(months[1].returned_count, null)
   assert.equal(months[1].returned_value, null)
+})
+
+test('entrada: conteúdo decide o formato (magic bytes, macros e CSV binário)', async () => {
+  const wb = new ExcelJS.Workbook()
+  wb.addWorksheet('S').addRow(['a', 'b'])
+  const xlsx = Buffer.from(await wb.xlsx.writeBuffer())
+  assert.equal(hasZipSignature(xlsx), true)
+  assert.equal(hasZipSignature(Buffer.from('Nº de venda;Data\n1;2026-11-01')), false)
+  assert.doesNotThrow(() => assertSafeReportBuffer(xlsx, 'ok.xlsx'))
+  assert.throws(() => assertSafeReportBuffer(Buffer.from('texto puro'), 'falso.xlsx'), /não é uma planilha XLSX válida/)
+  assert.throws(() => assertSafeReportBuffer(xlsx, 'planilha.csv'), /não um CSV/)
+  assert.throws(() => assertSafeReportBuffer(Buffer.from([0x61, 0x00, 0x62]), 'binario.csv'), /bytes binários/)
+
+  const zipped = inspectZipEntries(xlsx)
+  assert.equal(zipped.hasMacros, false)
+  assert.ok(zipped.entries.length > 0)
+
+  // ZIP mínimo com entrada vbaProject.bin declara macro sem descompactar.
+  const name = Buffer.from('xl/vbaProject.bin')
+  const local = Buffer.alloc(30 + name.length + 4)
+  local.writeUInt32LE(0x04034b50, 0)
+  local.writeUInt16LE(20, 4)
+  local.writeUInt16LE(name.length, 26)
+  local.writeUInt32LE(4, 18)
+  local.writeUInt32LE(4, 22)
+  name.copy(local, 30)
+  assert.throws(() => assertSafeReportBuffer(local, 'com-macro.xlsm'), /macros\/VBA/)
+  assert.equal(MAX_COLUMNS, 256)
 })

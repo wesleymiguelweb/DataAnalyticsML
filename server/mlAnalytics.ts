@@ -1,4 +1,6 @@
 import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
 import type {
   AdsRow,
   BusinessRow,
@@ -196,6 +198,60 @@ const cpcConfigState: {
   history: [],
 }
 
+const CPC_CONFIG_FILE =
+  process.env.CPC_CONFIG_FILE ?? path.resolve(process.cwd(), 'data/cpc-config.json')
+
+function persistCpcConfig() {
+  try {
+    fs.mkdirSync(path.dirname(CPC_CONFIG_FILE), { recursive: true })
+    const payload = JSON.stringify({
+      version: 2,
+      saved_at: nowIso(),
+      accountAcosMaxPct: cpcConfigState.accountAcosMaxPct,
+      campaignAcosMaxPct: Object.fromEntries(cpcConfigState.campaignAcosMaxPct),
+      incrementalityPct: cpcConfigState.incrementalityPct,
+      incrementalitySource: cpcConfigState.incrementalitySource,
+      history: cpcConfigState.history,
+    })
+    const tmp = `${CPC_CONFIG_FILE}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`
+    fs.writeFileSync(tmp, payload, 'utf-8')
+    fs.renameSync(tmp, CPC_CONFIG_FILE)
+  } catch {
+    // Erro de persistência não derruba a sessão.
+  }
+}
+
+function loadCpcConfig() {
+  try {
+    if (!fs.existsSync(CPC_CONFIG_FILE)) return
+    const parsed = JSON.parse(fs.readFileSync(CPC_CONFIG_FILE, 'utf-8')) as Record<string, unknown>
+    if (typeof parsed.incrementalityPct === 'number' && Number.isFinite(parsed.incrementalityPct)) {
+      cpcConfigState.incrementalityPct = parsed.incrementalityPct
+    }
+    if (typeof parsed.incrementalitySource === 'string') {
+      cpcConfigState.incrementalitySource = parsed.incrementalitySource
+    }
+    if (parsed.accountAcosMaxPct === null || typeof parsed.accountAcosMaxPct === 'number') {
+      cpcConfigState.accountAcosMaxPct = parsed.accountAcosMaxPct as number | null
+    }
+    const campaigns = parsed.campaignAcosMaxPct
+    if (campaigns && typeof campaigns === 'object' && !Array.isArray(campaigns)) {
+      for (const [key, value] of Object.entries(campaigns as Record<string, unknown>)) {
+        if (typeof value === 'number' && Number.isFinite(value)) cpcConfigState.campaignAcosMaxPct.set(key, value)
+      }
+    }
+    if (Array.isArray(parsed.history)) {
+      cpcConfigState.history = parsed.history.filter(
+        (item): item is TargetHistoryEntry => Boolean(item) && typeof item === 'object',
+      )
+    }
+  } catch {
+    // Arquivo corrompido/ilegível: mantém os padrões.
+  }
+}
+
+loadCpcConfig()
+
 export function getAdsAssumptions(snapshot: StoreSnapshot): Record<string, unknown> {
   const latestMonth = snapshot.dataRange.vendas?.to?.slice(0, 7) ?? snapshot.dataRange.ads.at(-1)?.to.slice(0, 7) ?? '2026-11'
   const bounds = monthBounds(latestMonth)
@@ -219,6 +275,7 @@ export function saveAdsAssumptions(body: Record<string, unknown>): { saved: numb
   if (raw === null || raw === undefined || raw === '') {
     cpcConfigState.incrementalityPct = 50
     cpcConfigState.incrementalitySource = 'padrão (não declarado)'
+    persistCpcConfig()
     return { saved: 1, incrementality_pct: decReq(cpcConfigState.incrementalityPct, 2) }
   }
   const num = Number(String(raw).replace(',', '.'))
@@ -227,6 +284,7 @@ export function saveAdsAssumptions(body: Record<string, unknown>): { saved: numb
   }
   cpcConfigState.incrementalityPct = round2(num)
   cpcConfigState.incrementalitySource = 'informado na conta'
+  persistCpcConfig()
   return { saved: 1, incrementality_pct: decReq(cpcConfigState.incrementalityPct, 2) }
 }
 
@@ -257,6 +315,7 @@ export function saveAcosTargets(items: unknown): { saved: number } {
     cpcConfigState.history.unshift({ scope, scope_key: scopeKey, acos_max_pct: decReq(parsed, 2), updated_at: nowIso() })
     saved++
   }
+  persistCpcConfig()
   return { saved }
 }
 
@@ -2083,6 +2142,161 @@ export function runAnalysisTemplate(snapshot: StoreSnapshot, body: Record<string
     top_n: 15,
   })
 
+  const cancelledValue = cancelled.reduce((s, l) => s + (l.line_amount ?? 0), 0)
+  const returnedValue = returned.reduce((s, l) => s + (l.line_amount ?? 0), 0)
+
+  // Visuais por função dos dados (famílias do catálogo data-viz): parte-todo só entra
+  // quando as partes são exclusivas e não negativas; fluxo só com cliques observados.
+  const visuals: Array<Record<string, unknown>> = quick.visual ? [quick.visual as Record<string, unknown>] : []
+  const partValues: Array<{ label: string; value: number }> = [
+    { label: 'Válidas', value: netSales },
+    { label: 'Canceladas', value: cancelledValue },
+    { label: 'Devolvidas', value: returnedValue },
+  ]
+  const partSum = partValues.reduce((s, p) => s + p.value, 0)
+  if (sales.length > 0 && grossMl > 0 && partValues.every((p) => p.value >= 0) && partSum > 0) {
+    visuals.push({
+      visual_id: `template-${tpl.template_id}-part-to-whole`,
+      kind: 'part_to_whole',
+      title: 'Composição do bruto (ML)',
+      headline: 'Válidas, canceladas e devolvidas somam o bruto do recorte',
+      reading: 'Cada parte é exclusiva: o total é o bruto ML do mesmo recorte. Percentuais são a parte sobre esse total.',
+      action: 'Revise canceladas/devolvidas quando a fatia crescer; não trate o bruto como receita líquida.',
+      guide: {
+        when_to_use: 'Mostrar de que partes exclusivas um total é composto.',
+        example: 'Bruto ML separado em vendas válidas, canceladas e devolvidas.',
+        avoid: 'Não usar para categorias sobrepostas nem para somar moedas ou períodos diferentes.',
+      },
+      status: 'ok',
+      reason: null,
+      unit: 'currency',
+      x_field: 'label',
+      series: [{ key: 'value', label: 'Valor (BRL)' }],
+      data: partValues.map((p) => ({
+        label: p.label,
+        value: decReq(p.value),
+        share_percent: decReq((p.value / partSum) * 100),
+      })),
+      summary: { total: decReq(partSum) },
+    })
+  }
+  const flowImpressions = snapshot.adsRows.reduce((s, r) => s + (r.impressions ?? 0), 0)
+  const flowClicks = snapshot.adsRows.reduce((s, r) => s + (r.clicks ?? 0), 0)
+  const flowOrders = snapshot.adsRows.reduce((s, r) => s + (r.total_orders ?? 0), 0)
+  if (snapshot.adsRows.length > 0 && flowClicks > 0) {
+    const links = [
+      { source: 'Impressões', target: 'Cliques', value: flowClicks },
+      ...(flowOrders > 0 ? [{ source: 'Cliques', target: 'Pedidos atribuídos', value: flowOrders }] : []),
+    ]
+    visuals.push({
+      visual_id: `template-${tpl.template_id}-flow`,
+      kind: 'sankey',
+      title: 'Fluxo de atenção paga',
+      headline: 'Impressões viram cliques; cliques viram pedidos atribuídos',
+      reading: 'A largura é a contagem que segue para a próxima etapa. A sobra de cada etapa não segue adiante.',
+      action: 'Compare a perda entre etapas antes de aumentar verba: o gargalo pode ser clique ou conversão.',
+      guide: {
+        when_to_use: 'Mostrar fluxo entre etapas com conservação parcial das contagens.',
+        example: 'Funil de Ads das impressões aos pedidos atribuídos.',
+        avoid: 'Não ler atribuição como causalidade nem somar fluxos de janelas/monedas diferentes.',
+      },
+      status: 'ok',
+      reason: null,
+      unit: 'count',
+      x_field: 'source',
+      series: [{ key: 'value', label: 'Contagem' }],
+      data: links.map((l) => ({ source: l.source, target: l.target, value: l.value })),
+      summary: { impressions: flowImpressions, clicks: flowClicks, attributed_orders: flowOrders },
+    })
+  }
+
+  // Bullet (atual × meta) e radar (perfil) por campanha, só quando Ads e meta observada existem.
+  const campaignAgg = new Map<
+    string,
+    { campaign: string; spend: number; revenue: number; clicks: number; orders: number }
+  >()
+  for (const r of snapshot.adsRows) {
+    const agg = campaignAgg.get(r.campaign) ?? { campaign: r.campaign, spend: 0, revenue: 0, clicks: 0, orders: 0 }
+    agg.spend += r.spend ?? 0
+    agg.revenue += r.attributed_revenue ?? 0
+    agg.clicks += r.clicks ?? 0
+    agg.orders += r.total_orders ?? 0
+    campaignAgg.set(r.campaign, agg)
+  }
+  const campaignsBySpend = [...campaignAgg.values()].sort((a, b) => b.spend - a.spend)
+  if (campaignsBySpend.length > 0) {
+    const metaMap = getCampaignMetaMap(snapshot)
+    const bulletRows = campaignsBySpend
+      .map((c) => {
+        const acosAtual = c.revenue > 0 ? (c.spend / c.revenue) * 100 : null
+        const roasTarget = metaMap.get(c.campaign)?.roas_target ?? null
+        const meta =
+          cpcConfigState.campaignAcosMaxPct.get(c.campaign) ??
+          cpcConfigState.accountAcosMaxPct ??
+          (roasTarget && roasTarget > 0 ? 100 / roasTarget : null)
+        return acosAtual !== null && meta !== null && Number.isFinite(meta)
+          ? { label: c.campaign, value: decReq(acosAtual), target: decReq(meta) }
+          : null
+      })
+      .filter((row): row is { label: string; value: string; target: string } => row !== null)
+      .slice(0, 8)
+    if (bulletRows.length > 0) {
+      visuals.push({
+        visual_id: `template-${tpl.template_id}-bullet`,
+        kind: 'bullet',
+        title: 'ACOS atual × meta por campanha',
+        headline: 'A marca escura é a meta de ACOS; a barra é o ACOS observado',
+        reading: 'Meta pela precedência: ACOS máximo da campanha, da conta, ou o equivalente ao ROAS objetivo do relatório de campanhas.',
+        action: 'Campanhas com a barra além da marca pedem revisão de verba, ROAS objetivo ou criativo antes de escalar.',
+        guide: {
+          when_to_use: 'Comparar o valor atual com a meta declarada na mesma escala.',
+          example: 'ACOS observado de cada campanha contra seu teto configurado.',
+          avoid: 'Não inventar meta quando nenhuma foi configurada nem comparar metas de moedas/períodos diferentes.',
+        },
+        status: 'ok',
+        reason: null,
+        unit: 'percent',
+        x_field: 'label',
+        series: [{ key: 'value', label: 'ACOS atual (%)' }],
+        data: bulletRows,
+        summary: { campaigns_with_target: bulletRows.length },
+      })
+    }
+    if (campaignsBySpend.length >= 2) {
+      visuals.push({
+        visual_id: `template-${tpl.template_id}-radar`,
+        kind: 'radar',
+        title: 'Perfil das maiores campanhas',
+        headline: 'Gasto, receita, cliques e pedidos lado a lado por campanha',
+        reading: 'Cada eixo tem unidade e escala próprias (o maior valor de cada eixo normaliza o desenho); compare o formato, não um escore único.',
+        action: 'Campanha grande em gasto e pequena em pedidos é candidata a diagnóstico de clique e conversão.',
+        guide: {
+          when_to_use: 'Comparar várias entidades nas mesmas dimensões.',
+          example: 'Perfil gasto/receita/cliques/pedidos das campanhas líderes.',
+          avoid: 'Não somar os eixos nem ler o radar como nota única; unidades diferem por eixo.',
+        },
+        status: 'ok',
+        reason: null,
+        unit: 'mixed',
+        x_field: 'label',
+        series: [
+          { key: 'spend', label: 'Gasto (BRL)' },
+          { key: 'attributed_revenue', label: 'Receita atribuída (BRL)' },
+          { key: 'clicks', label: 'Cliques' },
+          { key: 'total_orders', label: 'Pedidos atribuídos' },
+        ],
+        data: campaignsBySpend.slice(0, 4).map((c) => ({
+          label: c.campaign,
+          spend: decReq(c.spend),
+          attributed_revenue: decReq(c.revenue),
+          clicks: c.clicks,
+          total_orders: c.orders,
+        })),
+        summary: { campaigns_compared: Math.min(4, campaignsBySpend.length) },
+      })
+    }
+  }
+
   const fp = safeFingerprint({ templateId, grain, count: sales.length + snapshot.adsRows.length })
   return {
     analysis_id: `run-${fp.slice(0, 12)}`,
@@ -2104,7 +2318,7 @@ export function runAnalysisTemplate(snapshot: StoreSnapshot, body: Record<string
     calculated_at: calcAt,
     status: sales.length > 0 || snapshot.adsRows.length > 0 ? 'partial' : 'unavailable',
     coverage: { records_analyzed: sales.length + snapshot.adsRows.length, records_available: sales.length + snapshot.adsRows.length, is_complete: true },
-    quality: { basis: 'in-memory' },
+    quality: { basis: 'imported_reports' },
     lineage: { sources: [...new Set(snapshot.activeBatches.map((b) => b.dataset_type))] },
     methodology: { engine: 'node_semantic_layer_v2' },
     metrics: [
@@ -2117,7 +2331,7 @@ export function runAnalysisTemplate(snapshot: StoreSnapshot, body: Record<string
     ],
     rows: quick.rows as Array<Record<string, unknown>>,
     profile: quick.profile,
-    visuals: quick.visual ? [quick.visual] : [],
+    visuals,
     result: {
       interpretation:
         sales.length === 0 && snapshot.adsRows.length === 0
@@ -2510,7 +2724,7 @@ type AdAlloc = { allocation_type: 'ad'; id: string; campaign_allocation_id: stri
 type SpendRec = { id: string; campaign_allocation_id: string; ad_allocation_id: string | null; scope: string; listing_id: string | null; amount: string; currency: string; spend_date: string; recorded_by: string; notes: string }
 type LedgerRec = { id: string; pool_id: string; workspace_id: string; entry_type: string; amount: string; currency: string; occurred_at: string; created_by: string; campaign_id: string | null; idempotency_key: string; notes: string }
 
-class BudgetStore {
+export class BudgetStore {
   private pools: Pool[] = []
   private plans: Plan[] = []
   private campAllocs: CampAlloc[] = []
@@ -2518,6 +2732,60 @@ class BudgetStore {
   private spends: SpendRec[] = []
   private ledger: LedgerRec[] = []
   private seenKeys = new Set<string>()
+  private readonly stateFile: string | null
+
+  constructor(options?: { stateFile?: string | null }) {
+    this.stateFile = options?.stateFile ?? null
+    if (this.stateFile) this.loadStateFromDisk()
+  }
+
+  private loadStateFromDisk() {
+    if (!this.stateFile) return
+    try {
+      if (!fs.existsSync(this.stateFile)) return
+      const parsed = JSON.parse(fs.readFileSync(this.stateFile, 'utf-8')) as Record<string, unknown>
+      const asRows = <T,>(value: unknown): T[] =>
+        Array.isArray(value)
+          ? (value.filter((item) => Boolean(item) && typeof item === 'object') as T[])
+          : []
+      this.pools = asRows<Pool>(parsed.pools)
+      this.plans = asRows<Plan>(parsed.plans)
+      this.campAllocs = asRows<CampAlloc>(parsed.campAllocs)
+      this.adAllocs = asRows<AdAlloc>(parsed.adAllocs)
+      this.spends = asRows<SpendRec>(parsed.spends)
+      this.ledger = asRows<LedgerRec>(parsed.ledger)
+      this.seenKeys = new Set(
+        (Array.isArray(parsed.seenKeys) ? parsed.seenKeys : []).filter(
+          (item): item is string => typeof item === 'string',
+        ),
+      )
+    } catch {
+      // Arquivo corrompido/ilegível: começa vazio em vez de derrubar o servidor.
+    }
+  }
+
+  private saveStateToDisk() {
+    if (!this.stateFile) return
+    try {
+      fs.mkdirSync(path.dirname(this.stateFile), { recursive: true })
+      const payload = JSON.stringify({
+        version: 2,
+        saved_at: nowIso(),
+        pools: this.pools,
+        plans: this.plans,
+        campAllocs: this.campAllocs,
+        adAllocs: this.adAllocs,
+        spends: this.spends,
+        ledger: this.ledger,
+        seenKeys: [...this.seenKeys],
+      })
+      const tmp = `${this.stateFile}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`
+      fs.writeFileSync(tmp, payload, 'utf-8')
+      fs.renameSync(tmp, this.stateFile)
+    } catch {
+      // Erro de persistência não derruba a sessão.
+    }
+  }
 
   private num(raw: unknown, label: string): number {
     const v = Number(String(raw ?? '').replace(',', '.'))
@@ -2580,6 +2848,7 @@ class BudgetStore {
       notes: `Envelope criado: ${pool.name}`,
     })
     if (key) this.seenKeys.add(key)
+    this.saveStateToDisk()
     return pool
   }
 
@@ -2619,6 +2888,7 @@ class BudgetStore {
       idempotency_key: String(body.idempotency_key || crypto.randomUUID()),
       notes: `Plano v${plan.version} aprovado`,
     })
+    this.saveStateToDisk()
     return plan
   }
 
@@ -2642,6 +2912,7 @@ class BudgetStore {
         status: 'active',
       }
       this.adAllocs.push(alloc)
+      this.saveStateToDisk()
       return alloc
     }
     const plan = this.plans.find((p) => p.id === String(body.budget_plan_id))
@@ -2676,6 +2947,7 @@ class BudgetStore {
       idempotency_key: String(body.idempotency_key || crypto.randomUUID()),
       notes: `Alocado para ${alloc.campaign_id}`,
     })
+    this.saveStateToDisk()
     return alloc
   }
 
@@ -2712,6 +2984,7 @@ class BudgetStore {
       idempotency_key: String(body.idempotency_key || crypto.randomUUID()),
       notes: rec.notes || `Gasto registrado em ${camp.campaign_id}`,
     })
+    this.saveStateToDisk()
     return rec
   }
 
@@ -2732,6 +3005,7 @@ class BudgetStore {
       { id: `led-${crypto.randomUUID().slice(0, 8)}`, pool_id: pool.id, workspace_id: pool.workspace_id, entry_type: 'transfer_in', amount: decReq(amt), currency: pool.currency, occurred_at: nowIso(), created_by: 'Operador', campaign_id: target.campaign_id, idempotency_key: `${ik}-in`, notes: reason },
       { id: `led-${crypto.randomUUID().slice(0, 8)}`, pool_id: pool.id, workspace_id: pool.workspace_id, entry_type: 'transfer_out', amount: decReq(-amt), currency: pool.currency, occurred_at: nowIso(), created_by: 'Operador', campaign_id: src.campaign_id, idempotency_key: `${ik}-out`, notes: reason },
     )
+    this.saveStateToDisk()
     return { ok: true }
   }
 
@@ -2756,6 +3030,7 @@ class BudgetStore {
       idempotency_key: String(body.idempotency_key || crypto.randomUUID()),
       notes: String(body.reason || 'Liberação de verba'),
     })
+    this.saveStateToDisk()
     return { ok: true }
   }
 
@@ -2822,7 +3097,9 @@ class BudgetStore {
   }
 }
 
-export const budgetStore = new BudgetStore()
+export const budgetStore = new BudgetStore({
+  stateFile: process.env.BUDGET_STATE_FILE ?? path.resolve(process.cwd(), 'data/budget-state.json'),
+})
 
 export function buildAllocationRecommendation(
   snapshot: StoreSnapshot,

@@ -29,6 +29,9 @@ import {
   getDataFramePreview,
   getDataFrameStatusSummary,
 } from './server/mlDataframe'
+import { buildBrandBudget } from './server/brandBudget'
+import { buildBrandPlan, compareBrandPlan } from './server/brandPlan'
+import { buildProjection } from './server/projection'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -437,7 +440,7 @@ const app = express()
 app.use(express.json({ limit: '5mb' }))
 
 app.get('/health', (_req: Request, res: Response) => {
-  res.json({ status: 'ok', database: 'in-memory', version: '0.4.0', live: mlStore.getSummaryCounts() })
+  res.json({ status: 'ok', database: mlStore.getPersistence(), version: '0.4.0', live: mlStore.getSummaryCounts() })
 })
 
 // Auth (local transparent mode by default)
@@ -488,7 +491,7 @@ app.get('/api/v1/events/stream', (req: Request, res: Response) => {
   })
 })
 
-// Multipart Mercado Livre report upload: preview & commit (in-memory only)
+// Multipart Mercado Livre report upload: preview & commit (persistido em data/ml-reports-state.json)
 app.post('/api/v1/ml-reports/preview', upload.single('file'), async (req: Request, res: Response) => {
   if (!req.file?.buffer) {
     return res.status(422).json({ detail: 'Nenhum arquivo enviado.' })
@@ -1420,43 +1423,252 @@ app.get('/api/v1/management/weekly-indicators', (req: Request, res: Response) =>
     how_to_read: [],
   })
 })
-app.get('/api/v1/management/brand-budget', (_req: Request, res: Response) => {
-  res.json({
-    month: '2026-11',
-    days_in_month: 30,
-    ads_coverage: { days: 0, from: null, to: null, complete: false },
-    sales_coverage: { to: null, complete: false },
-    previous_month: '2026-10',
-    rows: [],
-    totals: { revenue_month: null, spend: null, unmapped_revenue: null, unmapped_spend: null, conflicts: 0 },
-    rules_help: {},
-    warnings: [],
+app.get('/api/v1/management/brand-budget', (req: Request, res: Response) => {
+  try {
+    const month = typeof req.query.month === 'string' ? req.query.month : null
+    if (month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+      return res.status(422).json({ detail: 'Mês inválido: use AAAA-MM.' })
+    }
+    return res.json(buildBrandBudget(mlStore.getStateSnapshot(), { month }))
+  } catch (err) {
+    return res.status(500).json({ detail: err instanceof Error ? err.message : 'Falha ao ler a verba por marca.' })
+  }
+})
+app.post('/api/v1/management/brand-budget/simulate', (req: Request, res: Response) => {
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>
+    const month = String(body.month ?? '')
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return res.status(422).json({ detail: 'Mês inválido: use AAAA-MM.' })
+    const items = Array.isArray(body.items) ? (body.items as Array<Record<string, unknown>>) : []
+    return res.json(buildBrandBudget(mlStore.getStateSnapshot(), { month, rulesOverride: items }))
+  } catch (err) {
+    return res.status(500).json({ detail: err instanceof Error ? err.message : 'Falha ao simular a verba.' })
+  }
+})
+app.get('/api/v1/management/brand-budget/history', (req: Request, res: Response) => {
+  const month = String(req.query.month ?? '')
+  const brand = String(req.query.brand ?? '')
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return res.status(422).json({ detail: 'Mês inválido: use AAAA-MM.' })
+  return res.json({
+    month,
+    brand,
+    versions: planningStore.listBrandRuleHistory(month, brand).map((r) => ({
+      cap_amount: r.cap_amount,
+      floor_pct: r.floor_pct,
+      floor_base: r.floor_base,
+      target_revenue: r.target_revenue,
+      floor_amount: r.floor_amount,
+      valid_from: r.valid_from,
+      valid_to: r.valid_to,
+      author: r.author,
+      created_at: r.created_at,
+    })),
   })
 })
+app.put('/api/v1/management/brand-budget', (req: Request, res: Response) => {
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>
+    const month = String(body.month ?? '')
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return res.status(422).json({ detail: 'Mês inválido: use AAAA-MM.' })
+    const validToRaw = body.valid_to
+    const validTo = validToRaw === null || validToRaw === undefined || validToRaw === '' ? null : String(validToRaw)
+    if (validTo !== null && (!/^\d{4}-(0[1-9]|1[0-2])$/.test(validTo) || validTo < month)) {
+      return res.status(422).json({ detail: 'Vigência inválida: o mês final é AAAA-MM e não vem antes do inicial.' })
+    }
+    const items = Array.isArray(body.items) ? (body.items as Array<Record<string, unknown>>) : []
+    if (!items.length) return res.status(422).json({ detail: 'Nenhuma regra enviada para salvar.' })
+    for (const item of items) {
+      const name = String(item.brand ?? '').trim()
+      if (!name || name.toLowerCase() === 'sem marca') {
+        return res.status(422).json({ detail: 'Informe a marca dos anúncios antes de dar regra a "Sem marca".' })
+      }
+      const floorPctRaw = item.floor_pct
+      const floorBase = typeof item.floor_base === 'string' ? item.floor_base : null
+      if (floorPctRaw !== null && floorPctRaw !== undefined && floorPctRaw !== '') {
+        const pct = Number(String(floorPctRaw).replace(',', '.'))
+        if (!Number.isFinite(pct) || pct < 0 || pct > 100 || !['mes_anterior', 'mes_atual', 'meta'].includes(floorBase ?? 'mes_anterior')) {
+          return res.status(422).json({ detail: `Base do piso de ${name} inválida.` })
+        }
+        if ((floorBase ?? 'mes_anterior') === 'meta' && (item.target_revenue === null || item.target_revenue === undefined || item.target_revenue === '')) {
+          return res.status(422).json({ detail: `Piso de ${name} sobre meta: informe a meta de faturamento.` })
+        }
+      }
+    }
+    const saved = planningStore.saveBrandBudgetRules({ month, valid_to: validTo, items, author: 'Operador' })
+    const result = buildBrandBudget(mlStore.getStateSnapshot(), { month })
+    return res.json({ saved, ...result })
+  } catch (err) {
+    return res.status(500).json({ detail: err instanceof Error ? err.message : 'Falha ao salvar as regras.' })
+  }
+})
 app.get('/api/v1/management/projection', (_req: Request, res: Response) => {
-  res.json({
-    status: 'empty',
-    message: 'Importe relatórios de vendas para calcular projeções e metas.',
-    month: '2026-11',
-    as_of: '2026-11-30',
-    days_elapsed: 0,
-    days_remaining: 30,
-    actual_to_date: '0.00',
-    actual_days: [],
-    projection: null,
-    remaining_days: [],
-    baselines: { ritmo_do_mes: null, mes_anterior: null },
-    backtest: null,
-    goal: {
-      month: '2026-11',
-      status: 'sem_meta',
-      target: null,
-      weeks: [],
-      min_contribution_margin_pct: null,
-      contribution: { status: 'unavailable', reason: 'Sem vendas importadas.' },
-    },
-    calculated_at: nowIso(),
+  try {
+    return res.json(buildProjection(mlStore.getStateSnapshot()))
+  } catch (err) {
+    return res.status(500).json({ detail: err instanceof Error ? err.message : 'Falha ao projetar o mês.' })
+  }
+})
+app.get('/api/v1/management/brand-plan', (req: Request, res: Response) => {
+  try {
+    const plan = buildBrandPlan(mlStore.getStateSnapshot(), {
+      month: typeof req.query.month === 'string' ? req.query.month : null,
+      brand: typeof req.query.brand === 'string' ? req.query.brand : null,
+      mode: typeof req.query.mode === 'string' ? req.query.mode : null,
+      targetAcos: req.query.target_acos ?? null,
+      maxAcos: req.query.max_acos ?? null,
+      goalRevenue: req.query.goal_revenue ?? null,
+      budgetOverride: req.query.budget ?? null,
+    })
+    return res.json(plan)
+  } catch (err) {
+    return res.status(422).json({ detail: err instanceof Error ? err.message : 'Falha ao montar o plano.' })
+  }
+})
+app.post('/api/v1/management/brand-plan', (req: Request, res: Response) => {
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>
+    const month = String(body.month ?? '')
+    const brand = String(body.brand ?? '').trim()
+    const mode = String(body.mode ?? 'retorno')
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return res.status(422).json({ detail: 'Mês inválido: use AAAA-MM.' })
+    if (!brand) return res.status(422).json({ detail: 'Informe a marca do plano.' })
+    if (!['retorno', 'escala'].includes(mode)) return res.status(422).json({ detail: 'Modo inválido: use retorno ou escala.' })
+    const plan = buildBrandPlan(mlStore.getStateSnapshot(), {
+      month,
+      brand,
+      mode,
+      targetAcos: body.target_acos_pct ?? null,
+      maxAcos: body.max_acos_pct ?? null,
+      goalRevenue: body.goal_revenue ?? null,
+    }) as Record<string, unknown>
+    const { saved: _ignoredSaved, unmapped_shared: _ignoredUnmapped, ...payload } = plan as Record<string, unknown> & { saved?: unknown; unmapped_shared?: unknown }
+    const budgetAmount = ((payload.budget as Record<string, unknown> | undefined)?.amount as string | null) ?? null
+    const acosBlock = (payload.acos as Record<string, unknown> | undefined) ?? {}
+    const goalBlock = (payload.goal as Record<string, unknown> | null | undefined) ?? null
+    const saved = planningStore.saveBrandPlan({
+      plan_id: typeof body.plan_id === 'string' ? body.plan_id : null,
+      month,
+      brand,
+      mode,
+      status: typeof body.status === 'string' ? body.status : 'rascunho',
+      note: typeof body.note === 'string' ? body.note : null,
+      author: 'Operador',
+      budget_amount: budgetAmount,
+      target_acos_pct: (acosBlock.target_acos_pct as string | null) ?? null,
+      max_acos_pct: (acosBlock.max_acos_pct as string | null) ?? null,
+      goal_revenue: goalBlock?.revenue ? String(goalBlock.revenue) : null,
+      totals: (payload.totals as Record<string, unknown>) ?? {},
+      days: (payload.days as Record<string, unknown>) ?? {},
+      payload,
+    })
+    return res.json({ saved, plan: payload })
+  } catch (err) {
+    return res.status(422).json({ detail: err instanceof Error ? err.message : 'Falha ao salvar o plano.' })
+  }
+})
+app.get('/api/v1/management/brand-plan/saved', (req: Request, res: Response) => {
+  const month = typeof req.query.month === 'string' ? req.query.month : null
+  const brand = typeof req.query.brand === 'string' ? req.query.brand : null
+  return res.json({
+    plans: planningStore.listBrandPlans(month, brand).map((p) => ({
+      plan_id: p.plan_id,
+      version: p.version,
+      month: p.month,
+      brand: p.brand,
+      mode: p.mode,
+      status: p.status,
+      status_label: p.status === 'aprovado' ? 'Aprovado' : p.status === 'arquivado' ? 'Arquivado' : 'Rascunho',
+      note: p.note,
+      author: p.author,
+      created_at: p.created_at,
+      budget_amount: p.budget_amount,
+      totals: p.totals,
+      days: p.days,
+    })),
   })
+})
+app.get('/api/v1/management/brand-plan/:planId', (req: Request, res: Response) => {
+  const plan = planningStore.getBrandPlan(String(req.params.planId))
+  if (!plan) return res.status(404).json({ detail: 'Plano não encontrado neste workspace.' })
+  const payload = plan.payload as Record<string, unknown>
+  return res.json({
+    plan: {
+      plan_id: plan.plan_id,
+      version: plan.version,
+      month: plan.month,
+      brand: plan.brand,
+      mode: plan.mode,
+      status: plan.status,
+      status_label: plan.status === 'aprovado' ? 'Aprovado' : plan.status === 'arquivado' ? 'Arquivado' : 'Rascunho',
+      note: plan.note,
+      author: plan.author,
+      created_at: plan.created_at,
+      budget_amount: plan.budget_amount,
+      totals: plan.totals,
+      days: plan.days,
+      payload,
+    },
+    comparison: compareBrandPlan(payload, mlStore.getStateSnapshot()),
+  })
+})
+app.delete('/api/v1/management/brand-plan/:planId', (req: Request, res: Response) => {
+  const changed = planningStore.deleteBrandPlan(String(req.params.planId))
+  if (!changed) return res.status(404).json({ detail: 'Plano não encontrado.' })
+  return res.json({ deleted: String(req.params.planId) })
+})
+const BRAND_ACTION_KINDS: Record<string, string> = {
+  orcamento: 'Orçamento diário',
+  roas: 'ROAS objetivo',
+  pausar: 'Pausar campanha',
+  reativar: 'Reativar campanha',
+  anuncio: 'Novo anúncio',
+  outro: 'Outro',
+}
+app.get('/api/v1/management/brand-actions', (req: Request, res: Response) => {
+  const month = typeof req.query.month === 'string' ? req.query.month : null
+  const brand = typeof req.query.brand === 'string' ? req.query.brand : null
+  return res.json({
+    actions: planningStore.listBrandActions(month, brand).map((a) => ({
+      ...a,
+      kind_label: BRAND_ACTION_KINDS[a.kind] ?? a.kind,
+    })),
+  })
+})
+app.post('/api/v1/management/brand-actions', (req: Request, res: Response) => {
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>
+    const month = String(body.month ?? '')
+    const brand = String(body.brand ?? '').trim()
+    const kind = String(body.kind ?? 'orcamento')
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return res.status(422).json({ detail: 'Mês inválido: use AAAA-MM.' })
+    if (!brand) return res.status(422).json({ detail: 'Informe a marca da ação.' })
+    if (!(kind in BRAND_ACTION_KINDS)) return res.status(422).json({ detail: 'Tipo de ação inválido.' })
+    const effectiveRaw = body.effective_date
+    const effective = effectiveRaw === null || effectiveRaw === undefined || effectiveRaw === '' ? null : String(effectiveRaw)
+    if (effective !== null && !/^\d{4}-\d{2}-\d{2}$/.test(effective)) {
+      return res.status(422).json({ detail: 'Data da ação inválida: use AAAA-MM-DD.' })
+    }
+    const saved = planningStore.saveBrandAction({
+      action_id: typeof body.action_id === 'string' ? body.action_id : null,
+      month,
+      brand,
+      campaign: typeof body.campaign === 'string' && body.campaign.trim() ? body.campaign.trim() : null,
+      kind,
+      amount: body.amount === null || body.amount === undefined || body.amount === '' ? null : String(body.amount),
+      note: typeof body.note === 'string' ? body.note : null,
+      effective_date: effective,
+      status: body.status === 'planejada' ? 'planejada' : 'aplicada',
+      author: 'Operador',
+    })
+    return res.json({ saved })
+  } catch (err) {
+    return res.status(500).json({ detail: err instanceof Error ? err.message : 'Falha ao registrar a ação.' })
+  }
+})
+app.delete('/api/v1/management/brand-actions/:actionId', (req: Request, res: Response) => {
+  const changed = planningStore.deleteBrandAction(String(req.params.actionId))
+  if (!changed) return res.status(404).json({ detail: 'Ação não encontrada.' })
+  return res.json({ deleted: String(req.params.actionId) })
 })
 app.get('/api/v1/management/ads-assumptions', (_req: Request, res: Response) => {
   res.json(getAdsAssumptions(mlStore.getStateSnapshot()))

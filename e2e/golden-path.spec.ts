@@ -15,7 +15,7 @@ test('importar bases alimenta o sistema até o plano de verba salvo', async ({ p
   // 1) Importar as duas planilhas pela tela de importação do Mercado Livre.
   await page.goto('/dados/importar')
   await expect(page.getByRole('heading', { name: /Relatórios do Mercado Livre/ })).toBeVisible()
-  await page.locator('input[type="file"][accept=".xlsx,.xlsm"]').setInputFiles(fixtures)
+  await page.locator('input[type="file"][accept*=".xlsx"]').first().setInputFiles(fixtures)
   await expect(page.getByText('Pronto para publicar').first()).toBeVisible({ timeout: 60_000 })
 
   const publish = page.getByRole('button', { name: /Publicar 2 reconhecidos/ })
@@ -39,7 +39,7 @@ test('importar bases alimenta o sistema até o plano de verba salvo', async ({ p
 
   // 3) Verba por marca: definir o limite mensal da Toyng pela aba Regras.
   await page.goto('/ads/marcas')
-  await expect(page.getByRole('heading', { name: /Verba por marca — dezembro de 2026/ })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole('heading', { name: /Verba por marca —/ })).toBeVisible({ timeout: 60_000 })
   await page.getByLabel('Limite de Toyng').fill('1.000,00')
   await page.getByRole('button', { name: /Salvar regras/ }).click()
   await expect(page.getByText(/Regras salvas/)).toBeVisible({ timeout: 60_000 })

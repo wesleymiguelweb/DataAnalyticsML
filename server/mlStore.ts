@@ -1,4 +1,6 @@
 import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
 import {
   parseMlReport,
   ratioStr,
@@ -182,7 +184,30 @@ function isCancelledOrReturned(status: SalesLine['status_norm']): boolean {
   return status === 'cancelada' || status === 'devolvida'
 }
 
-// --- In-memory store state ---
+// --- Store state (memória + persistência local dos lotes publicados) ---
+
+type MlStorePersistedState = {
+  version?: unknown
+  store_version?: unknown
+  batches?: unknown
+  salesLines?: unknown
+  trafficRows?: unknown
+  listingPerfRows?: unknown
+  businessRows?: unknown
+  adsRows?: unknown
+  campaignSummaryRows?: unknown
+  campaignPlacementRows?: unknown
+  adsSalesRows?: unknown
+  topSalesRows?: unknown
+  promoRecRows?: unknown
+}
+
+function asRecordArray(value: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(value)) return []
+  return value.filter(
+    (item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item),
+  )
+}
 
 export class MlStore {
   private batches: BatchRecord[] = []
@@ -198,6 +223,71 @@ export class MlStore {
   private promoRecRows: PromoRecRow[] = []
   private listeners = new Set<StoreListener>()
   private version = 0
+  private readonly stateFile: string | null
+
+  constructor(options?: { stateFile?: string | null }) {
+    this.stateFile = options?.stateFile ?? null
+    if (this.stateFile) {
+      this.loadStateFromDisk()
+    }
+  }
+
+  /** Restaura os lotes já publicados (mesma regra do planningStore: arquivo corrompido é ignorado). */
+  private loadStateFromDisk() {
+    if (!this.stateFile) return
+    try {
+      if (!fs.existsSync(this.stateFile)) return
+      const parsed = JSON.parse(fs.readFileSync(this.stateFile, 'utf-8')) as MlStorePersistedState
+      if (!parsed || typeof parsed !== 'object') return
+      this.batches = asRecordArray(parsed.batches) as BatchRecord[]
+      this.salesLines = asRecordArray(parsed.salesLines) as SalesLine[]
+      this.trafficRows = asRecordArray(parsed.trafficRows) as TrafficRow[]
+      this.listingPerfRows = asRecordArray(parsed.listingPerfRows) as ListingPerfRow[]
+      this.businessRows = asRecordArray(parsed.businessRows) as BusinessRow[]
+      this.adsRows = asRecordArray(parsed.adsRows) as AdsRow[]
+      this.campaignSummaryRows = asRecordArray(parsed.campaignSummaryRows) as CampaignSummaryRow[]
+      this.campaignPlacementRows = asRecordArray(parsed.campaignPlacementRows) as CampaignPlacementRow[]
+      this.adsSalesRows = asRecordArray(parsed.adsSalesRows) as AdsSalesRow[]
+      this.topSalesRows = asRecordArray(parsed.topSalesRows) as TopSalesRow[]
+      this.promoRecRows = asRecordArray(parsed.promoRecRows) as PromoRecRow[]
+      const storedVersion = Number(parsed.store_version)
+      this.version = Number.isFinite(storedVersion) && storedVersion > 0 ? Math.trunc(storedVersion) : 0
+    } catch {
+      // Arquivo corrompido/ilegível: começa vazio em vez de derrubar o servidor.
+    }
+  }
+
+  private saveStateToDisk() {
+    if (!this.stateFile) return
+    try {
+      fs.mkdirSync(path.dirname(this.stateFile), { recursive: true })
+      const payload = JSON.stringify({
+        version: 2,
+        saved_at: new Date().toISOString(),
+        store_version: this.version,
+        batches: this.batches,
+        salesLines: this.salesLines,
+        trafficRows: this.trafficRows,
+        listingPerfRows: this.listingPerfRows,
+        businessRows: this.businessRows,
+        adsRows: this.adsRows,
+        campaignSummaryRows: this.campaignSummaryRows,
+        campaignPlacementRows: this.campaignPlacementRows,
+        adsSalesRows: this.adsSalesRows,
+        topSalesRows: this.topSalesRows,
+        promoRecRows: this.promoRecRows,
+      })
+      const tmp = `${this.stateFile}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`
+      fs.writeFileSync(tmp, payload, 'utf-8')
+      fs.renameSync(tmp, this.stateFile)
+    } catch {
+      // Erro de persistência não derruba a sessão: os dados seguem em memória.
+    }
+  }
+
+  getPersistence(): string {
+    return this.stateFile ? 'local-file' : 'in-memory'
+  }
 
   subscribe(listener: StoreListener): () => void {
     this.listeners.add(listener)
@@ -800,6 +890,7 @@ export class MlStore {
     }
     this.batches.unshift(record)
     this.version += 1
+    this.saveStateToDisk()
 
     this.emit({
       type: 'import.committed',
@@ -838,6 +929,7 @@ export class MlStore {
     found.rolled_back_at = nowIso()
     found.rollback_reason = reason || 'lote incorreto'
     this.version += 1
+    this.saveStateToDisk()
 
     this.emit({
       type: 'import.rolled_back',
@@ -6323,7 +6415,7 @@ export class MlStore {
       data_as_of: this.getDataRange().vendas?.to ?? this.getDataRange().all?.to ?? null,
       calculated_at: nowIso(),
       source: 'imported_reports',
-      persistence: 'in-memory',
+      persistence: this.getPersistence(),
       data_origin: this.salesLines.length > 0 ? 'ml_sales' : this.topSalesRows.length > 0 ? 'ml_top_sales' : 'none',
       data_origins: agg.quality.data_origins,
       coverage_status: agg.items.length === 0 ? 'unavailable' : allClean.every((i) => i.total_cogs !== null) ? 'complete_actual' : 'partial_actual',
@@ -6476,7 +6568,7 @@ export class MlStore {
         data_as_of: this.getDataRange().vendas?.to ?? this.getDataRange().all?.to ?? null,
         calculated_at: nowIso(),
         source: 'imported_reports',
-        persistence: 'in-memory',
+        persistence: this.getPersistence(),
         data_origin: this.salesLines.length > 0 ? 'ml_sales' : this.topSalesRows.length > 0 ? 'ml_top_sales' : 'ml_listing_performance',
         data_origins: metrics.data_origins,
         coverage_status: cogs !== null ? 'complete_actual' : 'partial_actual',
@@ -7861,5 +7953,7 @@ function paramsOrNull(v: string | null | undefined): string | null {
   return typeof v === 'string' && v.trim() ? v.trim() : null
 }
 
-export const mlStore = new MlStore()
+export const mlStore = new MlStore({
+  stateFile: process.env.ML_REPORTS_STATE_FILE ?? path.resolve(process.cwd(), 'data/ml-reports-state.json'),
+})
 export { round2, str4 }

@@ -123,6 +123,57 @@ export type SkuUploadResult = {
   written?: number
 }
 
+export type BrandBudgetRule = {
+  brand: string
+  cap_amount: string | null
+  floor_pct: string | null
+  floor_base: string | null
+  target_revenue: string | null
+  floor_amount: string | null
+  valid_from: string
+  valid_to: string | null
+  author: string
+  created_at: string
+  version: number
+  deleted?: boolean
+}
+
+export type BrandPlanRecord = {
+  plan_id: string
+  month: string
+  brand: string
+  mode: string
+  status: string
+  note: string | null
+  author: string
+  created_at: string
+  version: number
+  budget_amount: string | null
+  target_acos_pct: string | null
+  max_acos_pct: string | null
+  goal_revenue: string | null
+  totals: Record<string, unknown>
+  days: Record<string, unknown>
+  payload: Record<string, unknown>
+  deleted?: boolean
+}
+
+export type BrandActionRecord = {
+  action_id: string
+  month: string
+  brand: string
+  campaign: string | null
+  kind: string
+  amount: string | null
+  note: string | null
+  effective_date: string | null
+  status: 'planejada' | 'aplicada'
+  author: string
+  created_at: string
+  version: number
+  deleted?: boolean
+}
+
 export type GrowthLever = 'ads' | 'preco' | 'promocao' | 'estoque' | 'cadastro' | 'cmv' | 'orcamento'
 export type GrowthStatus = 'ideia' | 'em_execucao' | 'em_medicao' | 'concluida' | 'descartada'
 export type GrowthPriority = 'alta' | 'media' | 'baixa'
@@ -390,13 +441,73 @@ export class PlanningStore {
   private targets: PlanningTarget[] = []
   private guardrails: PlanningGuardrail[] = []
   private quarantine: QuarantineRecord[] = []
+  private brandBudgetRules: BrandBudgetRule[] = []
+  private brandPlans: BrandPlanRecord[] = []
+  private brandActions: BrandActionRecord[] = []
   private growthActions = new Map<string, GrowthAction>()
   private readonly growthActionsFile: string | null
+  private readonly stateFile: string | null
 
-  constructor(options?: { growthActionsFile?: string | null }) {
+  constructor(options?: { growthActionsFile?: string | null; stateFile?: string | null }) {
     this.growthActionsFile = options?.growthActionsFile ?? null
+    this.stateFile = options?.stateFile ?? null
     if (this.growthActionsFile) {
       this.loadGrowthActionsFromDisk()
+    }
+    if (this.stateFile) {
+      this.loadPlanningStateFromDisk()
+    }
+  }
+
+  private loadPlanningStateFromDisk() {
+    if (!this.stateFile) return
+    try {
+      if (!fs.existsSync(this.stateFile)) return
+      const parsed = JSON.parse(fs.readFileSync(this.stateFile, 'utf-8')) as Record<string, unknown>
+      const asRows = (value: unknown): Record<string, unknown>[] =>
+        Array.isArray(value)
+          ? value.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+          : []
+      for (const row of asRows(parsed.monthlyAdjustments)) {
+        if (typeof row.month === 'string' && row.month.trim()) {
+          this.monthlyAdjustments.set(row.month, row as unknown as MonthlyAdjustment)
+        }
+      }
+      this.generalCosts = asRows(parsed.generalCosts) as unknown as GeneralCostRecord[]
+      this.manualEntries = asRows(parsed.manualEntries) as unknown as ManualEntry[]
+      this.targets = asRows(parsed.targets) as unknown as PlanningTarget[]
+      this.guardrails = asRows(parsed.guardrails) as unknown as PlanningGuardrail[]
+      this.quarantine = asRows(parsed.quarantine) as unknown as QuarantineRecord[]
+      this.brandBudgetRules = asRows(parsed.brandBudgetRules) as unknown as BrandBudgetRule[]
+      this.brandPlans = asRows(parsed.brandPlans) as unknown as BrandPlanRecord[]
+      this.brandActions = asRows(parsed.brandActions) as unknown as BrandActionRecord[]
+    } catch {
+      // Arquivo corrompido/ilegível: começa vazio em vez de derrubar o servidor.
+    }
+  }
+
+  private savePlanningStateToDisk() {
+    if (!this.stateFile) return
+    try {
+      fs.mkdirSync(path.dirname(this.stateFile), { recursive: true })
+      const payload = JSON.stringify({
+        version: 2,
+        saved_at: nowIso(),
+        monthlyAdjustments: [...this.monthlyAdjustments.values()],
+        generalCosts: this.generalCosts,
+        manualEntries: this.manualEntries,
+        targets: this.targets,
+        guardrails: this.guardrails,
+        quarantine: this.quarantine,
+        brandBudgetRules: this.brandBudgetRules,
+        brandPlans: this.brandPlans,
+        brandActions: this.brandActions,
+      })
+      const tmp = `${this.stateFile}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`
+      fs.writeFileSync(tmp, payload, 'utf-8')
+      fs.renameSync(tmp, this.stateFile)
+    } catch {
+      // Erro de persistência não derruba a sessão.
     }
   }
 
@@ -582,11 +693,14 @@ export class PlanningStore {
       updated_by: String(input.updated_by || 'Operador'),
     }
     this.monthlyAdjustments.set(month, next)
+    this.savePlanningStateToDisk()
     return next
   }
 
   removeMonthlyAdjustment(month: string): boolean {
-    return this.monthlyAdjustments.delete(month)
+    const removed = this.monthlyAdjustments.delete(month)
+    if (removed) this.savePlanningStateToDisk()
+    return removed
   }
 
   // --- General Costs (fixo / variavel / pontual with month validity segments) ---
@@ -687,6 +801,7 @@ export class PlanningStore {
           created_at: nowIso(),
         })
       }
+      this.savePlanningStateToDisk()
       return this.getGeneralCostsOverview(validFrom)
     }
 
@@ -722,6 +837,7 @@ export class PlanningStore {
       ],
     }
     this.generalCosts.unshift(newRecord)
+    this.savePlanningStateToDisk()
     return this.getGeneralCostsOverview(validFrom)
   }
 
@@ -785,6 +901,7 @@ export class PlanningStore {
       created_at: createdAt,
     }
     this.manualEntries.unshift(entry)
+    this.savePlanningStateToDisk()
     return entry
   }
 
@@ -806,6 +923,7 @@ export class PlanningStore {
     found.status = 'approved'
     found.approved_by = approver
     found.approved_at = nowIso()
+    this.savePlanningStateToDisk()
     return found
   }
 
@@ -1024,6 +1142,7 @@ export class PlanningStore {
       created_at: nowIso(),
     }
     this.targets.unshift(item)
+    this.savePlanningStateToDisk()
     return item
   }
 
@@ -1049,6 +1168,7 @@ export class PlanningStore {
       created_at: nowIso(),
     }
     this.guardrails.unshift(item)
+    this.savePlanningStateToDisk()
     return item
   }
 
@@ -1071,7 +1191,181 @@ export class PlanningStore {
       created_at: nowIso(),
     }
     this.quarantine.unshift(item)
+    this.savePlanningStateToDisk()
     return item
+  }
+
+  // --- Brand budget rules, plans & actions (append-only, local diary) ---
+
+  listBrandBudgetRules(month: string): BrandBudgetRule[] {
+    return this.brandBudgetRules.filter(
+      (r) => !r.deleted && r.valid_from <= month && (!r.valid_to || month <= r.valid_to),
+    )
+  }
+
+  saveBrandBudgetRules(input: {
+    month: string
+    valid_to: string | null
+    items: Array<Record<string, unknown>>
+    author?: string
+  }): number {
+    let saved = 0
+    for (const item of input.items) {
+      const brand = String(item.brand ?? '').trim()
+      if (!brand) continue
+      const version =
+        Math.max(0, ...this.brandBudgetRules.filter((r) => r.brand.toLowerCase() === brand.toLowerCase()).map((r) => r.version)) + 1
+      this.brandBudgetRules.unshift({
+        brand,
+        cap_amount: normalizeCostString(item.cap_amount),
+        floor_pct: normalizeCostString(item.floor_pct),
+        floor_base: typeof item.floor_base === 'string' ? item.floor_base : null,
+        target_revenue: normalizeCostString(item.target_revenue),
+        floor_amount: normalizeCostString(item.floor_amount),
+        valid_from: input.month,
+        valid_to: input.valid_to,
+        author: input.author ?? 'Operador',
+        created_at: nowIso(),
+        version,
+      })
+      saved += 1
+    }
+    if (saved) this.savePlanningStateToDisk()
+    return saved
+  }
+
+  listBrandRuleHistory(month: string, brand: string): BrandBudgetRule[] {
+    return this.brandBudgetRules
+      .filter((r) => r.brand.toLowerCase() === brand.toLowerCase() && r.valid_from <= month && (!r.valid_to || month <= r.valid_to))
+      .sort((a, b) => b.version - a.version)
+  }
+
+  listBrandPlans(month?: string | null, brand?: string | null): BrandPlanRecord[] {
+    const seen = new Set<string>()
+    const out: BrandPlanRecord[] = []
+    for (const plan of this.brandPlans) {
+      if (plan.deleted || seen.has(plan.plan_id)) continue
+      if (month && plan.month !== month) continue
+      if (brand && plan.brand.toLowerCase() !== brand.toLowerCase()) continue
+      seen.add(plan.plan_id)
+      out.push(plan)
+    }
+    return out.sort((a, b) => b.version - a.version || b.created_at.localeCompare(a.created_at))
+  }
+
+  getBrandPlan(planId: string): BrandPlanRecord | null {
+    return this.brandPlans.find((p) => p.plan_id === planId && !p.deleted) ?? null
+  }
+
+  saveBrandPlan(input: {
+    plan_id?: string | null
+    month: string
+    brand: string
+    mode: string
+    status: string
+    note: string | null
+    author?: string
+    budget_amount: string | null
+    target_acos_pct: string | null
+    max_acos_pct: string | null
+    goal_revenue: string | null
+    totals: Record<string, unknown>
+    days: Record<string, unknown>
+    payload: Record<string, unknown>
+  }): { plan_id: string; version: number } {
+    const planId = input.plan_id ?? `bp-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`
+    const version =
+      Math.max(0, ...this.brandPlans.filter((p) => p.plan_id === planId).map((p) => p.version)) + 1
+    this.brandPlans.unshift({
+      plan_id: planId,
+      month: input.month,
+      brand: input.brand,
+      mode: input.mode,
+      status: input.status,
+      note: input.note,
+      author: input.author ?? 'Operador',
+      created_at: nowIso(),
+      version,
+      budget_amount: input.budget_amount,
+      target_acos_pct: input.target_acos_pct,
+      max_acos_pct: input.max_acos_pct,
+      goal_revenue: input.goal_revenue,
+      totals: input.totals,
+      days: input.days,
+      payload: input.payload,
+    })
+    this.savePlanningStateToDisk()
+    return { plan_id: planId, version }
+  }
+
+  deleteBrandPlan(planId: string): boolean {
+    let changed = false
+    for (const plan of this.brandPlans) {
+      if (plan.plan_id === planId && !plan.deleted) {
+        plan.deleted = true
+        changed = true
+      }
+    }
+    if (changed) this.savePlanningStateToDisk()
+    return changed
+  }
+
+  listBrandActions(month?: string | null, brand?: string | null): BrandActionRecord[] {
+    const seen = new Set<string>()
+    const out: BrandActionRecord[] = []
+    for (const action of this.brandActions) {
+      if (action.deleted || seen.has(action.action_id)) continue
+      if (month && action.month !== month) continue
+      if (brand && action.brand.toLowerCase() !== brand.toLowerCase()) continue
+      seen.add(action.action_id)
+      out.push(action)
+    }
+    return out.sort((a, b) => (b.effective_date ?? b.created_at).localeCompare(a.effective_date ?? a.created_at))
+  }
+
+  saveBrandAction(input: {
+    action_id?: string | null
+    month: string
+    brand: string
+    campaign: string | null
+    kind: string
+    amount: string | null
+    note: string | null
+    effective_date: string | null
+    status: 'planejada' | 'aplicada'
+    author?: string
+  }): { action_id: string; version: number } {
+    const actionId = input.action_id ?? `ba-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`
+    const version =
+      Math.max(0, ...this.brandActions.filter((a) => a.action_id === actionId).map((a) => a.version)) + 1
+    this.brandActions.unshift({
+      action_id: actionId,
+      month: input.month,
+      brand: input.brand,
+      campaign: input.campaign,
+      kind: input.kind,
+      amount: input.amount,
+      note: input.note,
+      effective_date: input.effective_date,
+      status: input.status,
+      author: input.author ?? 'Operador',
+      created_at: nowIso(),
+      version,
+    })
+    this.savePlanningStateToDisk()
+    return { action_id: actionId, version }
+  }
+
+  deleteBrandAction(actionId: string): boolean {
+    let changed = false
+    for (const action of this.brandActions) {
+      if (action.action_id === actionId && !action.deleted) {
+        action.deleted = true
+        changed = true
+      }
+    }
+    if (changed) this.savePlanningStateToDisk()
+    return changed
   }
 
   resolveQuarantine(id: string, note: string): QuarantineRecord | null {
@@ -1080,6 +1374,7 @@ export class PlanningStore {
     found.status = 'resolved'
     found.resolution_note = note || 'Corrigido pelo operador'
     found.resolved_at = nowIso()
+    this.savePlanningStateToDisk()
     return found
   }
 
@@ -1465,4 +1760,5 @@ export class PlanningStore {
 
 export const planningStore = new PlanningStore({
   growthActionsFile: process.env.GROWTH_ACTIONS_FILE ?? path.resolve(process.cwd(), 'data/growth-actions.json'),
+  stateFile: process.env.PLANNING_STATE_FILE ?? path.resolve(process.cwd(), 'data/planning-state.json'),
 })
