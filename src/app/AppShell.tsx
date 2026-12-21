@@ -5,6 +5,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, HelpCircle, LogOut
 import { useCompanyProfile } from '../api/queries'
 import { AnalysisEditorProvider } from '../features/analysis/AnalysisEditor'
 import { useSession } from '../features/auth/session'
+import { DataFundamentalsGuide } from '../features/help/DataFundamentalsGuide'
 import { DataGapsBanner } from '../features/management/DataGapsBanner'
 import { PeriodPicker } from '../features/period/PeriodPicker'
 import { Button } from '../design-system/Button'
@@ -248,14 +249,17 @@ export function AppShell() {
 
         {showHelp && (
           <div className="mx-auto w-full max-w-[1500px] px-7 pt-5 max-md:px-3.5 print:hidden">
-            <div className="surface-card flex items-center justify-between gap-3 p-4">
-              <div>
-                <strong className="text-sm text-ink">Guia rápido — Modo Offline / Sem Vínculo</strong>
-                <p className="mt-1 text-xs text-muted">
-                  1. Importe relatórios CSV/XLSX em <b>Importar Planilhas</b> · 2. Cadastre custos fixos ou COGS em <b>Custos gerais</b> · 3. Simule preços e Ads na <b>Calculadora</b>. Nenhum campo ausente é convertido em zero.
-                </p>
+            <div className="surface-card flex flex-col gap-4 p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <strong className="text-sm text-ink">Guia rápido — Modo Offline / Sem Vínculo</strong>
+                  <p className="mt-1 text-xs text-muted">
+                    1. Importe relatórios CSV/XLSX em <b>Importar Planilhas</b> · 2. Cadastre custos fixos ou COGS em <b>Custos gerais</b> · 3. Simule preços e Ads na <b>Calculadora</b>. Nenhum campo ausente é convertido em zero.
+                  </p>
+                </div>
+                <Button variant="secondary" size="sm" onClick={() => setShowHelp(false)}>Fechar</Button>
               </div>
-              <Button variant="secondary" size="sm" onClick={() => setShowHelp(false)}>Fechar</Button>
+              <DataFundamentalsGuide />
             </div>
           </div>
         )}
