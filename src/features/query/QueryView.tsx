@@ -66,7 +66,7 @@ type Spec = {
 const PRESETS: Array<{ id: string; title: string; why: string; spec: Spec }> = [
   {
     id: 'mes', title: 'Faturamento por mês', why: 'Volume, ticket, cancelamento e quanto sobra de repasse mês a mês.',
-    spec: { dataset: 'vendas', dimensions: ['mes'], metrics: ['faturamento_bruto', 'pedidos', 'ticket_medio', 'tarifa_pct', 'frete_pct', 'cancelamento_pct', 'repasse_pct'], sort: 'mes', sort_dir: 'asc', filters: {} },
+    spec: { dataset: 'vendas', dimensions: ['mes'], metrics: ['faturamento_bruto', 'faturamento_liquido', 'pedidos', 'ticket_medio', 'tarifa_pct', 'frete_pct', 'cancelamento_pct', 'repasse_pct'], sort: 'mes', sort_dir: 'asc', filters: {} },
   },
   {
     id: 'semana', title: 'Faturamento por semana', why: 'Ritmo semanal para ver queda ou pico antes do fechamento do mês.',
@@ -86,7 +86,7 @@ const PRESETS: Array<{ id: string; title: string; why: string; spec: Spec }> = [
   },
   {
     id: 'status', title: 'Cancelamentos e devoluções', why: 'Quanto do faturamento vira cancelamento, devolução ou mediação.',
-    spec: { dataset: 'vendas', dimensions: ['status'], metrics: ['faturamento_bruto', 'itens', 'reembolsos'], sort: 'faturamento_bruto', sort_dir: 'desc', filters: {} },
+    spec: { dataset: 'vendas', dimensions: ['status'], metrics: ['faturamento_bruto', 'faturamento_liquido', 'itens', 'reembolsos'], sort: 'faturamento_bruto', sort_dir: 'desc', filters: {} },
   },
   {
     id: 'ads_vs_organico', title: 'Venda por publicidade × sem', why: 'Marcação "Venda por publicidade" do próprio relatório de vendas.',

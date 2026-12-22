@@ -54,13 +54,18 @@ import {
 import { buildBrandBudget } from './server/brandBudget'
 import { buildBrandPlan, compareBrandPlan } from './server/brandPlan'
 import { buildProjection } from './server/projection'
+import { buildSourceReconciliation } from './server/sourceReconciliation'
+import { calculateProductScenario } from './server/productCalculator'
+import { SettingsStore, settingsFile } from './server/settingsStore'
+import { lastSaveFailure, saveFailureCount } from './server/localFile'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
 const PORT = Number(process.env.PORT) || 3000
-const HOST = '0.0.0.0'
-const IS_PROD = process.env.NODE_ENV === 'production'
+// Uso local: só este computador acessa. O app não tem senha e guarda dados de venda; para abrir na rede, defina HOST.
+const HOST = process.env.HOST?.trim() || '127.0.0.1'
+const IS_PROD = process.env.NODE_ENV === 'production' || process.argv.includes('--production')
 
 function readJsonFixture<T = Record<string, unknown>>(relPath: string, fallback: T): T {
   try {
@@ -71,19 +76,11 @@ function readJsonFixture<T = Record<string, unknown>>(relPath: string, fallback:
   }
 }
 
-const fixtures = {
-  story: readJsonFixture<Record<string, unknown>>('src/features/story/__fixtures__/story_complete.json', { status: 'empty' }),
-  accountTrend: readJsonFixture<Record<string, unknown>>('src/features/trend/__fixtures__/account_trend.json', { status: 'empty', months: [] }),
-  routineWeek: readJsonFixture<Record<string, unknown>>('src/features/routine/__fixtures__/routine_week.json', { status: 'empty' }),
-  routineDay: readJsonFixture<Record<string, unknown>>('src/features/routine/__fixtures__/routine_day.json', { status: 'empty' }),
-  cpc: readJsonFixture<Record<string, unknown>>('src/features/management/__fixtures__/cpc_synthetic.json', { status: 'empty' }),
-  periodDre: readJsonFixture<Record<string, unknown>>('src/features/tools/__fixtures__/period_dre_incomplete.json', { status: 'incomplete' }),
-  emptyPortfolio: readJsonFixture<Record<string, unknown>>('src/features/skus/__fixtures__/empty_portfolio.json', { items: [], count: 0, page: 1, page_size: 25, total_pages: 1 }),
-  adsIntel: readJsonFixture<{ panel?: Record<string, unknown>; page?: Record<string, unknown>; highlights_page?: Record<string, unknown> }>(
-    'src/features/adsintel/fixtures/panel.json',
-    {},
-  ),
-}
+/** Roteiro fixo de análise da Rotina semanal (textos e ordem dos passos, sem números). */
+const routinePlan = (() => {
+  const plan = readJsonFixture<{ plan?: unknown }>('src/features/routine/__fixtures__/routine_week.json', {}).plan
+  return Array.isArray(plan) ? plan : []
+})()
 
 // --- In-memory state mirroring backend/app/main.py seed data ---
 
@@ -222,204 +219,7 @@ function computeAnalysis(a: AnalysisInput) {
 
 const nowIso = () => new Date().toISOString()
 
-let analyses: AnalysisInput[] = [
-  {
-    id: 'an-001',
-    workspace_id: 'ws_principal',
-    profile_id: 'loja_oficial',
-    title: 'Ovo de Páscoa Trufado 500g Nobre',
-    analysis_type: 'diagnostic',
-    campaign_id: 'CAMP_PASCOA_2026',
-    campaign_name: 'Páscoa 2026 — Alta Performance',
-    ad_id: 'MLB_ANUNCIO_01',
-    ad_title: 'Ovo de Páscoa Trufado 500g Chocolate Nobre Artesanal',
-    sku: 'SKU-OVO-TRUF-500',
-    currency_code: 'BRL',
-    period_start: '2026-11-01',
-    period_end: '2026-11-30',
-    data_origin: 'demo_seed',
-    listing_type: 'premium',
-    sale_price: 89.9,
-    fixed_fee_per_unit: 0,
-    platform_fee_percent: 17,
-    cogs: 26,
-    packaging_cost: 3.5,
-    seller_shipping: 14.5,
-    tax_rate_percent: 6,
-    returns_units: 2,
-    returns_amount: 179.8,
-    organic_units: 120,
-    organic_revenue: 10788,
-    organic_impressions: 42000,
-    organic_clicks: 1800,
-    ads_units: 167,
-    current_spend: 1800,
-    current_revenue: 15013.3,
-    ads_impressions: 50000,
-    ads_clicks: 1000,
-    target_acos_percent: 14,
-    suggested_budget: 2500,
-    lost_impression_share_budget: 28.5,
-    lost_impression_share_rank: 5.2,
-    analyst_notes: 'Anúncio estrela com forte tração orgânica somada ao Ads. TACOS saudável em 7.2%. Perdendo 28.5% de impressões por teto de verba.',
-    status: 'approved',
-    updated_at: nowIso(),
-  },
-  {
-    id: 'an-002',
-    workspace_id: 'ws_principal',
-    profile_id: 'loja_oficial',
-    title: 'Caixa Bombons Sortidos 300g Presente',
-    analysis_type: 'diagnostic',
-    campaign_id: 'CAMP_PASCOA_2026',
-    campaign_name: 'Páscoa 2026 — Alta Performance',
-    ad_id: 'MLB_ANUNCIO_02',
-    ad_title: 'Caixa Bombons Finos Sortidos Presenteável 300g',
-    sku: 'SKU-BOMBOM-300',
-    currency_code: 'BRL',
-    period_start: '2026-11-01',
-    period_end: '2026-11-30',
-    data_origin: 'demo_seed',
-    listing_type: 'classico',
-    sale_price: 49.9,
-    fixed_fee_per_unit: 6,
-    platform_fee_percent: 13,
-    cogs: 15.5,
-    packaging_cost: 2.2,
-    seller_shipping: 0,
-    tax_rate_percent: 6,
-    returns_units: 1,
-    returns_amount: 49.9,
-    organic_units: 85,
-    organic_revenue: 4241.5,
-    organic_impressions: 28000,
-    organic_clicks: 1100,
-    ads_units: 180,
-    current_spend: 1200,
-    current_revenue: 8982,
-    ads_impressions: 30000,
-    ads_clicks: 600,
-    target_acos_percent: 15,
-    suggested_budget: 1500,
-    lost_impression_share_budget: 12,
-    lost_impression_share_rank: 8,
-    analyst_notes: 'Modalidade Clássica com taxa fixa de R$ 6,00. Desempenho dentro da meta com bom lucro residual.',
-    status: 'approved',
-    updated_at: nowIso(),
-  },
-  {
-    id: 'an-003',
-    workspace_id: 'ws_principal',
-    profile_id: 'loja_oficial',
-    title: 'Kit Páscoa Infantil com Mini Ovos',
-    analysis_type: 'diagnostic',
-    campaign_id: 'CAMP_PASCOA_2026',
-    campaign_name: 'Páscoa 2026 — Alta Performance',
-    ad_id: 'MLB_ANUNCIO_03',
-    ad_title: 'Kit Páscoa Infantil com Mini Ovos e Brinquedo',
-    sku: 'SKU-KIT-INFANTIL',
-    currency_code: 'BRL',
-    period_start: '2026-11-01',
-    period_end: '2026-11-30',
-    data_origin: 'demo_seed',
-    listing_type: 'premium',
-    sale_price: 59.9,
-    fixed_fee_per_unit: 6,
-    platform_fee_percent: 17,
-    cogs: 24,
-    packaging_cost: 2.8,
-    seller_shipping: 0,
-    tax_rate_percent: 6,
-    returns_units: 0,
-    returns_amount: 0,
-    organic_units: 40,
-    organic_revenue: 2396,
-    organic_impressions: 15000,
-    organic_clicks: 550,
-    ads_units: 100,
-    current_spend: 900,
-    current_revenue: 5990,
-    ads_impressions: 20000,
-    ads_clicks: 400,
-    target_acos_percent: 15,
-    suggested_budget: 1000,
-    lost_impression_share_budget: 18,
-    lost_impression_share_rank: 14,
-    analyst_notes: 'ACOS em 15.0% no limite da meta. Lucro positivo graças ao volume orgânico complementar.',
-    status: 'approved',
-    updated_at: nowIso(),
-  },
-  {
-    id: 'an-004',
-    workspace_id: 'ws_principal',
-    profile_id: 'loja_oficial',
-    title: 'Barra Cobertura Chocolate 1kg Fracionada',
-    analysis_type: 'diagnostic',
-    campaign_id: 'CAMP_INSTITUCIONAL',
-    campaign_name: 'Institucional / Cauda Longa',
-    ad_id: 'MLB_ANUNCIO_04',
-    ad_title: 'Barra Cobertura Chocolate Confeitaria 1kg',
-    sku: 'SKU-BARRA-1KG',
-    currency_code: 'BRL',
-    period_start: '2026-11-01',
-    period_end: '2026-11-30',
-    data_origin: 'demo_seed',
-    listing_type: 'premium',
-    sale_price: 38,
-    fixed_fee_per_unit: 6,
-    platform_fee_percent: 17,
-    cogs: 21,
-    packaging_cost: 1.8,
-    seller_shipping: 0,
-    tax_rate_percent: 6,
-    returns_units: 3,
-    returns_amount: 114,
-    organic_units: 15,
-    organic_revenue: 570,
-    organic_impressions: 8000,
-    organic_clicks: 320,
-    ads_units: 50,
-    current_spend: 850,
-    current_revenue: 1900,
-    ads_impressions: 12000,
-    ads_clicks: 450,
-    target_acos_percent: 12,
-    suggested_budget: 200,
-    lost_impression_share_budget: 4,
-    lost_impression_share_rank: 12,
-    analyst_notes: 'DRENO CRÍTICO: Anúncio premium com preço baixo (R$ 38) sofre com taxa fixa de R$ 6 + comissão de 17% + COGS. Margem pós-Ads altamente negativa.',
-    status: 'draft',
-    updated_at: nowIso(),
-  },
-]
-
-let companyProfile: Record<string, unknown> = {
-  workspace_id: 'ws_principal',
-  profile_id: 'loja_oficial',
-  tax_regime: 'simples_nacional',
-  tax_regime_label: 'Simples Nacional',
-  effective_tax_rate_percent: '6.00',
-  monthly_fixed_cost: '4500.00',
-  min_margin_guardrail_percent: '12.00',
-  dre_competence: 'order_approval',
-  dre_competence_label: 'Aprovação do pedido',
-  packaging_cost: '2.50',
-  distribute_ads_cost_to_orders: false,
-  separate_advertising_from_profit: false,
-  deduct_ads_from_dashboard_profit: true,
-  full_outsourced_distribution: false,
-  full_collection_cost_per_m3: null,
-  full_items_per_m3: null,
-  full_collection_cost_per_unit: null,
-  full_pay_collection_to_warehouse: false,
-  flex_outsourced_distribution: false,
-  flex_carrier_cost: null,
-  currency_code: 'BRL',
-  timezone: 'America/Sao_Paulo',
-  updated_at: nowIso(),
-}
-
-const weeklyNotes: Array<{ id: number; week_start: string; note: string; author: string; created_at: string }> = []
+const settingsStore = new SettingsStore<AnalysisInput>(settingsFile)
 
 const toNum = (v: unknown, fallback = 0): number => {
   if (v === null || v === undefined || v === '') return fallback
@@ -461,8 +261,25 @@ const parseFormHints = (body: Record<string, unknown> | undefined): Hints => {
 const app = express()
 app.use(express.json({ limit: '5mb' }))
 
+// Alteração que não chegou ao disco se perde ao fechar o app: a resposta precisa dizer isso, não "salvo".
+app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+  if (req.method === 'GET') return next()
+  const before = saveFailureCount()
+  const send = res.json.bind(res)
+  res.json = (body: unknown) => {
+    if (saveFailureCount() === before || res.statusCode >= 400) return send(body)
+    res.status(507)
+    return send({ detail: `A alteração não foi gravada em disco e será perdida ao fechar o app (${lastSaveFailure()}). Verifique espaço e permissão da pasta data.` })
+  }
+  next()
+})
+// Planilhas do vendedor guardadas em public/ não são páginas do app.
+app.use('/assets/aistudio', (_req: Request, res: Response) => {
+  res.status(404).end()
+})
+
 app.get('/health', (_req: Request, res: Response) => {
-  res.json({ status: 'ok', database: mlStore.getPersistence(), version: '0.4.0', live: mlStore.getSummaryCounts() })
+  res.json({ status: 'ok', database: mlStore.getPersistence(), version: '0.4.0', live: mlStore.getSummaryCounts(), runtime: 'node-local', last_save_failure: lastSaveFailure() })
 })
 
 // Auth (local transparent mode by default)
@@ -554,93 +371,21 @@ app.post('/api/v1/ml-reports/commit', upload.single('file'), async (req: Request
 
 // Company profile & pricing calculators
 app.get('/api/v1/company/profile', (_req: Request, res: Response) => {
-  res.json(companyProfile)
+  res.json(settingsStore.companyProfile)
 })
 app.put('/api/v1/company/profile', (req: Request, res: Response) => {
-  companyProfile = { ...companyProfile, ...(req.body ?? {}), updated_at: nowIso() }
-  res.json(companyProfile)
+  res.json(settingsStore.updateCompanyProfile((req.body ?? {}) as Record<string, unknown>))
 })
 app.post('/api/v1/company/pricing/product-calculator', (req: Request, res: Response) => {
-  const b = (req.body ?? {}) as Record<string, unknown>
-  const salePrice = toNum(b.sale_price, 100)
-  const cogs = toNum(b.cogs ?? b.product_cost, 0)
-  const packaging = toNum(b.packaging_cost, 0)
-  const shipping = toNum(b.seller_shipping ?? b.shipping_cost, 0)
-  const feePct = toNum(b.platform_fee_percent ?? b.commission_percent, 16)
-  const fixedFee = toNum(b.fixed_fee_per_unit ?? b.fixed_fee, salePrice < 79 ? 6 : 0)
-  const taxPct = toNum(b.tax_rate_percent, 6)
-  const acosTargetPct = toNum(b.acos_target_percent ?? b.target_acos_percent, 12)
-  const feeAmt = (salePrice * feePct) / 100 + fixedFee
-  const taxAmt = (salePrice * taxPct) / 100
-  const preAdsCosts = cogs + packaging + shipping + feeAmt + taxAmt
-  const profitBeforeAds = salePrice - preAdsCosts
-  const marginBeforeAds = salePrice > 0 ? (profitBeforeAds / salePrice) * 100 : null
-  const adsCost = (salePrice * acosTargetPct) / 100
-  const postAdsCosts = preAdsCosts + adsCost
-  const profitAfterAds = salePrice - postAdsCosts
-  const marginAfterAds = salePrice > 0 ? (profitAfterAds / salePrice) * 100 : null
-  const minRoas = profitBeforeAds > 0 ? salePrice / profitBeforeAds : null
-  const netRate = 1 - (feePct + taxPct) / 100
-  const minPricePreAds = netRate > 0 ? (cogs + packaging + shipping + fixedFee) / netRate : null
-  const netRatePost = 1 - (feePct + taxPct + acosTargetPct) / 100
-  const minPricePostAds = netRatePost > 0 ? (cogs + packaging + shipping + fixedFee) / netRatePost : null
-
-  res.json({
-    status: 'ok',
-    coverage_status: 'complete',
-    value_origin: 'simulation',
-    currency_code: 'BRL',
-    calculated_at: nowIso(),
-    inputs: b,
-    breakdown: [
-      { id: 'sale_price', label: 'Preço de venda', amount: fmt(salePrice), direction: 'in', status: 'ok' },
-      { id: 'platform_fee', label: 'Tarifa Mercado Livre', amount: fmt(feeAmt), direction: 'out', status: 'ok' },
-      { id: 'shipping', label: 'Frete vendedor', amount: fmt(shipping), direction: 'out', status: 'ok' },
-      { id: 'tax', label: 'Impostos', amount: fmt(taxAmt), direction: 'out', status: 'ok' },
-      { id: 'packaging', label: 'Embalagem', amount: fmt(packaging), direction: 'out', status: 'ok' },
-      { id: 'cogs', label: 'Custo do produto (CMV)', amount: fmt(cogs), direction: 'out', status: 'ok' },
-      { id: 'ads', label: 'Publicidade (ACOS alvo)', amount: fmt(adsCost), direction: 'out', status: 'ok' },
-    ],
-    totals: {
-      shipping_effect: fmt(shipping),
-      total_costs_pre_ads: fmt(preAdsCosts),
-      advertising_cost_per_unit: fmt(adsCost),
-      total_costs_post_ads: fmt(postAdsCosts),
-    },
-    results: {
-      profit_before_ads: fmt(profitBeforeAds),
-      margin_before_ads_percent: marginBeforeAds !== null ? fmt(marginBeforeAds) : null,
-      profit_after_ads: fmt(profitAfterAds),
-      margin_after_ads_percent: marginAfterAds !== null ? fmt(marginAfterAds) : null,
-      roi_on_product_cost_percent: cogs > 0 ? fmt((profitBeforeAds / cogs) * 100) : null,
-      roi_after_ads_on_product_cost_percent: cogs > 0 ? fmt((profitAfterAds / cogs) * 100) : null,
-      minimum_price_before_ads: minPricePreAds !== null ? fmt(minPricePreAds) : null,
-      minimum_price_after_ads: minPricePostAds !== null ? fmt(minPricePostAds) : null,
-      acos_target_percent: fmt(acosTargetPct),
-      tacos_percent: fmt(acosTargetPct),
-      break_even_tacos_percent: marginBeforeAds !== null ? fmt(marginBeforeAds) : null,
-      minimum_roas: minRoas !== null ? fmt(minRoas) : null,
-      minimum_roas_status: minRoas !== null ? 'ok' : 'unavailable',
-      estimated_units_from_visits: null,
-      estimated_profit_after_ads: null,
-    },
-    verdict: profitAfterAds >= 0 ? 'profitable' : 'deficit',
-    unavailable_components: [],
-    missing_labels: [],
-    warnings: [],
-  })
+  try {
+    res.json(calculateProductScenario((req.body ?? {}) as Record<string, unknown>))
+  } catch (err) {
+    res.status(422).json({ detail: err instanceof Error ? err.message : 'Cenário inválido.' })
+  }
 })
 app.get('/api/v1/company/pricing/category-fees', (_req: Request, res: Response) => {
-  res.json({
-    status: 'ok',
-    items: [
-      { category_name: 'Alimentos e Bebidas', listing_type: 'classico', price_band_label: 'Todos', effective_fee_percent: '13.00', lines: 1, currency_code: 'BRL' },
-      { category_name: 'Alimentos e Bebidas', listing_type: 'premium', price_band_label: 'Todos', effective_fee_percent: '17.00', lines: 1, currency_code: 'BRL' },
-      { category_name: 'Casa, Móveis e Decoração', listing_type: 'classico', price_band_label: 'Todos', effective_fee_percent: '12.00', lines: 1, currency_code: 'BRL' },
-      { category_name: 'Casa, Móveis e Decoração', listing_type: 'premium', price_band_label: 'Todos', effective_fee_percent: '17.00', lines: 1, currency_code: 'BRL' },
-    ],
-    total: 4,
-  })
+  // O relatório Ventas/Vendas BR não traz a categoria do anúncio: não há taxa por categoria para derivar.
+  res.json({ status: 'unavailable', reason: 'A planilha de vendas não traz a categoria do anúncio.', items: [], total: 0 })
 })
 app.post('/api/v1/company/pricing/markup', (req: Request, res: Response) => {
   const b = (req.body ?? {}) as Record<string, unknown>
@@ -673,7 +418,7 @@ app.get('/api/v1/company/dre', (req: Request, res: Response) => {
     mlStore.getCompanyDre({
       periodFrom,
       periodTo,
-      companyProfile,
+      companyProfile: settingsStore.companyProfile,
       planningStore,
     }),
   )
@@ -683,12 +428,12 @@ app.get('/api/v1/company/dre', (req: Request, res: Response) => {
 app.get('/api/v1/analyses', (req: Request, res: Response) => {
   const cluster = typeof req.query.cluster === 'string' ? req.query.cluster : null
   const status = typeof req.query.status === 'string' ? req.query.status : null
-  const computed = analyses.map(computeAnalysis)
+  const computed = settingsStore.analyses.map(computeAnalysis)
   const filtered = computed.filter((item) => (!cluster || item.health_cluster === cluster) && (!status || item.status === status))
   res.json(filtered)
 })
 app.get('/api/v1/analyses/:id', (req: Request, res: Response) => {
-  const found = analyses.find((a) => a.id === req.params.id)
+  const found = settingsStore.analyses.find((a) => a.id === req.params.id)
   if (!found) return res.status(404).json({ detail: 'Análise não encontrada.' })
   res.json(computeAnalysis(found))
 })
@@ -736,13 +481,14 @@ app.post('/api/v1/analyses', (req: Request, res: Response) => {
     status: String(b.status || 'approved'),
     updated_at: nowIso(),
   }
-  analyses.unshift(created)
+  settingsStore.analyses.unshift(created)
+  settingsStore.save()
   res.status(201).json(computeAnalysis(created))
 })
 app.put('/api/v1/analyses/:id', (req: Request, res: Response) => {
-  const idx = analyses.findIndex((a) => a.id === req.params.id)
+  const idx = settingsStore.analyses.findIndex((a) => a.id === req.params.id)
   if (idx === -1) return res.status(404).json({ detail: 'Análise não encontrada.' })
-  const current = analyses[idx]
+  const current = settingsStore.analyses[idx]
   const b = (req.body ?? {}) as Record<string, unknown>
   const numericKeys = new Set([
     'sale_price', 'fixed_fee_per_unit', 'platform_fee_percent', 'cogs', 'packaging_cost', 'seller_shipping',
@@ -756,19 +502,21 @@ app.put('/api/v1/analyses/:id', (req: Request, res: Response) => {
     if (v === undefined) continue
     updated[k] = numericKeys.has(k) ? toNum(v) : v
   }
-  analyses[idx] = updated as AnalysisInput
-  res.json(computeAnalysis(analyses[idx]))
+  settingsStore.analyses[idx] = updated as AnalysisInput
+  settingsStore.save()
+  res.json(computeAnalysis(settingsStore.analyses[idx]))
 })
 app.delete('/api/v1/analyses/:id', (req: Request, res: Response) => {
-  const before = analyses.length
-  analyses = analyses.filter((a) => a.id !== req.params.id)
-  if (analyses.length === before) return res.status(404).json({ detail: 'Análise não encontrada.' })
+  const before = settingsStore.analyses.length
+  settingsStore.analyses = settingsStore.analyses.filter((a) => a.id !== req.params.id)
+  settingsStore.save()
+  if (settingsStore.analyses.length === before) return res.status(404).json({ detail: 'Análise não encontrada.' })
   res.json({ deleted: true })
 })
 
 // Diagnostics summary
 app.get('/api/v1/diagnostics/summary', (_req: Request, res: Response) => {
-  const computed = analyses.map(computeAnalysis)
+  const computed = settingsStore.analyses.map(computeAnalysis)
   const totalNet = computed.reduce((s, i) => s + Number(i.total_net_revenue), 0)
   const totalOrg = computed.reduce((s, i) => s + Number(i.organic_revenue), 0)
   const totalAds = computed.reduce((s, i) => s + Number(i.current_revenue), 0)
@@ -857,13 +605,13 @@ app.get('/api/v1/promotions/recommendations', (req: Request, res: Response) => {
       page: Number(req.query.page) || 1,
       pageSize: Number(req.query.page_size) || 25,
       onlyMissingCogs: req.query.only_missing_cogs === 'true' || req.query.only_missing_cogs === '1',
-      companyProfile,
+      companyProfile: settingsStore.companyProfile,
       planningStore,
     }),
   )
 })
 
-// Management & Analytics endpoints backed by live mlStore (fallback to fixtures when empty)
+// Management & Analytics endpoints backed by live mlStore (empty state when there is nothing imported)
 app.get('/api/v1/management/story', (req: Request, res: Response) => {
   const month = typeof req.query.month === 'string' ? req.query.month : null
   const periodFrom = typeof req.query.period_from === 'string' ? req.query.period_from : null
@@ -872,16 +620,13 @@ app.get('/api/v1/management/story', (req: Request, res: Response) => {
   if (live) {
     return res.json({ ...live, data_mode: 'live', is_sample: false })
   }
-  return res.json({ ...fixtures.story, data_mode: 'sample', is_sample: true })
+  return res.json({ status: 'empty', message: 'Importe a planilha de vendas em Dados › Importar planilhas para ver a história do mês.', calculated_at: nowIso() })
 })
 app.get('/api/v1/management/routine', (req: Request, res: Response) => {
   const cadence = typeof req.query.cadence === 'string' ? req.query.cadence : 'week'
   const align = typeof req.query.align === 'string' ? req.query.align : null
   const anchor = typeof req.query.anchor === 'string' ? req.query.anchor : null
-  const plan = Array.isArray((fixtures.routineWeek as { plan?: unknown[] }).plan)
-    ? ((fixtures.routineWeek as { plan: unknown[] }).plan)
-    : []
-  res.json(mlStore.getRoutine({ cadence, align, anchor, plan }))
+  res.json(mlStore.getRoutine({ cadence, align, anchor, plan: routinePlan }))
 })
 app.get('/api/v1/management/monthly-adjustments', (_req: Request, res: Response) => {
   res.json({ items: planningStore.listMonthlyAdjustments() })
@@ -963,7 +708,7 @@ app.put('/api/v1/management/ads-assumptions', (req: Request, res: Response) => {
 app.get('/api/v1/management/ads-intelligence', (req: Request, res: Response) => {
   const report = typeof req.query.report === 'string' ? req.query.report : null
   const live = mlStore.getAdsIntelligence(report)
-  res.json(live ?? fixtures.adsIntel.panel ?? { status: 'empty', periods: [] })
+  res.json(live ?? { status: 'sem_dados', version: '1', periods: [], ads: [], coverage: [], how_to_read: [] })
 })
 app.get('/api/v1/management/ads-intelligence/ads', (req: Request, res: Response) => {
   const params = Object.fromEntries(
@@ -986,7 +731,16 @@ app.get('/api/v1/management/ads-intelligence/ads', (req: Request, res: Response)
 })
 app.get('/api/v1/analytics/account-trend', (_req: Request, res: Response) => {
   const live = mlStore.getAccountTrend()
-  res.json(live ?? fixtures.accountTrend)
+  res.json(live ?? {
+    status: 'unavailable',
+    reason: 'Importe o relatório Desempenho dos produtos, por mês (Métricas › Desempenho dos produtos › Exportar). A planilha de vendas não traz visitas nem conversão.',
+    calculated_at: nowIso(),
+    months: [],
+    rules: {},
+  })
+})
+app.get('/api/v1/analytics/source-reconciliation', (_req: Request, res: Response) => {
+  res.json(buildSourceReconciliation(mlStore.getStateSnapshot()))
 })
 app.get('/api/v1/analytics/business-evolution', (_req: Request, res: Response) => {
   res.json(mlStore.getBusinessEvolution() ?? { status: 'empty', months: [], price_bands: [], buyer_types: [], calculated_at: nowIso() })
@@ -1050,7 +804,7 @@ app.get('/api/v1/analytics/financial-overview', (req: Request, res: Response) =>
 app.get('/api/v1/analytics/admin-overview', (req: Request, res: Response) => {
   const periodFrom = typeof req.query.period_from === 'string' ? req.query.period_from : null
   const periodTo = typeof req.query.period_to === 'string' ? req.query.period_to : null
-  res.json(mlStore.getAdminOverview({ periodFrom, periodTo, planningStore }))
+  res.json(mlStore.getAdminOverview({ periodFrom, periodTo, planningStore, companyProfile: settingsStore.companyProfile }))
 })
 app.patch('/api/v1/analytics/admin-overview/decisions/:id', (req: Request, res: Response) => {
   res.json({ status: 'ok', id: String(req.params.id), updated: true })
@@ -1070,12 +824,12 @@ app.get('/api/v1/analytics/period-dre', (req: Request, res: Response) => {
   const granularity = typeof req.query.granularity === 'string' ? req.query.granularity : 'month'
   const periodFrom = typeof req.query.period_from === 'string' ? req.query.period_from : null
   const periodTo = typeof req.query.period_to === 'string' ? req.query.period_to : null
-  res.json(mlStore.getPeriodDre({ granularity, periodFrom, periodTo, companyProfile, planningStore }))
+  res.json(mlStore.getPeriodDre({ granularity, periodFrom, periodTo, companyProfile: settingsStore.companyProfile, planningStore }))
 })
 app.get('/api/v1/analytics/order-dre', (req: Request, res: Response) => {
   const periodFrom = typeof req.query.period_from === 'string' ? req.query.period_from : null
   const periodTo = typeof req.query.period_to === 'string' ? req.query.period_to : null
-  res.json(mlStore.getOrderDre({ periodFrom, periodTo, companyProfile, planningStore }))
+  res.json(mlStore.getOrderDre({ periodFrom, periodTo, companyProfile: settingsStore.companyProfile, planningStore }))
 })
 app.get('/api/v1/analytics/account-health', (req: Request, res: Response) => {
   const periodFrom = typeof req.query.period_from === 'string' ? req.query.period_from : null
@@ -1100,13 +854,13 @@ app.get('/api/v1/skus/portfolio', (req: Request, res: Response) => {
         periodFrom: typeof req.query.period_from === 'string' ? req.query.period_from : null,
         periodTo: typeof req.query.period_to === 'string' ? req.query.period_to : null,
       },
-      { companyProfile, planningStore, catalogStore },
+      { companyProfile: settingsStore.companyProfile, planningStore, catalogStore },
     ),
   )
 })
 app.get('/api/v1/skus/:sku', (req: Request, res: Response) => {
   const detail = mlStore.getSkuDetail(String(req.params.sku), {
-    companyProfile,
+    companyProfile: settingsStore.companyProfile,
     planningStore,
     catalogStore,
     periodFrom: typeof req.query.period_from === 'string' ? req.query.period_from : null,
@@ -1301,7 +1055,7 @@ app.post('/api/v1/growth/actions', (req: Request, res: Response) => {
         periodFrom,
         periodTo,
         planningStore,
-        companyProfile,
+        companyProfile: settingsStore.companyProfile,
       })
       if (auto) beforeSnapshot = auto
     }
@@ -1320,7 +1074,7 @@ app.post('/api/v1/growth/actions', (req: Request, res: Response) => {
           periodFrom,
           periodTo,
           planningStore,
-          companyProfile,
+          companyProfile: settingsStore.companyProfile,
         })
         return auto ? { ...m, before_snapshot: auto } : m
       })
@@ -1373,7 +1127,7 @@ app.post('/api/v1/growth/actions/:id/measure', (req: Request, res: Response) => 
         periodFrom,
         periodTo,
         planningStore,
-        companyProfile,
+        companyProfile: settingsStore.companyProfile,
       })
       if (!auto) {
         return res.status(422).json({
@@ -1398,7 +1152,7 @@ app.post('/api/v1/growth/actions/:id/measure', (req: Request, res: Response) => 
           periodFrom,
           periodTo,
           planningStore,
-          companyProfile,
+          companyProfile: settingsStore.companyProfile,
         })
         return auto ? { ...m, after_snapshot: auto } : m
       })
@@ -1411,7 +1165,7 @@ app.post('/api/v1/growth/actions/:id/measure', (req: Request, res: Response) => 
           periodFrom,
           periodTo,
           planningStore,
-          companyProfile,
+          companyProfile: settingsStore.companyProfile,
         })
         return auto ? { ...sm, after_snapshot: auto } : sm
       })
@@ -1448,7 +1202,7 @@ app.get('/api/v1/growth/opportunities', (req: Request, res: Response) => {
   res.json(
     mlStore.getGrowthOpportunities({
       planningStore,
-      companyProfile,
+      companyProfile: settingsStore.companyProfile,
       periodFrom,
       periodTo,
     }),
@@ -1663,9 +1417,19 @@ app.put('/api/v1/management/brand-budget', (req: Request, res: Response) => {
     return res.status(500).json({ detail: err instanceof Error ? err.message : 'Falha ao salvar as regras.' })
   }
 })
+app.put('/api/v1/management/revenue-goal', (req: Request, res: Response) => {
+  try {
+    res.json({ saved: settingsStore.saveRevenueGoal((req.body ?? {}) as Record<string, unknown>) })
+  } catch (err) {
+    res.status(422).json({ detail: err instanceof Error ? err.message : 'Meta inválida.' })
+  }
+})
 app.get('/api/v1/management/projection', (_req: Request, res: Response) => {
   try {
-    return res.json(buildProjection(mlStore.getStateSnapshot()))
+    return res.json(buildProjection(mlStore.getStateSnapshot(), {
+      revenueGoal: (month) => settingsStore.getRevenueGoal(month),
+      minMarginPct: settingsStore.getMinMargin(),
+    }))
   } catch (err) {
     return res.status(500).json({ detail: err instanceof Error ? err.message : 'Falha ao projetar o mês.' })
   }
@@ -1836,18 +1600,19 @@ app.get('/api/v1/management/ads-assumptions', (_req: Request, res: Response) => 
   res.json(getAdsAssumptions(mlStore.getStateSnapshot()))
 })
 app.get('/api/v1/analytics/weekly-notes', (_req: Request, res: Response) => {
-  res.json({ items: weeklyNotes })
+  res.json({ items: settingsStore.weeklyNotes })
 })
 app.post('/api/v1/analytics/weekly-notes', (req: Request, res: Response) => {
   const b = (req.body ?? {}) as Record<string, unknown>
   const entry = {
-    id: weeklyNotes.length + 1,
+    id: settingsStore.weeklyNotes.length + 1,
     week_start: String(b.week_start || new Date().toISOString().slice(0, 10)),
     note: String(b.note || b.text || ''),
     author: 'Operador',
     created_at: nowIso(),
   }
-  weeklyNotes.unshift(entry)
+  settingsStore.weeklyNotes.unshift(entry)
+  settingsStore.save()
   res.status(201).json(entry)
 })
 app.get('/api/v1/datasets/batches', (req: Request, res: Response) => {
@@ -2046,9 +1811,26 @@ app.get('/api/v1/query/catalog', (_req: Request, res: Response) => {
   res.json(mlStore.getQueryCatalog())
 })
 app.post('/api/v1/query', (req: Request, res: Response) => {
-  res.json(mlStore.runFreeQuery((req.body ?? {}) as Record<string, unknown>))
+  try {
+    res.json(mlStore.runFreeQuery((req.body ?? {}) as Record<string, unknown>))
+  } catch (err) {
+    res.status(422).json({ detail: err instanceof Error ? err.message : 'Consulta inválida.' })
+  }
 })
-app.get('/api/v1/ml-reports/inbox', (_req: Request, res: Response) => res.json({ configured: false, items: [] }))
+app.post('/api/v1/query/export', (req: Request, res: Response) => {
+  try {
+    const csv = mlStore.exportFreeQueryCsv((req.body ?? {}) as Record<string, unknown>)
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+    res.setHeader('Content-Disposition', 'attachment; filename="consulta.csv"')
+    res.send(csv)
+  } catch (err) {
+    res.status(422).json({ detail: err instanceof Error ? err.message : 'Exportação inválida.' })
+  }
+})
+app.get('/api/v1/ml-reports/inbox', (_req: Request, res: Response) => res.json({
+  enabled: false,
+  reason: 'A pasta de entrada automática ainda não existe nesta versão local. Importe os arquivos pela tela acima.',
+}))
 
 // --- YoY Historical Base & Action Plan Endpoints ---
 function parseYoYOptions(raw: unknown): HistoricalPreviewOptions & { replaceYear?: boolean } {
@@ -2328,11 +2110,9 @@ app.delete('/api/v1/yoy/checklist/:id', (req: Request, res: Response) => {
 
 // Safe fallback for remaining API endpoints
 app.use('/api', (req: Request, res: Response) => {
-  if (req.method === 'GET') {
-    return res.json({ status: 'empty', items: [], calculated_at: nowIso() })
-  }
+  // Responder "vazio" aqui faria a tela dizer que não há dados quando o que falta é a função.
   return res.status(501).json({
-    detail: 'Esta operação exige o backend Python (FastAPI/DuckDB/SQLite), que não está ativo neste ambiente.',
+    detail: `Esta função ainda não existe na versão local (${req.method} ${req.path}).`,
   })
 })
 
@@ -2356,20 +2136,31 @@ async function start() {
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite')
     const vite = await createViteServer({
-      server: { middlewareMode: true, allowedHosts: true },
+      server: { middlewareMode: true, allowedHosts: HOST === '127.0.0.1' ? ['localhost', '127.0.0.1'] : true },
       appType: 'spa',
     })
     app.use(vite.middlewares)
   } else {
     const distDir = path.join(__dirname, 'dist')
+    if (!fs.existsSync(path.join(distDir, 'index.html'))) {
+      console.error('A versão de produção ainda não foi gerada. Rode: npm run build')
+      process.exit(1)
+    }
     app.use(express.static(distDir))
     app.get('/{*splat}', (_req: Request, res: Response) => {
       res.sendFile(path.join(distDir, 'index.html'))
     })
   }
 
-  app.listen(PORT, HOST, () => {
-    console.log(`Dash Analytics running at http://${HOST}:${PORT} (${IS_PROD ? 'production' : 'development'})`)
+  const server = app.listen(PORT, HOST, () => {
+    const shown = HOST === '127.0.0.1' || HOST === '0.0.0.0' ? 'localhost' : HOST
+    console.log(`Dash Analytics em http://${shown}:${PORT} (${IS_PROD ? 'produção' : 'desenvolvimento'})`)
+  })
+  server.on('error', (err: NodeJS.ErrnoException) => {
+    console.error(err.code === 'EADDRINUSE'
+      ? `A porta ${PORT} já está em uso. Feche a outra janela do app ou inicie com outra porta (PORT=3001).`
+      : `Falha ao abrir o servidor: ${err.message}`)
+    process.exit(1)
   })
 }
 

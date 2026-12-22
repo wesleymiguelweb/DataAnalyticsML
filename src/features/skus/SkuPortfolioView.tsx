@@ -665,7 +665,7 @@ export function SkuPortfolioView({
               hint={
                 data.filtered_totals.tacos_percent
                   ? `TACOS de ${formatPercent(data.filtered_totals.tacos_percent)} da receita líquida.`
-                  : 'TACOS indisponível sem receita líquida.'
+                  : data.filtered_totals.ads_spend == null ? 'Sem relatório de Ads neste período.' : 'TACOS indisponível sem receita líquida.'
               }
             />
             <MetricCard

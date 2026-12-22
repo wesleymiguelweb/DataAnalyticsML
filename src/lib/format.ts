@@ -137,6 +137,8 @@ export function formatDateTime(
   unavailable = 'Não disponível',
 ): string {
   if (!value) return unavailable
+  // Data sem hora é dia de calendário: como instante UTC, viraria 21h do dia anterior em São Paulo.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return formatDate(value, unavailable)
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return unavailable
   return new Intl.DateTimeFormat('pt-BR', {

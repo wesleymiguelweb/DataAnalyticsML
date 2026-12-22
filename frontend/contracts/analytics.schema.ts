@@ -479,6 +479,7 @@ export const periodDreSchema = z.object({
     cogs: decimalString.nullable(),
     tarifas: decimalString.nullable(),
     frete: decimalString.nullable(),
+    ajustes_ml: decimalString.nullable().optional(),
     imposto_empresa: decimalString.nullable(),
     contribuicao_antes_ads: decimalString.nullable(),
     gasto_ads: decimalString.nullable(),

@@ -2,44 +2,56 @@
 
 Plataforma de gestão, análise e inteligência financeira para vendedores do Mercado Livre. O processamento opera em modo local-first ("sem vínculo"), garantindo total privacidade: nenhuma credencial externa é exigida e os cálculos operam diretamente sobre as planilhas importadas.
 
-## Como Executar Fora do AI Studio (Download do ZIP ou Git)
+## Usar no seu computador
 
-Para rodar o projeto em qualquer computador (Windows, macOS ou Linux), você só precisa do **Node.js** (versão 20 ou superior, recomendada LTS de [nodejs.org](https://nodejs.org)).
+Precisa só do **Node.js 22.13 ou mais novo** (versão LTS em [nodejs.org](https://nodejs.org)). Não há login, e nenhum dado sai do computador.
 
-### 1. Inicialização Rápida (Recomendado)
+### 1. Iniciar
 
-Abra o terminal na pasta do projeto e execute:
+- **Windows:** duplo clique em `iniciar.bat`.
+- **macOS / Linux:** `./iniciar.sh`.
+
+Na primeira vez o script instala as dependências; depois abre `http://localhost:3000`. Pelo terminal, o equivalente é:
 
 ```bash
 npm install
 npm run dev
 ```
 
-O Dash Analytics estará ativo imediatamente em:
-👉 **`http://localhost:3000`**
-
-- **Sem necessidade de senhas ou cadastros prévios**: o sistema abre pronto para uso no navegador.
-- **Backend e Frontend unificados**: `server.ts` gerencia as APIs financeiras e o Vite integrado na mesma porta.
-- **Modelos de planilhas para download**: na aba de importação, baixe os templates XLSX pré-formatados caso queira testar a ferramenta do zero.
-
-### 2. Inicialização por Duplo Clique (Scripts Prontos)
-
-Se preferir não usar o terminal manualmente:
-- **Windows**: Duplo clique em `iniciar.bat` (ou execute `iniciar.ps1`). O script confere o Node.js, instala dependências se for a primeira vez e abre o navegador automaticamente.
-- **macOS / Linux**: No terminal, execute `./iniciar.sh`.
-
-### 3. Build e Execução de Produção
-
-Para compilar e servir os arquivos estáticos otimizados:
+Para usar a versão compilada, que abre mais rápido:
 
 ```bash
 npm run build
 npm start
 ```
 
-### 4. Testes e Verificação
+### 2. Importar as planilhas
 
-Para rodar todos os testes de integridade do backend e da interface:
+| Relatório | Onde exportar no Mercado Livre | Onde importar no app | O que libera |
+|---|---|---|---|
+| **Ventas BR / Vendas BR** (CSV ou XLSX) | Vendas › Exportar | Dados › Importar planilhas | Faturamento, cancelamentos, tarifa, frete, repasse, produtos |
+| **Base de vendas 2025** (CSV do ERP) | — | Análises › Comparativo Anual | Ano passado × ano atual, com as maiores quedas |
+| Product Ads por anúncio | Mercado Ads › Relatórios › Anúncios patrocinados | Dados › Importar planilhas | ACOS, TACOS, gasto sem venda |
+| Campanhas | Mercado Ads › Campanhas | Dados › Importar planilhas | Diagnóstico de campanhas, verba |
+| Desempenho dos produtos (por mês) | Métricas › Desempenho dos produtos | Dados › Importar planilhas | Visitas e conversão |
+
+Reimportar um período mais novo atualiza as vendas já existentes, sem duplicar.
+
+### 3. Informar o que nenhuma planilha traz
+
+Em **Dados › Configurações**: alíquota efetiva de imposto. Em **Dados › Custos e despesas**: custo por SKU e custos fixos. Sem isso, margem e lucro aparecem como indisponíveis, com o motivo; o app não presume nenhum desses valores.
+
+### Onde ficam os dados e como fazer backup
+
+Tudo fica na pasta `data/` do projeto, que não vai para o Git. Para backup, feche o app e copie essa pasta. Se um arquivo de dados estiver corrompido, o app guarda uma cópia `*.ilegivel-<data>` antes de começar vazio.
+
+O app só responde neste computador. Para abrir na rede local, defina `HOST=0.0.0.0`, sabendo que **não há senha**.
+
+### O que ainda não existe na versão local
+
+Importação com mapeamento manual de colunas, junção de arquivos, pasta de entrada automática, cadastro de marcas, renomear campanhas, previsão estatística, perguntas em linguagem natural, operadores com senha e backup em ZIP existem só no backend Python (`backend/`). A calculadora não sugere taxa por categoria, porque a planilha de vendas não traz a categoria.
+
+### Testes
 
 ```bash
 npm run test:all

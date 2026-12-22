@@ -9,7 +9,7 @@ const LABELS: Record<string, string> = {
   organic_revenue: 'receita orgânica', causal_incrementality: 'venda incremental de Ads',
   total_profile_sales: 'faturamento total da conta', visit_sessions: 'visitas',
   company_tax: 'imposto da empresa', tax_amount: 'imposto', fixed_cost: 'custo fixo', net_profit: 'lucro líquido',
-  cogs: 'custo do produto', net_revenue: 'receita líquida', contribution_before_ads: 'contribuição antes de Ads',
+  effective_tax_rate_percent: 'alíquota de imposto', cogs: 'custo do produto', net_revenue: 'receita líquida', contribution_before_ads: 'contribuição antes de Ads',
   contribution_after_ads: 'contribuição após Ads', sale_fee: 'tarifa', shipping_cost: 'frete',
   operating_profit: 'resultado operacional', company_profit: 'lucro da empresa', cash: 'caixa',
   mixed_currency: 'moedas misturadas',

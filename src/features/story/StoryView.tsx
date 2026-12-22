@@ -58,7 +58,7 @@ type Story = {
   previous_label: string
   headline: { title: string; subtitle: string; incomplete?: boolean }
   sales_complete?: boolean
-  sales_scope?: { days: number; days_covered: number; reasons: string[]; reference_failed: boolean }
+  sales_scope?: { days: number; days_covered: number; reasons: string[]; reference_failed: boolean; open_until?: string | null }
   ml_breakdown?: MlBreakdownData | null
   monthly_breakdown?: MlBreakdownData[]
   kpis: Record<'gross' | 'orders' | 'ticket' | 'repasse_pct' | 'tacos' | 'acos', Kpi>
@@ -492,6 +492,9 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
             </Button>
           </div>
         )}
+        {story.sales_scope?.open_until && (
+          <p className="m-0 text-sm text-muted">Mês em andamento: vendas até {ddmm(story.sales_scope.open_until)}, comparadas com {story.previous_label}.</p>
+        )}
         {!complete && (
           <div role="note" className="flex flex-wrap items-start gap-3 rounded-md bg-warning-soft px-4 py-3 text-sm text-ink">
             <CircleAlert size={16} className="mt-0.5 shrink-0 text-warning" aria-hidden />
@@ -553,22 +556,22 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
           />
         ) : (
           <KpiCard
-            label={MEDIDAS.faturamento_bruto.nome}
-            about={MEDIDAS.faturamento_bruto.descricao}
+            label="Faturamento líquido"
+            about="Vendas da planilha sem canceladas e devolvidas."
             value={formatMoney(k.gross.value)}
             incomplete={k.gross.status === 'incomplete'}
             delta={<Delta value={k.gross.change_pct} />}
             note={`${k.gross.basis === 'media_diaria' ? 'por dia, contra ' : 'contra '}${story.previous_label}`}
             onSelect={() => setSelectedKpi({
               id: 'gross',
-              label: MEDIDAS.faturamento_bruto.nome,
+              label: 'Faturamento líquido',
               value: k.gross.status === 'incomplete' ? 'Indisponível' : formatMoney(k.gross.value),
-              about: MEDIDAS.faturamento_bruto.descricao,
+              about: 'Vendas da planilha sem canceladas e devolvidas.',
               isSample: story.is_sample || story.data_mode === 'sample',
               incomplete: k.gross.status === 'incomplete',
               statusLabel: k.gross.status === 'incomplete' ? 'Vendas incompletas no período' : (story.is_sample ? 'Dados de exemplo' : 'Planilha de vendas publicada'),
               note: k.gross.status === 'incomplete' ? 'A planilha de vendas não cobre todos os dias do mês.' : `Base: ${k.gross.basis === 'media_diaria' ? 'média diária' : 'total do mês'} contra ${story.previous_label}.`,
-              formulaNote: 'Soma das linhas reconhecidas de venda antes de cancelamentos, tarifas e frete.',
+              formulaNote: 'Soma das vendas sem canceladas e devolvidas, antes de tarifas e frete.',
               actionLabel: 'Importar vendas',
               actionView: 'import',
             })}
@@ -608,7 +611,7 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
             isSample: story.is_sample || story.data_mode === 'sample',
             incomplete: k.ticket.status === 'incomplete',
             statusLabel: k.ticket.status === 'incomplete' ? 'Vendas incompletas no período' : (story.is_sample ? 'Dados de exemplo' : 'Planilha de vendas publicada'),
-            formulaNote: 'SUM(faturamento bruto) ÷ COUNT(pedidos distintos). Nunca média simples.',
+            formulaNote: 'SUM(faturamento líquido) ÷ COUNT(pedidos distintos). Nunca média simples.',
             actionLabel: 'Explorar produtos e SKUs',
             actionView: 'sales-products',
           })}
@@ -655,7 +658,7 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
             about={MEDIDAS.tacos.descricao}
             value={pct(k.tacos.value, 2)}
             incomplete={!complete && k.tacos.value == null}
-            note={`máx. sugerido ${pct(k.tacos.max, 2)}`}
+            note={k.tacos.value == null ? 'sem relatório de Ads no mês' : `máx. sugerido ${pct(k.tacos.max, 2)}`}
             onSelect={() => setSelectedKpi({
               id: 'tacos',
               label: MEDIDAS.tacos.nome,
@@ -675,7 +678,7 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
           label={MEDIDAS.acos.nome}
           about={MEDIDAS.acos.descricao}
           value={pct(k.acos.value, 2)}
-          note={`máx. ${pct(k.acos.max, 2)} (${k.acos.source ?? '—'})`}
+          note={k.acos.value == null ? 'sem relatório de Ads no mês' : `máx. ${pct(k.acos.max, 2)} (${k.acos.source ?? '—'})`}
           onSelect={() => setSelectedKpi({
             id: 'acos',
             label: MEDIDAS.acos.nome,

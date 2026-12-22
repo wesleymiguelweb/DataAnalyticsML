@@ -366,6 +366,8 @@ export function BusinessIntelligenceView({ onNavigate }: Props) {
 
   const result = data.result
   const products = data.products
+  // Só o backend que lê "Vendas por publicidade" ranqueia venda atribuída; os demais usam a planilha de vendas.
+  const productsFromSales = products?.basis?.startsWith('ml_') ?? false
   const productRows = ranking === 'orders' ? (products?.rows_by_orders ?? products?.rows ?? []) : (products?.rows ?? [])
   const where = data.where_money_is
   const trend = data.trend
@@ -544,9 +546,9 @@ export function BusinessIntelligenceView({ onNavigate }: Props) {
             <Button size="sm" variant={ranking === 'orders' ? 'primary' : 'ghost'} aria-pressed={ranking === 'orders'} onClick={() => setRanking('orders')}>Por nº de vendas</Button>
           </div>
           <div className="flex flex-wrap gap-3 text-sm text-muted">
-            <span><strong className="text-ink">{products.totals?.products}</strong> produtos com venda atribuída a Ads</span>
+            <span><strong className="text-ink">{products.totals?.products}</strong> produtos com venda{productsFromSales ? '' : ' atribuída a Ads'}</span>
             <span>·</span>
-            <span>os 10 primeiros fazem <strong className="text-ink">{pct(products.totals?.top10_pct)}</strong> da receita de Ads</span>
+            <span>os 10 primeiros fazem <strong className="text-ink">{pct(products.totals?.top10_pct)}</strong> da receita{productsFromSales ? '' : ' de Ads'}</span>
             {products.totals?.products_to_80_pct != null && (
               <>
                 <span>·</span>
@@ -554,7 +556,7 @@ export function BusinessIntelligenceView({ onNavigate }: Props) {
               </>
             )}
           </div>
-          {paretoOption && <Chart label="Receita de Ads por produto, do maior para o menor, com acumulado" style={{ height: 260 }} option={paretoOption} />}
+          {paretoOption && <Chart label={`Receita${productsFromSales ? '' : ' de Ads'} por produto, do maior para o menor, com acumulado`} style={{ height: 260 }} option={paretoOption} />}
           <Callout tone="warning" title="Margem por produto indisponível">
             {products.margin?.reason} <span className="text-faint">{products.margin?.how_to_fix}</span>
           </Callout>

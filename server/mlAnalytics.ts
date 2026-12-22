@@ -1,23 +1,16 @@
+import { preserveUnreadable, reportSaveFailure } from './localFile'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type {
   AdsRow,
   BusinessRow,
-  CampaignPlacementRow,
-  CampaignSummaryRow,
-  ListingPerfRow,
   SalesLine,
-  TrafficRow,
 } from './mlParsers'
 import type { mlStore } from './mlStore'
 
 export type StoreSnapshot = ReturnType<typeof mlStore.getStateSnapshot>
 
-const MONTHS_PT = [
-  'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
-  'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro',
-]
 const MONTHS_SHORT = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 
 const nowIso = () => new Date().toISOString()
@@ -216,8 +209,8 @@ function persistCpcConfig() {
     const tmp = `${CPC_CONFIG_FILE}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`
     fs.writeFileSync(tmp, payload, 'utf-8')
     fs.renameSync(tmp, CPC_CONFIG_FILE)
-  } catch {
-    // Erro de persistência não derruba a sessão.
+  } catch (err) {
+    reportSaveFailure(CPC_CONFIG_FILE, err)
   }
 }
 
@@ -245,8 +238,8 @@ function loadCpcConfig() {
         (item): item is TargetHistoryEntry => Boolean(item) && typeof item === 'object',
       )
     }
-  } catch {
-    // Arquivo corrompido/ilegível: mantém os padrões.
+  } catch (err) {
+    preserveUnreadable(CPC_CONFIG_FILE, err)
   }
 }
 
@@ -432,8 +425,6 @@ export function buildCockpit(
   const paidOrders = hasAds ? adsAll.reduce((s, r) => s + r.total_orders, 0) : hasCamp ? campRows.reduce((s, r) => s + r.orders, 0) : null
   const directRevSum = adsAll.some((r) => r.direct_revenue !== null) ? adsAll.reduce((s, r) => s + (r.direct_revenue ?? 0), 0) : null
   const indirectRevSum = adsAll.some((r) => r.indirect_revenue !== null) ? adsAll.reduce((s, r) => s + (r.indirect_revenue ?? 0), 0) : null
-  const directOrdersSum = adsAll.some((r) => r.direct_orders !== null) ? adsAll.reduce((s, r) => s + (r.direct_orders ?? 0), 0) : null
-  const indirectOrdersSum = adsAll.some((r) => r.indirect_orders !== null) ? adsAll.reduce((s, r) => s + (r.indirect_orders ?? 0), 0) : null
   const unallocRev =
     paidRev !== null && directRevSum !== null && indirectRevSum !== null
       ? Math.max(0, round2(paidRev - directRevSum - indirectRevSum))
@@ -1264,12 +1255,13 @@ export function buildBusinessIntelligence(snapshot: StoreSnapshot): Record<strin
     .sort((a, b) => b.rev - a.rev)
   const totalProdRev = prodSorted.reduce((s, p) => s + p.rev, 0)
   const totalProdOrders = prodSorted.reduce((s, p) => s + p.orders, 0)
+  // Contado na lista inteira: nos 20 exibidos a marca de 80% quase nunca é alcançada.
+  let running = 0
+  const to80 = totalProdRev > 0 ? prodSorted.findIndex((p) => (running += p.rev) / totalProdRev >= 0.8) + 1 : 0
   let cumRev = 0
-  let to80 = 0
   const prodRows = prodSorted.slice(0, 20).map((p, idx) => {
     cumRev += p.rev
     const cumPct = totalProdRev > 0 ? (cumRev / totalProdRev) * 100 : 0
-    if (to80 === 0 && cumPct >= 80) to80 = idx + 1
     return {
       position: idx + 1,
       sold_id: p.sold_id,
@@ -1468,7 +1460,7 @@ export function buildBusinessIntelligence(snapshot: StoreSnapshot): Record<strin
             status: 'partial_actual',
             basis: snapshot.salesLines.length > 0 ? 'ml_sales (vendas válidas)' : 'ml_listing_performance',
             rows: prodRows,
-            totals: {
+      totals: {
               products: prodSorted.length,
               revenue: decReq(totalProdRev),
               orders: String(totalProdOrders),
@@ -2759,8 +2751,8 @@ export class BudgetStore {
           (item): item is string => typeof item === 'string',
         ),
       )
-    } catch {
-      // Arquivo corrompido/ilegível: começa vazio em vez de derrubar o servidor.
+    } catch (err) {
+      preserveUnreadable(this.stateFile, err)
     }
   }
 
@@ -2782,8 +2774,8 @@ export class BudgetStore {
       const tmp = `${this.stateFile}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`
       fs.writeFileSync(tmp, payload, 'utf-8')
       fs.renameSync(tmp, this.stateFile)
-    } catch {
-      // Erro de persistência não derruba a sessão.
+    } catch (err) {
+      reportSaveFailure(this.stateFile, err)
     }
   }
 

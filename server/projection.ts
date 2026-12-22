@@ -181,7 +181,45 @@ function dec(value: number | null | undefined): string | null {
   return value === null || value === undefined || !Number.isFinite(value) ? null : decReq(value)
 }
 
-export function buildProjection(snapshot: StoreSnapshot): Record<string, unknown> {
+export type ProjectionGoals = { revenueGoal: (month: string) => number | null; minMarginPct: number | null }
+
+/** Ritmo necessário por dia e por semana para a meta. Só com projeção validada; meta não inventa projeção. */
+function goalPace(input: {
+  target: number | null
+  actual: number
+  central: number | null
+  daysRemaining: number
+  weeks: Array<Record<string, unknown>>
+  remainingByWeek: number[]
+}): Record<string, unknown> {
+  const { target, actual, central, daysRemaining, weeks, remainingByWeek } = input
+  if (target === null) return { status: 'sem_meta', target: null, weeks }
+  const remaining = Math.max(target - actual, 0)
+  const pace = {
+    target: decReq(target),
+    actual_to_date: decReq(actual),
+    remaining_to_goal: decReq(remaining),
+    required_per_day: daysRemaining > 0 ? decReq(remaining / daysRemaining) : null,
+  }
+  if (target <= actual) return { ...pace, status: 'meta_batida', weeks }
+  if (central === null) return { ...pace, status: 'sem_projecao', weeks: [] }
+  const totalWeight = remainingByWeek.reduce((s, v) => s + v, 0)
+  return {
+    ...pace,
+    status: 'ok',
+    projected_central: decReq(central),
+    gap: decReq(target - central),
+    on_track: central >= target,
+    pct_projected_of_target: decReq((central / target) * 100),
+    projected_per_day: daysRemaining > 0 ? decReq((central - actual) / daysRemaining) : null,
+    weeks: weeks.map((week, i) => ({
+      ...week,
+      required: totalWeight > 0 ? decReq((remaining * remainingByWeek[i]) / totalWeight) : null,
+    })),
+  }
+}
+
+export function buildProjection(snapshot: StoreSnapshot, goals?: ProjectionGoals): Record<string, unknown> {
   const calculatedAt = new Date().toISOString()
   const daily = new Map<string, number>()
   for (const line of snapshot.salesLines) {
@@ -306,6 +344,18 @@ export function buildProjection(snapshot: StoreSnapshot): Record<string, unknown
     }
   }
 
+  const minMargin = goals?.minMarginPct ?? null
+  const goal = goalPace({
+    target: goals?.revenueGoal(month) ?? null,
+    actual: actualToDate,
+    central: projection ? Number(projection.central) : null,
+    daysRemaining,
+    weeks,
+    remainingByWeek: weeks.map((week) => remainingDays
+      .filter((d) => d.date >= String(week.from) && d.date <= String(week.to))
+      .reduce((s, d) => s + Number(d.projected), 0)),
+  })
+
   const caveats: string[] = []
   if (['11', '12'].includes(month.slice(5, 7))) {
     caveats.push('Novembro/dezembro têm datas promocionais: com menos de um ano de histórico o método não as aprende.')
@@ -332,14 +382,12 @@ export function buildProjection(snapshot: StoreSnapshot): Record<string, unknown
     growth_vs_previous_pct: dec(growthVsPrev),
     caveats,
     run_rate: runRate !== null
-      ? { central: decReq(runRate), validated: useDow, note: useDow ? 'Método do dia da semana validado no teste com meses anteriores.' : 'Não validado: use como cenário, não como previsão.' }
+      ? { central: decReq(runRate), validated: useDow, note: useDow ? 'Método do dia da semana validado no teste com meses anteriores.' : 'Use como cenário, não como previsão.' }
       : null,
     goal: {
       month,
-      status: 'sem_meta',
-      target: null,
-      weeks,
-      min_contribution_margin_pct: null,
+      ...goal,
+      min_contribution_margin_pct: dec(minMargin),
       contribution: { status: 'unavailable', reason: 'Meta e margem mínima são informadas pelo usuário; sem CMV/impostos completos a contribuição fica indisponível.' },
     },
     ads_scenario: {

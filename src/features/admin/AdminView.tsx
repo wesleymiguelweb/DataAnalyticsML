@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Database, Download, KeyRound, LogIn, LogOut, Upload, UserCheck, UserPlus, UserX } from 'lucide-react'
+import { useLocalRuntime } from '../../lib/useLocalRuntime'
 import { api, download, saveBlob, upload } from '../../lib/api'
 import { formatDateTime, formatInteger } from '../../lib/format'
 import { Callout, SectionHeading } from '../../design-system/primitives'
@@ -73,6 +74,7 @@ export function AdminView() {
   const [password, setPassword] = useState('')
   const [newOperator, setNewOperator] = useState({ operator_id: '', name: '', role: 'viewer', password: '' })
   const queryClient = useQueryClient()
+  const localRuntime = useLocalRuntime()
   const session = useSession()
   const [passwords, setPasswords] = useState({ current: '', next: '' })
   const [resetFor, setResetFor] = useState<{ operator_id: string; password: string } | null>(null)
@@ -197,7 +199,7 @@ export function AdminView() {
       <SectionHeading
         eyebrow="Configurações"
         title="Premissas, acesso e continuidade"
-        description="Análises, orçamento e perfil da empresa ficam no SQLite local. Cada mutação gera um registro append-only."
+        description={localRuntime ? "Tudo fica gravado neste computador, na pasta data do projeto." : "Análises, orçamento e perfil da empresa ficam no SQLite local. Cada mutação gera um registro append-only."}
       />
 
       <ProfitSettings />
@@ -208,7 +210,7 @@ export function AdminView() {
           <span className={HEAD_SPAN}>{auth.data?.enabled ? (auth.data.authenticated ? `Sessão: ${auth.data.principal.role}` : 'Sessão necessária') : 'Autenticação desativada'}</span>
         </div>
         {auth.data && !auth.data.enabled && (
-          <p className="text-xs leading-normal text-muted">Login desativado: uso só nesta máquina. Para publicar na web, rode com <code>APP_ENV=production</code> (login sempre exigido) — ver <code>docs/DEPLOY.md</code>.</p>
+          <p className="text-xs leading-normal text-muted">Login desativado: uso só nesta máquina.{!localRuntime && <> Para publicar na web, rode com <code>APP_ENV=production</code> (login sempre exigido) — ver <code>docs/DEPLOY.md</code>.</>}</p>
         )}
         {auth.data?.enabled && !auth.data.authenticated && (
           <div className="flex flex-wrap items-end gap-2.5">
@@ -316,6 +318,9 @@ export function AdminView() {
 
         <article className="panel p-3.5">
           <div className={HEAD}><h2 className={HEAD_TITLE}>Backup e restauração</h2><Database size={16} /></div>
+          {localRuntime ? (
+            <p className="text-xs leading-normal text-muted">Para fazer backup, feche o app e copie a pasta <code>data</code> do projeto para outro lugar. Para restaurar, coloque a cópia de volta no mesmo lugar e abra o app.</p>
+          ) : <>
           <p className="text-xs leading-normal text-muted">O arquivo contém o banco com perfil, importações, regras, orçamento e auditoria. A restauração valida o arquivo, guarda uma cópia do estado atual no servidor e então substitui os dados.</p>
           {backupStatus.data && (
             backupStatus.data.enabled ? (
@@ -332,6 +337,7 @@ export function AdminView() {
           <label className={`${LABEL} my-2.5 min-w-0`}><span className={LABEL_TEXT}>Arquivo `.zip`</span><input className={`${INPUT} w-full min-w-0`} type="file" accept=".zip" onChange={(event) => setFile(event.target.files?.[0] ?? null)} /></label>
           <label className={`${LABEL} my-2.5`}><span className={LABEL_TEXT}>Confirmação (digite RESTORE)</span><input className={INPUT} value={confirm} onChange={(event) => setConfirm(event.target.value)} /></label>
           <button type="button" className="primary-button" onClick={() => void restore()}><Upload size={14} /> Restaurar</button>
+          </>}
           {message && <Callout tone="info" title="Resultado">{message}</Callout>}
         </article>
 

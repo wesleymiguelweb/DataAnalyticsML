@@ -46,6 +46,9 @@ data/catalog-store.json
 data/catalog-store.json.*.tmp
 data/yoy-store.json
 data/yoy-store.json.*.tmp
+data/settings-state.json
+data/settings-state.json.*.tmp
+data/*.ilegivel-*
 # Pasta de entrada: planilhas do Mercado Livre com dados de clientes — nunca versionar
 data/entrada/
 *.db

@@ -9,6 +9,7 @@ import { type CombinePreview, type ImportProfile, type ImportResult, type JoinSo
 import { PanelHeader } from '../overview/OverviewView'
 import { exactDecimal, exactMoney } from '../overview/helpers'
 import { type KnowledgeAnswer } from '../overview/types'
+import { useLocalRuntime } from '../../lib/useLocalRuntime'
 import { api, download, saveBlob, upload } from '../../lib/api'
 
 export function ImportView({ onNavigate }: { onNavigate?: (view: string) => void } = {}) {
@@ -28,6 +29,7 @@ export function ImportView({ onNavigate }: { onNavigate?: (view: string) => void
   const [exportLoading, setExportLoading] = useState(false)
   const [exportError, setExportError] = useState('')
   const [knowledgeQuestion, setKnowledgeQuestion] = useState('')
+  const localRuntime = useLocalRuntime()
   const knowledgeMutation = useMutation({
     mutationFn: (question: string) => api<KnowledgeAnswer>(
       '/api/v1/analytics/knowledge/query',
@@ -203,6 +205,8 @@ export function ImportView({ onNavigate }: { onNavigate?: (view: string) => void
         </section>
       )}
       <InboxPanel />
+      {/* Mapeamento manual, junção de arquivos e ajuda dos catálogos só existem no backend Python. */}
+      {!localRuntime && <>
       <section className="import-intro">
         <div><div className="eyebrow">OUTRAS PLANILHAS · MAPEAMENTO MANUAL</div><h2>Para outros arquivos, mapeie as colunas e revise antes de publicar</h2><p>O arquivo é lido sem alteração. Escolha um tipo suportado; campos e números são validados antes do relatório.</p></div>
         <div className="import-intro-actions">
@@ -421,6 +425,7 @@ export function ImportView({ onNavigate }: { onNavigate?: (view: string) => void
           </div>
         )}
       </section>
+      </>}
     </div>
   )
 }

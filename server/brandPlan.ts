@@ -592,8 +592,8 @@ export function buildBrandPlan(
       cut,
       acosPct: inputs.campaignAcoss.get(c.campaign) ?? acosPct,
     })
-    line.planned.baseline_future = dec(baseline)
-    line.planned.delta_future = dec(plannedFuture - baseline)
+    line.planned.baseline_future = dec(baseline) ?? '0.00'
+    line.planned.delta_future = dec(plannedFuture - baseline) ?? '0.00'
     return line
   })
 

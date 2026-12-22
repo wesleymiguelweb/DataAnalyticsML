@@ -391,11 +391,17 @@ ORDER BY anuncios DESC`,
   },
 ]
 
+const spanDays = (from: string, to: string): number =>
+  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1
+
 export class LabSqlEngine {
   private db: DatabaseSync
   private syncVersion = -1
 
-  constructor() {
+  private source: typeof mlStore
+
+  constructor(source: typeof mlStore = mlStore) {
+    this.source = source
     this.db = new DatabaseSync(':memory:')
     this.initSchema()
   }
@@ -624,7 +630,7 @@ export class LabSqlEngine {
   }
 
   ensureSynchronized(): void {
-    const curVersion = mlStore.getVersion()
+    const curVersion = this.source.getVersion()
     if (this.syncVersion === curVersion) return
 
     // Clear and rebuild tables
@@ -643,7 +649,7 @@ export class LabSqlEngine {
     `)
 
     // Ingest vendas_itens
-    const sales = mlStore.getRawSalesLines()
+    const sales = this.source.getRawSalesLines()
     if (sales.length > 0) {
       const stmt = this.db.prepare(`
         INSERT INTO vendas_itens (
@@ -688,7 +694,7 @@ export class LabSqlEngine {
     }
 
     // Ingest ads_campanha_semana
-    const camps = mlStore.getRawCampaignSummaryRows()
+    const camps = this.source.getRawCampaignSummaryRows()
     if (camps.length > 0) {
       const stmt = this.db.prepare(`
         INSERT INTO ads_campanha_semana (
@@ -708,26 +714,26 @@ export class LabSqlEngine {
         )
       `)
       for (const c of camps) {
-        const roas = c.spend > 0 ? Number((c.attributed_revenue / c.spend).toFixed(2)) : null
-        const acos = c.attributed_revenue > 0 ? Number(((c.spend / c.attributed_revenue) * 100).toFixed(2)) : null
+        const roas = c.spend > 0 ? Number((c.revenue / c.spend).toFixed(2)) : null
+        const acos = c.revenue > 0 ? Number(((c.spend / c.revenue) * 100).toFixed(2)) : null
         const ctr = c.impressions > 0 ? Number(((c.clicks / c.impressions) * 100).toFixed(3)) : null
-        const cvr = c.clicks > 0 ? Number(((c.total_orders / c.clicks) * 100).toFixed(2)) : null
+        const cvr = c.clicks > 0 && c.orders !== null ? Number(((c.orders / c.clicks) * 100).toFixed(2)) : null
         const cpc = c.clicks > 0 ? Number((c.spend / c.clicks).toFixed(2)) : null
         stmt.run(
           c.week_from,
           c.week_to,
-          c.period_days,
-          c.partial_week ? 1 : 0,
+          spanDays(c.week_from, c.week_to),
+          spanDays(c.week_from, c.week_to) < 7 ? 1 : 0,
           c.campaign,
           c.status,
           c.daily_budget,
           c.roas_target,
           c.impressions,
           c.clicks,
-          c.total_orders,
+          c.orders,
           c.units,
           c.spend,
-          c.attributed_revenue,
+          c.revenue,
           c.direct_revenue,
           c.indirect_revenue,
           c.direct_orders,
@@ -737,16 +743,16 @@ export class LabSqlEngine {
           cvr,
           acos,
           roas,
-          c.perc_impressions_won,
-          c.perc_lost_budget,
-          c.perc_lost_rank,
-          c.perc_top_search
+          c.share_won,
+          c.share_lost_budget,
+          c.share_lost_rank,
+          c.share_top_search
         )
       }
     }
 
     // Ingest ads_campanha_espaco_semana
-    const placements = mlStore.getRawCampaignPlacementRows()
+    const placements = this.source.getRawCampaignPlacementRows()
     if (placements.length > 0) {
       const stmt = this.db.prepare(`
         INSERT INTO ads_campanha_espaco_semana (
@@ -763,8 +769,8 @@ export class LabSqlEngine {
         stmt.run(
           p.week_from,
           p.week_to,
-          p.period_days,
-          p.partial_week ? 1 : 0,
+          spanDays(p.week_from, p.week_to),
+          spanDays(p.week_from, p.week_to) < 7 ? 1 : 0,
           p.campaign,
           p.status,
           p.placement,
@@ -781,7 +787,7 @@ export class LabSqlEngine {
     }
 
     // Ingest ads_anuncio_periodo
-    const ads = mlStore.getRawAdsRows()
+    const ads = this.source.getRawAdsRows()
     if (ads.length > 0) {
       const stmt = this.db.prepare(`
         INSERT INTO ads_anuncio_periodo (
@@ -817,7 +823,7 @@ export class LabSqlEngine {
     }
 
     // Ingest anuncios_desempenho
-    const perf = mlStore.getRawListingPerfRows()
+    const perf = this.source.getRawListingPerfRows()
     if (perf.length > 0) {
       const stmt = this.db.prepare(`
         INSERT INTO anuncios_desempenho (
@@ -865,7 +871,7 @@ export class LabSqlEngine {
     }
 
     // Ingest conta_dia & conta_mes
-    const traffic = mlStore.getRawTrafficRows()
+    const traffic = this.source.getRawTrafficRows()
     if (traffic.length > 0) {
       const stmtDia = this.db.prepare(`
         INSERT INTO conta_dia (
@@ -923,7 +929,7 @@ export class LabSqlEngine {
     }
 
     // Ingest negocio_mes
-    const biz = mlStore.getRawBusinessRows()
+    const biz = this.source.getRawBusinessRows()
     if (biz.length > 0) {
       const stmtBiz = this.db.prepare(`
         INSERT INTO negocio_mes (
@@ -1395,7 +1401,6 @@ export class LabSqlEngine {
       finalSql = `${finalSql} LIMIT ${limit + 1}`
     }
 
-    const startTime = Date.now()
     const stmt = this.db.prepare(finalSql)
     const rawRows = stmt.all() as Record<string, unknown>[]
 

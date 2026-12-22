@@ -1,3 +1,4 @@
+import { preserveUnreadable, reportSaveFailure } from './localFile'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -90,8 +91,8 @@ export class YoYStore {
           baseIncludesCancelled: parsed.baseIncludesCancelled !== false,
         }
       }
-    } catch {
-      // Corrupt or unreadable state file resets safely in memory
+    } catch (err) {
+      preserveUnreadable(this.persistPath, err)
       this.state = defaultState()
     }
   }
@@ -104,8 +105,8 @@ export class YoYStore {
       const tmp = `${this.persistPath}.${process.pid}.tmp`
       fs.writeFileSync(tmp, JSON.stringify(this.state), 'utf8')
       fs.renameSync(tmp, this.persistPath)
-    } catch {
-      // Non-fatal in read-only environments
+    } catch (err) {
+      reportSaveFailure(this.persistPath, err)
     }
   }
 

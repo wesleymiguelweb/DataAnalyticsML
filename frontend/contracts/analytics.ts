@@ -303,6 +303,8 @@ export interface PeriodDrePayload {
     cogs: DecimalString | null;
     tarifas: DecimalString | null;
     frete: DecimalString | null;
+    /** Bônus do ML menos reembolsos parciais e descontos não detalhados. */
+    ajustes_ml?: DecimalString | null;
     imposto_empresa: DecimalString | null;
     contribuicao_antes_ads: DecimalString | null;
     gasto_ads: DecimalString | null;

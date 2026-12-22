@@ -37,3 +37,12 @@ O leitor Python (`backend/app/imports/ml_sales_report.py`) ainda aceita só XLSX
 
 - Em pacote com item devolvido e item entregue, o reembolso é rateado entre todos os itens (estimativa).
 - Item sem valor e fora de pacote é mantido com receita indisponível e avisado na prévia.
+
+## Uso no servidor local (Node)
+
+- **Faturamento bruto** inclui canceladas e devolvidas e bate com o Mercado Livre; **faturamento líquido** as exclui. Ticket, tarifa %, frete % e repasse % usam o líquido.
+- `ajustes_ml` = bônus − reembolso parcial de venda válida − desconto não detalhado. Entra na DRE para a soma fechar com a coluna Total do relatório.
+- Imposto e custo sem cadastro deixam contribuição, margem e lucro indisponíveis. Não há alíquota nem custo fixo padrão.
+- Sem relatório de Ads no período, gasto, receita de Ads e TACOS são nulos, não zero.
+- Mês em aberto sem dia faltando compara com os mesmos dias do mês anterior (ex.: 1 a 22).
+- Consulta livre recusa (422) campo que a base não tem, em vez de ignorá-lo.

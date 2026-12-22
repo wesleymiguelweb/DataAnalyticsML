@@ -410,7 +410,7 @@ export function SellerDashboard() {
                     ? <>gasto da conta ÷ {formatMoney(data.tacos.denominator, 'BRL', '—')} ({data.tacos.basis_label})</>
                     : data.tacos?.partial
                       ? 'mês parcial no relatório de visitas'
-                      : 'sem receita total neste mês'}
+                      : data.kpis.spend == null ? 'sem relatório de Ads neste mês' : 'sem receita total neste mês'}
                 </span>
               </article>
               </Reveal>

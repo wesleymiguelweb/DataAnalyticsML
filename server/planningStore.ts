@@ -1,3 +1,4 @@
+import { preserveUnreadable, reportSaveFailure } from './localFile'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -481,8 +482,8 @@ export class PlanningStore {
       this.brandBudgetRules = asRows(parsed.brandBudgetRules) as unknown as BrandBudgetRule[]
       this.brandPlans = asRows(parsed.brandPlans) as unknown as BrandPlanRecord[]
       this.brandActions = asRows(parsed.brandActions) as unknown as BrandActionRecord[]
-    } catch {
-      // Arquivo corrompido/ilegível: começa vazio em vez de derrubar o servidor.
+    } catch (err) {
+      preserveUnreadable(this.stateFile, err)
     }
   }
 
@@ -506,8 +507,8 @@ export class PlanningStore {
       const tmp = `${this.stateFile}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`
       fs.writeFileSync(tmp, payload, 'utf-8')
       fs.renameSync(tmp, this.stateFile)
-    } catch {
-      // Erro de persistência não derruba a sessão.
+    } catch (err) {
+      reportSaveFailure(this.stateFile, err)
     }
   }
 
@@ -530,8 +531,8 @@ export class PlanningStore {
         const normalized = this.hydrateStoredAction(obj)
         this.growthActions.set(normalized.action_id, normalized)
       }
-    } catch {
-      // Corrupt or unreadable file is ignored rather than crashing the server
+    } catch (err) {
+      preserveUnreadable(this.growthActionsFile, err)
     }
   }
 
@@ -548,8 +549,8 @@ export class PlanningStore {
       const tmp = `${this.growthActionsFile}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`
       fs.writeFileSync(tmp, payload, 'utf-8')
       fs.renameSync(tmp, this.growthActionsFile)
-    } catch {
-      // Non-fatal persistence error keeps runtime functional
+    } catch (err) {
+      reportSaveFailure(this.growthActionsFile, err)
     }
   }
 

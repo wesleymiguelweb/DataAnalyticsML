@@ -1,4 +1,4 @@
-<#
+﻿<#
   Inicia o Dash Analytics no Windows (Node.js + Vite + Express).
   Uso:
     .\iniciar.ps1
@@ -31,6 +31,13 @@ if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
 }
 
 $nodeVer = (node -v).Trim()
+$verOk = [version]($nodeVer.TrimStart("v").Split("-")[0]) -ge [version]"22.13"
+if (-not $verOk) {
+  Write-Host "[ERRO] O app precisa do Node.js 22.13 ou mais novo. Instalado: $nodeVer" -ForegroundColor Red
+  Write-Host "Baixe a versão LTS em https://nodejs.org/" -ForegroundColor Yellow
+  Read-Host "Pressione Enter para fechar"
+  exit 1
+}
 Write-Host "✔ Node.js detectado: $nodeVer" -ForegroundColor Green
 
 # 3. Instalação inicial de dependências se necessário

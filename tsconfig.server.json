@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.server.tsbuildinfo",
+    "types": ["node"]
+  },
+  "include": ["server.ts", "server"],
+  "exclude": ["server/**/*.test.ts"]
+}
