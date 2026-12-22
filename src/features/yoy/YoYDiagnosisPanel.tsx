@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { formatInteger, formatMoney, formatPercent } from '../../lib/format'
 import type { YoYDiagnosis, YoYDiagnosisGroup, YoYDiagnosisProduct } from './types'
 
-type Props = { diagnosis: YoYDiagnosis; priorYear: number; onOpenSku: (sku: string) => void }
+type Props = { diagnosis: YoYDiagnosis; priorYear: number; onOpenSku: (sku: string) => void; onSetIncludesCancelled: (value: boolean) => void }
 type Context = 'produto' | 'marca' | 'canal' | 'mes'
 type ProductList = 'byValue' | 'byPct' | 'stopped'
 
@@ -77,7 +77,7 @@ function GroupTable({ rows, head, priorYear }: { rows: YoYDiagnosisGroup[]; head
   )
 }
 
-export function YoYDiagnosisPanel({ diagnosis, priorYear, onOpenSku }: Props) {
+export function YoYDiagnosisPanel({ diagnosis, priorYear, onOpenSku, onSetIncludesCancelled }: Props) {
   const [context, setContext] = useState<Context>('produto')
   const [list, setList] = useState<ProductList>('byValue')
   const { products } = diagnosis
@@ -100,6 +100,15 @@ export function YoYDiagnosisPanel({ diagnosis, priorYear, onOpenSku }: Props) {
       <section className="yoy-panel" aria-label="Resumo da comparação">
         <div className="yoy-panel__head">
           <h2 className="yoy-panel__title">O que mudou contra {priorYear}</h2>
+          <Segmented
+            label={`Cancelados na base ${priorYear}`}
+            options={[
+              { id: 'sim', label: `Base ${priorYear} inclui cancelados` },
+              { id: 'nao', label: 'Não inclui' },
+            ]}
+            value={diagnosis.baseIncludesCancelled ? 'sim' : 'nao'}
+            onChange={(id) => onSetIncludesCancelled(id === 'sim')}
+          />
         </div>
         <ul className="yoy-diag-list">
           {diagnosis.statements.map((s) => (

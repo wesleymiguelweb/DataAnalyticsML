@@ -2143,6 +2143,13 @@ app.post('/api/v1/yoy/import/commit', upload.single('file'), async (req: Request
   }
 })
 
+app.patch('/api/v1/yoy/settings', (req: Request, res: Response) => {
+  const value = (req.body as Record<string, unknown> | undefined)?.baseIncludesCancelled
+  if (typeof value !== 'boolean') return res.status(400).json({ detail: 'Informe baseIncludesCancelled como true ou false.' })
+  yoyStore.setBaseIncludesCancelled(value)
+  return res.json({ baseIncludesCancelled: value })
+})
+
 app.delete('/api/v1/yoy/batches/:batchId', (req: Request, res: Response) => {
   const ok = yoyStore.deleteBatch(String(req.params.batchId))
   if (!ok) return res.status(404).json({ detail: 'Lote histórico não encontrado.' })

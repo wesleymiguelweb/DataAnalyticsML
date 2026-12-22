@@ -202,9 +202,10 @@ describe('Comparativo Anual: recorte justo e diagnóstico das quedas', () => {
     )
     assert.ok(commitData)
     store.commitBatch(commitData)
+    store.setBaseIncludesCancelled(false)
     const compare = (extra: Partial<Parameters<typeof computeYoYComparison>[0]> = {}) =>
       computeYoYComparison({ yoyStore: store, salesLines: lines, skuCostsMap: new Map(), mode: 'quarterly_seasonal', ...extra })
-    return { preview, commitData, compare }
+    return { store, preview, commitData, compare }
   }
   const kpi = (r: ReturnType<typeof computeYoYComparison>, id: string) => r.kpis.find((k) => k.id === id)!
 
@@ -256,12 +257,24 @@ describe('Comparativo Anual: recorte justo e diagnóstico das quedas', () => {
 
   it('mostra a faixa de resultado e pede o que falta', async () => {
     const d = (await setup()).compare().diagnosis!
+    assert.equal(d.baseIncludesCancelled, false)
     assert.deepEqual(d.scenarios.map((s) => [s.id, s.priorRevenue, s.currentRevenue]), [
       ['padrao', 3500, 2000],
       ['sem_conta_02', 3000, 2000],
-      ['com_canceladas', 3500, 2300],
-      ['ambos', 3000, 2300],
     ])
-    assert.deepEqual(d.pending.map((p) => p.id), ['de_para', 'conta_02', 'status_anterior', 'ads', 'visitas', 'custos'])
+    assert.deepEqual(d.pending.map((p) => p.id), ['de_para', 'conta_02', 'ads', 'visitas', 'custos'])
+  })
+
+  it('inclui cancelados no ano atual quando a base anterior também os inclui', async () => {
+    const { store, compare } = await setup()
+    assert.equal(new YoYStore({ persistPath: null }).getBaseIncludesCancelled(), true)
+    store.setBaseIncludesCancelled(true)
+    const r = compare()
+    assert.equal(kpi(r, 'gross_revenue').currentValue, 2300)
+    assert.equal(kpi(r, 'orders_units').currentValue, 4)
+    const b = r.diagnosis!.products.byValue.find((p) => p.sku === 'INT-B')!
+    assert.deepEqual([b.currentUnits, b.currentRevenue], [23, 1800])
+    assert.equal(r.channels.find((c) => c.channel === 'ml_classic')?.currentRevenue, 1900)
+    assert.match(r.diagnosis!.statements[1].title, /R\$ 300 de 2026 .*13%/)
   })
 })

@@ -32,7 +32,7 @@ export type YoYDiagnosisGroup = {
 }
 
 export type YoYDiagnosisStatement = {
-  context: 'conta' | 'mes' | 'canal' | 'marca' | 'produto' | 'confiabilidade'
+  context: 'conta' | 'cancelamento' | 'mes' | 'canal' | 'marca' | 'produto' | 'confiabilidade'
   title: string
   detail: string
 }
@@ -56,6 +56,7 @@ export type YoYDiagnosisPending = {
 export type YoYDiagnosis = {
   statements: YoYDiagnosisStatement[]
   scenarios: YoYDiagnosisScenario[]
+  baseIncludesCancelled: boolean
   products: {
     byValue: YoYDiagnosisProduct[]
     byPct: YoYDiagnosisProduct[]
@@ -94,7 +95,9 @@ export type YoYDiagnosisInput = {
   priorUnits: number
   currentRevenue: number
   currentUnits: number
-  /** Valor das vendas canceladas/devolvidas do período atual, fora de `currentRevenue`. */
+  /** A base anterior inclui cancelados; se sim, `currentRevenue` também inclui. */
+  baseIncludesCancelled: boolean
+  /** Valor das vendas canceladas/devolvidas do período atual. */
   cancelledCurrentRevenue: number
   /** Receita anterior da conta 02 quando ela está no recorte e não há origem atual para ela. */
   accountWithoutCurrentRevenue: number
@@ -209,19 +212,9 @@ export function buildYoYDiagnosis(input: YoYDiagnosisInput): YoYDiagnosis {
   })
   const scenarios = [scenario('padrao', 'Leitura padrão', input.priorRevenue, input.currentRevenue)]
   const hasAccount = input.accountWithoutCurrentRevenue > 0
-  const hasCancelled = input.cancelledCurrentRevenue > 0
   const priorNoAccount = input.priorRevenue - input.accountWithoutCurrentRevenue
-  const curWithCancelled = input.currentRevenue + input.cancelledCurrentRevenue
   if (hasAccount) {
     scenarios.push(scenario('sem_conta_02', `Sem a conta 02 em ${input.priorYear}`, priorNoAccount, input.currentRevenue))
-  }
-  if (hasCancelled) {
-    scenarios.push(
-      scenario('com_canceladas', `Com canceladas e devolvidas em ${input.currentYear}`, input.priorRevenue, curWithCancelled),
-    )
-  }
-  if (hasAccount && hasCancelled) {
-    scenarios.push(scenario('ambos', 'As duas mudanças juntas', priorNoAccount, curWithCancelled))
   }
 
   // --- Leitura em frases ---
@@ -239,6 +232,16 @@ export function buildYoYDiagnosis(input: YoYDiagnosisInput): YoYDiagnosis {
         priorPrice !== null && curPrice !== null
           ? `Unidades: ${pctText(pct(input.currentUnits, input.priorUnits))}. Valor médio por unidade: ${pctText(pct(curPrice, priorPrice))}.`
           : 'Sem unidades nos dois períodos para separar volume e preço.',
+    })
+  }
+  if (input.cancelledCurrentRevenue > 0) {
+    const gross = input.currentRevenue + (input.baseIncludesCancelled ? 0 : input.cancelledCurrentRevenue)
+    statements.push({
+      context: 'cancelamento',
+      title: `${brl(input.cancelledCurrentRevenue)} de ${input.currentYear} foram cancelados ou devolvidos (${plainPct(r1((input.cancelledCurrentRevenue / gross) * 100))})`,
+      detail: input.baseIncludesCancelled
+        ? `Estão somados na comparação, porque a base de ${input.priorYear} também os inclui. Sem eles, ${input.currentYear} fica em ${brl(input.currentRevenue - input.cancelledCurrentRevenue)}; ${input.priorYear} não permite o mesmo desconto.`
+        : `Ficaram fora da comparação, como na base de ${input.priorYear}.`,
     })
   }
   const lossMonths = months.filter((m) => m.deltaRevenue < 0)
@@ -302,14 +305,6 @@ export function buildYoYDiagnosis(input: YoYDiagnosisInput): YoYDiagnosis {
       request: 'Informe se a conta foi encerrada ou envie o relatório de vendas dela.',
     })
   }
-  if (hasCancelled) {
-    pending.push({
-      id: 'status_anterior',
-      title: `Regra de cancelamento da base ${input.priorYear}`,
-      impact: `A base anterior não traz situação do pedido; em ${input.currentYear}, ${brl(input.cancelledCurrentRevenue)} cancelados ou devolvidos ficaram fora.`,
-      request: `Confirme se a base ${input.priorYear} já exclui cancelados e devolvidos.`,
-    })
-  }
   pending.push({
     id: 'ads',
     title: `Relatórios de publicidade de ${input.priorYear}${input.hasCurrentAds ? '' : ` e ${input.currentYear}`}`,
@@ -334,6 +329,7 @@ export function buildYoYDiagnosis(input: YoYDiagnosisInput): YoYDiagnosis {
   return {
     statements,
     scenarios,
+    baseIncludesCancelled: input.baseIncludesCancelled,
     products: {
       byValue: declining.slice(0, LIST_LIMIT),
       byPct: byPct.slice(0, LIST_LIMIT),

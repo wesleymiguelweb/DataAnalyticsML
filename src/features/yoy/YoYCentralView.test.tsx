@@ -250,6 +250,7 @@ describe('YoYCentralView', () => {
     const group = { key: 'g', priorRevenue: 1000, currentRevenue: 400, deltaRevenue: -600, deltaPct: -60 }
     const diagnosis: YoYDiagnosis = {
       statements: [{ context: 'conta', title: 'As vendas caíram R$ 600', detail: 'Unidades: −60,0%.' }],
+      baseIncludesCancelled: true,
       scenarios: [{ ...group, id: 'padrao', label: 'Leitura padrão' }],
       products: { byValue: [product], byPct: [], stopped: [], pctMinPriorRevenue: 1000, totalLoss: 600, totalGain: 0, decliningCount: 1, countForHalfLoss: 1 },
       brands: [{ ...group, label: 'MarcaX' }],
@@ -277,5 +278,12 @@ describe('YoYCentralView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mês' }))
     expect(screen.getByRole('cell', { name: 'Março' })).toBeInTheDocument()
     expect(screen.getByText('Relatórios de publicidade')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Não inclui' }))
+    await waitFor(() =>
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        expect.stringContaining('/api/v1/yoy/settings'),
+        expect.objectContaining({ method: 'PATCH', body: '{"baseIncludesCancelled":false}' }),
+      ),
+    )
   })
 })

@@ -255,10 +255,11 @@ export type YoYDiagnosisGroup = {
 
 export type YoYDiagnosis = {
   statements: Array<{
-    context: 'conta' | 'mes' | 'canal' | 'marca' | 'produto' | 'confiabilidade'
+    context: 'conta' | 'cancelamento' | 'mes' | 'canal' | 'marca' | 'produto' | 'confiabilidade'
     title: string
     detail: string
   }>
+  baseIncludesCancelled: boolean
   scenarios: Array<Omit<YoYDiagnosisGroup, 'key'> & { id: string }>
   products: {
     byValue: YoYDiagnosisProduct[]

@@ -335,12 +335,13 @@ export function buildCatalogContext(
 
 function buildCurrentWindow(
   salesLines: readonly SalesLine[],
+  isExcluded: (line: SalesLine) => boolean,
   mode: YoYComparisonMode,
   requestedFrom?: string | null,
   requestedTo?: string | null,
 ): { from: string; to: string; days: number; elapsedDays: number; totalDaysInMonth: number; maxSalesDate: string | null } {
   const validDates = salesLines
-    .filter((l) => !isCancelled(l) && l.order_date)
+    .filter((l) => !isExcluded(l) && l.order_date)
     .map((l) => l.order_date)
     .sort()
   const maxSalesDate = validDates.length > 0 ? validDates[validDates.length - 1] : null
@@ -433,7 +434,10 @@ export function computeYoYComparison(params: {
   const availableYears = [...new Set(batches.map((b) => b.year))].sort((a, b) => b - a)
   const priorYear = params.priorYear && availableYears.includes(params.priorYear) ? params.priorYear : availableYears[0] ?? null
 
-  const curWin = buildCurrentWindow(salesLines, mode, params.from, params.to)
+  // Mesma regra dos dois lados: se a base anterior inclui cancelados, o ano atual também inclui.
+  const baseIncludesCancelled = yoyStore.getBaseIncludesCancelled()
+  const isExcluded = (line: SalesLine) => !baseIncludesCancelled && isCancelled(line)
+  const curWin = buildCurrentWindow(salesLines, isExcluded, mode, params.from, params.to)
 
   if (!priorYear) {
     return {
@@ -649,7 +653,7 @@ export function computeYoYComparison(params: {
   let hasListingTier = false
   let hasLogisticType = false
   for (const line of salesLines) {
-    if (isCancelled(line)) continue
+    if (isExcluded(line)) continue
     if (!line.order_date || line.order_date < curWin.from || line.order_date > curWin.to) continue
     if (line.listing_tier === 'classic' || line.listing_tier === 'premium') hasListingTier = true
     if (line.logistic_type === 'full' || line.logistic_type === 'non_full') hasLogisticType = true
@@ -773,9 +777,8 @@ export function computeYoYComparison(params: {
       (channelFilter === 'ml_full' && line.logistic_type === 'full') ||
       (channelFilter === 'ml_classic' && line.logistic_type === 'non_full')
     if (isCancelled(line)) {
-      if (!inChannel) continue
-      cancelledCurrentCents += lineCents
-      continue
+      if (inChannel) cancelledCurrentCents += lineCents
+      if (isExcluded(line)) continue
     }
     // A abertura por canal usa a conta toda, para a participação não virar 100% no filtro.
     currentAllChannelsCents += lineCents
@@ -890,7 +893,9 @@ export function computeYoYComparison(params: {
               : `Sem vendas atuais importadas neste período; exibindo só ${priorYear}.`
           : mode === 'month_run_rate' && runRateFactor > 1
             ? `Projeção linear com base em ${curWin.elapsedDays} de ${curWin.totalDaysInMonth} dias do mês.`
-            : null,
+            : baseIncludesCancelled
+              ? 'Com cancelados e devolvidos nos dois anos.'
+              : 'Sem cancelados e devolvidos nos dois anos.',
     },
     {
       id: 'orders_units',
@@ -1258,7 +1263,7 @@ export function computeYoYComparison(params: {
     const lostRounded = round2(skuLostRevenue)
     const residual = round2(diffTotal - (volRounded + priceRounded + newRounded + lostRounded))
     waterfall.push(
-      { id: 'base', label: `Base ${priorYear}`, value: priorRevenue, kind: 'base', note: 'Receita bruta do período de referência' },
+      { id: 'base', label: `Base ${priorYear}`, value: priorRevenue, kind: 'base', note: baseIncludesCancelled ? 'Receita bruta, com cancelados e devolvidos' : 'Receita bruta do período de referência' },
       { id: 'volume', label: 'Volume SKUs ativos', value: volRounded, kind: 'delta', note: 'Efeito quantidade nos itens presentes nos dois anos' },
       { id: 'ticket', label: 'Preço médio SKUs', value: priceRounded, kind: 'delta', note: 'Efeito preço unitário nos itens comparáveis' },
       { id: 'new_skus', label: 'SKUs novos', value: newRounded, kind: 'delta', note: 'Receita de itens sem venda no período de 2025' },
@@ -1367,6 +1372,7 @@ export function computeYoYComparison(params: {
           priorUnits,
           currentRevenue,
           currentUnits,
+          baseIncludesCancelled,
           cancelledCurrentRevenue: round2(cancelledCurrentCents / 100),
           accountWithoutCurrentRevenue: channelFilter === 'all' ? round2(priorByChannel.ml_02.cents / 100) : 0,
           unlinkedCurrentRevenue: round2(unlinkedCurrentCents / 100),

@@ -36,6 +36,8 @@ type PersistedYoYState = {
   >
   checklist: YoYChecklistItem[]
   promotedActionKeys: Record<string, string> // idempotencyKey -> growth action_id
+  /** A base do ERP não traz situação do pedido; quem conhece a exportação declara. Padrão: inclui. */
+  baseIncludesCancelled: boolean
 }
 
 function defaultState(): PersistedYoYState {
@@ -45,6 +47,7 @@ function defaultState(): PersistedYoYState {
     batchData: {},
     checklist: [],
     promotedActionKeys: {},
+    baseIncludesCancelled: true,
   }
 }
 
@@ -84,6 +87,7 @@ export class YoYStore {
           checklist: Array.isArray(parsed.checklist) ? parsed.checklist : [],
           promotedActionKeys:
             parsed.promotedActionKeys && typeof parsed.promotedActionKeys === 'object' ? parsed.promotedActionKeys : {},
+          baseIncludesCancelled: parsed.baseIncludesCancelled !== false,
         }
       }
     } catch {
@@ -124,6 +128,15 @@ export class YoYStore {
     }
     this.saveToDisk()
     return commitData.batch
+  }
+
+  getBaseIncludesCancelled(): boolean {
+    return this.state.baseIncludesCancelled
+  }
+
+  setBaseIncludesCancelled(value: boolean) {
+    this.state.baseIncludesCancelled = value
+    this.saveToDisk()
   }
 
   listBatches(): HistoricalBatch[] {

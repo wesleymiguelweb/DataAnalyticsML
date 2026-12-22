@@ -115,6 +115,13 @@ export function YoYCentralView({ onNavigate }: Props) {
       }),
   })
 
+  const cancelledMutation = useMutation({
+    mutationFn: (baseIncludesCancelled: boolean) =>
+      api('/api/v1/yoy/settings', { method: 'PATCH', body: JSON.stringify({ baseIncludesCancelled }) }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['yoy-comparison'] }),
+    onError: (err) => toast.error(err instanceof Error ? err.message : 'Não foi possível salvar a regra.'),
+  })
+
   const promoteMutation = useMutation({
     mutationFn: (items: YoYRecommendedAction[]) =>
       api<{ promoted: Array<{ sourceKey: string; actionId: string; status: 'created' | 'existing' }> }>(
@@ -405,7 +412,7 @@ export function YoYCentralView({ onNavigate }: Props) {
           </section>
 
           {data.diagnosis && data.priorYear && (
-            <YoYDiagnosisPanel diagnosis={data.diagnosis} priorYear={data.priorYear} onOpenSku={setSelectedSku} />
+            <YoYDiagnosisPanel diagnosis={data.diagnosis} priorYear={data.priorYear} onOpenSku={setSelectedSku} onSetIncludesCancelled={(v) => cancelledMutation.mutate(v)} />
           )}
 
           {/* Alerts */}
