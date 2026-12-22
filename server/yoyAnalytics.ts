@@ -407,6 +407,8 @@ export function computeYoYComparison(params: {
   from?: string | null
   to?: string | null
   hasCurrentAds?: boolean
+  /** Com "ano até a data": usa o ano anterior inteiro, mesmo que o atual ainda esteja em curso. */
+  priorFullYear?: boolean
 }): YoYComparisonResponse {
   const { yoyStore, catalogStore, salesLines, skuCostsMap } = params
   const mode: YoYComparisonMode =
@@ -493,6 +495,9 @@ export function computeYoYComparison(params: {
   for (const f of combined.facts) allBrandsSet.add(f.brand)
   const availableBrands = [...allBrandsSet].sort((a, b) => a.localeCompare(b, 'pt-BR'))
 
+  const priorFullYear = mode === 'quarterly_seasonal' && params.priorFullYear === true
+  const samePeriodPriorTo = `${priorYear}${curWin.to.slice(4)}`
+
   // Determine exact prior comparison window
   const priorMonthPrefix = `${priorYear}-${curWin.from.slice(5, 7)}`
   const priorFrom =
@@ -502,7 +507,9 @@ export function computeYoYComparison(params: {
         ? `${priorMonthPrefix}-01`
         : `${priorYear}${curWin.from.slice(4)}`
   const priorTo =
-    mode === 'month_run_rate'
+    priorFullYear
+      ? `${priorYear}-12-31`
+      : mode === 'month_run_rate'
         ? `${priorMonthPrefix}-${String(daysInMonth(priorYear, Number(curWin.from.slice(5, 7)))).padStart(2, '0')}`
         : (() => {
             const m = Number(curWin.to.slice(5, 7))
@@ -547,6 +554,7 @@ export function computeYoYComparison(params: {
     ml_02: { cents: 0, units: 0 },
   }
   let priorTotalAllChannelsCents = 0
+  let samePeriodPriorCents = 0
   const priorSkuMap = new Map<
     string,
     {
@@ -580,6 +588,7 @@ export function computeYoYComparison(params: {
     priorTotalAllChannelsCents += f.revenueCents
 
     if (channelFilter !== 'all' && f.channel !== channelFilter) continue
+    if (f.date <= samePeriodPriorTo) samePeriodPriorCents += f.revenueCents
 
     const sEntry = priorSkuMap.get(f.sku) ?? {
       sku: f.sku,
@@ -893,7 +902,9 @@ export function computeYoYComparison(params: {
               : `Sem vendas atuais importadas neste período; exibindo só ${priorYear}.`
           : mode === 'month_run_rate' && runRateFactor > 1
             ? `Projeção linear com base em ${curWin.elapsedDays} de ${curWin.totalDaysInMonth} dias do mês.`
-            : baseIncludesCancelled
+            : priorFullYear && curWin.to.slice(5) < '12-31'
+              ? `${priorYear} inteiro contra ${curWin.to.slice(0, 4)} até ${curWin.to.slice(8, 10)}/${curWin.to.slice(5, 7)}.`
+              : baseIncludesCancelled
               ? 'Com cancelados e devolvidos nos dois anos.'
               : 'Sem cancelados e devolvidos nos dois anos.',
     },
@@ -987,7 +998,7 @@ export function computeYoYComparison(params: {
         projectedRevenue: null,
         priorOrders: canUseExactOrderCounts
           ? mStr === curWin.to.slice(5, 7)
-            ? sumOrdersMap(combined.dailyOrdersByChannel, `${priorYear}-${mStr}-01`, priorTo, channelFilter, false)
+            ? sumOrdersMap(combined.dailyOrdersByChannel, `${priorYear}-${mStr}-01`, priorFullYear ? `${priorYear}-${mStr}-31` : priorTo, channelFilter, false)
             : combined.monthlyOrdersByChannel[`${priorYear}-${mStr}`]?.[channelFilter === 'all' ? 'all' : channelFilter] ?? 0
           : 0,
         currentOrders: c ? c.orders.size : null,
@@ -1373,6 +1384,7 @@ export function computeYoYComparison(params: {
           currentRevenue,
           currentUnits,
           baseIncludesCancelled,
+          samePeriodPriorRevenue: priorFullYear && curWin.to.slice(5) < '12-31' ? round2(samePeriodPriorCents / 100) : null,
           cancelledCurrentRevenue: round2(cancelledCurrentCents / 100),
           accountWithoutCurrentRevenue: channelFilter === 'all' ? round2(priorByChannel.ml_02.cents / 100) : 0,
           unlinkedCurrentRevenue: round2(unlinkedCurrentCents / 100),

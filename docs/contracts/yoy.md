@@ -12,7 +12,8 @@ Compara a venda atual do Mercado Livre (relatório de vendas, ver `ml_sales.md`)
 
 ## Regras da comparação
 
-- **Período:** em "Ano até a data", os dois anos param no mesmo dia, o da última venda importada. Meses posteriores aparecem no gráfico só como referência sazonal.
+- **Período padrão, "Ano anterior completo"** (`mode=quarterly_seasonal&prior_full_year=true`): ano anterior de 01/01 a 31/12 contra o atual até a última venda importada. Enquanto o ano está em curso, os dias que faltam entram como queda; por isso o resumo e `scenarios` trazem sempre o mesmo período, e os meses em aberto não disputam o posto de pior mês.
+- **"Mesmo período do ano"** (`mode=quarterly_seasonal`): os dois anos param no mesmo dia, o da última venda importada. Meses posteriores aparecem no gráfico só como referência sazonal.
 - **Cancelados e devolvidos:** a mesma regra vale para os dois anos. A base do ERP não traz situação do pedido, então a regra é declarada na tela (`PATCH /api/v1/yoy/settings`, `baseIncludesCancelled`). Padrão: inclui, conforme informado pelo dono da base em 22/12/2026; nesse caso, o ano atual também os soma. O valor de cancelados do ano atual é sempre informado.
 - **Produto:** catálogo do ERP, depois EAN da base anterior contra o SKU do anúncio. Nunca por título. Sem par, a venda fica como "sem vínculo".
 - **Canal:** o filtro vale para os dois anos (`logistic_type` no atual). Sem coluna de logística, ou na conta 02, o atual é indisponível.

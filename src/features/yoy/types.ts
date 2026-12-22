@@ -260,6 +260,7 @@ export type YoYDiagnosis = {
     detail: string
   }>
   baseIncludesCancelled: boolean
+  priorYearIsComplete?: boolean
   scenarios: Array<Omit<YoYDiagnosisGroup, 'key'> & { id: string }>
   products: {
     byValue: YoYDiagnosisProduct[]

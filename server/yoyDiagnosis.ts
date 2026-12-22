@@ -29,6 +29,8 @@ export type YoYDiagnosisGroup = {
   currentRevenue: number
   deltaRevenue: number
   deltaPct: number | null
+  /** Mês ainda sem todos os dias no ano atual, comparado com o mês inteiro do ano anterior. */
+  incomplete?: boolean
 }
 
 export type YoYDiagnosisStatement = {
@@ -57,6 +59,7 @@ export type YoYDiagnosis = {
   statements: YoYDiagnosisStatement[]
   scenarios: YoYDiagnosisScenario[]
   baseIncludesCancelled: boolean
+  priorYearIsComplete: boolean
   products: {
     byValue: YoYDiagnosisProduct[]
     byPct: YoYDiagnosisProduct[]
@@ -95,6 +98,8 @@ export type YoYDiagnosisInput = {
   priorUnits: number
   currentRevenue: number
   currentUnits: number
+  /** Receita anterior até o mesmo dia, quando `priorRevenue` é o ano inteiro e o atual está em curso. */
+  samePeriodPriorRevenue: number | null
   /** A base anterior inclui cancelados; se sim, `currentRevenue` também inclui. */
   baseIncludesCancelled: boolean
   /** Valor das vendas canceladas/devolvidas do período atual. */
@@ -201,7 +206,13 @@ export function buildYoYDiagnosis(input: YoYDiagnosisInput): YoYDiagnosis {
     .filter((c): c is typeof c & { currentRevenue: number } => c.currentRevenue !== null)
     .map((c) => group(c.key, c.label, c.priorRevenue, c.currentRevenue))
     .sort(byLoss)
-  const months = input.months.map((m) => group(m.key, m.label, m.priorRevenue, m.currentRevenue))
+  const partialYear = input.samePeriodPriorRevenue !== null
+  const lastMonth = input.to.slice(5, 7)
+  const months = input.months.map((m) => {
+    const incomplete = partialYear && m.key >= lastMonth
+    const label = !incomplete ? m.label : m.key === lastMonth ? `${m.label} (até dia ${input.to.slice(8, 10)})` : `${m.label} (não iniciado)`
+    return { ...group(m.key, label, m.priorRevenue, m.currentRevenue), incomplete }
+  })
 
   const unlinkedShare = input.currentRevenue > 0 ? r1((input.unlinkedCurrentRevenue / input.currentRevenue) * 100) : 0
 
@@ -210,7 +221,12 @@ export function buildYoYDiagnosis(input: YoYDiagnosisInput): YoYDiagnosis {
     ...group(id, label, prior, cur),
     id,
   })
-  const scenarios = [scenario('padrao', 'Leitura padrão', input.priorRevenue, input.currentRevenue)]
+  const scenarios = [scenario('padrao', partialYear ? `${input.priorYear} inteiro contra ${input.currentYear} até ${dayMonth(input.to)}` : 'Leitura padrão', input.priorRevenue, input.currentRevenue)]
+  if (input.samePeriodPriorRevenue !== null) {
+    scenarios.push(
+      scenario('mesmo_periodo', `Mesmo período: até ${dayMonth(input.to)} nos dois anos`, input.samePeriodPriorRevenue, input.currentRevenue),
+    )
+  }
   const hasAccount = input.accountWithoutCurrentRevenue > 0
   const priorNoAccount = input.priorRevenue - input.accountWithoutCurrentRevenue
   if (hasAccount) {
@@ -219,7 +235,7 @@ export function buildYoYDiagnosis(input: YoYDiagnosisInput): YoYDiagnosis {
 
   // --- Leitura em frases ---
   const statements: YoYDiagnosisStatement[] = []
-  const window = `${dayMonth(input.from)} a ${dayMonth(input.to)}`
+  const window = partialYear ? `01/01 a 31/12 em ${input.priorYear} e até ${dayMonth(input.to)} em ${input.currentYear}` : `${dayMonth(input.from)} a ${dayMonth(input.to)}`
   const totalPct = pct(input.currentRevenue, input.priorRevenue)
   if (input.priorRevenue > 0) {
     const verb = delta < 0 ? 'caíram' : delta > 0 ? 'subiram' : 'ficaram iguais:'
@@ -227,10 +243,12 @@ export function buildYoYDiagnosis(input: YoYDiagnosisInput): YoYDiagnosis {
     const curPrice = input.currentUnits > 0 ? input.currentRevenue / input.currentUnits : null
     statements.push({
       context: 'conta',
-      title: `As vendas ${verb} ${brl(delta)} (${pctText(totalPct)}) de ${window}`,
+      title: partialYear
+        ? `${input.currentYear} até ${dayMonth(input.to)} está ${brl(delta)} ${delta < 0 ? 'abaixo' : 'acima'} de ${input.priorYear} inteiro (${pctText(totalPct)})`
+        : `As vendas ${verb} ${brl(delta)} (${pctText(totalPct)}) de ${window}`,
       detail:
         priorPrice !== null && curPrice !== null
-          ? `Unidades: ${pctText(pct(input.currentUnits, input.priorUnits))}. Valor médio por unidade: ${pctText(pct(curPrice, priorPrice))}.`
+          ? `${partialYear ? `No mesmo período: ${pctText(pct(input.currentRevenue, input.samePeriodPriorRevenue ?? 0))}. ` : ''}Unidades: ${pctText(pct(input.currentUnits, input.priorUnits))}. Valor médio por unidade: ${pctText(pct(curPrice, priorPrice))}.`
           : 'Sem unidades nos dois períodos para separar volume e preço.',
     })
   }
@@ -244,14 +262,16 @@ export function buildYoYDiagnosis(input: YoYDiagnosisInput): YoYDiagnosis {
         : `Ficaram fora da comparação, como na base de ${input.priorYear}.`,
     })
   }
-  const lossMonths = months.filter((m) => m.deltaRevenue < 0)
+  // Mês em aberto contra mês inteiro sempre parece queda: não disputa o posto de pior mês.
+  const closedMonths = months.filter((m) => !m.incomplete)
+  const lossMonths = closedMonths.filter((m) => m.deltaRevenue < 0)
   if (months.length > 1 && lossMonths.length > 0) {
     const worst = [...lossMonths].sort(byLoss)[0]
     const worstPct = [...lossMonths].sort((a, b) => (a.deltaPct ?? 0) - (b.deltaPct ?? 0))[0]
     statements.push({
       context: 'mes',
       title: `${worst.label} teve a maior perda: ${brl(worst.deltaRevenue)} (${pctText(worst.deltaPct)})`,
-      detail: `Houve queda em ${lossMonths.length} de ${months.length} meses.${
+      detail: `Houve queda em ${lossMonths.length} de ${closedMonths.length} meses${partialYear ? ' completos' : ''}.${
         worstPct.key !== worst.key ? ` Em percentual, o pior foi ${worstPct.label} (${pctText(worstPct.deltaPct)}).` : ''
       }`,
     })
@@ -330,6 +350,7 @@ export function buildYoYDiagnosis(input: YoYDiagnosisInput): YoYDiagnosis {
     statements,
     scenarios,
     baseIncludesCancelled: input.baseIncludesCancelled,
+    priorYearIsComplete: partialYear,
     products: {
       byValue: declining.slice(0, LIST_LIMIT),
       byPct: byPct.slice(0, LIST_LIMIT),

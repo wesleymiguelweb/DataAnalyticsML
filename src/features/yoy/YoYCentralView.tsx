@@ -47,8 +47,11 @@ type ActiveTab = 'actions' | 'checklist' | 'simulator' | 'skus'
 const fmtBrl = (v: number) => formatMoney(v.toFixed(2), 'BRL')
 const fmtPct = (v: number, signed = true) => formatPercent(v.toFixed(1), { decimals: 1, signed })
 
-const MODE_OPTIONS: Array<{ id: YoYComparisonMode; label: string }> = [
-  { id: 'quarterly_seasonal', label: 'Ano até a data' },
+type PeriodOption = YoYComparisonMode | 'full_year'
+
+const MODE_OPTIONS: Array<{ id: PeriodOption; label: string }> = [
+  { id: 'full_year', label: 'Ano anterior completo' },
+  { id: 'quarterly_seasonal', label: 'Mesmo período do ano' },
   { id: 'month_run_rate', label: 'Mês e projeção' },
   { id: 'same_window', label: 'Últimos 30 dias' },
 ]
@@ -57,7 +60,7 @@ export function YoYCentralView({ onNavigate }: Props) {
   const qc = useQueryClient()
   const themeMode = useThemeMode()
 
-  const [mode, setMode] = useState<YoYComparisonMode>('quarterly_seasonal')
+  const [mode, setMode] = useState<PeriodOption>('full_year')
   const [channel, setChannel] = useState<YoYChannelFilter>('all')
   const [brand, setBrand] = useState<string>('all')
   const [searchInput, setSearchInput] = useState('')
@@ -85,7 +88,8 @@ export function YoYCentralView({ onNavigate }: Props) {
   const comparisonQuery = useQuery({
     queryKey: ['yoy-comparison', mode, channel, brand, searchApplied],
     queryFn: () => {
-      const qs = new URLSearchParams({ mode, channel })
+      const qs = new URLSearchParams({ mode: mode === 'full_year' ? 'quarterly_seasonal' : mode, channel })
+      if (mode === 'full_year') qs.set('prior_full_year', 'true')
       if (brand !== 'all') qs.set('brand', brand)
       if (searchApplied) qs.set('search', searchApplied)
       return api<YoYComparisonResponse>(`/api/v1/yoy/comparison?${qs.toString()}`)
@@ -245,7 +249,8 @@ export function YoYCentralView({ onNavigate }: Props) {
               <>
                 <span aria-hidden="true">·</span>
                 <span>
-                  {formatDate(data.currentWindow.from)} a {formatDate(data.currentWindow.to)} contra o mesmo período de {data.priorYear}
+                  {formatDate(data.currentWindow.from)} a {formatDate(data.currentWindow.to)} {' '}
+                  {data.diagnosis?.priorYearIsComplete ? `contra ${data.priorYear} completo` : `contra o mesmo período de ${data.priorYear}`}
                 </span>
               </>
             )}

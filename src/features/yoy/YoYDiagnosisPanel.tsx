@@ -93,7 +93,9 @@ export function YoYDiagnosisPanel({ diagnosis, priorYear, onOpenSku, onSetInclud
         ? `${brl(diagnosis.unlinkedCurrentRevenue)} da venda atual não têm marca identificada e ficam fora desta lista.`
         : context === 'canal'
           ? 'A conta 02 fica fora: não há venda atual identificada para ela.'
-          : 'O último mês é comparado até o mesmo dia nos dois anos.'
+          : diagnosis.priorYearIsComplete
+            ? `O mês em aberto é comparado com o mês inteiro de ${priorYear}.`
+            : 'O último mês é comparado até o mesmo dia nos dois anos.'
 
   return (
     <>

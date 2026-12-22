@@ -277,4 +277,22 @@ describe('Comparativo Anual: recorte justo e diagnóstico das quedas', () => {
     assert.equal(r.channels.find((c) => c.channel === 'ml_classic')?.currentRevenue, 1900)
     assert.match(r.diagnosis!.statements[1].title, /R\$ 300 de 2026 .*13%/)
   })
+
+  it('compara o ano anterior inteiro com o atual em curso, sem esconder o mesmo período', async () => {
+    const { compare } = await setup()
+    const r = compare({ priorFullYear: true })
+    assert.deepEqual([r.priorWindow.from, r.priorWindow.to, r.currentWindow.to], ['2025-01-01', '2025-12-31', '2026-03-31'])
+    assert.equal(kpi(r, 'gross_revenue').priorValue, 12500)
+    assert.equal(kpi(r, 'orders_units').priorValue, 4)
+    assert.equal(r.series.find((p) => p.key === '03')?.priorOrders, 3)
+    const d = r.diagnosis!
+    assert.deepEqual(d.scenarios.slice(0, 2).map((s) => [s.id, s.priorRevenue, s.currentRevenue]), [
+      ['padrao', 12500, 2000],
+      ['mesmo_periodo', 3500, 2000],
+    ])
+    assert.deepEqual(d.months.map((m) => [m.key, m.incomplete]), [['03', true], ['11', true]])
+    assert.equal(d.statements.some((s) => s.context === 'mes'), false)
+    // Só vale para o recorte anual.
+    assert.equal(compare({ priorFullYear: true, mode: 'same_window', from: '2026-03-01', to: '2026-03-31' }).priorWindow.to, '2025-03-31')
+  })
 })
