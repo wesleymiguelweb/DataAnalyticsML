@@ -29,7 +29,7 @@ npm start
 
 | Relatório | Onde exportar no Mercado Livre | Onde importar no app | O que libera |
 |---|---|---|---|
-| **Ventas BR / Vendas BR** (CSV ou XLSX) | Vendas › Exportar | Dados › Importar planilhas | Faturamento, cancelamentos, tarifa, frete, repasse, produtos |
+| **Ventas BR / Vendas BR** (CSV ou XLSX) | Relatório de vendas, filtrado pela data da venda | Dados › Importar planilhas | Faturamento, cancelamentos, tarifa, frete, repasse, produtos |
 | **Base de vendas 2025** (CSV do ERP) | — | Análises › Comparativo Anual | Ano passado × ano atual, com as maiores quedas |
 | Product Ads por anúncio | Mercado Ads › Relatórios › Anúncios patrocinados | Dados › Importar planilhas | ACOS, TACOS, gasto sem venda |
 | Campanhas | Mercado Ads › Campanhas | Dados › Importar planilhas | Diagnóstico de campanhas, verba |

@@ -2052,7 +2052,7 @@ export class MlStore {
 
     const grossTitle =
       activeCur.length > 0
-        ? `Faturamento líquido de ${MONTHS_PT[Number(targetMonth.slice(5, 7)) - 1]}: R$ ${gross.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} em ${orders} pedidos`
+        ? `Faturamento líquido de ${MONTHS_PT[Number(targetMonth.slice(5, 7)) - 1]}: R$ ${gross.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} em ${orders.toLocaleString('pt-BR')} pedidos`
         : bd.gross_ml
           ? `Vendas Brutas ML de ${MONTHS_PT[Number(targetMonth.slice(5, 7)) - 1]}: R$ ${effGross.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} em ${effOrders} pedidos`
           : `Investimento em Ads de R$ ${adsSpend.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -2112,7 +2112,7 @@ export class MlStore {
         happened: {
           text: [
             activeCur.length > 0
-              ? `Foram registrados ${orders} pedidos válidos somando ${fmtBrMoney(gross)} em ${curDaysCovered} dia(s) coberto(s).`
+              ? `Foram registrados ${orders.toLocaleString('pt-BR')} pedidos válidos somando ${fmtBrMoney(gross)} em ${curDaysCovered} dia(s) coberto(s).`
               : bd.gross_ml
                 ? `Evolução do Negócio registrou ${fmtBrMoney(effGross)} em Vendas Brutas ML e ${effOrders} pedidos válidos em ${monthLabel(targetMonth)}.`
                 : 'Nenhum relatório de vendas publicado neste mês ainda.',
@@ -2278,10 +2278,10 @@ export class MlStore {
         id: 'vendas',
         title: 'Vendas BR',
         status: 'ok',
-        text: `Foram importados ${orders} pedidos válidos com faturamento líquido de ${fmtBrMoney(gross)}.`,
+        text: `Foram importados ${orders.toLocaleString('pt-BR')} pedidos válidos com faturamento líquido de ${fmtBrMoney(gross)}.`,
         evidence: [
           { label: 'Período', value: range.vendas ? `${fmtBrDate(range.vendas.from)} a ${fmtBrDate(range.vendas.to)}` : '—' },
-          { label: 'Pedidos', value: String(orders) },
+          { label: 'Pedidos', value: orders.toLocaleString('pt-BR') },
           { label: 'Faturamento', value: fmtBrMoney(gross) },
         ],
       })
@@ -2492,7 +2492,7 @@ export class MlStore {
       data_as_of: this.trafficRows.reduce((max, r) => (r.period_date > max ? r.period_date : max), this.trafficRows[0].period_date),
       source: {
         label: 'Relatório Métricas do desempenho dos seus produtos (Mercado Livre)',
-        note: 'Dado agregado do Mercado Livre importado nesta sessão: vendas brutas incluem canceladas e devolvidas.',
+        note: 'Dado agregado do Mercado Livre importado: vendas brutas incluem canceladas e devolvidas.',
       },
       coverage: {
         from: rawMonths[0].month,
@@ -2591,7 +2591,7 @@ export class MlStore {
           verdict = 'parar'
           verdictLabel = 'Candidato a pausar'
           action = 'Pausar ou revisar preço/oferta deste anúncio.'
-          evidence = `Gastou R$ ${str2(r.spend)} em ${r.clicks} cliques sem vender (esperado ~${expected.toFixed(1)}).`
+          evidence = `Gastou ${fmtBrMoney(r.spend)} em ${r.clicks} cliques sem vender (esperado ~${expected.toFixed(1)}).`
         } else {
           verdict = 'aguardar'
           verdictLabel = 'Aguardar mais cliques'
@@ -2918,14 +2918,14 @@ export class MlStore {
         },
         without_baseline: { rows: 0, spend: '0.00' },
         tested_rows: scored.length,
-        text: `${zeroRows.length} anúncio(s) tiveram gasto sem venda atribuída, somando R$ ${str2(zeroSpend)}.`,
+        text: `${zeroRows.length} anúncio(s) tiveram gasto sem venda atribuída, somando ${fmtBrMoney(zeroSpend)}.`,
       },
       verdicts,
       story: [
         {
           id: 'overview',
           tone: 'info',
-          title: `Investimento de R$ ${str2(totalSpend)} com retorno bruto de R$ ${str2(totalRev)}`,
+          title: `Investimento de ${fmtBrMoney(totalSpend)} com retorno bruto de ${fmtBrMoney(totalRev)}`,
           text: `ROAS médio de ${totalSpend > 0 ? str2(totalRev / totalSpend) : '—'}x e ACOS de ${totalRev > 0 ? str2((totalSpend / totalRev) * 100) : '—'}% em ${uniqueAds} anúncio(s) com atividade.`,
           section: 'totals',
           cut: null,
@@ -2936,7 +2936,7 @@ export class MlStore {
                 id: 'waste',
                 tone: 'warning',
                 title: `${zeroRows.length} anúncio(s) com gasto sem venda`,
-                text: `Somam R$ ${str2(zeroSpend)} (${totalSpend > 0 ? str2((zeroSpend / totalSpend) * 100) : '0.00'}% do investimento).`,
+                text: `Somam ${fmtBrMoney(zeroSpend)} (${totalSpend > 0 ? str2((zeroSpend / totalSpend) * 100) : '0.00'}% do investimento).`,
                 section: 'waste',
                 cut: 'waste',
               },
@@ -3165,7 +3165,7 @@ export class MlStore {
         verdict_label: verdictLabel,
         action,
         evidence: [
-          `Gasto: R$ ${str2(spend)} · Receita atribuída: R$ ${str2(rev)}`,
+          `Gasto: ${fmtBrMoney(spend)} · Receita atribuída: ${fmtBrMoney(rev)}`,
           ...(roas !== null ? [`ROAS: ${str2(roas)}x${target ? ` (objetivo ${str2(target)}x)` : ''}`] : []),
           ...(latest.share_lost_budget !== null ? [`Perda por orçamento: ${str2(latest.share_lost_budget)}%`] : []),
           ...(latest.share_lost_rank !== null ? [`Perda por classificação: ${str2(latest.share_lost_rank)}%`] : []),
@@ -3587,7 +3587,7 @@ export class MlStore {
         listings_for_80_pct: for80,
         top_10_share_pct: totGross > 0 ? str2((top10Gross / totGross) * 100) : null,
       },
-      notes: ['Dados do relatório Desempenho das publicações importado em memória.'],
+      notes: ['Dados do relatório Desempenho das publicações.'],
       data_as_of: selTo,
       calculated_at: nowIso(),
     }

@@ -19,7 +19,7 @@ function readDismissed(): boolean {
 }
 
 /**
- * Faixa de modo demonstração / primeiros passos.
+ * Faixa de primeiros passos.
  * Só aparece quando nenhuma planilha real foi publicada ainda (`total === 0`).
  * Nunca simula sincronização em tempo real: deixa claro que a operação é local-first.
  */
@@ -48,7 +48,7 @@ export function SampleModeBanner({ onNavigate }: { onNavigate: (view: string) =>
   return (
     <aside
       role="status"
-      aria-label="Modo demonstração e primeiros passos"
+      aria-label="Primeiros passos"
       className="mx-auto w-full max-w-[1500px] px-7 pt-4 max-md:px-3.5 print:hidden"
     >
       <div className="rounded-xl border border-brand/25 bg-surface px-4 py-3 shadow-xs">
@@ -59,13 +59,13 @@ export function SampleModeBanner({ onNavigate }: { onNavigate: (view: string) =>
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <strong className="text-sm font-semibold text-ink">Modo demonstração ativo</strong>
+                <strong className="text-sm font-semibold text-ink">Nenhuma planilha importada</strong>
                 <span className="inline-flex items-center rounded-full bg-surface-subtle px-2 py-0.5 text-[11px] font-semibold text-muted">
                   Local-first · sem vínculo externo
                 </span>
               </div>
               <p className="m-0 mt-0.5 text-xs leading-relaxed text-muted">
-                Nenhuma planilha real foi publicada ainda. Os exemplos ajudam a explorar o fluxo — importe seus relatórios CSV/XLSX do Mercado Livre para ver os números da sua loja.
+                O app não traz números de exemplo. Importe os relatórios CSV ou XLSX do Mercado Livre para ver a sua loja.
               </p>
             </div>
           </div>
@@ -86,7 +86,7 @@ export function SampleModeBanner({ onNavigate }: { onNavigate: (view: string) =>
             <button
               type="button"
               onClick={dismiss}
-              aria-label="Ocultar aviso de modo demonstração"
+              aria-label="Ocultar aviso"
               className="grid size-8 cursor-pointer place-items-center rounded-sm border border-transparent bg-transparent text-muted transition-colors hover:bg-surface-subtle hover:text-ink"
             >
               <X size={15} aria-hidden />
