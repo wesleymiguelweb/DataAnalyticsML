@@ -156,7 +156,13 @@ test('MlStore computes accurate ML breakdown, Story R$100 flow, and Zod-valid /p
     store.getSkuPortfolio({ periodFrom: '2026-11-01', periodTo: '2026-11-30' }, { companyProfile, planningStore: planning }),
   )
   assert.ok(portfolio.items.length >= 1)
-  const skuB = portfolio.items.find((i) => i.sku === 'SKU-B')
+  const unlinkedMlb = portfolio.items.find((i) => i.match_status === 'unlinked_mlb')
+  assert.ok(unlinkedMlb)
+  assert.equal(unlinkedMlb.match_label, 'Sem vínculo interno')
+  const skuBQuery = skuPortfolioSchema.parse(
+    store.getSkuPortfolio({ search: 'SKU-B', periodFrom: '2026-11-01', periodTo: '2026-11-30' }, { companyProfile, planningStore: planning }),
+  )
+  const skuB = skuBQuery.items.find((i) => i.sku === 'SKU-B')
   assert.ok(skuB)
   // SKU-B has no CMV registered — must stay null, never fake 0
   assert.equal(skuB.total_cogs, null)

@@ -2,6 +2,8 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import {
+  normalizeListingTier,
+  normalizeLogisticType,
   parseMlReport,
   ratioStr,
   round2,
@@ -14,6 +16,8 @@ import {
   type CampaignSummaryRow,
   type Hints,
   type ListingPerfRow,
+  type MlListingTier,
+  type MlLogisticType,
   type ParsedReport,
   type PromoRecRow,
   type ReportKind,
@@ -21,6 +25,13 @@ import {
   type TopSalesRow,
   type TrafficRow,
 } from './mlParsers'
+import {
+  catalogStore as defaultCatalogStore,
+  normalizeMlbCode,
+  type CatalogMatchStatus,
+  type CatalogOrigin,
+  type CatalogStore,
+} from './catalogStore'
 import type { MonthlyAdjustment, PlanningStore } from './planningStore'
 import { daysOfStock, type MetricSnapshot } from './stats'
 
@@ -5433,8 +5444,14 @@ export class MlStore {
     periodTo?: string | null
     companyProfile?: Record<string, unknown>
     planningStore: PlanningStore
+    catalogStore?: CatalogStore
+    listingTierFilter?: 'all' | 'classic' | 'premium'
+    logisticFilter?: 'all' | 'full' | 'non_full'
   }) {
     const { periodFrom, periodTo, planningStore } = params
+    const catalog = params.catalogStore ?? defaultCatalogStore
+    const listingTierFilter = params.listingTierFilter ?? 'all'
+    const logisticFilter = params.logisticFilter ?? 'all'
     const companyProfile = params.companyProfile ?? {}
     const taxRatePct = this.readTaxRate(companyProfile) ?? 0
     const packagingUnit = this.readPackagingUnitCost(companyProfile)
@@ -5443,9 +5460,18 @@ export class MlStore {
     const effFrom = periodFrom ?? range.vendas?.from ?? range.ads[0]?.from ?? null
     const effTo = periodTo ?? range.vendas?.to ?? range.ads[range.ads.length - 1]?.to ?? null
 
-    const salesScoped = this.salesLines.filter(
+    const salesInPeriod = this.salesLines.filter(
       (l) => (!periodFrom || l.order_date >= periodFrom) && (!periodTo || l.order_date <= periodTo),
     )
+    const hasListingTierData = salesInPeriod.some((l) => (l.listing_tier ?? normalizeListingTier(l.listing_type)) !== 'unknown')
+    const hasLogisticData = salesInPeriod.some((l) => (l.logistic_type ?? normalizeLogisticType(l.logistic_label)) !== 'unknown')
+    const salesScoped = salesInPeriod.filter((l) => {
+      const tier = l.listing_tier ?? normalizeListingTier(l.listing_type)
+      const log = l.logistic_type ?? normalizeLogisticType(l.logistic_label)
+      if (listingTierFilter !== 'all' && tier !== listingTierFilter) return false
+      if (logisticFilter !== 'all' && log !== logisticFilter) return false
+      return true
+    })
     const adsScoped = this.adsRows.filter(
       (r) => (!periodFrom || !periodTo || rangesOverlap(periodFrom, periodTo, r.period_start, r.period_end)),
     )
@@ -5522,8 +5548,47 @@ export class MlStore {
       rank: number | null
     }
 
+    type ModalityCell = {
+      listing_tier: MlListingTier
+      logistic_type: MlLogisticType
+      revenue: number
+      units: number
+      fees: number
+      shipping: number
+      orders: number
+    }
+
+    type MlbMatrixRow = {
+      listing_id: string
+      title: string
+      listing_tier: MlListingTier
+      logistic_type: MlLogisticType
+      logistic_label: string | null
+      revenue: number
+      units: number
+      fees: number
+      shipping: number
+      visits: number | null
+      sales_count: number | null
+      ads_spend: number
+      ads_rev: number
+      status: string | null
+    }
+
     type SkuBucket = {
       sku: string
+      internalSku: string | null
+      ean: string | null
+      ncm: string | null
+      brand: string | null
+      erpRetailPriceCents: number | null
+      erpStock: number | null
+      meliFullStock: number | null
+      catalogOrigin: CatalogOrigin | null
+      catalogCapturedAt: string | null
+      matchStatus: CatalogMatchStatus
+      matchLabel: string
+      isLinked: boolean
       titles: Set<string>
       adTitles: Set<string>
       campaigns: Set<string>
@@ -5562,6 +5627,10 @@ export class MlStore {
       listingPeriodLabel: string | null
       listingPeriods: Map<string, ListingPeriodAgg>
       listingDetails: ListingDetailEntry[]
+      modalityMap: Map<string, ModalityCell>
+      mlbMap: Map<string, MlbMatrixRow>
+      tierRevenue: { classic: number; premium: number; unknown: number }
+      logisticRevenue: { full: number; non_full: number; unknown: number }
       promoEligible: boolean
       promoSellerAmount: number | null
       unitCogs: number | null
@@ -5592,12 +5661,42 @@ export class MlStore {
     }
 
     const skuMap = new Map<string, SkuBucket>()
-    const ensureBucket = (sku: string): SkuBucket => {
-      const norm = sku.trim().toUpperCase()
+    const ensureBucket = (
+      rawKey: string,
+      resolved?: {
+        internalSku: string | null
+        ean: string | null
+        ncm: string | null
+        brand: string | null
+        description: string | null
+        retailPriceCents: number | null
+        erpStock: number | null
+        meliFullStock: number | null
+        origin: CatalogOrigin | null
+        capturedAt: string | null
+        matchStatus: CatalogMatchStatus
+        matchLabel: string
+        isLinked: boolean
+      },
+    ): SkuBucket => {
+      const norm = rawKey.trim().toUpperCase()
       let b = skuMap.get(norm)
       if (!b) {
+        const cat = resolved ?? catalog.resolveIdentifier({ sku: rawKey })
         b = {
-          sku: sku.trim(),
+          sku: rawKey.trim(),
+          internalSku: cat.internalSku,
+          ean: cat.ean,
+          ncm: cat.ncm,
+          brand: cat.brand,
+          erpRetailPriceCents: cat.retailPriceCents,
+          erpStock: cat.erpStock,
+          meliFullStock: cat.meliFullStock,
+          catalogOrigin: cat.origin,
+          catalogCapturedAt: cat.capturedAt,
+          matchStatus: cat.matchStatus,
+          matchLabel: cat.matchLabel,
+          isLinked: cat.isLinked,
           titles: new Set(),
           adTitles: new Set(),
           campaigns: new Set(),
@@ -5621,8 +5720,8 @@ export class MlStore {
           adsClicks: 0,
           adsImpressions: 0,
           adsOrders: 0,
-          stock: null,
-          stockCapturedOn: null,
+          stock: cat.erpStock ?? cat.meliFullStock ?? null,
+          stockCapturedOn: cat.capturedAt ?? null,
           topSales: null,
           visits: 0,
           hasVisits: false,
@@ -5636,6 +5735,10 @@ export class MlStore {
           listingPeriodLabel: null,
           listingPeriods: new Map(),
           listingDetails: [],
+          modalityMap: new Map(),
+          mlbMap: new Map(),
+          tierRevenue: { classic: 0, premium: 0, unknown: 0 },
+          logisticRevenue: { full: 0, non_full: 0, unknown: 0 },
           promoEligible: false,
           promoSellerAmount: null,
           unitCogs: null,
@@ -5644,9 +5747,51 @@ export class MlStore {
           adsList: [],
           records: [],
         }
+        if (cat.origin === 'erp_import') b.sources.add('erp_catalog')
+        if (cat.description) b.titles.add(cat.description)
         skuMap.set(norm, b)
+      } else if (resolved) {
+        if (!b.internalSku && resolved.internalSku) {
+          b.internalSku = resolved.internalSku
+          b.isLinked = true
+          b.matchStatus = resolved.matchStatus
+          b.matchLabel = resolved.matchLabel
+        }
+        if (!b.ean && resolved.ean) b.ean = resolved.ean
+        if (!b.ncm && resolved.ncm) b.ncm = resolved.ncm
+        if (!b.brand && resolved.brand) b.brand = resolved.brand
+        if (b.erpRetailPriceCents === null && resolved.retailPriceCents !== null) b.erpRetailPriceCents = resolved.retailPriceCents
+        if (b.erpStock === null && resolved.erpStock !== null) b.erpStock = resolved.erpStock
+        if (b.meliFullStock === null && resolved.meliFullStock !== null) b.meliFullStock = resolved.meliFullStock
+        if (resolved.origin === 'erp_import') b.sources.add('erp_catalog')
       }
       return b
+    }
+
+    const ensureMlbRow = (b: SkuBucket, listingId: string | null | undefined, fallbackTitle: string): MlbMatrixRow | null => {
+      const code = normalizeMlbCode(listingId) ?? (listingId?.trim().toUpperCase() || null)
+      if (!code) return null
+      let row = b.mlbMap.get(code)
+      if (!row) {
+        row = {
+          listing_id: code,
+          title: fallbackTitle,
+          listing_tier: 'unknown',
+          logistic_type: 'unknown',
+          logistic_label: null,
+          revenue: 0,
+          units: 0,
+          fees: 0,
+          shipping: 0,
+          visits: null,
+          sales_count: null,
+          ads_spend: 0,
+          ads_rev: 0,
+          status: null,
+        }
+        b.mlbMap.set(code, row)
+      }
+      return row
     }
 
     let unassignedRecords = 0
@@ -5655,21 +5800,28 @@ export class MlStore {
     let recordsWithoutAdId = 0
 
     for (const l of salesScoped) {
-      const resolvedSku = l.sku?.trim() || this.lookupSkuByListing(listingToSku, l.listing_id)
+      const fallbackSku = this.lookupSkuByListing(listingToSku, l.listing_id)
+      const resolved = catalog.resolveIdentifier({
+        sku: l.sku?.trim() || fallbackSku,
+        listingId: l.listing_id,
+      })
       if (!l.listing_id) recordsWithoutAdId += 1
-      if (!resolvedSku) {
+      if (!l.sku?.trim() && !fallbackSku && !l.listing_id) {
         recordsWithoutSku += 1
         unassignedRecords += 1
         if (!isCancelledOrReturned(l.status_norm)) unassignedNetRev += l.line_amount ?? 0
         continue
       }
-      const b = ensureBucket(resolvedSku)
+      if (!resolved.isLinked) recordsWithoutSku += 1
+      const b = ensureBucket(resolved.key, resolved)
       b.sources.add('ml_sales')
       b.hasSalesRows = true
       b.recordCount += 1
       if (l.title) b.titles.add(l.title)
       if (l.listing_id) b.adIds.add(l.listing_id)
       const amt = l.line_amount ?? 0
+      const tier = l.listing_tier ?? normalizeListingTier(l.listing_type)
+      const logistic = l.logistic_type ?? normalizeLogisticType(l.logistic_label)
       b.grossRev += amt
       b.unitsSold += l.units
       if (isCancelledOrReturned(l.status_norm)) {
@@ -5681,7 +5833,38 @@ export class MlStore {
         b.shipping += l.shipping_cost ?? 0
         b.packaging += packagingUnit * l.units
         b.taxes += amt * (taxRatePct / 100)
-        const uc = planningStore.getSkuUnitCost(b.sku, l.order_date)
+        b.tierRevenue[tier] += amt
+        b.logisticRevenue[logistic] += amt
+
+        const modKey = `${tier}__${logistic}`
+        const cell = b.modalityMap.get(modKey) ?? {
+          listing_tier: tier,
+          logistic_type: logistic,
+          revenue: 0,
+          units: 0,
+          fees: 0,
+          shipping: 0,
+          orders: 0,
+        }
+        cell.revenue += amt
+        cell.units += l.units
+        cell.fees += l.sale_fee ?? 0
+        cell.shipping += l.shipping_cost ?? 0
+        cell.orders += 1
+        b.modalityMap.set(modKey, cell)
+
+        const mlbRow = ensureMlbRow(b, l.listing_id, l.title ?? b.sku)
+        if (mlbRow) {
+          if (mlbRow.listing_tier === 'unknown' && tier !== 'unknown') mlbRow.listing_tier = tier
+          if (mlbRow.logistic_type === 'unknown' && logistic !== 'unknown') mlbRow.logistic_type = logistic
+          if (!mlbRow.logistic_label && l.logistic_label) mlbRow.logistic_label = l.logistic_label
+          mlbRow.revenue += amt
+          mlbRow.units += l.units
+          mlbRow.fees += l.sale_fee ?? 0
+          mlbRow.shipping += l.shipping_cost ?? 0
+        }
+
+        const uc = planningStore.getSkuUnitCost(b.internalSku ?? b.sku, l.order_date)
         if (uc !== null) {
           b.cogsKnownUnits += l.units
           b.totalCogs += uc * l.units
@@ -5711,14 +5894,15 @@ export class MlStore {
 
     for (const r of adsScoped) {
       adCounts.set(r.ad_id, (adCounts.get(r.ad_id) ?? 0) + 1)
-      const resolvedSku = this.lookupSkuByListing(listingToSku, r.ad_id)
-      if (!resolvedSku) {
+      const mappedSku = this.lookupSkuByListing(listingToSku, r.ad_id)
+      const resolved = catalog.resolveIdentifier({ sku: mappedSku, listingId: r.ad_id })
+      if (!mappedSku && !resolved.isLinked && !normalizeMlbCode(r.ad_id)) {
         unassignedAds.add(r.ad_id)
         unassignedAdsSpend += r.spend
         unassignedAdsRev += r.attributed_revenue
         continue
       }
-      const b = ensureBucket(resolvedSku)
+      const b = ensureBucket(resolved.key, resolved)
       b.sources.add('ml_ads')
       b.adIds.add(r.ad_id)
       if (r.title) b.adTitles.add(r.title)
@@ -5728,6 +5912,11 @@ export class MlStore {
       b.adsClicks += r.clicks
       b.adsImpressions += r.impressions
       b.adsOrders += r.total_orders
+      const mlbRow = ensureMlbRow(b, r.ad_id, r.title ?? r.ad_id)
+      if (mlbRow) {
+        mlbRow.ads_spend += r.spend
+        mlbRow.ads_rev += r.attributed_revenue
+      }
       b.adsList.push({
         ad_id: r.ad_id,
         ad_title: r.title ?? r.ad_id,
@@ -5754,22 +5943,25 @@ export class MlStore {
       }
     }
 
-    // 3) Enrich ALWAYS with Top Vendas (stock, rank & titles), only populating revenue/units when no Vendas BR rows exist
+    // 3) Enrich ALWAYS with Top Vendas (preserving negative stock!) resolved via CatalogStore
     for (const t of this.topSalesRows) {
       if (!t.sku.trim()) continue
-      const b = ensureBucket(t.sku)
+      const resolved = catalog.resolveIdentifier({ sku: t.sku })
+      const b = ensureBucket(resolved.key, resolved)
       b.sources.add('ml_top_sales')
       if (t.description) b.titles.add(t.description)
-      if (t.stock !== null && (!b.stockCapturedOn || t.captured_on >= b.stockCapturedOn)) {
-        b.stock = Math.max(0, Math.round(t.stock))
+      const signedStock = t.stock !== null ? Math.round(t.stock) : null
+      if (signedStock !== null && (!b.stockCapturedOn || t.captured_on >= b.stockCapturedOn)) {
+        b.stock = signedStock
         b.stockCapturedOn = t.captured_on
+        if (b.erpStock === null) b.erpStock = signedStock
       }
       if (!b.topSales || t.captured_on >= b.topSales.captured_on) {
         b.topSales = {
           captured_on: t.captured_on,
           seller: t.seller,
           description: t.description,
-          stock: t.stock !== null ? Math.max(0, Math.round(t.stock)) : null,
+          stock: signedStock,
           units: Math.max(0, Math.round(t.units)),
           gross: round2(t.gross),
           rank: topSalesRankMap.get(t.sku.trim().toUpperCase()) ?? null,
@@ -5784,7 +5976,7 @@ export class MlStore {
         b.netUnits += t.units
         b.grossRev += t.gross
         b.netRev += t.gross
-        const uc = planningStore.getSkuUnitCost(b.sku, t.captured_on)
+        const uc = planningStore.getSkuUnitCost(b.internalSku ?? b.sku, t.captured_on)
         if (uc !== null) {
           b.unitCogs = uc
           b.cogsKnownUnits += t.units
@@ -5809,9 +6001,10 @@ export class MlStore {
 
     // 4a) Build multi-period conversion history across ALL imported ml_listing_performance reports
     for (const lp of listingPerfAll) {
-      const resolvedSku = lp.sku?.trim() || this.lookupSkuByListing(listingToSku, lp.listing_id)
-      if (!resolvedSku) continue
-      const b = ensureBucket(resolvedSku)
+      const fallbackSku = this.lookupSkuByListing(listingToSku, lp.listing_id)
+      const resolved = catalog.resolveIdentifier({ sku: lp.sku?.trim() || fallbackSku, listingId: lp.listing_id })
+      if (!resolved.key || resolved.key === 'SEM-ID') continue
+      const b = ensureBucket(resolved.key, resolved)
       const pKey = `${lp.period_start}..${lp.period_end}`
       let pAgg = b.listingPeriods.get(pKey)
       if (!pAgg) {
@@ -5844,9 +6037,10 @@ export class MlStore {
 
     // 4b) Cross headline visits/conversion & per-listing publications ONLY from the narrowest selected period
     for (const lp of listingScoped) {
-      const resolvedSku = lp.sku?.trim() || this.lookupSkuByListing(listingToSku, lp.listing_id)
-      if (!resolvedSku) continue
-      const b = ensureBucket(resolvedSku)
+      const fallbackSku = this.lookupSkuByListing(listingToSku, lp.listing_id)
+      const resolved = catalog.resolveIdentifier({ sku: lp.sku?.trim() || fallbackSku, listingId: lp.listing_id })
+      if (!resolved.key || resolved.key === 'SEM-ID') continue
+      const b = ensureBucket(resolved.key, resolved)
       b.sources.add('ml_listing_performance')
       if (lp.listing_id) b.adIds.add(lp.listing_id)
       if (lp.title) b.titles.add(lp.title)
@@ -5861,6 +6055,14 @@ export class MlStore {
       if (!b.listingQuality && lp.quality) b.listingQuality = lp.quality
       if (!b.listingExperience && lp.experience) b.listingExperience = lp.experience
       if (!b.listingStatus && lp.status) b.listingStatus = lp.status
+      const mlbRow = ensureMlbRow(b, lp.listing_id, lp.title ?? b.sku)
+      if (mlbRow) {
+        if (lp.visits_unique !== null) mlbRow.visits = Math.max(mlbRow.visits ?? 0, Math.round(lp.visits_unique))
+        if (lp.sales_count !== null) mlbRow.sales_count = (mlbRow.sales_count ?? 0) + Math.round(lp.sales_count)
+        if (!mlbRow.status && lp.status) mlbRow.status = lp.status
+        if (mlbRow.revenue === 0 && lp.gross !== null) mlbRow.revenue = lp.gross
+        if (mlbRow.units === 0 && lp.units !== null) mlbRow.units = lp.units
+      }
       const pLabel = `${fmtBrDate(lp.period_start)} a ${fmtBrDate(lp.period_end)}`
       b.listingPeriodLabel = pLabel
       b.listingDetails.push({
@@ -6062,10 +6264,35 @@ export class MlStore {
         actions.push('Item elegível na planilha de Recomendações de Promoções')
       }
 
+      const knownTierRev = b.tierRevenue.classic + b.tierRevenue.premium
+      const knownLogRev = b.logisticRevenue.full + b.logisticRevenue.non_full
+      const gaps: string[] = []
+      if (!b.isLinked) gaps.push('Sem vínculo interno (exibido pelo código MLB/EAN)')
+      if (cogsVal === null && (b.netRev > 0 || b.listingGross > 0)) gaps.push('CMV unitário ausente')
+      if (b.erpStock === null) gaps.push('Estoque ERP não informado')
+      if (b.meliFullStock === null) gaps.push('Estoque Meli Full não informado')
+      if (b.hasSalesRows && knownTierRev === 0) gaps.push('Tipo de anúncio (Clássico/Premium) ausente no relatório')
+      if (b.hasSalesRows && knownLogRev === 0) gaps.push('Logística (Full/Não-Full) ausente no relatório de vendas')
+
       return {
         _bucket: b,
         _conversionHistory: conversionHistory,
         sku: b.sku,
+        internal_sku: b.internalSku,
+        ean: b.ean,
+        ncm: b.ncm,
+        brand: b.brand,
+        erp_retail_price: b.erpRetailPriceCents !== null ? str2(b.erpRetailPriceCents / 100) : null,
+        erp_stock: b.erpStock,
+        meli_full_stock: b.meliFullStock,
+        match_status: b.matchStatus,
+        match_label: b.matchLabel,
+        is_linked: b.isLinked,
+        catalog_origin: b.catalogOrigin,
+        full_share_percent: knownLogRev > 0 ? str2((b.logisticRevenue.full / knownLogRev) * 100) : null,
+        premium_share_percent: knownTierRev > 0 ? str2((b.tierRevenue.premium / knownTierRev) * 100) : null,
+        classic_share_percent: knownTierRev > 0 ? str2((b.tierRevenue.classic / knownTierRev) * 100) : null,
+        gaps,
         display_name: [...b.titles][0] ?? [...b.adTitles][0] ?? b.sku,
         titles: [...b.titles],
         ad_titles: [...b.adTitles],
@@ -6192,6 +6419,12 @@ export class MlStore {
       items,
       effFrom,
       effTo,
+      modalityCoverage: {
+        has_listing_tier: hasListingTierData,
+        has_logistic_type: hasLogisticData,
+        listing_tier_filter: listingTierFilter,
+        logistic_filter: logisticFilter,
+      },
       unassigned: {
         record_count: unassignedRecords,
         ad_count: unassignedAds.size,
@@ -6245,6 +6478,9 @@ export class MlStore {
       search?: string
       signal?: string
       source?: string
+      listingTier?: string
+      logisticType?: string
+      linkStatus?: string
       cluster?: string | null
       sort?: string
       order?: string
@@ -6253,13 +6489,22 @@ export class MlStore {
       periodFrom?: string | null
       periodTo?: string | null
     },
-    deps: { companyProfile?: Record<string, unknown>; planningStore: PlanningStore },
+    deps: { companyProfile?: Record<string, unknown>; planningStore: PlanningStore; catalogStore?: CatalogStore },
   ): Record<string, unknown> {
+    const listingTierFilter =
+      params.listingTier === 'classic' || params.listingTier === 'premium' ? params.listingTier : 'all'
+    const logisticFilter =
+      params.logisticType === 'full' || params.logisticType === 'non_full' ? params.logisticType : 'all'
+    const linkStatusFilter =
+      params.linkStatus === 'linked' || params.linkStatus === 'unlinked' ? params.linkStatus : 'all'
     const agg = this.computeSkuAggregates({
       periodFrom: params.periodFrom,
       periodTo: params.periodTo,
       companyProfile: deps.companyProfile ?? {},
       planningStore: deps.planningStore,
+      catalogStore: deps.catalogStore,
+      listingTierFilter,
+      logisticFilter,
     })
 
     const search = normalizeText(params.search ?? '')
@@ -6354,8 +6599,10 @@ export class MlStore {
           return false
         }
       }
+      if (linkStatusFilter === 'linked' && !it.is_linked) return false
+      if (linkStatusFilter === 'unlinked' && it.is_linked) return false
       if (search) {
-        const hay = `${it.sku} ${it.display_name} ${it.ad_ids.join(' ')} ${it.campaigns.join(' ')} ${it.scenario_label}`
+        const hay = `${it.sku} ${it.internal_sku ?? ''} ${it.ean ?? ''} ${it.ncm ?? ''} ${it.brand ?? ''} ${it.display_name} ${it.ad_ids.join(' ')} ${it.campaigns.join(' ')} ${it.scenario_label}`
         if (!normalizeText(hay).includes(search)) return false
       }
       return true
@@ -6425,8 +6672,21 @@ export class MlStore {
     }
 
     return {
-      query: { search: params.search ?? '', signal: signalFilter, source: sourceFilter, cluster: params.cluster ?? null, sort, order: params.order === 'asc' ? 'asc' : 'desc', page: safePage, page_size: pageSize },
+      query: {
+        search: params.search ?? '',
+        signal: signalFilter,
+        source: sourceFilter,
+        listing_tier: listingTierFilter,
+        logistic_type: logisticFilter,
+        link_status: linkStatusFilter,
+        cluster: params.cluster ?? null,
+        sort,
+        order: params.order === 'asc' ? 'asc' : 'desc',
+        page: safePage,
+        page_size: pageSize,
+      },
       context,
+      modality_coverage: agg.modalityCoverage,
       totals,
       filtered_totals: filteredTotals,
       abc: agg.abc,
@@ -6447,15 +6707,24 @@ export class MlStore {
 
   getSkuDetail(
     skuParam: string,
-    deps: { companyProfile?: Record<string, unknown>; planningStore: PlanningStore; periodFrom?: string | null; periodTo?: string | null },
+    deps: { companyProfile?: Record<string, unknown>; planningStore: PlanningStore; catalogStore?: CatalogStore; periodFrom?: string | null; periodTo?: string | null },
   ): Record<string, unknown> | null {
     const agg = this.computeSkuAggregates({
       periodFrom: paramsOrNull(deps.periodFrom),
       periodTo: paramsOrNull(deps.periodTo),
       companyProfile: deps.companyProfile ?? {},
       planningStore: deps.planningStore,
+      catalogStore: deps.catalogStore,
     })
-    const target = agg.items.find((i) => i.sku.toUpperCase() === skuParam.trim().toUpperCase())
+    const lookupRaw = skuParam.trim().toUpperCase()
+    const resolvedParam = (deps.catalogStore ?? defaultCatalogStore).resolveIdentifier({ sku: skuParam, listingId: skuParam })
+    const target = agg.items.find(
+      (i) =>
+        i.sku.toUpperCase() === lookupRaw ||
+        (i.internal_sku && i.internal_sku.toUpperCase() === lookupRaw) ||
+        (i.ean && i.ean === lookupRaw.replace(/\D/g, '')) ||
+        (resolvedParam.internalSku && i.sku.toUpperCase() === resolvedParam.internalSku.toUpperCase()),
+    )
     if (!target) return null
     const { _bucket: bucket, _conversionHistory: conversionHistory, ...metrics } = target
 
@@ -6579,6 +6848,17 @@ export class MlStore {
       sku: metrics.sku,
       identity: {
         sku: metrics.sku,
+        internal_sku: metrics.internal_sku,
+        ean: metrics.ean,
+        ncm: metrics.ncm,
+        brand: metrics.brand,
+        erp_retail_price: metrics.erp_retail_price,
+        erp_stock: metrics.erp_stock,
+        meli_full_stock: metrics.meli_full_stock,
+        match_status: metrics.match_status,
+        match_label: metrics.match_label,
+        is_linked: metrics.is_linked,
+        catalog_origin: metrics.catalog_origin,
         display_name: metrics.display_name,
         titles: metrics.titles,
         ad_titles: metrics.ad_titles,
@@ -6598,6 +6878,34 @@ export class MlStore {
         scenario: metrics.scenario,
         scenario_label: metrics.scenario_label,
         recommended_next_step: metrics.recommended_next_step,
+      },
+      modality_summary: [...bucket.modalityMap.values()].map((m) => ({
+        listing_tier: m.listing_tier,
+        logistic_type: m.logistic_type,
+        revenue: str2(m.revenue),
+        units: Math.round(m.units),
+        fees: str2(m.fees),
+        shipping: str2(m.shipping),
+        orders: m.orders,
+      })),
+      mlb_matrix: [...bucket.mlbMap.values()]
+        .sort((a, b) => b.revenue - a.revenue || b.ads_spend - a.ads_spend)
+        .map((m) => ({
+          ...m,
+          revenue: str2(m.revenue),
+          fees: str2(m.fees),
+          shipping: str2(m.shipping),
+          ads_spend: str2(m.ads_spend),
+          ads_rev: str2(m.ads_rev),
+          conversion_percent: m.visits && m.visits > 0 && m.sales_count !== null ? str2((m.sales_count / m.visits) * 100) : null,
+        })),
+      provenance: {
+        sources: metrics.data_origins,
+        gaps: metrics.gaps,
+        match_status: metrics.match_status,
+        match_label: metrics.match_label,
+        modality_coverage: agg.modalityCoverage,
+        data_as_of: this.getDataRange().vendas?.to ?? this.getDataRange().all?.to ?? null,
       },
       metrics,
       conversion_history: conversionHistory,

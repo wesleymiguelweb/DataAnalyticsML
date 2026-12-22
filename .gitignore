@@ -42,6 +42,10 @@ data/budget-state.json
 data/budget-state.json.*.tmp
 data/cpc-config.json
 data/cpc-config.json.*.tmp
+data/catalog-store.json
+data/catalog-store.json.*.tmp
+data/yoy-store.json
+data/yoy-store.json.*.tmp
 # Pasta de entrada: planilhas do Mercado Livre com dados de clientes — nunca versionar
 data/entrada/
 *.db

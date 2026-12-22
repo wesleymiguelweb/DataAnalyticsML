@@ -281,6 +281,9 @@ export function SkuPortfolioView({
   const deferredSearch = useDeferredValue(searchInput)
   const [signal, setSignal] = useState<FilterOption>('all')
   const [sourceFilter, setSourceFilter] = useState<SourceFilterOption>('all')
+  const [listingTier, setListingTier] = useState<'all' | 'classic' | 'premium'>('all')
+  const [logisticType, setLogisticType] = useState<'all' | 'full' | 'non_full'>('all')
+  const [linkStatus, setLinkStatus] = useState<'all' | 'linked' | 'unlinked'>('all')
   const [sort, setSort] = useState<SortOption>('attention')
   const [order, setOrder] = useState<OrderOption>('desc')
   const [page, setPage] = useState(1)
@@ -306,10 +309,13 @@ export function SkuPortfolioView({
     if (term) query.set('search', term)
     if (signal !== 'all') query.set('signal', signal)
     if (sourceFilter !== 'all') query.set('source', sourceFilter)
+    if (listingTier !== 'all') query.set('listing_tier', listingTier)
+    if (logisticType !== 'all') query.set('logistic_type', logisticType)
+    if (linkStatus !== 'all') query.set('link_status', linkStatus)
     if (period.from) query.set('period_from', period.from)
     if (period.to) query.set('period_to', period.to)
     return query
-  }, [deferredSearch, order, page, period.from, period.to, signal, sort, sourceFilter])
+  }, [deferredSearch, linkStatus, listingTier, logisticType, order, page, period.from, period.to, signal, sort, sourceFilter])
 
   const portfolio = useQuery({
     queryKey: ['skus', 'portfolio', params.toString()],
@@ -953,6 +959,62 @@ export function SkuPortfolioView({
               </div>
             </div>
 
+            <div className="sku-toolbar-sources" role="group" aria-label="Filtrar por modalidade e vínculo Mercado Livre">
+              <span className="sku-toolbar-sources__label">Tipo:</span>
+              {([
+                { id: 'all', label: 'Todos' },
+                { id: 'classic', label: 'Clássico' },
+                { id: 'premium', label: 'Premium' },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`sku-chip ${listingTier === opt.id ? 'is-active' : ''}`}
+                  onClick={() => { setListingTier(opt.id); setPage(1) }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+              <span className="sku-toolbar-sources__label" style={{ marginLeft: 8 }}>Logística:</span>
+              {([
+                { id: 'all', label: 'Todos' },
+                { id: 'full', label: 'Full' },
+                { id: 'non_full', label: 'Não-Full' },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`sku-chip ${logisticType === opt.id ? 'is-active' : ''}`}
+                  onClick={() => { setLogisticType(opt.id); setPage(1) }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+              <span className="sku-toolbar-sources__label" style={{ marginLeft: 8 }}>Vínculo:</span>
+              {([
+                { id: 'all', label: 'Todos' },
+                { id: 'linked', label: 'Vinculados' },
+                { id: 'unlinked', label: 'Sem vínculo' },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`sku-chip ${linkStatus === opt.id ? 'is-active' : ''}`}
+                  onClick={() => { setLinkStatus(opt.id); setPage(1) }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {data.modality_coverage && !data.modality_coverage.has_logistic_type && logisticType !== 'all' && (
+              <div style={{ marginBottom: 10 }}>
+                <Callout tone="info" title="Coluna logística ausente no relatório de vendas atual">
+                  O arquivo de vendas importado não trouxe identificação de Full vs Não-Full. Os filtros de logística só isolam linhas quando a exportação contém a coluna &ldquo;Forma de entrega&rdquo; ou &ldquo;Tipo de logística&rdquo;.
+                </Callout>
+              </div>
+            )}
+
             <div className="sku-toolbar-sources" role="group" aria-label="Filtrar por relatório vinculado">
               <span className="sku-toolbar-sources__label">Fontes:</span>
               {SOURCE_FILTERS.map((sf) => {
@@ -1041,7 +1103,7 @@ export function SkuPortfolioView({
                                 </span>
                                 <span className="sku-identity__text">
                                   <strong>
-                                    {item.sku}
+                                    {item.internal_sku ?? item.sku}
                                     {item.abc_revenue_class && (
                                       <span
                                         className={`sku-abc__badge sku-abc__badge--${item.abc_revenue_class.toLowerCase()}`}
@@ -1052,6 +1114,23 @@ export function SkuPortfolioView({
                                     )}
                                   </strong>
                                   <small title={item.display_name}>{item.display_name}</small>
+                                  <small style={{ color: item.is_linked === false ? 'var(--negative)' : 'var(--ink-muted)' }}>
+                                    {item.is_linked === false
+                                      ? 'Sem vínculo interno'
+                                      : [
+                                          item.ean ? `EAN ${item.ean}` : null,
+                                          item.brand ?? null,
+                                          item.catalog_origin === 'erp_import' ? 'ERP' : null,
+                                        ].filter(Boolean).join(' · ')}
+                                    {(item.full_share_percent != null || item.premium_share_percent != null) && (
+                                      <>
+                                        {' · '}
+                                        {item.full_share_percent != null ? `Full ${Math.round(Number(item.full_share_percent))}%` : ''}
+                                        {item.full_share_percent != null && item.premium_share_percent != null ? ' / ' : ''}
+                                        {item.premium_share_percent != null ? `Prem. ${Math.round(Number(item.premium_share_percent))}%` : ''}
+                                      </>
+                                    )}
+                                  </small>
                                   <span className="sku-source-row">
                                     {item.data_origins.map((src) => (
                                       <span key={src} className={sourceTagClass(src)} title={originLabel(src)}>
@@ -1117,16 +1196,28 @@ export function SkuPortfolioView({
                               </small>
                             </td>
                             <td className="sku-table__num">
-                              {item.stock != null ? (
+                              {item.erp_stock != null || item.meli_full_stock != null ? (
                                 <>
-                                  <strong>{formatInteger(item.stock)}</strong>
+                                  <strong style={{ color: item.erp_stock != null && item.erp_stock <= 0 ? 'var(--negative)' : undefined }}>
+                                    {item.erp_stock != null ? `ERP ${formatInteger(item.erp_stock)}` : 'ERP —'}
+                                  </strong>
+                                  <small style={{ display: 'block', fontSize: 10, color: item.meli_full_stock != null && item.meli_full_stock <= 0 ? 'var(--negative)' : 'var(--ink-muted)' }}>
+                                    {item.meli_full_stock != null ? `Full ${formatInteger(item.meli_full_stock)}` : 'Full indisp.'}
+                                    {stockDaysNum !== null ? ` · ~${Math.round(stockDaysNum)} d` : ''}
+                                  </small>
+                                </>
+                              ) : item.stock != null ? (
+                                <>
+                                  <strong style={{ color: item.stock <= 0 ? 'var(--negative)' : undefined }}>
+                                    {formatInteger(item.stock)}
+                                  </strong>
                                   <small style={{ display: 'block', fontSize: 10, color: stockDaysNum !== null && stockDaysNum <= 15 ? 'var(--negative)' : 'var(--ink-muted)' }}>
                                     {stockDaysNum !== null ? `~${Math.round(stockDaysNum)} d` : 'sem giro'}
                                     {item.top_sales_rank ? ` · #${item.top_sales_rank}` : ''}
                                   </small>
                                 </>
                               ) : (
-                                <span style={{ color: 'var(--ink-faint)' }}>—</span>
+                                <span style={{ color: 'var(--ink-faint)' }}>Indisp.</span>
                               )}
                             </td>
                             <td className="sku-table__num">

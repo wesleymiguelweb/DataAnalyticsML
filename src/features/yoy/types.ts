@@ -1,6 +1,8 @@
 export type HistoricalMlChannel = 'ml_classic' | 'ml_full' | 'ml_02'
 export type YoYComparisonMode = 'same_window' | 'month_run_rate' | 'quarterly_seasonal'
 export type YoYChannelFilter = 'all' | HistoricalMlChannel
+export type YoYListingTierFilter = 'all' | 'classic' | 'premium'
+export type YoYLogisticFilter = 'all' | 'full' | 'non_full'
 export type YoYChecklistCategory = 'recuperacao' | 'escala' | 'share_full' | 'estoque' | 'cadastro_cmv'
 
 export type HistoricalColumnKey =
@@ -178,11 +180,22 @@ export type YoYBrandRow = {
 
 export type YoYSkuRow = {
   sku: string
+  internalSku?: string | null
   ean: string
+  ncm?: string | null
   description: string
   brand: string
-  matchStatus: 'matched_sku' | 'matched_ean' | 'only_prior' | 'only_current'
+  matchStatus: 'matched_sku' | 'matched_ean' | 'only_prior' | 'only_current' | 'unlinked_mlb'
+  matchLabel?: string
+  isLinked?: boolean
   hasCogs: boolean
+  erpStock?: number | null
+  meliFullStock?: number | null
+  fullSharePct?: number | null
+  premiumSharePct?: number | null
+  classicSharePct?: number | null
+  sources?: string[]
+  gaps?: string[]
   priorRevenue: number
   priorUnits: number
   currentRevenue: number
@@ -220,12 +233,20 @@ export type YoYComparisonResponse = {
   priorYear: number | null
   mode: YoYComparisonMode
   channelFilter: YoYChannelFilter
+  listingTierFilter?: YoYListingTierFilter
+  logisticFilter?: YoYLogisticFilter
   brandFilter: string | null
   search: string
   currentWindow: { from: string; to: string; days: number; elapsedDays: number; totalDaysInMonth: number }
   priorWindow: { from: string; to: string; days: number }
   currentDataAvailable: boolean
   currentChannelSplitAvailable: boolean
+  modalityCoverage?: {
+    hasListingTier: boolean
+    hasLogisticType: boolean
+    unlinkedCurrentRows: number
+    unlinkedCurrentRevenue: number
+  }
   availableBrands: string[]
   currency: 'BRL'
   dataAsOfPrior: string | null

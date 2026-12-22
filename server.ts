@@ -21,7 +21,15 @@ import {
   simulateYoYGoal,
   type YoYChannelFilter,
   type YoYComparisonMode,
+  type YoYListingTierFilter,
+  type YoYLogisticFilter,
 } from './server/yoyAnalytics'
+import { catalogStore, type CatalogOrigin } from './server/catalogStore'
+import {
+  MAX_ERP_UPLOAD_BYTES,
+  parseErpCatalogFile,
+  type ErpColumnMapping,
+} from './server/catalogParser'
 import {
   budgetStore,
   buildAllocationRecommendation,
@@ -861,7 +869,10 @@ app.get('/api/v1/management/story', (req: Request, res: Response) => {
   const periodFrom = typeof req.query.period_from === 'string' ? req.query.period_from : null
   const periodTo = typeof req.query.period_to === 'string' ? req.query.period_to : null
   const live = mlStore.getStory(month, { periodFrom, periodTo, planningStore })
-  res.json(live ?? fixtures.story)
+  if (live) {
+    return res.json({ ...live, data_mode: 'live', is_sample: false })
+  }
+  return res.json({ ...fixtures.story, data_mode: 'sample', is_sample: true })
 })
 app.get('/api/v1/management/routine', (req: Request, res: Response) => {
   const cadence = typeof req.query.cadence === 'string' ? req.query.cadence : 'week'
@@ -1078,6 +1089,9 @@ app.get('/api/v1/skus/portfolio', (req: Request, res: Response) => {
         search: typeof req.query.search === 'string' ? req.query.search : undefined,
         signal: typeof req.query.signal === 'string' ? req.query.signal : undefined,
         source: typeof req.query.source === 'string' ? req.query.source : undefined,
+        listingTier: typeof req.query.listing_tier === 'string' ? req.query.listing_tier : undefined,
+        logisticType: typeof req.query.logistic_type === 'string' ? req.query.logistic_type : undefined,
+        linkStatus: typeof req.query.link_status === 'string' ? req.query.link_status : undefined,
         cluster: typeof req.query.cluster === 'string' ? req.query.cluster : null,
         sort: typeof req.query.sort === 'string' ? req.query.sort : undefined,
         order: typeof req.query.order === 'string' ? req.query.order : undefined,
@@ -1086,7 +1100,7 @@ app.get('/api/v1/skus/portfolio', (req: Request, res: Response) => {
         periodFrom: typeof req.query.period_from === 'string' ? req.query.period_from : null,
         periodTo: typeof req.query.period_to === 'string' ? req.query.period_to : null,
       },
-      { companyProfile, planningStore },
+      { companyProfile, planningStore, catalogStore },
     ),
   )
 })
@@ -1094,11 +1108,145 @@ app.get('/api/v1/skus/:sku', (req: Request, res: Response) => {
   const detail = mlStore.getSkuDetail(String(req.params.sku), {
     companyProfile,
     planningStore,
+    catalogStore,
     periodFrom: typeof req.query.period_from === 'string' ? req.query.period_from : null,
     periodTo: typeof req.query.period_to === 'string' ? req.query.period_to : null,
   })
   if (!detail) return res.status(404).json({ detail: 'SKU não encontrado no recorte atual.' })
   return res.json(detail)
+})
+
+// --- Master Product Catalog (ERP De-Para & Meli Full Stock) ---
+
+const erpUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_ERP_UPLOAD_BYTES, files: 1 },
+})
+
+function parseErpMappingField(raw: unknown): Partial<ErpColumnMapping> | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null
+  try {
+    const obj = JSON.parse(raw) as Record<string, unknown>
+    if (!obj || typeof obj !== 'object') return null
+    const allowed: Array<keyof ErpColumnMapping> = [
+      'internalSku',
+      'ean',
+      'ncm',
+      'brand',
+      'description',
+      'retailPrice',
+      'erpStock',
+      'meliFullStock',
+    ]
+    const out: Partial<ErpColumnMapping> = {}
+    for (const k of allowed) {
+      if (Object.prototype.hasOwnProperty.call(obj, k)) {
+        const v = obj[k]
+        out[k] = typeof v === 'string' && v.trim() ? v.trim() : null
+      }
+    }
+    return out
+  } catch {
+    return null
+  }
+}
+
+app.get('/api/v1/catalog/status', (_req: Request, res: Response) => {
+  return res.json(catalogStore.getStatus())
+})
+
+app.get('/api/v1/catalog/products', (req: Request, res: Response) => {
+  const qStr = (k: string) => (typeof req.query[k] === 'string' ? (req.query[k] as string) : undefined)
+  const originRaw = qStr('origin')
+  const origin: 'all' | CatalogOrigin =
+    originRaw === 'erp_import' || originRaw === 'historical_2025' ? originRaw : 'all'
+  const stockRaw = qStr('stock_filter')
+  const stockFilter =
+    stockRaw === 'erp_rupture' || stockRaw === 'full_rupture' || stockRaw === 'missing_ean' ? stockRaw : 'all'
+  return res.json(
+    catalogStore.listProducts({
+      search: qStr('search'),
+      brand: qStr('brand'),
+      origin,
+      stockFilter,
+      page: Number(req.query.page) || 1,
+      pageSize: Number(req.query.page_size) || 50,
+    }),
+  )
+})
+
+app.get('/api/v1/catalog/conflicts', (_req: Request, res: Response) => {
+  return res.json({ items: catalogStore.listConflicts() })
+})
+
+app.post('/api/v1/catalog/import/preview', erpUpload.single('file'), async (req: Request, res: Response) => {
+  try {
+    if (!req.file) return res.status(400).json({ detail: 'Envie um arquivo CSV ou XLSX do ERP.' })
+    const customMapping = parseErpMappingField(req.body?.mapping)
+    const { preview } = await parseErpCatalogFile(
+      req.file.buffer,
+      req.file.originalname || 'catalogo_erp.xlsx',
+      customMapping,
+    )
+    return res.json(preview)
+  } catch (err) {
+    return res.status(422).json({ detail: err instanceof Error ? err.message : 'Falha ao pré-visualizar planilha do ERP.' })
+  }
+})
+
+app.post('/api/v1/catalog/import/commit', erpUpload.single('file'), async (req: Request, res: Response) => {
+  try {
+    if (!req.file) return res.status(400).json({ detail: 'Envie um arquivo CSV ou XLSX do ERP.' })
+    const customMapping = parseErpMappingField(req.body?.mapping)
+    const capturedAtRaw = typeof req.body?.captured_at === 'string' ? req.body.captured_at.trim() : ''
+    const capturedAt = /^\d{4}-\d{2}-\d{2}$/.test(capturedAtRaw) ? capturedAtRaw : new Date().toISOString().slice(0, 10)
+    const { preview, rows } = await parseErpCatalogFile(
+      req.file.buffer,
+      req.file.originalname || 'catalogo_erp.xlsx',
+      customMapping,
+    )
+    if (!preview.canCommit || rows.length === 0) {
+      return res.status(422).json({
+        detail: preview.warnings[0] ?? 'A planilha ERP não contém produtos válidos com código interno.',
+        preview,
+      })
+    }
+    const batch = catalogStore.upsertErpProducts({
+      fileName: req.file.originalname || 'catalogo_erp.xlsx',
+      capturedAt,
+      rows,
+      ignoredMarketplaceColumns: preview.ignoredMarketplaceColumns,
+    })
+    return res.status(201).json({ batch, status: catalogStore.getStatus(), preview })
+  } catch (err) {
+    return res.status(422).json({ detail: err instanceof Error ? err.message : 'Falha ao importar catálogo do ERP.' })
+  }
+})
+
+app.post('/api/v1/catalog/sync-historical', (_req: Request, res: Response) => {
+  const batches = yoyStore.listBatches()
+  const years = [...new Set(batches.map((b) => b.year))].sort((a, b) => b - a)
+  if (years.length === 0) {
+    return res.status(400).json({ detail: 'Nenhuma base histórica de 2025 foi importada ainda.' })
+  }
+  const latestYear = years[0]
+  const combined = yoyStore.getCombinedForYear(latestYear)
+  const batch = catalogStore.syncFromHistorical2025(
+    combined.facts.map((f) => ({
+      sku: f.sku,
+      ean: f.ean,
+      brand: f.brand,
+      description: f.description,
+      date: f.date,
+    })),
+  )
+  return res.json({ batch, year: latestYear, status: catalogStore.getStatus() })
+})
+
+app.delete('/api/v1/catalog/products/:sku', (req: Request, res: Response) => {
+  const deleted = catalogStore.deleteProduct(String(req.params.sku))
+  if (!deleted) return res.status(404).json({ detail: 'Produto não encontrado no catálogo.' })
+  return res.json({ deleted: true, status: catalogStore.getStatus() })
 })
 
 // --- Growth Actions, Opportunities, Real Budget & Statistical Comparison ---
@@ -1959,7 +2107,7 @@ app.post('/api/v1/yoy/import/preview', upload.single('file'), async (req: Reques
   try {
     if (!req.file) return res.status(400).json({ detail: 'Envie um arquivo XLSX ou CSV.' })
     const opts = parseYoYOptions(req.body?.options)
-    const catalog = buildCatalogContext(mlStore.getRawSalesLines(), planningStore.getApprovedSkuCostsMap())
+    const catalog = buildCatalogContext(mlStore.getRawSalesLines(), planningStore.getApprovedSkuCostsMap(), catalogStore)
     const { preview } = await processHistoricalFile(
       req.file.buffer,
       req.file.originalname || 'base_historica.xlsx',
@@ -1977,7 +2125,7 @@ app.post('/api/v1/yoy/import/commit', upload.single('file'), async (req: Request
   try {
     if (!req.file) return res.status(400).json({ detail: 'Envie um arquivo XLSX ou CSV.' })
     const opts = parseYoYOptions(req.body?.options)
-    const catalog = buildCatalogContext(mlStore.getRawSalesLines(), planningStore.getApprovedSkuCostsMap())
+    const catalog = buildCatalogContext(mlStore.getRawSalesLines(), planningStore.getApprovedSkuCostsMap(), catalogStore)
     const { preview, commitData } = await processHistoricalFile(
       req.file.buffer,
       req.file.originalname || 'base_historica.xlsx',
@@ -2009,14 +2157,23 @@ app.get('/api/v1/yoy/comparison', (req: Request, res: Response) => {
   const chRaw = qStr('channel')
   const channel: YoYChannelFilter =
     chRaw === 'ml_classic' || chRaw === 'ml_full' || chRaw === 'ml_02' ? chRaw : 'all'
+  const tierRaw = qStr('listing_tier')
+  const listingTier: YoYListingTierFilter =
+    tierRaw === 'classic' || tierRaw === 'premium' ? tierRaw : 'all'
+  const logRaw = qStr('logistic_type')
+  const logisticType: YoYLogisticFilter =
+    logRaw === 'full' || logRaw === 'non_full' ? logRaw : 'all'
   const priorYearRaw = Number(qStr('prior_year') ?? '')
   const result = computeYoYComparison({
     yoyStore,
+    catalogStore,
     salesLines: mlStore.getRawSalesLines(),
     skuCostsMap: planningStore.getApprovedSkuCostsMap(),
     mode,
     priorYear: Number.isInteger(priorYearRaw) && priorYearRaw >= 2000 ? priorYearRaw : null,
     channel,
+    listingTier,
+    logisticType,
     brand: qStr('brand'),
     search: qStr('search'),
     from: qStr('from'),

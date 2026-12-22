@@ -177,6 +177,27 @@ function DetailBody({
           <MiniMetric label="CMV unitário" hint={id.unit_cogs != null ? 'Custo cadastrado' : 'Pendente em Custos'}>
             {id.unit_cogs != null ? <Money value={id.unit_cogs} currency={currency} /> : 'Não cadastrado'}
           </MiniMetric>
+          <MiniMetric
+            label="Estoque ERP / Meli Full"
+            hint={
+              id.catalog_origin === 'erp_import'
+                ? 'Cadastro ERP confirmado (foco ML)'
+                : 'Importe o ERP em Catálogo ERP'
+            }
+          >
+            <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+              <span style={{ color: id.erp_stock != null && id.erp_stock <= 0 ? 'var(--negative)' : undefined }}>
+                {id.erp_stock != null ? `ERP ${formatInteger(id.erp_stock)}${id.erp_stock <= 0 ? ' (rupt.)' : ''}` : 'ERP indisp.'}
+              </span>
+              {' · '}
+              <span style={{ color: id.meli_full_stock != null && id.meli_full_stock <= 0 ? 'var(--negative)' : undefined }}>
+                {id.meli_full_stock != null ? `Full ${formatInteger(id.meli_full_stock)}${id.meli_full_stock <= 0 ? ' (zero)' : ''}` : 'Full indisp.'}
+              </span>
+            </span>
+          </MiniMetric>
+          <MiniMetric label="Preço Varejo ERP" hint={id.match_label ?? 'Sem vínculo ERP'}>
+            {id.erp_retail_price != null ? <Money value={id.erp_retail_price} currency={currency} /> : 'Indisponível'}
+          </MiniMetric>
           <MiniMetric label="Promoção ML" hint="Recomendações de Promoções">
             {id.promo_eligible ? (id.promo_seller_amount ? <Money value={id.promo_seller_amount} currency={currency} /> : 'Elegível') : 'Não listado'}
           </MiniMetric>
@@ -263,9 +284,13 @@ function DetailBody({
         </section>
 
         <section>
-          <h3 className="sku-drawer__section-title">Identidade e vínculos</h3>
+          <h3 className="sku-drawer__section-title">Identidade e vínculos (De-Para ERP × ML)</h3>
           <dl className="sku-facts">
-            <div><dt>SKU</dt><dd>{detail.identity.sku}</dd></div>
+            <div><dt>Código interno</dt><dd>{detail.identity.internal_sku ?? 'Sem vínculo interno'}</dd></div>
+            <div><dt>EAN / GTIN</dt><dd>{detail.identity.ean ?? 'Indisponível'}</dd></div>
+            <div><dt>NCM</dt><dd>{detail.identity.ncm ?? 'Indisponível'}</dd></div>
+            <div><dt>Marca</dt><dd>{detail.identity.brand ?? 'Indisponível'}</dd></div>
+            <div><dt>Vínculo</dt><dd>{detail.identity.match_label ?? '—'}</dd></div>
             <div><dt>Nome de exibição</dt><dd>{detail.identity.display_name}</dd></div>
             <div><dt>Campanhas</dt><dd>{detail.identity.campaigns.join(' · ') || 'Sem campanha declarada'}</dd></div>
             <div><dt>Anúncios</dt><dd>{detail.identity.ad_ids.join(' · ') || 'Sem ad_id declarado'}</dd></div>
@@ -273,6 +298,106 @@ function DetailBody({
             <div><dt>Atualizado</dt><dd>{formatDateTime(detail.identity.last_updated_at)}</dd></div>
           </dl>
         </section>
+
+        {((detail.modality_summary?.length ?? 0) > 0 || (detail.mlb_matrix?.length ?? 0) > 0) && (
+          <section>
+            <h3 className="sku-drawer__section-title">Modalidades Mercado Livre (Clássico / Premium × Full)</h3>
+            {(detail.modality_summary?.length ?? 0) > 0 && (
+              <div className="sku-table-wrap" style={{ marginBottom: 12 }}>
+                <table className="sku-table sku-table--media sku-table--drawer-fit">
+                  <thead>
+                    <tr>
+                      <th>Tipo</th>
+                      <th>Logística</th>
+                      <th className="sku-table__num">Pedidos</th>
+                      <th className="sku-table__num">Unid.</th>
+                      <th className="sku-table__num">Receita</th>
+                      <th className="sku-table__num">Tarifa ML</th>
+                      <th className="sku-table__num">Frete</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {detail.modality_summary!.map((m, i) => (
+                      <tr key={`${m.listing_tier}-${m.logistic_type}-${i}`}>
+                        <td>{m.listing_tier === 'premium' ? 'Premium' : m.listing_tier === 'classic' ? 'Clássico' : 'Indisp.'}</td>
+                        <td>{m.logistic_type === 'full' ? 'Full' : m.logistic_type === 'non_full' ? 'Não-Full' : 'Indisp.'}</td>
+                        <td className="sku-table__num">{formatInteger(m.orders)}</td>
+                        <td className="sku-table__num">{formatInteger(m.units)}</td>
+                        <td className="sku-table__num"><Money value={m.revenue} currency={currency} /></td>
+                        <td className="sku-table__num"><Money value={m.fees} currency={currency} /></td>
+                        <td className="sku-table__num"><Money value={m.shipping} currency={currency} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {(detail.mlb_matrix?.length ?? 0) > 0 && (
+              <div className="sku-table-wrap">
+                <table className="sku-table sku-table--media sku-table--drawer-fit">
+                  <thead>
+                    <tr>
+                      <th>MLB</th>
+                      <th>Modalidade</th>
+                      <th className="sku-table__num">Receita</th>
+                      <th className="sku-table__num">Tarifa / Frete</th>
+                      <th className="sku-table__num">Visitas / Conv.</th>
+                      <th className="sku-table__num">Gasto Ads</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {detail.mlb_matrix!.map((m) => (
+                      <tr key={m.listing_id}>
+                        <td>
+                          <strong style={{ fontFamily: 'ui-monospace, monospace', fontSize: 12 }}>{m.listing_id}</strong>
+                          {m.status && <small style={{ display: 'block', color: 'var(--ink-muted)' }}>{m.status}</small>}
+                        </td>
+                        <td>
+                          {m.listing_tier === 'premium' ? 'Premium' : m.listing_tier === 'classic' ? 'Clássico' : '—'}
+                          {' · '}
+                          {m.logistic_type === 'full' ? 'Full' : m.logistic_type === 'non_full' ? 'Não-Full' : '—'}
+                        </td>
+                        <td className="sku-table__num"><Money value={m.revenue} currency={currency} /></td>
+                        <td className="sku-table__num">
+                          <Money value={m.fees} currency={currency} />
+                          <small style={{ display: 'block', color: 'var(--ink-muted)' }}>
+                            Frete <Money value={m.shipping} currency={currency} />
+                          </small>
+                        </td>
+                        <td className="sku-table__num">
+                          {m.visits != null ? `${formatInteger(m.visits)} · ${m.conversion_percent != null ? `${fmtPtBr(m.conversion_percent, 2)}%` : '—'}` : '—'}
+                        </td>
+                        <td className="sku-table__num"><Money value={m.ads_spend} currency={currency} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        )}
+
+        {detail.provenance && (
+          <section>
+            <h3 className="sku-drawer__section-title">Procedência e lacunas explícitas</h3>
+            <p style={{ margin: '0 0 6px', fontSize: 12, color: 'var(--ink-muted)' }}>
+              <strong>Fontes:</strong>{' '}
+              {(detail.provenance.sources ?? []).map(originLabel).join(' · ') || 'Nenhuma fonte declarada'}
+              {detail.provenance.data_as_of ? ` · Base até ${formatDate(detail.provenance.data_as_of)}` : ''}
+            </p>
+            {(detail.provenance.gaps?.length ?? 0) > 0 ? (
+              <ul className="sku-quality-list">
+                {detail.provenance.gaps!.map((gap) => (
+                  <li key={gap}>{gap}</li>
+                ))}
+              </ul>
+            ) : (
+              <p style={{ margin: 0, fontSize: 12, color: 'var(--positive)' }}>
+                Sem lacunas críticas detectadas neste recorte.
+              </p>
+            )}
+          </section>
+        )}
       </div>
     )
   }

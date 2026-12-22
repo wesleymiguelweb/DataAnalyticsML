@@ -62,7 +62,11 @@ export class YoYStore {
   private readonly persistPath: string | null
 
   constructor(options?: { persistPath?: string | null }) {
-    this.persistPath = options?.persistPath === undefined ? path.join(process.cwd(), 'data', 'yoy-store.json') : options.persistPath
+    const envPath = process.env.YOY_STATE_FILE?.trim()
+    this.persistPath =
+      options?.persistPath === undefined
+        ? envPath || path.join(process.cwd(), 'data', 'yoy-store.json')
+        : options.persistPath
     this.loadFromDisk()
   }
 

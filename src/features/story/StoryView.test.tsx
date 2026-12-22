@@ -76,4 +76,19 @@ describe('StoryView', () => {
     expect(within(table).getAllByRole('row').length).toBeGreaterThan(1)
     expect(screen.getByRole('button', { name: 'Ocultar tabela' })).toHaveAttribute('aria-expanded', 'true')
   })
+
+  it('em modo de exemplo, sinaliza claramente e permite abrir o detalhe do indicador', async () => {
+    apiMock.mockResolvedValue({ ...COMPLETE, data_mode: 'sample', is_sample: true })
+    const onNavigate = vi.fn()
+    render(wrap(<StoryView onNavigate={onNavigate} />))
+    expect(await screen.findByText('Dados de exemplo')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Importar minhas planilhas' }))
+    expect(onNavigate).toHaveBeenCalledWith('import')
+
+    fireEvent.click(screen.getByRole('button', { name: /Detalhar indicador ACOS/i }))
+    const dialog = screen.getByRole('dialog', { name: /ACOS/i })
+    expect(within(dialog).getByText(/Regra de cálculo/i)).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Ajustar CPC e ROAS' }))
+    expect(onNavigate).toHaveBeenCalledWith('ads-cpc')
+  })
 })

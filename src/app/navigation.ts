@@ -29,7 +29,6 @@ export const navAreas: NavArea[] = [
   { id: 'sales', label: 'Produtos', icon: Boxes, tabs: [
     { view: 'sales-products', label: 'Produtos e SKUs', path: '/vendas/produtos' },
     { view: 'sales-listings', label: 'Funil por anúncio', path: '/vendas/funil-anuncios' },
-    { view: 'skus', label: 'Produtos cadastrados', path: '/ferramentas/produtos' },
     { view: 'promotions', label: 'Promoções', path: '/ferramentas/promocoes' },
     { view: 'sales-period', label: 'Vendas por mês', path: '/vendas/mes' },
     { view: 'sales-cancel', label: 'Cancelamentos', path: '/vendas/cancelamentos' },
@@ -60,6 +59,7 @@ export const navAreas: NavArea[] = [
   ] },
   { id: 'data', label: 'Dados', icon: Database, tabs: [
     { view: 'import', label: 'Importar planilhas', path: '/dados/importar' },
+    { view: 'catalog', label: 'Catálogo ERP', path: '/dados/catalogo' },
     { view: 'planning', label: 'Custos e despesas', path: '/dados/custos' },
     { view: 'settings', label: 'Configurações', path: '/dados/configuracoes' },
     { view: 'source-check', label: 'Conferência de fontes', path: '/dados/conferencia' },
@@ -80,6 +80,7 @@ export const LEGACY_VIEW_PATHS: Record<string, string> = {
   'analysis-predictive': '/ferramentas/analise',
   tools: '/dados/importar',
   'indicators-legacy': '/ferramentas/tendencias',
+  skus: '/vendas/produtos',
 }
 
 export const LEGACY_URL_REDIRECTS: Array<{ from: string; to: string }> = [
@@ -89,6 +90,7 @@ export const LEGACY_URL_REDIRECTS: Array<{ from: string; to: string }> = [
   { from: 'analises/preditiva', to: '/ferramentas/analise' },
   { from: 'ferramentas/outras', to: '/dados/importar' },
   { from: 'ferramentas/tendencias-antigo', to: '/ferramentas/tendencias' },
+  { from: 'ferramentas/produtos', to: '/vendas/produtos' },
 ]
 
 const tabs = navAreas.flatMap((area) => area.tabs)

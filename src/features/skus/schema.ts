@@ -117,6 +117,21 @@ export const skuAbcSchema = z.object({
 
 export const skuPortfolioItemSchema = z.object({
   sku: z.string(),
+  internal_sku: nullableText.optional(),
+  ean: nullableText.optional(),
+  ncm: nullableText.optional(),
+  brand: nullableText.optional(),
+  erp_retail_price: nullableDecimal.optional(),
+  erp_stock: z.number().nullable().optional(),
+  meli_full_stock: z.number().nullable().optional(),
+  match_status: z.enum(['matched_sku', 'matched_ean', 'unlinked_mlb', 'unlinked_raw']).optional(),
+  match_label: z.string().optional(),
+  is_linked: z.boolean().optional(),
+  catalog_origin: nullableText.optional(),
+  full_share_percent: nullableDecimal.optional(),
+  premium_share_percent: nullableDecimal.optional(),
+  classic_share_percent: nullableDecimal.optional(),
+  gaps: z.array(z.string()).optional(),
   display_name: z.string(),
   titles: z.array(z.string()),
   ad_titles: z.array(z.string()),
@@ -190,17 +205,26 @@ export const skuPortfolioItemSchema = z.object({
   abc_units_cumulative_percent: nullableDecimal,
 }).passthrough()
 
+export const modalityCoverageSchema = z.object({
+  has_listing_tier: z.boolean(),
+  has_logistic_type: z.boolean(),
+}).passthrough()
+
 export const skuPortfolioSchema = z.object({
   query: z.object({
     search: z.string(),
     signal: z.string(),
     source: z.string().optional(),
+    listing_tier: z.string().optional(),
+    logistic_type: z.string().optional(),
+    link_status: z.string().optional(),
     cluster: nullableText,
     sort: z.string(),
     order: z.string(),
     page: z.number().int().positive(),
     page_size: z.number().int().positive(),
   }),
+  modality_coverage: modalityCoverageSchema.optional(),
   context: skuContextSchema,
   totals: skuTotalsSchema,
   filtered_totals: skuTotalsSchema,
@@ -319,11 +343,49 @@ export const topSalesSnapshotSchema = z.object({
   stock_days: nullableDecimal.optional(),
 }).passthrough()
 
+export const skuModalitySummarySchema = z.object({
+  listing_tier: z.string(),
+  logistic_type: z.string(),
+  revenue: decimal,
+  units: z.number().int().nonnegative(),
+  fees: decimal,
+  shipping: decimal,
+  orders: z.number().int().nonnegative(),
+}).passthrough()
+
+export const skuMlbMatrixRowSchema = z.object({
+  listing_id: z.string(),
+  listing_tier: z.string().optional(),
+  logistic_type: z.string().optional(),
+  title: nullableText.optional(),
+  status: nullableText.optional(),
+  revenue: decimal,
+  units: z.number().optional(),
+  fees: decimal,
+  shipping: decimal,
+  visits: z.number().nullable().optional(),
+  sales_count: z.number().nullable().optional(),
+  conversion_percent: nullableDecimal.optional(),
+  ads_spend: decimal,
+  ads_rev: decimal,
+}).passthrough()
+
 export const skuDetailSchema = z.object({
   context: skuContextSchema,
   sku: z.string(),
   identity: z.object({
     sku: z.string(),
+    internal_sku: nullableText.optional(),
+    ean: nullableText.optional(),
+    ncm: nullableText.optional(),
+    brand: nullableText.optional(),
+    erp_retail_price: nullableDecimal.optional(),
+    erp_stock: z.number().nullable().optional(),
+    meli_full_stock: z.number().nullable().optional(),
+    match_status: z.enum(['matched_sku', 'matched_ean', 'unlinked_mlb', 'unlinked_raw']).optional(),
+    match_label: z.string().optional(),
+    is_linked: z.boolean().optional(),
+    catalog_origin: nullableText.optional(),
     display_name: z.string(),
     titles: z.array(z.string()),
     ad_titles: z.array(z.string()),
@@ -344,6 +406,16 @@ export const skuDetailSchema = z.object({
     scenario_label: z.string().optional(),
     recommended_next_step: z.string().optional(),
   }).passthrough(),
+  modality_summary: z.array(skuModalitySummarySchema).optional(),
+  mlb_matrix: z.array(skuMlbMatrixRowSchema).optional(),
+  provenance: z.object({
+    sources: z.array(z.string()).optional(),
+    gaps: z.array(z.string()).optional(),
+    match_status: z.string().optional(),
+    match_label: z.string().optional(),
+    modality_coverage: modalityCoverageSchema.optional(),
+    data_as_of: nullableText.optional(),
+  }).passthrough().optional(),
   metrics: skuPortfolioItemSchema,
   conversion_history: z.array(conversionHistoryPointSchema).optional(),
   listings: z.array(skuListingDetailSchema).optional(),

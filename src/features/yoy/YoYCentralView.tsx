@@ -36,6 +36,8 @@ import {
   type YoYComparisonMode,
   type YoYComparisonResponse,
   type YoYGoalSimulationResult,
+  type YoYListingTierFilter,
+  type YoYLogisticFilter,
   type YoYRecommendedAction,
 } from './types'
 import './YoYCentral.css'
@@ -58,6 +60,8 @@ export function YoYCentralView({ onNavigate }: Props) {
 
   const [mode, setMode] = useState<YoYComparisonMode>('quarterly_seasonal')
   const [channel, setChannel] = useState<YoYChannelFilter>('all')
+  const [listingTier, setListingTier] = useState<YoYListingTierFilter>('all')
+  const [logisticType, setLogisticType] = useState<YoYLogisticFilter>('all')
   const [brand, setBrand] = useState<string>('all')
   const [searchInput, setSearchInput] = useState('')
   const [searchApplied, setSearchApplied] = useState('')
@@ -82,9 +86,11 @@ export function YoYCentralView({ onNavigate }: Props) {
   }, [searchInput])
 
   const comparisonQuery = useQuery({
-    queryKey: ['yoy-comparison', mode, channel, brand, searchApplied],
+    queryKey: ['yoy-comparison', mode, channel, listingTier, logisticType, brand, searchApplied],
     queryFn: () => {
       const qs = new URLSearchParams({ mode, channel })
+      if (listingTier !== 'all') qs.set('listing_tier', listingTier)
+      if (logisticType !== 'all') qs.set('logistic_type', logisticType)
       if (brand !== 'all') qs.set('brand', brand)
       if (searchApplied) qs.set('search', searchApplied)
       return api<YoYComparisonResponse>(`/api/v1/yoy/comparison?${qs.toString()}`)
@@ -311,6 +317,42 @@ export function YoYCentralView({ onNavigate }: Props) {
                     onClick={() => setChannel(ch)}
                   >
                     {CHANNEL_FILTER_LABELS[ch]}
+                  </button>
+                ))}
+              </div>
+              <div className="cg-segmented" role="tablist" aria-label="Tipo de anúncio ML">
+                {([
+                  { id: 'all', label: 'Tipo: Todos' },
+                  { id: 'classic', label: 'Clássico' },
+                  { id: 'premium', label: 'Premium' },
+                ] as const).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={listingTier === opt.id}
+                    className={listingTier === opt.id ? 'is-active' : ''}
+                    onClick={() => setListingTier(opt.id)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <div className="cg-segmented" role="tablist" aria-label="Logística ML">
+                {([
+                  { id: 'all', label: 'Log.: Todos' },
+                  { id: 'full', label: 'Full' },
+                  { id: 'non_full', label: 'Não-Full' },
+                ] as const).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={logisticType === opt.id}
+                    className={logisticType === opt.id ? 'is-active' : ''}
+                    onClick={() => setLogisticType(opt.id)}
+                  >
+                    {opt.label}
                   </button>
                 ))}
               </div>
@@ -886,13 +928,21 @@ export function YoYCentralView({ onNavigate }: Props) {
                   </p>
                 </div>
               </div>
+              {data.modalityCoverage && data.modalityCoverage.unlinkedCurrentRows > 0 && (
+                <p className="yoy-note" style={{ margin: '0 0 12px' }}>
+                  {formatInteger(data.modalityCoverage.unlinkedCurrentRows)} linha(s) atuais (
+                  {fmtBrl(data.modalityCoverage.unlinkedCurrentRevenue)}) estão exibidas por código MLB com rótulo
+                  &ldquo;Sem vínculo interno&rdquo;. Importe o De-Para no Catálogo ERP para consolidar por código interno.
+                </p>
+              )}
               <div className="yoy-table-wrap">
                 <table className="yoy-table">
                   <thead>
                     <tr>
-                      <th>SKU</th>
+                      <th>Código interno / EAN</th>
                       <th>Marca</th>
-                      <th>Vínculo</th>
+                      <th>Vínculo / Mix</th>
+                      <th className="is-num">ERP / Full</th>
                       <th className="is-num">Base {data.priorYear}</th>
                       <th className="is-num">Atual</th>
                       <th className="is-num">Δ R$</th>
@@ -905,21 +955,43 @@ export function YoYCentralView({ onNavigate }: Props) {
                       <tr key={s.sku}>
                         <td>
                           <button type="button" className="yoy-link-btn" onClick={() => setSelectedSku(s.sku)}>
-                            {s.sku}
+                            {s.internalSku ?? s.sku}
                           </button>
                           <div style={{ fontSize: 12, color: 'var(--ds-text-faint)', maxWidth: 280, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {s.description}
+                            {s.ean ? `EAN ${s.ean} · ` : ''}{s.description}
                           </div>
                         </td>
                         <td>{s.brand}</td>
                         <td>
-                          {s.matchStatus === 'matched_sku'
-                            ? 'SKU exato'
-                            : s.matchStatus === 'matched_ean'
-                              ? 'EAN'
-                              : s.matchStatus === 'only_prior'
-                                ? `Só em ${data.priorYear}`
-                                : 'Novo atual'}
+                          <div style={{ color: s.matchStatus === 'unlinked_mlb' ? 'var(--ds-negative)' : undefined }}>
+                            {s.matchLabel ?? (
+                              s.matchStatus === 'matched_sku'
+                                ? 'SKU exato'
+                                : s.matchStatus === 'matched_ean'
+                                  ? 'Vínculo por EAN'
+                                  : s.matchStatus === 'unlinked_mlb'
+                                    ? 'Sem vínculo interno'
+                                    : s.matchStatus === 'only_prior'
+                                      ? `Só em ${data.priorYear}`
+                                      : 'Novo atual'
+                            )}
+                          </div>
+                          {(s.fullSharePct != null || s.premiumSharePct != null) && (
+                            <div style={{ fontSize: 11, color: 'var(--ds-text-faint)' }}>
+                              {s.fullSharePct != null ? `Full ${Math.round(s.fullSharePct)}%` : ''}
+                              {s.fullSharePct != null && s.premiumSharePct != null ? ' · ' : ''}
+                              {s.premiumSharePct != null ? `Prem. ${Math.round(s.premiumSharePct)}%` : ''}
+                            </div>
+                          )}
+                        </td>
+                        <td className="is-num">
+                          <span style={{ color: s.erpStock != null && s.erpStock <= 0 ? 'var(--ds-negative)' : undefined }}>
+                            {s.erpStock != null ? `${formatInteger(s.erpStock)}` : '—'}
+                          </span>
+                          {' / '}
+                          <span style={{ color: s.meliFullStock != null && s.meliFullStock <= 0 ? 'var(--ds-negative)' : undefined }}>
+                            {s.meliFullStock != null ? `${formatInteger(s.meliFullStock)}` : '—'}
+                          </span>
                         </td>
                         <td className="is-num">{fmtBrl(s.priorRevenue)}</td>
                         <td className="is-num">{data.currentDataAvailable ? fmtBrl(s.currentRevenue) : '—'}</td>

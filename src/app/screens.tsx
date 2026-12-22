@@ -61,6 +61,7 @@ export const screens: Record<string, ScreenLoader> = {
   cashflow: () => import('../features/cashflow/CashFlowView').then((m) => navPadded(m.CashFlowView)),
   'company-dre': () => import('../features/company/CompanyProfileView').then((m) => nav(m.CompanyProfileView)),
   import: () => import('../features/import/ImportView').then((m) => nav(m.ImportView)),
+  catalog: () => import('../features/catalog/CatalogView').then((m) => navPadded(m.CatalogView)),
   planning: () => import('../features/planning/PlanningView').then((m) => plain(m.PlanningView)),
   settings: () => import('../features/settings/SettingsScreen').then((m) => nav(m.SettingsScreen)),
   calculator: () => import('../features/calculator/CalculatorView').then((m) => plain(m.CalculatorView)),
@@ -69,7 +70,6 @@ export const screens: Record<string, ScreenLoader> = {
   indicators: () => import('../features/management/WeeklyIndicatorsView').then((m) => nav(m.WeeklyIndicatorsView)),
   analysis: () => import('../features/analysis/AnalysisWorkbench').then((m) => adapt(m.AnalysisWorkbench, { initialType: 'descriptive' }, false)),
   'premium-panel': () => import('../features/premium/PremiumPanelView').then((m) => navPadded(m.PremiumPanelView)),
-  skus: () => import('../features/skus/SkuPortfolioScreen').then((m) => nav(m.SkuPortfolioScreen)),
   growth: () => import('../features/growth/GrowthActionsView').then((m) => nav(m.GrowthActionsView)),
   budget: () => import('../features/budget/BudgetScreen').then((m) => plain(m.BudgetScreen)),
 }

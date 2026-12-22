@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Chart } from '../../design-system/Chart'
-import { ArrowRight, BookOpen, CircleAlert, Table2 } from 'lucide-react'
+import { ArrowRight, BookOpen, CircleAlert, Info, Sparkles, Table2, X } from 'lucide-react'
 import { Button } from '../../design-system/Button'
 import { cx } from '../../design-system/cx'
 import { Callout, Skeleton, Term } from '../../design-system/primitives'
@@ -44,6 +44,8 @@ type AccountMonth = { label: string; status: 'complete' | 'partial'; gross: stri
   ads?: { status: string; tacos_gross: string | null; bound: 'upper' | null } | null }
 type Story = {
   status: 'ok' | 'empty'
+  data_mode?: 'sample' | 'live'
+  is_sample?: boolean
   message?: string
   alternative?: 'account-trend' | null
   account?: AccountMonth | null
@@ -150,17 +152,65 @@ function Chapter({ id, index, title, lead, children, aside, wide = false }: { id
   )
 }
 
+type KpiDrawerItem = {
+  id: string
+  label: string
+  value: string
+  about?: string
+  note?: string
+  statusLabel: string
+  isSample?: boolean
+  incomplete?: boolean
+  actionLabel?: string
+  actionView?: string
+  formulaNote?: string
+}
+
 /** Indicador do topo. Sem valor por falta de dado, diz o porquê em vez de um traço. */
-function KpiCard({ label, about, value, delta, note, incomplete }: { label: string; about?: string; value: string; delta?: ReactNode; note?: ReactNode; incomplete?: boolean }) {
+function KpiCard({
+  label,
+  about,
+  value,
+  delta,
+  note,
+  incomplete,
+  onSelect,
+}: {
+  label: string
+  about?: string
+  value: string
+  delta?: ReactNode
+  note?: ReactNode
+  incomplete?: boolean
+  onSelect?: () => void
+}) {
+  const cardClasses = cx(
+    CARD,
+    'flex h-full w-full flex-col gap-1 px-4 py-3 text-left transition-colors',
+    incomplete && 'border-dashed bg-surface-subtle',
+    onSelect && 'cursor-pointer hover:border-brand/50 hover:bg-surface-subtle/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
+  )
+  const content = (
+    <>
+      <span className="flex items-center justify-between gap-1 text-xs font-semibold tracking-wide text-muted uppercase">
+        <Term name={label} description={about} />
+        {onSelect && <Info size={12} className="shrink-0 text-faint" aria-hidden />}
+      </span>
+      {incomplete
+        ? <strong className="text-lg font-bold text-muted">Indisponível</strong>
+        : <strong className="text-xl font-bold text-ink tabular-nums">{value}</strong>}
+      {incomplete ? <small className="text-xs text-muted">vendas do mês incompletas</small> : <>{delta}{note && <small className="text-xs text-faint">{note}</small>}</>}
+    </>
+  )
   return (
     <Reveal className="h-full">
-      <div className={cx(CARD, 'flex h-full flex-col gap-1 px-4 py-3', incomplete && 'border-dashed bg-surface-subtle')}>
-        <span className="text-xs font-semibold tracking-wide text-muted uppercase"><Term name={label} description={about} /></span>
-        {incomplete
-          ? <strong className="text-lg font-bold text-muted">Indisponível</strong>
-          : <strong className="text-xl font-bold text-ink tabular-nums">{value}</strong>}
-        {incomplete ? <small className="text-xs text-muted">vendas do mês incompletas</small> : <>{delta}{note && <small className="text-xs text-faint">{note}</small>}</>}
-      </div>
+      {onSelect ? (
+        <button type="button" onClick={onSelect} className={cardClasses} aria-label={`Detalhar indicador ${label}`}>
+          {content}
+        </button>
+      ) : (
+        <div className={cardClasses}>{content}</div>
+      )}
     </Reveal>
   )
 }
@@ -305,9 +355,20 @@ const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
 export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void }) {
   const period = usePeriod()
   const [month, setMonth] = useState<string | null>(null)
+  const [selectedKpi, setSelectedKpi] = useState<KpiDrawerItem | null>(null)
   useEffect(() => {
     setMonth(null)
+    setSelectedKpi(null)
   }, [period.from, period.to])
+
+  useEffect(() => {
+    if (!selectedKpi) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectedKpi(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [selectedKpi])
 
   const qs = new URLSearchParams()
   if (month) {
@@ -401,9 +462,16 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
         <GridBackdrop />
         <div className="relative z-10 flex flex-col gap-2.5">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <span className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wider text-brand-ink uppercase">
-            <BookOpen size={14} aria-hidden /> História de {story.label}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wider text-brand-ink uppercase">
+              <BookOpen size={14} aria-hidden /> História de {story.label}
+            </span>
+            {(story.is_sample || story.data_mode === 'sample') && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-lime-soft px-2.5 py-0.5 text-[11px] font-semibold text-lime-ink">
+                <Sparkles size={11} aria-hidden /> Dados de exemplo
+              </span>
+            )}
+          </div>
           <label className="flex items-center gap-2 text-xs font-semibold text-muted">
             Mês
             <input
@@ -416,6 +484,14 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
         </div>
         <h1 className="m-0 max-w-5xl text-2xl font-bold text-ink">{story.headline.title}</h1>
         <p className="m-0 max-w-5xl text-base leading-relaxed text-text">{story.headline.subtitle}</p>
+        {(story.is_sample || story.data_mode === 'sample') && onNavigate && (
+          <div role="note" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-brand/20 bg-surface-subtle px-4 py-2.5 text-xs text-text">
+            <span>Estes números são um exemplo local para você explorar o fluxo. Importe suas planilhas do Mercado Livre para ver os dados reais da sua loja.</span>
+            <Button size="sm" variant="primary" onClick={() => go('import')}>
+              Importar minhas planilhas <ArrowRight size={13} aria-hidden />
+            </Button>
+          </div>
+        )}
         {!complete && (
           <div role="note" className="flex flex-wrap items-start gap-3 rounded-md bg-warning-soft px-4 py-3 text-sm text-ink">
             <CircleAlert size={16} className="mt-0.5 shrink-0 text-warning" aria-hidden />
@@ -446,10 +522,10 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
         </div>
       </header>
 
-      <nav aria-label="Capítulos" className="sticky top-0 z-10 -mx-1 flex flex-wrap gap-1 rounded-full border border-line bg-surface/95 p-1 shadow-sm">
+      <nav aria-label="Capítulos" className="sticky top-0 z-10 -mx-1 flex flex-wrap gap-1 rounded-full border border-line bg-surface/95 p-1 shadow-sm max-md:flex-nowrap max-md:overflow-x-auto max-md:rounded-lg max-md:[scrollbar-width:none]">
         {sections.map((section) => (
           <button key={section.id} type="button" onClick={() => jump(section.id)}
-            className="h-8 cursor-pointer rounded-full border-0 bg-transparent px-3 font-sans text-xs font-semibold text-muted hover:bg-surface-subtle hover:text-ink">
+            className="h-8 shrink-0 cursor-pointer rounded-full border-0 bg-transparent px-3 font-sans text-xs font-semibold whitespace-nowrap text-muted hover:bg-surface-subtle hover:text-ink">
             {section.label}
           </button>
         ))}
@@ -457,26 +533,162 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
 
       <section className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-6" aria-label="Números do mês">
         {k.gross.status === 'account_report' ? (
-          <KpiCard label={MEDIDAS.vendas_brutas.nome} about={MEDIDAS.vendas_brutas.descricao} value={`${k.gross.partial ? '≥ ' : ''}${formatMoney(k.gross.value)}`}
+          <KpiCard
+            label={MEDIDAS.vendas_brutas.nome}
+            about={MEDIDAS.vendas_brutas.descricao}
+            value={`${k.gross.partial ? '≥ ' : ''}${formatMoney(k.gross.value)}`}
             delta={<Delta value={k.gross.change_pct} />}
-            note={`${k.gross.bound === 'lower' ? 'ou mais, ' : ''}contra ${story.account?.base_label ?? story.previous_label} · agregado do ML, inclui canceladas`} />
+            note={`${k.gross.bound === 'lower' ? 'ou mais, ' : ''}contra ${story.account?.base_label ?? story.previous_label} · agregado do ML, inclui canceladas`}
+            onSelect={() => setSelectedKpi({
+              id: 'gross-account',
+              label: MEDIDAS.vendas_brutas.nome,
+              value: `${k.gross.partial ? '≥ ' : ''}${formatMoney(k.gross.value)}`,
+              about: MEDIDAS.vendas_brutas.descricao,
+              statusLabel: 'Relatório agregado da conta ML',
+              note: `Comparado contra ${story.account?.base_label ?? story.previous_label}. Inclui canceladas por ser agregado da conta.`,
+              formulaNote: 'Soma de vendas brutas reportadas pelo relatório de desempenho da conta.',
+              actionLabel: 'Ver evolução da conta',
+              actionView: 'account-trend',
+            })}
+          />
         ) : (
-          <KpiCard label={MEDIDAS.faturamento_bruto.nome} about={MEDIDAS.faturamento_bruto.descricao} value={formatMoney(k.gross.value)} incomplete={k.gross.status === 'incomplete'}
-            delta={<Delta value={k.gross.change_pct} />} note={`${k.gross.basis === 'media_diaria' ? 'por dia, contra ' : 'contra '}${story.previous_label}`} />
+          <KpiCard
+            label={MEDIDAS.faturamento_bruto.nome}
+            about={MEDIDAS.faturamento_bruto.descricao}
+            value={formatMoney(k.gross.value)}
+            incomplete={k.gross.status === 'incomplete'}
+            delta={<Delta value={k.gross.change_pct} />}
+            note={`${k.gross.basis === 'media_diaria' ? 'por dia, contra ' : 'contra '}${story.previous_label}`}
+            onSelect={() => setSelectedKpi({
+              id: 'gross',
+              label: MEDIDAS.faturamento_bruto.nome,
+              value: k.gross.status === 'incomplete' ? 'Indisponível' : formatMoney(k.gross.value),
+              about: MEDIDAS.faturamento_bruto.descricao,
+              isSample: story.is_sample || story.data_mode === 'sample',
+              incomplete: k.gross.status === 'incomplete',
+              statusLabel: k.gross.status === 'incomplete' ? 'Vendas incompletas no período' : (story.is_sample ? 'Dados de exemplo' : 'Planilha de vendas publicada'),
+              note: k.gross.status === 'incomplete' ? 'A planilha de vendas não cobre todos os dias do mês.' : `Base: ${k.gross.basis === 'media_diaria' ? 'média diária' : 'total do mês'} contra ${story.previous_label}.`,
+              formulaNote: 'Soma das linhas reconhecidas de venda antes de cancelamentos, tarifas e frete.',
+              actionLabel: 'Importar vendas',
+              actionView: 'import',
+            })}
+          />
         )}
-        <KpiCard label={MEDIDAS.pedidos.nome} about={MEDIDAS.pedidos.descricao} value={n(k.orders.value)} incomplete={k.orders.status === 'incomplete'}
-          delta={<Delta value={k.orders.change_pct} />} note={k.orders.basis === 'media_diaria' ? 'por dia' : undefined} />
-        <KpiCard label={MEDIDAS.ticket_pedido.nome} about={MEDIDAS.ticket_pedido.descricao} value={formatMoney(k.ticket.value)} incomplete={k.ticket.status === 'incomplete'} delta={<Delta value={k.ticket.change_pct} />} />
-        <KpiCard label="Chega na conta" value={pct(k.repasse_pct.value)} incomplete={k.repasse_pct.status === 'incomplete'}
-          delta={<Delta value={k.repasse_pct.change_pp} unit=" p.p." />} note="do faturamento" />
+        <KpiCard
+          label={MEDIDAS.pedidos.nome}
+          about={MEDIDAS.pedidos.descricao}
+          value={n(k.orders.value)}
+          incomplete={k.orders.status === 'incomplete'}
+          delta={<Delta value={k.orders.change_pct} />}
+          note={k.orders.basis === 'media_diaria' ? 'por dia' : undefined}
+          onSelect={() => setSelectedKpi({
+            id: 'orders',
+            label: MEDIDAS.pedidos.nome,
+            value: k.orders.status === 'incomplete' ? 'Indisponível' : n(k.orders.value),
+            about: MEDIDAS.pedidos.descricao,
+            isSample: story.is_sample || story.data_mode === 'sample',
+            incomplete: k.orders.status === 'incomplete',
+            statusLabel: k.orders.status === 'incomplete' ? 'Vendas incompletas no período' : (story.is_sample ? 'Dados de exemplo' : 'Planilha de vendas publicada'),
+            formulaNote: 'Contagem distinta de pedidos válidos na planilha de vendas.',
+            actionLabel: 'Ver vendas por mês',
+            actionView: 'sales-period',
+          })}
+        />
+        <KpiCard
+          label={MEDIDAS.ticket_pedido.nome}
+          about={MEDIDAS.ticket_pedido.descricao}
+          value={formatMoney(k.ticket.value)}
+          incomplete={k.ticket.status === 'incomplete'}
+          delta={<Delta value={k.ticket.change_pct} />}
+          onSelect={() => setSelectedKpi({
+            id: 'ticket',
+            label: MEDIDAS.ticket_pedido.nome,
+            value: k.ticket.status === 'incomplete' ? 'Indisponível' : formatMoney(k.ticket.value),
+            about: MEDIDAS.ticket_pedido.descricao,
+            isSample: story.is_sample || story.data_mode === 'sample',
+            incomplete: k.ticket.status === 'incomplete',
+            statusLabel: k.ticket.status === 'incomplete' ? 'Vendas incompletas no período' : (story.is_sample ? 'Dados de exemplo' : 'Planilha de vendas publicada'),
+            formulaNote: 'SUM(faturamento bruto) ÷ COUNT(pedidos distintos). Nunca média simples.',
+            actionLabel: 'Explorar produtos e SKUs',
+            actionView: 'sales-products',
+          })}
+        />
+        <KpiCard
+          label="Chega na conta"
+          value={pct(k.repasse_pct.value)}
+          incomplete={k.repasse_pct.status === 'incomplete'}
+          delta={<Delta value={k.repasse_pct.change_pp} unit=" p.p." />}
+          note="do faturamento"
+          onSelect={() => setSelectedKpi({
+            id: 'repasse',
+            label: 'Chega na conta',
+            value: k.repasse_pct.status === 'incomplete' ? 'Indisponível' : pct(k.repasse_pct.value),
+            about: 'Percentual do faturamento bruto que resta após tarifas, frete e ajustes do Mercado Livre, antes de CMV, imposto e Ads.',
+            isSample: story.is_sample || story.data_mode === 'sample',
+            incomplete: k.repasse_pct.status === 'incomplete',
+            statusLabel: k.repasse_pct.status === 'incomplete' ? 'Depende da planilha de vendas completa' : (story.is_sample ? 'Dados de exemplo' : 'Conciliação por pedido'),
+            formulaNote: '(Faturamento − tarifas − frete − cancelamentos) ÷ Faturamento bruto.',
+            actionLabel: 'Abrir DRE por pedido',
+            actionView: 'dre',
+          })}
+        />
         {k.tacos.value == null && story.account?.ads?.tacos_gross ? (
-          <KpiCard label={MEDIDAS.tacos_bruto.nome} about={MEDIDAS.tacos_bruto.descricao} value={`${story.account.ads.bound === 'upper' ? '≤ ' : ''}${pct(story.account.ads.tacos_gross, 2)}`}
-            note={`relatório da conta; ${MEDIDAS.tacos.nome} sobre receita líquida depende das vendas completas`} />
+          <KpiCard
+            label={MEDIDAS.tacos_bruto.nome}
+            about={MEDIDAS.tacos_bruto.descricao}
+            value={`${story.account.ads.bound === 'upper' ? '≤ ' : ''}${pct(story.account.ads.tacos_gross, 2)}`}
+            note={`relatório da conta; ${MEDIDAS.tacos.nome} sobre receita líquida depende das vendas completas`}
+            onSelect={() => setSelectedKpi({
+              id: 'tacos-gross',
+              label: MEDIDAS.tacos_bruto.nome,
+              value: `${story.account?.ads?.bound === 'upper' ? '≤ ' : ''}${pct(story.account?.ads?.tacos_gross, 2)}`,
+              about: MEDIDAS.tacos_bruto.descricao,
+              statusLabel: 'Limite superior (vendas brutas da conta)',
+              formulaNote: 'Gasto efetivo em Ads ÷ Vendas brutas reportadas pela conta ML.',
+              actionLabel: 'Importar vendas completas',
+              actionView: 'import',
+            })}
+          />
         ) : (
-          <KpiCard label={MEDIDAS.tacos.nome} about={MEDIDAS.tacos.descricao} value={pct(k.tacos.value, 2)} incomplete={!complete && k.tacos.value == null}
-            note={`máx. sugerido ${pct(k.tacos.max, 2)}`} />
+          <KpiCard
+            label={MEDIDAS.tacos.nome}
+            about={MEDIDAS.tacos.descricao}
+            value={pct(k.tacos.value, 2)}
+            incomplete={!complete && k.tacos.value == null}
+            note={`máx. sugerido ${pct(k.tacos.max, 2)}`}
+            onSelect={() => setSelectedKpi({
+              id: 'tacos',
+              label: MEDIDAS.tacos.nome,
+              value: !complete && k.tacos.value == null ? 'Indisponível' : pct(k.tacos.value, 2),
+              about: MEDIDAS.tacos.descricao,
+              isSample: story.is_sample || story.data_mode === 'sample',
+              incomplete: !complete && k.tacos.value == null,
+              statusLabel: !complete && k.tacos.value == null ? 'Depende da receita líquida completa' : (story.is_sample ? 'Dados de exemplo' : 'Apurado sobre receita líquida'),
+              note: `Teto sugerido: ${pct(k.tacos.max, 2)}.`,
+              formulaNote: 'Gasto efetivo em Ads ÷ Receita líquida total do perfil no mesmo período e moeda.',
+              actionLabel: 'Abrir diagnóstico de Ads',
+              actionView: 'ads-diagnosis',
+            })}
+          />
         )}
-        <KpiCard label={MEDIDAS.acos.nome} about={MEDIDAS.acos.descricao} value={pct(k.acos.value, 2)} note={`máx. ${pct(k.acos.max, 2)} (${k.acos.source ?? '—'})`} />
+        <KpiCard
+          label={MEDIDAS.acos.nome}
+          about={MEDIDAS.acos.descricao}
+          value={pct(k.acos.value, 2)}
+          note={`máx. ${pct(k.acos.max, 2)} (${k.acos.source ?? '—'})`}
+          onSelect={() => setSelectedKpi({
+            id: 'acos',
+            label: MEDIDAS.acos.nome,
+            value: pct(k.acos.value, 2),
+            about: MEDIDAS.acos.descricao,
+            isSample: story.is_sample || story.data_mode === 'sample',
+            statusLabel: story.is_sample ? 'Dados de exemplo' : 'Relatório de Ads',
+            note: `ACOS máximo de referência: ${pct(k.acos.max, 2)} (${k.acos.source ?? 'não configurado'}).`,
+            formulaNote: 'SUM(gasto em Ads) ÷ SUM(receita atribuída a Ads). Não é lucro nem causalidade.',
+            actionLabel: 'Ajustar CPC e ROAS',
+            actionView: 'ads-cpc',
+          })}
+        />
       </section>
 
       <Chapter id="story-happened" index={1} title="O que aconteceu" lead={ch.happened.text} wide={!charts?.weeks}>
@@ -587,6 +799,79 @@ export function StoryView({ onNavigate }: { onNavigate?: (view: string) => void 
         )}
         <div id="story-settings" className="scroll-mt-24"><ProfitSettings /></div>
       </section>
+
+      {selectedKpi && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-ink/35 backdrop-blur-[1px]"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="kpi-drawer-title"
+          onClick={() => setSelectedKpi(null)}
+        >
+          <div
+            className="flex h-full w-full max-w-md flex-col gap-4 overflow-y-auto border-l border-line bg-surface p-6 shadow-xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <span className="text-xs font-semibold tracking-wider text-muted uppercase">Detalhe do indicador</span>
+                <h3 id="kpi-drawer-title" className="m-0 mt-1 text-xl font-bold text-ink">{selectedKpi.label}</h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Fechar detalhe"
+                onClick={() => setSelectedKpi(null)}
+                className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-sm border border-line bg-surface text-muted transition-colors hover:bg-surface-subtle hover:text-ink"
+              >
+                <X size={16} aria-hidden />
+              </button>
+            </div>
+
+            <div className={cx('rounded-xl border p-4', selectedKpi.incomplete ? 'border-dashed border-warning/50 bg-warning-soft/50' : 'border-line bg-surface-subtle')}>
+              <span className="text-xs font-medium text-muted">Valor no período ({story.label})</span>
+              <strong className="mt-1 block text-3xl font-bold text-ink tabular-nums">{selectedKpi.value}</strong>
+              <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-surface px-2.5 py-0.5 text-[11px] font-semibold text-muted">
+                {selectedKpi.isSample && <Sparkles size={11} aria-hidden />}
+                {selectedKpi.statusLabel}
+              </span>
+            </div>
+
+            {selectedKpi.about && (
+              <div>
+                <h4 className="m-0 text-xs font-semibold tracking-wider text-muted uppercase">O que mede</h4>
+                <p className="m-0 mt-1 text-sm leading-relaxed text-text">{selectedKpi.about}</p>
+              </div>
+            )}
+
+            {selectedKpi.formulaNote && (
+              <div className="rounded-lg border border-line-subtle bg-surface-subtle p-3">
+                <h4 className="m-0 text-xs font-semibold tracking-wider text-muted uppercase">Regra de cálculo</h4>
+                <p className="m-0 mt-1 text-xs leading-relaxed text-text">{selectedKpi.formulaNote}</p>
+              </div>
+            )}
+
+            {selectedKpi.note && (
+              <p className="m-0 text-xs leading-relaxed text-muted">{selectedKpi.note}</p>
+            )}
+
+            <div className="mt-auto flex flex-wrap gap-2 border-t border-line-subtle pt-4">
+              {onNavigate && selectedKpi.actionView && selectedKpi.actionLabel && (
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    const view = selectedKpi.actionView as string
+                    setSelectedKpi(null)
+                    go(view)
+                  }}
+                >
+                  {selectedKpi.actionLabel} <ArrowRight size={14} aria-hidden />
+                </Button>
+              )}
+              <Button variant="secondary" onClick={() => setSelectedKpi(null)}>Fechar</Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

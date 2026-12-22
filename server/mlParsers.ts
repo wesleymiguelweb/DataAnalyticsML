@@ -42,7 +42,45 @@ export type SalesLine = {
   variation: string | null
   unit_price: number | null
   listing_type: string | null
+  listing_tier?: 'classic' | 'premium' | 'unknown'
+  logistic_type?: 'full' | 'non_full' | 'unknown'
+  logistic_label?: string | null
   allocated_from_pack: boolean
+}
+
+export type MlListingTier = 'classic' | 'premium' | 'unknown'
+export type MlLogisticType = 'full' | 'non_full' | 'unknown'
+
+export function normalizeListingTier(raw: string | null | undefined): MlListingTier {
+  const folded = foldText(raw)
+  if (!folded) return 'unknown'
+  if (folded.includes('premium') || folded.includes('gold pro') || folded.includes('gold_pro')) return 'premium'
+  if (folded.includes('classic') || folded.includes('classico') || folded.includes('gold special') || folded.includes('gold_special')) return 'classic'
+  return 'unknown'
+}
+
+export function normalizeLogisticType(raw: string | null | undefined): MlLogisticType {
+  const folded = foldText(raw)
+  if (!folded) return 'unknown'
+  if (folded.includes('full') || folded.includes('fulfillment')) return 'full'
+  if (
+    folded.includes('coleta') ||
+    folded.includes('agencia') ||
+    folded.includes('flex') ||
+    folded.includes('correio') ||
+    folded.includes('mercado envios') ||
+    folded.includes('places') ||
+    folded.includes('me2') ||
+    folded.includes('self_service') ||
+    folded.includes('drop_off') ||
+    folded.includes('cross_docking') ||
+    folded.includes('xd_drop_off') ||
+    folded.includes('retirar') ||
+    folded.includes('a combinar')
+  ) {
+    return 'non_full'
+  }
+  return 'unknown'
 }
 
 export type TrafficRow = {
@@ -763,6 +801,11 @@ function tryParseSales(sheets: SheetData[], fileName: string, fileHash: string):
         variation: findHeaderCol(row, ['variacao'], true),
         unit_price: findHeaderCol(row, ['preco unitario de venda do anuncio'], true),
         listing_type: findHeaderCol(row, ['tipo de anuncio'], true),
+        logistic_type: findHeaderCol(
+          row,
+          ['forma de entrega', 'tipo de logistica', 'logistica', 'tipo de envio', 'modalidade de envio', 'envio pelo'],
+          true,
+        ),
       }
       const get = (dataRow: unknown[], idx: number) => (idx >= 0 && idx < dataRow.length ? dataRow[idx] : null)
       const q = new Map<string, number>()
@@ -893,6 +936,9 @@ function tryParseSales(sheets: SheetData[], fileName: string, fileHash: string):
         const titleVal = get(dr, col.title)
         const varVal = get(dr, col.variation)
         const typeVal = get(dr, col.listing_type)
+        const logisticVal = get(dr, col.logistic_type)
+        const listingTypeStr = typeVal ? String(typeVal).trim() : null
+        const logisticLabelStr = logisticVal ? String(logisticVal).trim() : null
 
         const line: SalesLine = {
           batch_id: '',
@@ -914,7 +960,10 @@ function tryParseSales(sheets: SheetData[], fileName: string, fileHash: string):
           title: titleVal ? String(titleVal).trim() : null,
           variation: varVal ? String(varVal).trim() : null,
           unit_price: parseMlNumber(get(dr, col.unit_price)),
-          listing_type: typeVal ? String(typeVal).trim() : null,
+          listing_type: listingTypeStr,
+          listing_tier: normalizeListingTier(listingTypeStr),
+          logistic_type: normalizeLogisticType(logisticLabelStr),
+          logistic_label: logisticLabelStr,
           allocated_from_pack: false,
         }
 

@@ -46,7 +46,9 @@ describe('navegação: uma fonte só para menu, rotas e telas', () => {
     expect(pathOf('analysis-predictive')).toBe('/ferramentas/analise')
     expect(pathOf('tools')).toBe('/dados/importar')
     expect(pathOf('indicators-legacy')).toBe('/ferramentas/tendencias')
-    expect(LEGACY_URL_REDIRECTS.length).toBeGreaterThanOrEqual(6)
+    expect(pathOf('skus')).toBe('/vendas/produtos')
+    expect(LEGACY_URL_REDIRECTS.some((r) => r.from === 'ferramentas/produtos' && r.to === '/vendas/produtos')).toBe(true)
+    expect(LEGACY_URL_REDIRECTS.length).toBeGreaterThanOrEqual(7)
   })
 
   it('subcaminho de Configurações ainda é a tela de Configurações; endereço desconhecido não é tela', () => {
@@ -87,7 +89,7 @@ describe('navegação: uma fonte só para menu, rotas e telas', () => {
       'company-dre': '/resultado/dre-empresa',
       import: '/dados/importar', planning: '/dados/custos', settings: '/dados/configuracoes',
       calculator: '/ferramentas/calculadora', promotions: '/ferramentas/promocoes', skills: '/ferramentas/estrategias',
-      indicators: '/ferramentas/tendencias', analysis: '/ferramentas/analise', skus: '/ferramentas/produtos',
+      indicators: '/ferramentas/tendencias', analysis: '/ferramentas/analise',
       budget: '/ferramentas/envelopes',
     }
     for (const [view, path] of Object.entries(core)) {

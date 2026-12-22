@@ -15,10 +15,12 @@ import { setMaskSensitiveCosts } from '../lib/api'
 import { subscribeEvents } from '../lib/events'
 import { toggleThemeMode, useThemeMode } from '../lib/theme'
 import { areaOf, navAreas, pathOf, viewOfPath } from './navigation'
+import { SampleModeBanner } from './SampleModeBanner'
 import { useViewNavigation } from './useViewNavigation'
 
 /** Áreas/abas em que o banner de lacunas de dados não faz sentido (já são telas de cadastro). */
-const NO_GAPS_BANNER = new Set(['ads-budget', 'ads-brand', 'ads-cpc', 'ads-campaigns'])
+const NO_GAPS_BANNER = new Set(['ads-budget', 'ads-brand', 'ads-cpc', 'ads-campaigns', 'calculator', 'promotions'])
+const SALES_GAPS_VIEWS = new Set(['sales-products', 'sales-period', 'sales-cancel'])
 
 /** O que some quando o menu está recolhido (ícones só), seja por escolha ou por janela estreita. */
 const HIDE_WHEN_NARROW = 'max-lg:hidden group-data-[collapsed=true]/shell:hidden'
@@ -153,7 +155,7 @@ export function AppShell() {
         </div>
       </aside>
 
-      <main className="min-w-0 print:min-h-0">
+      <main className="min-w-0 max-md:pb-20 print:min-h-0">
         <header
           className={cx(
             'sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-line bg-surface/85 px-7 backdrop-blur-md dark:glass',
@@ -226,7 +228,7 @@ export function AppShell() {
         {activeArea.tabs.length > 1 && (
           <nav
             aria-label={`Abas de ${activeArea.label}`}
-            className="flex flex-wrap gap-x-1 border-b border-line bg-surface px-7 max-md:px-3.5 print:hidden"
+            className="flex flex-wrap gap-x-1 border-b border-line bg-surface px-7 max-md:flex-nowrap max-md:overflow-x-auto max-md:px-3.5 max-md:[scrollbar-width:none] print:hidden"
           >
             {activeArea.tabs.map((tab) => (
               <Link
@@ -234,7 +236,7 @@ export function AppShell() {
                 to={tab.path}
                 aria-current={tab.view === activeView ? 'page' : undefined}
                 className={cx(
-                  '-mb-px border-b-2 border-transparent px-3 py-3 text-sm font-medium whitespace-nowrap text-muted no-underline transition-colors',
+                  '-mb-px shrink-0 border-b-2 border-transparent px-3 py-3 text-sm font-medium whitespace-nowrap text-muted no-underline transition-colors',
                   'hover:text-ink aria-[current=page]:border-brand aria-[current=page]:font-semibold aria-[current=page]:text-ink',
                 )}
               >
@@ -243,8 +245,12 @@ export function AppShell() {
             ))}
           </nav>
         )}
-        {(activeArea.id === 'result' || activeArea.id === 'ads') && !NO_GAPS_BANNER.has(activeView ?? '') && (
+        {activeView !== 'import' && <SampleModeBanner onNavigate={navigateView} />}
+        {((activeArea.id === 'result' || activeArea.id === 'ads') && !NO_GAPS_BANNER.has(activeView ?? '')) && (
           <DataGapsBanner area={activeArea.id} onNavigate={navigateView} />
+        )}
+        {SALES_GAPS_VIEWS.has(activeView ?? '') && (
+          <DataGapsBanner area="sales" onNavigate={navigateView} />
         )}
 
         {showHelp && (

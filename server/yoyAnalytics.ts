@@ -1,3 +1,4 @@
+import type { CatalogStore } from './catalogStore'
 import type { SalesLine } from './mlParsers'
 import {
   HISTORICAL_CHANNEL_LABELS,
@@ -11,6 +12,8 @@ import type { YoYStore } from './yoyStore'
 
 export type YoYComparisonMode = 'same_window' | 'month_run_rate' | 'quarterly_seasonal'
 export type YoYChannelFilter = 'all' | HistoricalMlChannel
+export type YoYListingTierFilter = 'all' | 'classic' | 'premium'
+export type YoYLogisticFilter = 'all' | 'full' | 'non_full'
 
 export type YoYKpi = {
   id: string
@@ -92,11 +95,22 @@ export type YoYBrandRow = {
 
 export type YoYSkuRow = {
   sku: string
+  internalSku: string | null
   ean: string
+  ncm: string | null
   description: string
   brand: string
-  matchStatus: 'matched_sku' | 'matched_ean' | 'only_prior' | 'only_current'
+  matchStatus: 'matched_sku' | 'matched_ean' | 'only_prior' | 'only_current' | 'unlinked_mlb'
+  matchLabel: string
+  isLinked: boolean
   hasCogs: boolean
+  erpStock: number | null
+  meliFullStock: number | null
+  fullSharePct: number | null
+  premiumSharePct: number | null
+  classicSharePct: number | null
+  sources: string[]
+  gaps: string[]
   priorRevenue: number
   priorUnits: number
   currentRevenue: number
@@ -175,12 +189,20 @@ export type YoYComparisonResponse = {
   priorYear: number | null
   mode: YoYComparisonMode
   channelFilter: YoYChannelFilter
+  listingTierFilter: YoYListingTierFilter
+  logisticFilter: YoYLogisticFilter
   brandFilter: string | null
   search: string
   currentWindow: { from: string; to: string; days: number; elapsedDays: number; totalDaysInMonth: number }
   priorWindow: { from: string; to: string; days: number }
   currentDataAvailable: boolean
   currentChannelSplitAvailable: boolean
+  modalityCoverage: {
+    hasListingTier: boolean
+    hasLogisticType: boolean
+    unlinkedCurrentRows: number
+    unlinkedCurrentRevenue: number
+  }
   availableBrands: string[]
   currency: 'BRL'
   dataAsOfPrior: string | null
@@ -265,14 +287,37 @@ function isCancelled(line: SalesLine): boolean {
   return line.status_norm === 'cancelada' || line.status_norm === 'devolvida'
 }
 
-export function buildCatalogContext(salesLines: readonly SalesLine[], skuCostsMap: Map<string, number>): CatalogMatchContext {
+export function buildCatalogContext(
+  salesLines: readonly SalesLine[],
+  skuCostsMap: Map<string, number>,
+  catalogStore?: CatalogStore,
+): CatalogMatchContext {
   const knownSkus = new Set<string>()
   const knownEans = new Map<string, string>()
   const skusWithCogs = new Set<string>()
 
+  if (catalogStore) {
+    for (const p of catalogStore.getAllProducts()) {
+      knownSkus.add(p.internalSku)
+      if (p.ean) knownEans.set(normalizeEanKey(p.ean), p.internalSku)
+      for (const alias of p.aliases ?? []) {
+        const normAlias = normalizeEanKey(alias)
+        if (normAlias) knownEans.set(normAlias, p.internalSku)
+      }
+    }
+  }
+
   for (const line of salesLines) {
     const sku = normalizeSkuKey(line.sku)
     if (sku) knownSkus.add(sku)
+    if (catalogStore && line.sku) {
+      const resolved = catalogStore.resolveIdentifier({ sku: line.sku, listingId: line.listing_id })
+      if (resolved.internalSku) {
+        knownSkus.add(resolved.internalSku)
+        const eanNorm = normalizeEanKey(resolved.ean ?? line.sku)
+        if (eanNorm && !knownEans.has(eanNorm)) knownEans.set(eanNorm, resolved.internalSku)
+      }
+    }
   }
   for (const [skuKey, cost] of skuCostsMap.entries()) {
     const norm = normalizeSkuKey(skuKey)
@@ -281,7 +326,6 @@ export function buildCatalogContext(salesLines: readonly SalesLine[], skuCostsMa
       skusWithCogs.add(norm)
     }
   }
-  // Note: ML standard sales report lines typically don't carry EAN; kept extensible
   return { knownSkus, knownEans, skusWithCogs }
 }
 
@@ -342,21 +386,28 @@ function buildCurrentWindow(
 
 export function computeYoYComparison(params: {
   yoyStore: YoYStore
+  catalogStore?: CatalogStore
   salesLines: readonly SalesLine[]
   skuCostsMap: Map<string, number>
   mode?: YoYComparisonMode
   priorYear?: number | null
   channel?: YoYChannelFilter
+  listingTier?: YoYListingTierFilter
+  logisticType?: YoYLogisticFilter
   brand?: string | null
   search?: string | null
   from?: string | null
   to?: string | null
 }): YoYComparisonResponse {
-  const { yoyStore, salesLines, skuCostsMap } = params
+  const { yoyStore, catalogStore, salesLines, skuCostsMap } = params
   const mode: YoYComparisonMode =
     params.mode === 'month_run_rate' || params.mode === 'quarterly_seasonal' ? params.mode : 'same_window'
   const channelFilter: YoYChannelFilter =
     params.channel === 'ml_classic' || params.channel === 'ml_full' || params.channel === 'ml_02' ? params.channel : 'all'
+  const listingTierFilter: YoYListingTierFilter =
+    params.listingTier === 'classic' || params.listingTier === 'premium' ? params.listingTier : 'all'
+  const logisticFilter: YoYLogisticFilter =
+    params.logisticType === 'full' || params.logisticType === 'non_full' ? params.logisticType : 'all'
   const brandFilter = params.brand && params.brand.trim() && params.brand !== 'all' ? params.brand.trim() : null
   const search = (params.search ?? '').trim()
   const searchLower = search.toLowerCase()
@@ -374,6 +425,8 @@ export function computeYoYComparison(params: {
       priorYear: null,
       mode,
       channelFilter,
+      listingTierFilter,
+      logisticFilter,
       brandFilter,
       search,
       currentWindow: {
@@ -386,6 +439,12 @@ export function computeYoYComparison(params: {
       priorWindow: { from: shiftYear(curWin.from, -1), to: shiftYear(curWin.to, -1), days: curWin.days },
       currentDataAvailable: salesLines.length > 0,
       currentChannelSplitAvailable: false,
+      modalityCoverage: {
+        hasListingTier: false,
+        hasLogisticType: false,
+        unlinkedCurrentRows: 0,
+        unlinkedCurrentRevenue: 0,
+      },
       availableBrands: [],
       currency: 'BRL',
       dataAsOfPrior: null,
@@ -541,25 +600,147 @@ export function computeYoYComparison(params: {
       : sumOrdersMap(combined.dailyOrdersByChannel, priorFrom, priorTo, channelFilter, false)
     : priorUnits // Fallback label handled transparently if filtered by brand/search
 
-  // Filter current ML sales lines
-  const currentSkuMap = new Map<string, { sku: string; title: string; cents: number; units: number }>()
+  // Build full-year EAN -> internal SKU fallback map from historical facts (ERP catalog still wins!)
+  const priorEanToSku = new Map<string, string>()
+  const priorMetaBySku = new Map<string, { ean: string; brand: string; description: string }>()
+  for (const f of combined.facts) {
+    const skuNorm = normalizeSkuKey(f.sku)
+    if (!skuNorm) continue
+    const eanNorm = normalizeEanKey(f.ean)
+    if (eanNorm) {
+      if (!priorEanToSku.has(eanNorm)) priorEanToSku.set(eanNorm, skuNorm)
+      const trimmed = eanNorm.replace(/^0+/, '')
+      if (trimmed.length >= 8 && !priorEanToSku.has(trimmed)) priorEanToSku.set(trimmed, skuNorm)
+    }
+    const prev = priorMetaBySku.get(skuNorm)
+    if (!prev) {
+      priorMetaBySku.set(skuNorm, { ean: f.ean || '', brand: f.brand, description: f.description })
+    } else {
+      if (!prev.ean && f.ean) prev.ean = f.ean
+      if (!prev.description && f.description) prev.description = f.description
+    }
+  }
+
+  // Filter current ML sales lines & bridge EAN -> canonical internal SKU
+  let hasListingTier = false
+  let hasLogisticType = false
+  for (const line of salesLines) {
+    if (isCancelled(line)) continue
+    if (!line.order_date || line.order_date < curWin.from || line.order_date > curWin.to) continue
+    if (line.listing_tier === 'classic' || line.listing_tier === 'premium') hasListingTier = true
+    if (line.logistic_type === 'full' || line.logistic_type === 'non_full') hasLogisticType = true
+  }
+
+  const currentSkuMap = new Map<
+    string,
+    {
+      key: string
+      internalSku: string | null
+      ean: string
+      title: string
+      brand: string | null
+      ncm: string | null
+      erpStock: number | null
+      meliFullStock: number | null
+      isLinked: boolean
+      matchViaEan: boolean
+      matchViaSku: boolean
+      catalogOrigin: string | null
+      cents: number
+      units: number
+      fullCents: number
+      nonFullCents: number
+      premiumCents: number
+      classicCents: number
+    }
+  >()
+  const currentByChannel: Record<HistoricalMlChannel, { cents: number; orders: Set<string>; units: number }> = {
+    ml_classic: { cents: 0, orders: new Set(), units: 0 },
+    ml_full: { cents: 0, orders: new Set(), units: 0 },
+    ml_02: { cents: 0, orders: new Set(), units: 0 },
+  }
   const currentDailyMap = new Map<string, { cents: number; units: number; orders: Set<string> }>()
   const currentMonthlyMap = new Map<string, { cents: number; units: number; orders: Set<string> }>()
   const currentOrdersSet = new Set<string>()
-  const currentChannelSplitDetected = false // Standard ML sales report does not guarantee Full vs Clássico split
+  const currentChannelSplitDetected = hasLogisticType
   let currentRevenueCents = 0
   let currentUnits = 0
   let currentLinesMatched = 0
+  let unlinkedCurrentRows = 0
+  let unlinkedCurrentCents = 0
 
   for (const line of salesLines) {
     if (isCancelled(line)) continue
     if (!line.order_date || line.order_date < curWin.from || line.order_date > curWin.to) continue
-    const skuNorm = normalizeSkuKey(line.sku) || (line.listing_id ? `MLB-${line.listing_id}` : '')
-    const priorSkuInfo = priorSkuMap.get(skuNorm)
-    const inferredBrand = priorSkuInfo?.brand ?? 'Sem marca (atual)'
+
+    // Apply ML modality filters only when the column exists on the line (never silently zero when absent)
+    if (listingTierFilter !== 'all' && hasListingTier && line.listing_tier !== listingTierFilter) continue
+    if (logisticFilter !== 'all' && hasLogisticType && line.logistic_type !== logisticFilter) continue
+
+    // Resolve canonical identity: CatalogStore (ERP > hist) -> 2025 EAN bridge -> MLB sem vínculo
+    let resolvedKey = ''
+    let resolvedInternalSku: string | null = null
+    let resolvedEan = ''
+    let resolvedBrand: string | null = null
+    let resolvedNcm: string | null = null
+    let resolvedErpStock: number | null = null
+    let resolvedFullStock: number | null = null
+    let resolvedOrigin: string | null = null
+    let isLinked = false
+    let matchViaEan = false
+    let matchViaSku = false
+
+    if (catalogStore) {
+      const res = catalogStore.resolveIdentifier(
+        { sku: line.sku, listingId: line.listing_id },
+        priorEanToSku,
+      )
+      resolvedKey = res.key
+      resolvedInternalSku = res.internalSku
+      resolvedEan = res.ean ?? ''
+      resolvedBrand = res.brand
+      resolvedNcm = res.ncm
+      resolvedErpStock = res.erpStock
+      resolvedFullStock = res.meliFullStock
+      resolvedOrigin = res.origin
+      isLinked = res.isLinked
+      matchViaEan = res.matchStatus === 'matched_ean'
+      matchViaSku = res.matchStatus === 'matched_sku'
+    } else {
+      const rawSku = normalizeSkuKey(line.sku)
+      const rawEan = normalizeEanKey(line.sku)
+      const eanHit = rawEan ? priorEanToSku.get(rawEan) ?? priorEanToSku.get(rawEan.replace(/^0+/, '')) : undefined
+      if (eanHit) {
+        resolvedKey = eanHit
+        resolvedInternalSku = eanHit
+        resolvedEan = rawEan
+        resolvedOrigin = 'historical_2025'
+        isLinked = true
+        matchViaEan = true
+      } else if (rawSku && priorMetaBySku.has(rawSku)) {
+        resolvedKey = rawSku
+        resolvedInternalSku = rawSku
+        resolvedEan = priorMetaBySku.get(rawSku)?.ean ?? ''
+        resolvedOrigin = 'historical_2025'
+        isLinked = true
+        matchViaSku = true
+      } else if (line.listing_id) {
+        const mlb = line.listing_id.toUpperCase().replace(/[^A-Z0-9]/g, '')
+        resolvedKey = mlb.startsWith('MLB') ? mlb : `MLB${mlb}`
+        resolvedEan = rawEan
+        isLinked = false
+      } else {
+        resolvedKey = rawSku || rawEan || 'SEM-ID'
+        resolvedEan = rawEan
+        isLinked = false
+      }
+    }
+
+    const priorSkuInfo = priorSkuMap.get(resolvedKey) ?? priorMetaBySku.get(resolvedKey)
+    const inferredBrand = resolvedBrand ?? priorSkuInfo?.brand ?? 'Sem marca (atual)'
     if (brandFilter && inferredBrand !== brandFilter) continue
     if (searchLower) {
-      const hay = `${skuNorm} ${line.title ?? ''} ${inferredBrand}`.toLowerCase()
+      const hay = `${resolvedKey} ${resolvedInternalSku ?? ''} ${resolvedEan} ${line.sku ?? ''} ${line.listing_id ?? ''} ${line.title ?? ''} ${inferredBrand}`.toLowerCase()
       if (!hay.includes(searchLower)) continue
     }
 
@@ -568,12 +749,52 @@ export function computeYoYComparison(params: {
     currentRevenueCents += lineCents
     currentUnits += line.units
     if (line.order_number) currentOrdersSet.add(line.order_number)
+    if (!isLinked) {
+      unlinkedCurrentRows++
+      unlinkedCurrentCents += lineCents
+    }
 
-    const sCur = currentSkuMap.get(skuNorm) ?? { sku: skuNorm, title: line.title ?? '', cents: 0, units: 0 }
+    if (hasLogisticType) {
+      const chBucket: HistoricalMlChannel = line.logistic_type === 'full' ? 'ml_full' : 'ml_classic'
+      currentByChannel[chBucket].cents += lineCents
+      currentByChannel[chBucket].units += line.units
+      if (line.order_number) currentByChannel[chBucket].orders.add(line.order_number)
+    }
+
+    const sCur = currentSkuMap.get(resolvedKey) ?? {
+      key: resolvedKey,
+      internalSku: resolvedInternalSku,
+      ean: resolvedEan,
+      title: line.title ?? '',
+      brand: inferredBrand,
+      ncm: resolvedNcm,
+      erpStock: resolvedErpStock,
+      meliFullStock: resolvedFullStock,
+      isLinked,
+      matchViaEan,
+      matchViaSku,
+      catalogOrigin: resolvedOrigin,
+      cents: 0,
+      units: 0,
+      fullCents: 0,
+      nonFullCents: 0,
+      premiumCents: 0,
+      classicCents: 0,
+    }
     sCur.cents += lineCents
     sCur.units += line.units
+    if (line.logistic_type === 'full') sCur.fullCents += lineCents
+    else if (line.logistic_type === 'non_full') sCur.nonFullCents += lineCents
+    if (line.listing_tier === 'premium') sCur.premiumCents += lineCents
+    else if (line.listing_tier === 'classic') sCur.classicCents += lineCents
     if (!sCur.title && line.title) sCur.title = line.title
-    currentSkuMap.set(skuNorm, sCur)
+    if (!sCur.ean && resolvedEan) sCur.ean = resolvedEan
+    if (sCur.erpStock === null && resolvedErpStock !== null) sCur.erpStock = resolvedErpStock
+    if (sCur.meliFullStock === null && resolvedFullStock !== null) sCur.meliFullStock = resolvedFullStock
+    if (matchViaEan) sCur.matchViaEan = true
+    if (matchViaSku) sCur.matchViaSku = true
+    if (isLinked) sCur.isLinked = true
+    currentSkuMap.set(resolvedKey, sCur)
 
     const dCur = currentDailyMap.get(line.order_date) ?? { cents: 0, units: 0, orders: new Set() }
     dCur.cents += lineCents
@@ -595,6 +816,11 @@ export function computeYoYComparison(params: {
     mode === 'month_run_rate' && curWin.elapsedDays > 0 && curWin.elapsedDays < curWin.totalDaysInMonth
       ? curWin.totalDaysInMonth / curWin.elapsedDays
       : 1
+
+  const currentFullSharePct =
+    currentChannelSplitDetected && currentRevenueCents > 0
+      ? round1((currentByChannel.ml_full.cents / currentRevenueCents) * 100)
+      : null
 
   const priorRevenue = round2(priorRevenueCents / 100)
   const currentRevenue = currentDataAvailable ? round2(currentRevenueCents / 100) : null
@@ -686,15 +912,18 @@ export function computeYoYComparison(params: {
     {
       id: 'full_share',
       label: 'Participação Meli Full',
-      currentValue: currentChannelSplitDetected ? null : null,
+      currentValue: currentFullSharePct,
       priorValue: priorFullSharePct,
       projectedValue: null,
-      deltaAbs: null,
-      deltaPct: null,
+      deltaAbs: currentFullSharePct !== null ? round1(currentFullSharePct - priorFullSharePct) : null,
+      deltaPct: currentFullSharePct !== null ? round1(currentFullSharePct - priorFullSharePct) : null,
       deltaUnit: 'pp',
       unit: 'percent',
-      qualityStatus: currentChannelSplitDetected ? 'complete' : 'unavailable',
-      note: 'O relatório padrão de vendas atual não separa Full vs Clássico; usando mix histórico de 2025 como referência.',
+      qualityStatus: currentFullSharePct !== null ? 'complete' : 'unavailable',
+      note:
+        currentFullSharePct !== null
+          ? 'Participação real calculada pela coluna de logística da base ML atual.'
+          : 'O relatório padrão de vendas atual não trouxe coluna de logística (Full vs Não-Full); exibindo mix histórico de 2025.',
     },
   ]
 
@@ -784,25 +1013,31 @@ export function computeYoYComparison(params: {
         ? sumOrdersMap(combined.monthlyOrdersByChannel, priorFrom, priorTo, ch, true)
         : sumOrdersMap(combined.dailyOrdersByChannel, priorFrom, priorTo, ch, false)
       : 0
+    const splitAvailable = currentChannelSplitDetected && (ch === 'ml_full' || ch === 'ml_classic')
+    const cCents = splitAvailable ? currentByChannel[ch].cents : null
+    const cRev = cCents !== null ? round2(cCents / 100) : null
+    const pRev = round2(pCents / 100)
+    const cShare =
+      cCents !== null && currentRevenueCents > 0 ? round1((cCents / currentRevenueCents) * 100) : null
+    const pShare = priorTotalAllChannelsCents > 0 ? round1((pCents / priorTotalAllChannelsCents) * 100) : 0
     return {
       channel: ch,
       label: HISTORICAL_CHANNEL_LABELS[ch],
-      priorRevenue: round2(pCents / 100),
+      priorRevenue: pRev,
       priorOrders: pOrders,
       priorUnits: priorByChannel[ch].units,
-      priorSharePct: priorTotalAllChannelsCents > 0 ? round1((pCents / priorTotalAllChannelsCents) * 100) : 0,
-      currentRevenue: null,
-      currentOrders: null,
-      currentSharePct: null,
-      deltaRevenue: null,
-      deltaPct: null,
-      deltaSharePp: null,
-      splitAvailable: false,
+      priorSharePct: pShare,
+      currentRevenue: cRev,
+      currentOrders: splitAvailable ? currentByChannel[ch].orders.size : null,
+      currentSharePct: cShare,
+      deltaRevenue: cRev !== null ? round2(cRev - pRev) : null,
+      deltaPct: cRev !== null ? pctDelta(cRev, pRev) : null,
+      deltaSharePp: cShare !== null ? round1(cShare - pShare) : null,
+      splitAvailable,
     }
   })
 
-  // SKU match matrix (SKU -> EAN -> only_prior / only_current)
-  const knownEans = new Map<string, string>() // ean -> sku from current lines if available (none in std ML report)
+  // SKU match matrix (SKU interno -> EAN bridge -> only_prior / only_current / unlinked_mlb)
   const allSkuKeys = new Set<string>([...priorSkuMap.keys(), ...currentSkuMap.keys()])
   const skus: YoYSkuRow[] = []
   let skuNewRevenue = 0
@@ -813,27 +1048,46 @@ export function computeYoYComparison(params: {
   for (const skuKey of allSkuKeys) {
     const p = priorSkuMap.get(skuKey)
     const c = currentSkuMap.get(skuKey)
-    const eanMatchedSku = !c && p?.ean ? knownEans.get(normalizeEanKey(p.ean)) : undefined
-    const effectiveC = c ?? (eanMatchedSku ? currentSkuMap.get(eanMatchedSku) : undefined)
+    const catalogProd = catalogStore?.getProduct(skuKey) ?? null
 
     const pRev = p ? round2(p.cents / 100) : 0
-    const cRev = effectiveC ? round2(effectiveC.cents / 100) : 0
+    const cRev = c ? round2(c.cents / 100) : 0
     const delta = round2(cRev - pRev)
     const hasCogs = skuCostsMap.has(skuKey) && (skuCostsMap.get(skuKey) ?? 0) > 0
 
     let matchStatus: YoYSkuRow['matchStatus'] = 'only_prior'
-    if (p && c) matchStatus = 'matched_sku'
-    else if (p && effectiveC) matchStatus = 'matched_ean'
-    else if (!p && effectiveC) matchStatus = 'only_current'
+    let matchLabel = 'Só 2025'
+    let isLinked = true
+    if (p && c) {
+      if (c.matchViaEan) {
+        matchStatus = 'matched_ean'
+        matchLabel = 'Vínculo por EAN'
+      } else {
+        matchStatus = 'matched_sku'
+        matchLabel = 'Vínculo por SKU interno'
+      }
+    } else if (!p && c) {
+      if (!c.isLinked) {
+        matchStatus = 'unlinked_mlb'
+        matchLabel = 'Sem vínculo interno'
+        isLinked = false
+      } else {
+        matchStatus = 'only_current'
+        matchLabel = c.matchViaEan ? 'Vínculo por EAN (só atual)' : 'Só atual'
+      }
+    } else if (p && !c) {
+      matchStatus = 'only_prior'
+      matchLabel = 'Só 2025'
+    }
 
     if (currentDataAvailable) {
-      if (matchStatus === 'only_current') skuNewRevenue += cRev
+      if (matchStatus === 'only_current' || matchStatus === 'unlinked_mlb') skuNewRevenue += cRev
       else if (matchStatus === 'only_prior') skuLostRevenue -= pRev
-      else if (p && effectiveC && p.units > 0 && effectiveC.units > 0) {
+      else if (p && c && p.units > 0 && c.units > 0) {
         const pUnitPrice = pRev / p.units
-        const cUnitPrice = cRev / effectiveC.units
-        commonVolumeEffect += (effectiveC.units - p.units) * pUnitPrice
-        commonTicketEffect += (cUnitPrice - pUnitPrice) * effectiveC.units
+        const cUnitPrice = cRev / c.units
+        commonVolumeEffect += (c.units - p.units) * pUnitPrice
+        commonTicketEffect += (cUnitPrice - pUnitPrice) * c.units
       }
     }
 
@@ -847,22 +1101,61 @@ export function computeYoYComparison(params: {
 
     const sharePct = priorRevenue > 0 ? round1((pRev / priorRevenue) * 100) : 0
     let quadrant: YoYSkuRow['quadrant'] = 'alavanca'
-    if (matchStatus === 'only_current') quadrant = 'oportunidade'
+    if (matchStatus === 'only_current' || matchStatus === 'unlinked_mlb') quadrant = 'oportunidade'
     else if (matchStatus === 'only_prior' || (currentDataAvailable && cRev < pRev * 0.5)) quadrant = 'churn_risco'
     else if (currentDataAvailable && cRev < pRev) quadrant = 'recuperacao'
     else if (!currentDataAvailable && sharePct >= 1) quadrant = 'alavanca'
 
+    const erpStock = c?.erpStock ?? catalogProd?.erpStock ?? null
+    const meliFullStock = c?.meliFullStock ?? catalogProd?.meliFullStock ?? null
+    const ncm = c?.ncm ?? catalogProd?.ncm ?? null
+    const ean = c?.ean || p?.ean || catalogProd?.ean || ''
+    const internalSku = isLinked ? (c?.internalSku ?? catalogProd?.internalSku ?? (p ? skuKey : null)) : null
+
+    const fullTotalMod = c ? c.fullCents + c.nonFullCents : 0
+    const tierTotalMod = c ? c.premiumCents + c.classicCents : 0
+    const fullSharePct =
+      fullTotalMod > 0
+        ? round1((c!.fullCents / fullTotalMod) * 100)
+        : p && p.cents > 0
+          ? round1((p.byChannel.ml_full / p.cents) * 100)
+          : null
+    const premiumSharePct = tierTotalMod > 0 ? round1((c!.premiumCents / tierTotalMod) * 100) : null
+    const classicSharePct = tierTotalMod > 0 ? round1((c!.classicCents / tierTotalMod) * 100) : null
+
+    const sources: string[] = []
+    if (p) sources.push(`Histórico ${priorYear}`)
+    if (c) sources.push('Vendas ML atual')
+    if (catalogProd?.origin === 'erp_import') sources.push('ERP')
+    const gaps: string[] = []
+    if (!isLinked) gaps.push('Sem vínculo interno')
+    if (!hasCogs) gaps.push('Sem CMV')
+    if (erpStock === null) gaps.push('Sem estoque ERP')
+    if (meliFullStock === null) gaps.push('Sem estoque Full')
+    if (c && !hasLogisticType) gaps.push('Logística atual indisponível')
+
     skus.push({
       sku: skuKey,
-      ean: p?.ean ?? '',
-      description: p?.description || effectiveC?.title || skuKey,
-      brand: p?.brand ?? 'Sem marca (atual)',
+      internalSku,
+      ean,
+      ncm,
+      description: catalogProd?.description || p?.description || c?.title || skuKey,
+      brand: catalogProd?.brand || p?.brand || c?.brand || 'Sem marca (atual)',
       matchStatus,
+      matchLabel,
+      isLinked,
       hasCogs,
+      erpStock,
+      meliFullStock,
+      fullSharePct,
+      premiumSharePct,
+      classicSharePct,
+      sources,
+      gaps,
       priorRevenue: pRev,
       priorUnits: p?.units ?? 0,
       currentRevenue: cRev,
-      currentUnits: effectiveC?.units ?? 0,
+      currentUnits: c?.units ?? 0,
       deltaRevenue: delta,
       deltaPct: pRev > 0 ? pctDelta(cRev, pRev) : null,
       priorSharePct: sharePct,
@@ -1113,6 +1406,8 @@ export function computeYoYComparison(params: {
     priorYear,
     mode,
     channelFilter,
+    listingTierFilter,
+    logisticFilter,
     brandFilter,
     search,
     currentWindow: {
@@ -1125,6 +1420,12 @@ export function computeYoYComparison(params: {
     priorWindow: { from: priorFrom, to: priorTo, days: priorDays },
     currentDataAvailable,
     currentChannelSplitAvailable: currentChannelSplitDetected,
+    modalityCoverage: {
+      hasListingTier,
+      hasLogisticType,
+      unlinkedCurrentRows,
+      unlinkedCurrentRevenue: round2(unlinkedCurrentCents / 100),
+    },
     availableBrands,
     currency: 'BRL',
     dataAsOfPrior: latestBatch?.dateTo ?? null,
