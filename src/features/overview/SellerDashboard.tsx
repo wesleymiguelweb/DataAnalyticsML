@@ -10,9 +10,9 @@ import { Variation } from '../../design-system/Variation'
 import { api } from '../../lib/api'
 import { ChevronRight } from 'lucide-react'
 import { MlBreakdownCards, type MlBreakdownData } from '../../design-system/MlBreakdownCards'
-import { escapeHtml, formatDate, formatDateTime, formatDecimal, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
-
-import { C } from '../../lib/chartTheme'
+import { formatDate, formatDateTime, formatDecimal, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
+import { C, alpha, dvpPalette, formatRichTooltip } from '../../lib/chartTheme'
+import { useThemeMode } from '../../lib/theme'
 type Kpis = { spend: string | null; revenue: string | null; roas: string | null; acos_pct: string | null; tacos_pct?: string | null; clicks: string | null; orders: string | null }
 type PrevKpis = {
   month: string | null
@@ -97,14 +97,15 @@ const moneyAxis = (value: number) =>
   `R$ ${new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 }).format(value)}`
 
 function CampaignBars({ bars }: { bars: Bar[] }) {
+  const mode = useThemeMode()
   if (!bars.length) return null
+  const pal = dvpPalette(mode)
   const height = Math.max(200, bars.length * 46 + 74)
   return (
     <Chart
         label="Gráfico de gasto e receita atribuída por campanha no mês"
         style={{ height }}
         option={{
-          animation: false,
           legend: { data: ['Gasto em Ads', 'Receita de Ads'], textStyle: { color: C.n600, fontSize: 12 }, top: 0, left: 0 },
           grid: { left: 150, right: 18, top: 34, bottom: 26 },
           tooltip: {
@@ -112,9 +113,21 @@ function CampaignBars({ bars }: { bars: Bar[] }) {
             axisPointer: { type: 'shadow' },
             formatter: (params: Array<{ dataIndex: number }>) => {
               const bar = bars[params[0].dataIndex]
-              return bar
-                ? `${escapeHtml(bar.campaign)}<br/>Gasto: ${escapeHtml(formatMoney(bar.spend, 'BRL', '—'))}<br/>Receita: ${escapeHtml(formatMoney(bar.revenue, 'BRL', '—'))}<br/>ROAS: ${escapeHtml(formatMultiple(bar.roas))}`
-                : ''
+              if (!bar) return ''
+              return formatRichTooltip({
+                title: bar.campaign,
+                subtitle: bar.brand ? `Marca: ${bar.brand}` : null,
+                rows: [
+                  { label: 'Gasto em Ads', value: formatMoney(bar.spend, 'BRL', '—'), dotColor: pal.revenue },
+                  { label: 'Receita de Ads', value: formatMoney(bar.revenue, 'BRL', '—'), dotColor: pal.profit, tone: 'positive' },
+                  { label: 'ROAS bruto', value: formatMultiple(bar.roas), dotColor: pal.efficiency, tone: 'info' },
+                  ...(bar.clicks ? [{ label: 'Cliques', value: formatDecimal(bar.clicks, 0) ?? '—' }] : []),
+                ],
+                footer:
+                  bar.lost_rank_pct && Number(bar.lost_rank_pct) > 50
+                    ? `Perda por posição: ${formatPercent(bar.lost_rank_pct)}`
+                    : null,
+              })
             },
           },
           xAxis: {
@@ -135,7 +148,7 @@ function CampaignBars({ bars }: { bars: Bar[] }) {
               type: 'bar',
               barMaxWidth: 14,
               // A cor fica na série (não em cada barra): é dela que a legenda tira o quadradinho.
-              itemStyle: { color: C.blue, borderRadius: [0, 3, 3, 0] },
+              itemStyle: { color: pal.revenue, borderRadius: [0, 4, 4, 0] },
               // Valores só para desenhar; os números exibidos vêm do texto decimal da API.
               data: bars.map((bar) => (bar.spend == null ? null : Number(bar.spend))),
             },
@@ -143,7 +156,7 @@ function CampaignBars({ bars }: { bars: Bar[] }) {
               name: 'Receita de Ads',
               type: 'bar',
               barMaxWidth: 14,
-              itemStyle: { color: C.blueSoft, borderRadius: [0, 3, 3, 0] },
+              itemStyle: { color: pal.profit, borderRadius: [0, 4, 4, 0] },
               data: bars.map((bar) => (bar.revenue == null ? null : Number(bar.revenue))),
             },
           ],
@@ -153,21 +166,29 @@ function CampaignBars({ bars }: { bars: Bar[] }) {
 }
 
 function RoasTrend({ points }: { points: SellerDashboardData['trend'] }) {
+  const mode = useThemeMode()
   if (!points.length) return null
+  const pal = dvpPalette(mode)
   return (
     <Chart
         label="Gráfico de tendência do ROAS por bloco do relatório"
         style={{ height: 220 }}
         option={{
-          animation: false,
           grid: { left: 52, right: 16, top: 18, bottom: 30 },
           tooltip: {
             trigger: 'axis',
             formatter: (params: Array<{ dataIndex: number }>) => {
               const point = points[params[0].dataIndex]
-              return point
-                ? `${escapeHtml(formatDate(point.from))} a ${escapeHtml(formatDate(point.to))}<br/>ROAS: ${escapeHtml(formatMultiple(point.roas))}<br/>Gasto: ${escapeHtml(formatMoney(point.spend, 'BRL', '—'))}<br/>Receita: ${escapeHtml(formatMoney(point.revenue, 'BRL', '—'))}`
-                : ''
+              if (!point) return ''
+              return formatRichTooltip({
+                title: `${formatDate(point.from)} a ${formatDate(point.to)}`,
+                subtitle: 'Bloco publicado de campanha',
+                rows: [
+                  { label: 'ROAS bruto', value: formatMultiple(point.roas), dotColor: pal.efficiency, tone: 'info' },
+                  { label: 'Gasto em Ads', value: formatMoney(point.spend, 'BRL', '—'), dotColor: pal.revenue },
+                  { label: 'Receita de Ads', value: formatMoney(point.revenue, 'BRL', '—'), dotColor: pal.profit, tone: 'positive' },
+                ],
+              })
             },
           },
           xAxis: {
@@ -184,10 +205,11 @@ function RoasTrend({ points }: { points: SellerDashboardData['trend'] }) {
           series: [{
             name: 'ROAS',
             type: 'line',
-            smooth: false,
-            symbolSize: 7,
-            lineStyle: { color: C.blue, width: 2 },
-            itemStyle: { color: C.blue },
+            smooth: 0.25,
+            symbolSize: 8,
+            lineStyle: { color: pal.efficiency, width: 2.5 },
+            itemStyle: { color: pal.efficiency },
+            areaStyle: { color: alpha(pal.efficiency, 0.1) },
             data: points.map((point) => (point.roas == null ? null : Number(point.roas))),
           }],
         }}

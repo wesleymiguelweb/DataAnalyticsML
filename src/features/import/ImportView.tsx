@@ -181,6 +181,27 @@ export function ImportView({ onNavigate }: { onNavigate?: (view: string) => void
   return (
     <div className="content">
       <MlReportImport onOpenQueries={onNavigate ? () => onNavigate('query') : undefined} />
+      {onNavigate && (
+        <section
+          className="import-intro"
+          style={{ marginTop: 16 }}
+          aria-label="Base histórica para comparação anual YoY"
+        >
+          <div>
+            <div className="eyebrow">Base histórica · Comparativo Anual (YoY)</div>
+            <h2>Quer comparar 2025 com o período atual?</h2>
+            <p>
+              Use o assistente de importação histórica para enviar planilhas consolidadas de ERP (XLSX ou CSV até 60 MB, com
+              filtro automático para Mercado Livre Clássico, Full e Conta 02) e gerar o plano de ação anual.
+            </p>
+          </div>
+          <div className="import-intro-actions">
+            <button type="button" className="primary-button" onClick={() => onNavigate('yoy')}>
+              Abrir Comparativo Anual
+            </button>
+          </div>
+        </section>
+      )}
       <InboxPanel />
       <section className="import-intro">
         <div><div className="eyebrow">OUTRAS PLANILHAS · MAPEAMENTO MANUAL</div><h2>Para outros arquivos, mapeie as colunas e revise antes de publicar</h2><p>O arquivo é lido sem alteração. Escolha um tipo suportado; campos e números são validados antes do relatório.</p></div>

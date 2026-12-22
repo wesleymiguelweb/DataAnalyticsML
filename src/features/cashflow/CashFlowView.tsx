@@ -17,10 +17,12 @@ import {
 } from '../../design-system/primitives'
 import './CashFlowView.css'
 
-import { C } from '../../lib/chartTheme'
+import { C, dvpPalette, formatRichTooltip } from '../../lib/chartTheme'
+import { useThemeMode } from '../../lib/theme'
 type Props = { onNavigate: (view: string) => void }
 
 export function CashFlowView({ onNavigate }: Props) {
+  const themeMode = useThemeMode()
   const query = useQuery({
     queryKey: ['admin-overview', 'ws_principal', 'loja_oficial'],
     queryFn: () => api<unknown>('/api/v1/analytics/admin-overview')
@@ -35,17 +37,30 @@ export function CashFlowView({ onNavigate }: Props) {
   const chart = useMemo(() => {
     const rows = data?.operational_flow.periods ?? []
     if (!rows.length) return null
+    const pal = dvpPalette(themeMode)
     return {
-      animation: false,
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'shadow' as const },
         backgroundColor: C.tooltipBg,
         borderWidth: 0,
         textStyle: { color: C.tooltipInk, fontSize: 12 },
-        valueFormatter: (value: unknown) => (
-          value == null ? '—' : formatMoney(String(value), currency)
-        ),
+        formatter: (input: unknown) => {
+          const params = Array.isArray(input) ? input : [input]
+          const row = rows[(params[0] as { dataIndex?: number })?.dataIndex ?? 0]
+          if (!row) return ''
+          return formatRichTooltip({
+            title: row.label,
+            subtitle: `${row.orders_count} pedido(s) reconhecido(s)`,
+            rows: [
+              { label: 'Entradas', value: formatMoney(row.inflow, currency), dotColor: pal.profit, tone: 'positive' },
+              { label: 'Saídas conhecidas', value: formatMoney(row.outflow, currency), dotColor: pal.loss, tone: 'negative' },
+              { label: 'Ads', value: formatMoney(row.ads_spend, currency), dotColor: pal.media, tone: 'warning' },
+              { label: 'Resultado pós-Ads', value: formatMoney(row.result_after_ads, currency), dotColor: pal.revenue, tone: 'info' },
+            ],
+            footer: row.missing.length ? `Lacunas nesta semana: ${row.missing.join(', ')}` : 'Cobertura completa dos custos operacionais',
+          })
+        },
       },
       legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: C.n500, fontSize: 12 } },
       grid: { left: 12, right: 16, top: 22, bottom: 36, containLabel: true },
@@ -64,13 +79,13 @@ export function CashFlowView({ onNavigate }: Props) {
         splitLine: { lineStyle: { color: C.n100 } },
       },
       series: [
-        { name: 'Entradas', type: 'bar', data: rows.map((row) => row.inflow), itemStyle: { color: C.green } },
-        { name: 'Saídas conhecidas', type: 'bar', data: rows.map((row) => row.outflow), itemStyle: { color: C.red } },
-        { name: 'Ads', type: 'bar', data: rows.map((row) => row.ads_spend), itemStyle: { color: C.amber } },
-        { name: 'Resultado depois da mídia', type: 'line', data: rows.map((row) => row.result_after_ads), itemStyle: { color: C.blue }, symbolSize: 6 },
+        { name: 'Entradas', type: 'bar', data: rows.map((row) => row.inflow), itemStyle: { color: pal.profit, borderRadius: [4, 4, 0, 0] } },
+        { name: 'Saídas conhecidas', type: 'bar', data: rows.map((row) => row.outflow), itemStyle: { color: pal.loss, borderRadius: [4, 4, 0, 0] } },
+        { name: 'Ads', type: 'bar', data: rows.map((row) => row.ads_spend), itemStyle: { color: pal.media, borderRadius: [4, 4, 0, 0] } },
+        { name: 'Resultado depois da mídia', type: 'line', smooth: 0.25, data: rows.map((row) => row.result_after_ads), itemStyle: { color: pal.revenue }, lineStyle: { width: 2.5 }, symbolSize: 7 },
       ],
     }
-  }, [data, currency])
+  }, [data, currency, themeMode])
 
   if (query.isLoading && !data) {
     return (

@@ -13,27 +13,32 @@ import { MEDIDAS } from '../../../frontend/contracts/glossary'
 import { api } from '../../lib/api'
 import { decimalSign, formatDate, formatDateTime, formatDecimal, formatMoney, formatPercent, type DecimalString } from '../../lib/format'
 
-import { C } from '../../lib/chartTheme'
+import { PALETTES, formatRichTooltip, type ThemeMode } from '../../lib/chartTheme'
+import { useThemeMode } from '../../lib/theme'
 type Props = { onNavigate: (view: string) => void }
 
-// Paleta validada da História (ECharts não lê variável CSS). Laranja e água ficam abaixo de 3:1 sobre o branco:
-// as barras deles levam rótulo, e nenhuma informação depende só da cor.
-const P = {
-  blue: C.blue,
-  blueLight: C.blueSoft,
-  orange: C.amber,
-  red: C.red,
-  aqua: C.green,
-  ink: C.n800,
-  ink2: C.n500,
-  grid: C.n100,
-  muted: C.n300,
-  partial: C.n150,
-  violet: C.blue,
+function trendPalette(mode: ThemeMode) {
+  const c = PALETTES[mode]
+  const P = {
+    blue: c.blue,
+    blueLight: c.blueSoft,
+    orange: c.amber,
+    red: c.red,
+    aqua: c.green,
+    ink: c.n800,
+    ink2: c.n500,
+    grid: c.n100,
+    muted: c.n300,
+    partial: c.n150,
+    violet: c.blue,
+  }
+  return {
+    P,
+    axisText: { color: P.ink2, fontSize: 12 },
+    tooltipBase: { backgroundColor: c.tooltipBg, borderWidth: 0, textStyle: { color: c.tooltipInk, fontSize: 12 } },
+  }
 }
 const CARD = 'rounded-xl border border-line bg-surface'
-const axisText = { color: P.ink2, fontSize: 12 }
-const tooltipBase = { backgroundColor: P.ink, borderWidth: 0, textStyle: { color: C.white, fontSize: 12 } }
 
 /** Eixo do gráfico: "R$ 250 mil". Só apresentação; os valores exibidos em texto vêm prontos da API. */
 const axisMoney = (value: number) => (Math.abs(value) >= 1000 ? `R$ ${formatDecimal(String(Math.round(value / 1000)), 0)} mil` : `R$ ${formatDecimal(String(value), 0)}`)
@@ -184,21 +189,27 @@ export function AccountTrendView({ onNavigate }: Props) {
     setBase(null) // padrão: o mês anterior a ele
   }
 
+  const themeMode = useThemeMode()
   const mainChart = useMemo(() => {
     if (!months.length) return null
+    const { P, axisText, tooltipBase } = trendPalette(themeMode)
     return {
-      animationDuration: 300,
       tooltip: {
         ...tooltipBase, trigger: 'axis' as const, axisPointer: { type: 'shadow' as const },
         formatter: (items: Array<{ dataIndex: number }>) => {
           const m = months[items[0].dataIndex]
-          return [
-            `<b>${m.label}</b>${m.status === 'partial' ? ' · incompleto' : ''}`,
-            `${MEDIDAS.vendas_brutas.nome} ${money(m.gross)}`,
-            `Vendas ${count(m.sales_count)} · visitas únicas ${count(m.visits_unique)}`,
-            `Conversão ${m.conversion_pct == null ? 'indisponível (mês incompleto)' : pct(m.conversion_pct)}`,
-            `Ticket ${money(m.ticket)} · preço/unid. ${money(m.price_per_unit)}`,
-          ].join('<br/>')
+          if (!m) return ''
+          return formatRichTooltip({
+            title: m.label,
+            subtitle: m.status === 'partial' ? 'Mês parcial' : 'Mês completo',
+            rows: [
+              { label: MEDIDAS.vendas_brutas.nome, value: money(m.gross), dotColor: P.blue, tone: 'info' },
+              { label: 'Vendas / Visitas únicas', value: `${count(m.sales_count)} / ${count(m.visits_unique)}` },
+              { label: 'Conversão', value: m.conversion_pct == null ? 'Indisponível (incompleto)' : pct(m.conversion_pct), dotColor: P.orange, tone: 'warning' },
+              { label: 'Ticket / Preço unid.', value: `${money(m.ticket)} · ${money(m.price_per_unit)}` },
+            ],
+            footer: 'Clique para comparar este mês na decomposição',
+          })
         },
       },
       legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: axisText },
@@ -230,11 +241,12 @@ export function AccountTrendView({ onNavigate }: Props) {
         },
       ],
     }
-  }, [months, selectedTarget, selectedBase])
+  }, [months, selectedTarget, selectedBase, themeMode])
 
   const steps = cmp?.decomposition.steps
   const waterfall = useMemo(() => {
     if (!steps?.length) return null
+    const { P, axisText, tooltipBase } = trendPalette(themeMode)
     const lows = steps.map((s) => Math.min(Number(s.start), Number(s.end)))
     const heights = steps.map((s) => Math.abs(Number(s.end) - Number(s.start)))
     const colorOf = (kind: string) => (kind === 'total' ? P.ink : kind === 'up' ? P.aqua : P.red)
@@ -266,11 +278,12 @@ export function AccountTrendView({ onNavigate }: Props) {
         },
       ],
     }
-  }, [steps])
+  }, [steps, themeMode])
 
   const indexChart = useMemo(() => {
     const rows = months.filter((m) => m.index)
     if (rows.length < 2) return null
+    const { P, axisText, tooltipBase } = trendPalette(themeMode)
     const line = (name: string, key: 'visits' | 'conversion' | 'ticket' | 'price_per_unit', color: string, dashed = false) => ({
       name, type: 'line', symbolSize: 6, data: rows.map((m) => (m.index?.[key] == null ? null : Number(m.index[key]))),
       itemStyle: { color }, lineStyle: { width: 2, type: dashed ? 'dashed' : 'solid' },
@@ -291,7 +304,7 @@ export function AccountTrendView({ onNavigate }: Props) {
         { type: 'line', silent: true, data: [], markLine: { silent: true, symbol: 'none', lineStyle: { color: P.ink2, type: 'dotted' }, label: { show: false }, data: [{ yAxis: 100 }] } },
       ],
     }
-  }, [months])
+  }, [months, themeMode])
 
   const heading = (
     <div className="relative overflow-hidden rounded-xl border border-line bg-surface px-5 py-5">

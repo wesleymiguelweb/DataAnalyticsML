@@ -8,7 +8,7 @@ export const CLUSTER_COLORS = [C.blue, C.green, C.amber, C.teal, C.violet, C.n50
 const INK = C.n800
 const AXIS = C.n400
 const GRID = C.n100
-const tooltipBase = { backgroundColor: INK, borderWidth: 0, textStyle: { color: C.white, fontSize: 12 } }
+const tooltipBase = { backgroundColor: C.tooltipBg, borderWidth: 0, textStyle: { color: C.tooltipInk, fontSize: 12 } }
 
 const pt = (value: number, places = 1) => value.toFixed(places).replace('.', ',')
 
@@ -46,7 +46,7 @@ export function factorsOption(campaigns: Panel['campaigns']): EChartsOption {
   const rows = campaigns.filter((c) => c.factors).slice(0, 12)
   const names = rows.map((c) => c.campaign)
   const series = (id: 'cvr' | 'ticket' | 'cpc', name: string, color: string) => ({
-    name, type: 'bar' as const, barMaxWidth: 12, itemStyle: { color }, data: rows.map((c) => c.factors?.effects_percent[id] ?? 0),
+    name, type: 'bar' as const, barMaxWidth: 12, itemStyle: { color, borderRadius: [0, 3, 3, 0] }, data: rows.map((c) => c.factors?.effects_percent[id] ?? 0),
   })
   return {
     tooltip: {
@@ -126,7 +126,7 @@ export function termsOption(items: Panel['terms']['items'], accountRoas: string 
     yAxis: { type: 'category', inverse: true, data: rows.map((r) => r.term), axisLabel: { color: C.n600, fontSize: 12, width: 130, overflow: 'truncate' } },
     series: [{
       type: 'bar', barMaxWidth: 14,
-      data: rows.map((r) => ({ value: Number(r.roas), itemStyle: { color: color[r.signal] } })),
+      data: rows.map((r) => ({ value: Number(r.roas), itemStyle: { color: color[r.signal], borderRadius: [0, 4, 4, 0] } })),
       markLine: reference == null ? undefined : {
         symbol: 'none', label: { formatter: `Conta: ${pt(reference, 1)}`, color: C.n500, fontSize: 12, position: 'start' },
         lineStyle: { color: INK, type: 'dashed' }, data: [{ xAxis: reference }],

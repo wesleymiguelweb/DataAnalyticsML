@@ -19,7 +19,8 @@ import {
 } from '../../design-system/primitives'
 import './ForecastPanel.css'
 
-import { C, alpha } from '../../lib/chartTheme'
+import { C, alpha, dvpPalette, formatRichTooltip } from '../../lib/chartTheme'
+import { useThemeMode } from '../../lib/theme'
 const METRIC_OPTIONS: Array<{ id: ForecastMetric; label: string }> = [
   { id: 'units_sold', label: 'Unidades vendidas' },
   { id: 'net_revenue', label: 'Receita líquida' },
@@ -40,6 +41,7 @@ function showPercentFromRatio(value: string | null): string {
 }
 
 export function ForecastPanel() {
+  const themeMode = useThemeMode()
   const [metric, setMetric] = useState<ForecastMetric>('units_sold')
   const [scope, setScope] = useState<'account' | 'sku'>('account')
   const [sku, setSku] = useState('')
@@ -87,12 +89,36 @@ export function ForecastPanel() {
       ? (value: number | null) => (value == null ? '—' : formatMoney(String(value), currency))
       : (value: number | null) => (value == null ? '—' : `${formatDecimal(String(value), 1) ?? '0'} un.`)
 
+    const pal = dvpPalette(themeMode)
     return {
-      animation: false,
       grid: { left: 56, right: 18, top: 44, bottom: 42 },
       tooltip: {
         trigger: 'axis',
-        valueFormatter: (value: unknown) => money(typeof value === 'number' ? value : null),
+        formatter: (input: unknown) => {
+          const params = Array.isArray(input) ? input : [input]
+          const idx = (params[0] as { dataIndex?: number })?.dataIndex ?? 0
+          const dateLabel = dates[idx] ?? ''
+          const histIdx = idx
+          const fcIdx = idx - historyDates.length
+          if (histIdx < historyValues.length) {
+            return formatRichTooltip({
+              title: dateLabel,
+              subtitle: 'Histórico observado',
+              rows: [{ label: 'Observado', value: money(historyValues[histIdx]), dotColor: pal.revenue, tone: 'info' }],
+            })
+          }
+          if (fcIdx >= 0 && fcIdx < forecastValues.length) {
+            return formatRichTooltip({
+              title: dateLabel,
+              subtitle: 'Projeção walk-forward (80%)',
+              rows: [
+                { label: 'Previsão central', value: money(forecastValues[fcIdx]), dotColor: pal.efficiency, tone: 'positive' },
+                { label: 'Intervalo 80%', value: `${money(lower[fcIdx])} — ${money(upper[fcIdx])}` },
+              ],
+            })
+          }
+          return ''
+        },
       },
       legend: {
         top: 4,
@@ -120,21 +146,23 @@ export function ForecastPanel() {
         {
           name: 'Observado',
           type: 'line',
+          smooth: 0.2,
           data: [...historyValues, ...forecastDates.map(() => null)],
           showSymbol: false,
-          lineStyle: { width: 2, color: C.blue },
-          itemStyle: { color: C.blue },
+          lineStyle: { width: 2.5, color: pal.revenue },
+          itemStyle: { color: pal.revenue },
         },
         {
           name: 'Previsão',
           type: 'line',
+          smooth: 0.2,
           data: [...historyDates.map(() => null), ...forecastValues],
           showSymbol: false,
-          lineStyle: { width: 2, type: 'dashed', color: C.teal },
-          itemStyle: { color: C.teal },
+          lineStyle: { width: 2.5, type: 'dashed', color: pal.efficiency },
+          itemStyle: { color: pal.efficiency },
           markArea: {
             silent: true,
-            itemStyle: { color: alpha(C.teal, 0.1) },
+            itemStyle: { color: alpha(pal.efficiency, 0.12) },
             data: band,
           },
         },
@@ -159,7 +187,7 @@ export function ForecastPanel() {
         },
       ],
     }
-  }, [data, currency])
+  }, [data, currency, themeMode])
 
   return (
     <section className="forecast-panel" aria-label="Previsão de série diária">

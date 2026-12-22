@@ -12,7 +12,7 @@ import { MlBreakdownCards, MlMonthlyReconciliationTable } from '../../design-sys
 import { PeriodStory } from './PeriodStory'
 import { salesIncomplete, useManagementSummary, type Kpi, type Mover } from './summary'
 
-import { C } from '../../lib/chartTheme'
+import { C, dvpPalette, formatRichTooltip } from '../../lib/chartTheme'
 function Change({ kpi, inverse = false }: { kpi: Kpi; inverse?: boolean }) {
   const pp = kpi.unit === 'percent'
   const raw = pp ? kpi.change_pp : kpi.change_pct
@@ -248,14 +248,21 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
           <Chart label="Vendas brutas da planilha por semana nas últimas 8 semanas"
             style={{ height: 230 }}
             option={{
-              animation: false,
               grid: { left: 70, right: 12, top: 24, bottom: 36 },
               tooltip: {
                 trigger: 'axis',
                 formatter: (params: Array<{ dataIndex: number }>) => {
                   const week = weeks[params[0].dataIndex]
-                  return `Semana de ${formatDate(week.week_start)}${week.partial ? ` (${week.days} dias)` : ''}<br/>`
-                    + `${formatMoney(week.faturamento_bruto)} · ${formatDecimal(week.pedidos, 0) ?? '—'} pedidos`
+                  if (!week) return ''
+                  const pal = dvpPalette()
+                  return formatRichTooltip({
+                    title: `Semana de ${formatDate(week.week_start)}`,
+                    subtitle: week.partial ? `Semana parcial (${week.days} dias)` : 'Semana completa',
+                    rows: [
+                      { label: 'Faturamento bruto', value: formatMoney(week.faturamento_bruto), dotColor: pal.revenue, tone: 'info' },
+                      { label: 'Pedidos', value: formatDecimal(week.pedidos, 0) ?? '—' },
+                    ],
+                  })
                 },
               },
               xAxis: {
@@ -275,7 +282,7 @@ export function ManagementView({ onNavigate }: { onNavigate: (view: string) => v
                 // Valores só para desenhar; os números exibidos vêm do texto decimal da API.
                 data: weeks.map((week) => ({
                   value: week.faturamento_bruto == null ? null : Number(week.faturamento_bruto),
-                  itemStyle: { color: week.partial ? C.blueSoft : C.blue, borderRadius: [4, 4, 0, 0] },
+                  itemStyle: { color: week.partial ? C.blueSoft : dvpPalette().revenue, borderRadius: [4, 4, 0, 0] },
                 })),
               }],
             }}

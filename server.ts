@@ -9,6 +9,20 @@ import { planningStore } from './server/planningStore'
 import { proportionZTest, wilsonInterval } from './server/stats'
 import { labSqlEngine } from './server/labSql'
 import {
+  inspectHistoricalFile,
+  processHistoricalFile,
+  type HistoricalColumnKey,
+  type HistoricalPreviewOptions,
+} from './server/yoyHistorical'
+import { yoyStore, type YoYChecklistCategory } from './server/yoyStore'
+import {
+  buildCatalogContext,
+  computeYoYComparison,
+  simulateYoYGoal,
+  type YoYChannelFilter,
+  type YoYComparisonMode,
+} from './server/yoyAnalytics'
+import {
   budgetStore,
   buildAllocationRecommendation,
   buildAnalysisTemplates,
@@ -1887,6 +1901,264 @@ app.post('/api/v1/query', (req: Request, res: Response) => {
   res.json(mlStore.runFreeQuery((req.body ?? {}) as Record<string, unknown>))
 })
 app.get('/api/v1/ml-reports/inbox', (_req: Request, res: Response) => res.json({ configured: false, items: [] }))
+
+// --- YoY Historical Base & Action Plan Endpoints ---
+function parseYoYOptions(raw: unknown): HistoricalPreviewOptions & { replaceYear?: boolean } {
+  if (!raw) return {}
+  let obj: Record<string, unknown> = {}
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw)
+      if (parsed && typeof parsed === 'object') obj = parsed as Record<string, unknown>
+    } catch {
+      return {}
+    }
+  } else if (typeof raw === 'object') {
+    obj = raw as Record<string, unknown>
+  }
+  const mappingRaw = obj.mapping && typeof obj.mapping === 'object' ? (obj.mapping as Record<string, unknown>) : null
+  const mapping: Partial<Record<HistoricalColumnKey, number | null>> | null = mappingRaw
+    ? Object.fromEntries(
+        Object.entries(mappingRaw).map(([k, v]) => [k, typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null]),
+      )
+    : null
+  return {
+    sheetName: typeof obj.sheetName === 'string' && obj.sheetName.trim() ? obj.sheetName.trim() : null,
+    headerRow: typeof obj.headerRow === 'number' && Number.isInteger(obj.headerRow) && obj.headerRow >= 1 ? obj.headerRow : null,
+    mapping,
+    includeRawChannels: Array.isArray(obj.includeRawChannels)
+      ? obj.includeRawChannels.filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+      : null,
+    year: typeof obj.year === 'number' && Number.isInteger(obj.year) && obj.year >= 2000 && obj.year <= 2100 ? obj.year : null,
+    decimalSeparator: obj.decimalSeparator === '.' ? '.' : ',',
+    replaceYear: obj.replaceYear !== false,
+  }
+}
+
+app.get('/api/v1/yoy/status', (_req: Request, res: Response) => {
+  const batches = yoyStore.listBatches()
+  res.json({
+    hasHistoricalData: batches.length > 0,
+    availableYears: [...new Set(batches.map((b) => b.year))].sort((a, b) => b - a),
+    batches,
+    checklistPendingCount: yoyStore.listChecklist().filter((i) => !i.done).length,
+  })
+})
+
+app.post('/api/v1/yoy/import/inspect', upload.single('file'), async (req: Request, res: Response) => {
+  try {
+    if (!req.file) return res.status(400).json({ detail: 'Envie um arquivo XLSX ou CSV.' })
+    const result = await inspectHistoricalFile(req.file.buffer, req.file.originalname || 'base_historica.xlsx')
+    return res.json(result)
+  } catch (err) {
+    return res.status(422).json({ detail: err instanceof Error ? err.message : 'Não foi possível inspecionar o arquivo.' })
+  }
+})
+
+app.post('/api/v1/yoy/import/preview', upload.single('file'), async (req: Request, res: Response) => {
+  try {
+    if (!req.file) return res.status(400).json({ detail: 'Envie um arquivo XLSX ou CSV.' })
+    const opts = parseYoYOptions(req.body?.options)
+    const catalog = buildCatalogContext(mlStore.getRawSalesLines(), planningStore.getApprovedSkuCostsMap())
+    const { preview } = await processHistoricalFile(
+      req.file.buffer,
+      req.file.originalname || 'base_historica.xlsx',
+      opts,
+      catalog,
+      'preview',
+    )
+    return res.json(preview)
+  } catch (err) {
+    return res.status(422).json({ detail: err instanceof Error ? err.message : 'Falha ao pré-visualizar a planilha.' })
+  }
+})
+
+app.post('/api/v1/yoy/import/commit', upload.single('file'), async (req: Request, res: Response) => {
+  try {
+    if (!req.file) return res.status(400).json({ detail: 'Envie um arquivo XLSX ou CSV.' })
+    const opts = parseYoYOptions(req.body?.options)
+    const catalog = buildCatalogContext(mlStore.getRawSalesLines(), planningStore.getApprovedSkuCostsMap())
+    const { preview, commitData } = await processHistoricalFile(
+      req.file.buffer,
+      req.file.originalname || 'base_historica.xlsx',
+      opts,
+      catalog,
+      'commit',
+    )
+    if (!commitData || !preview.canCommit) {
+      return res.status(422).json({ detail: preview.warnings[0] ?? 'A planilha não contém linhas válidas do Mercado Livre.', preview })
+    }
+    const batch = yoyStore.commitBatch(commitData, opts.replaceYear !== false)
+    return res.status(201).json({ batch, preview })
+  } catch (err) {
+    return res.status(422).json({ detail: err instanceof Error ? err.message : 'Falha ao gravar base histórica.' })
+  }
+})
+
+app.delete('/api/v1/yoy/batches/:batchId', (req: Request, res: Response) => {
+  const ok = yoyStore.deleteBatch(String(req.params.batchId))
+  if (!ok) return res.status(404).json({ detail: 'Lote histórico não encontrado.' })
+  return res.json({ deleted: true })
+})
+
+app.get('/api/v1/yoy/comparison', (req: Request, res: Response) => {
+  const qStr = (k: string) => (typeof req.query[k] === 'string' ? (req.query[k] as string) : null)
+  const modeRaw = qStr('mode')
+  const mode: YoYComparisonMode =
+    modeRaw === 'month_run_rate' || modeRaw === 'quarterly_seasonal' ? modeRaw : 'same_window'
+  const chRaw = qStr('channel')
+  const channel: YoYChannelFilter =
+    chRaw === 'ml_classic' || chRaw === 'ml_full' || chRaw === 'ml_02' ? chRaw : 'all'
+  const priorYearRaw = Number(qStr('prior_year') ?? '')
+  const result = computeYoYComparison({
+    yoyStore,
+    salesLines: mlStore.getRawSalesLines(),
+    skuCostsMap: planningStore.getApprovedSkuCostsMap(),
+    mode,
+    priorYear: Number.isInteger(priorYearRaw) && priorYearRaw >= 2000 ? priorYearRaw : null,
+    channel,
+    brand: qStr('brand'),
+    search: qStr('search'),
+    from: qStr('from'),
+    to: qStr('to'),
+  })
+  return res.json(result)
+})
+
+app.post('/api/v1/yoy/simulate', (req: Request, res: Response) => {
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>
+    const growthTargetPct = Number(body.growthTargetPct)
+    const targetFullSharePct = Number(body.targetFullSharePct)
+    const plannedAdsPct = Number(body.plannedAdsPct)
+    if (!Number.isFinite(growthTargetPct) || !Number.isFinite(targetFullSharePct) || !Number.isFinite(plannedAdsPct)) {
+      return res.status(400).json({ detail: 'Informe parâmetros numéricos válidos para simular a meta.' })
+    }
+    const chRaw = typeof body.channel === 'string' ? body.channel : 'all'
+    const channel: YoYChannelFilter =
+      chRaw === 'ml_classic' || chRaw === 'ml_full' || chRaw === 'ml_02' ? chRaw : 'all'
+    const result = simulateYoYGoal(yoyStore, {
+      priorYear: typeof body.priorYear === 'number' ? body.priorYear : null,
+      growthTargetPct,
+      targetTicket: typeof body.targetTicket === 'number' && body.targetTicket > 0 ? body.targetTicket : null,
+      targetFullSharePct,
+      plannedAdsPct,
+      channel,
+    })
+    return res.json(result)
+  } catch (err) {
+    return res.status(400).json({ detail: err instanceof Error ? err.message : 'Erro ao simular meta anual.' })
+  }
+})
+
+app.post('/api/v1/yoy/actions/promote', (req: Request, res: Response) => {
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>
+    const items = Array.isArray(body.items) ? body.items : []
+    if (items.length === 0) return res.status(400).json({ detail: 'Selecione ao menos uma recomendação.' })
+
+    const created: Array<{ sourceKey: string; actionId: string; status: 'created' | 'existing' }> = []
+    for (const raw of items) {
+      if (!raw || typeof raw !== 'object') continue
+      const item = raw as Record<string, unknown>
+      const sourceKey = typeof item.sourceKey === 'string' ? item.sourceKey.trim() : ''
+      const title = typeof item.title === 'string' ? item.title.trim() : ''
+      const hypothesis = typeof item.hypothesis === 'string' ? item.hypothesis.trim() : ''
+      if (!sourceKey || !title || !hypothesis) continue
+
+      const existingId = yoyStore.getPromotedActionId(sourceKey)
+      if (existingId && planningStore.getGrowthAction(existingId)) {
+        created.push({ sourceKey, actionId: existingId, status: 'existing' })
+        continue
+      }
+
+      const action = planningStore.createGrowthAction({
+        title,
+        hypothesis,
+        lever: typeof item.lever === 'string' ? item.lever : 'estoque',
+        target_type: item.targetType === 'sku' || item.targetType === 'campanha' ? item.targetType : 'conta',
+        target_id: typeof item.targetId === 'string' ? item.targetId : null,
+        target_label: typeof item.targetLabel === 'string' ? item.targetLabel : 'Mercado Livre',
+        metric_key: typeof item.metricKey === 'string' ? item.metricKey : 'net_revenue',
+        metric_label: typeof item.metricLabel === 'string' ? item.metricLabel : 'Receita bruta ML',
+        metric_unit: typeof item.metricUnit === 'string' ? item.metricUnit : 'currency',
+        direction: item.direction === 'lower' ? 'lower' : 'higher',
+        target_value: typeof item.targetValue === 'number' ? item.targetValue : null,
+        priority: item.priority === 'alta' || item.priority === 'baixa' ? item.priority : 'media',
+        status: 'ideia',
+        before_snapshot:
+          typeof item.baselineValue === 'number'
+            ? {
+                value: item.baselineValue,
+                source: 'yoy_historical_2025',
+                captured_at: nowIso(),
+                note: 'Linha de base da Central YoY',
+              }
+            : null,
+        notes: `Gerada pela Central YoY (${sourceKey}).`,
+      })
+      yoyStore.recordPromotedAction(sourceKey, action.action_id)
+      created.push({ sourceKey, actionId: action.action_id, status: 'created' })
+    }
+    return res.status(201).json({ promoted: created })
+  } catch (err) {
+    return res.status(400).json({ detail: err instanceof Error ? err.message : 'Erro ao enviar ações para o quadro de Growth.' })
+  }
+})
+
+app.get('/api/v1/yoy/checklist', (req: Request, res: Response) => {
+  const weekKey = typeof req.query.week === 'string' && req.query.week.trim() ? req.query.week.trim() : null
+  const items = yoyStore.listChecklist(weekKey)
+  return res.json({ items, total: items.length, done: items.filter((i) => i.done).length })
+})
+
+app.post('/api/v1/yoy/checklist', (req: Request, res: Response) => {
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>
+    const validCategories = new Set<YoYChecklistCategory>(['recuperacao', 'escala', 'share_full', 'estoque', 'cadastro_cmv'])
+    const cat = typeof body.category === 'string' && validCategories.has(body.category as YoYChecklistCategory)
+      ? (body.category as YoYChecklistCategory)
+      : 'recuperacao'
+    const item = yoyStore.createChecklistItem({
+      weekKey: typeof body.weekKey === 'string' ? body.weekKey : null,
+      title: typeof body.title === 'string' ? body.title : '',
+      description: typeof body.description === 'string' ? body.description : '',
+      category: cat,
+      targetType:
+        body.targetType === 'sku' || body.targetType === 'marca' || body.targetType === 'canal'
+          ? body.targetType
+          : 'conta',
+      targetId: typeof body.targetId === 'string' ? body.targetId : null,
+      targetLabel: typeof body.targetLabel === 'string' ? body.targetLabel : null,
+      goalMetric: typeof body.goalMetric === 'string' ? body.goalMetric : null,
+      linkedGrowthActionId: typeof body.linkedGrowthActionId === 'string' ? body.linkedGrowthActionId : null,
+    })
+    return res.status(201).json(item)
+  } catch (err) {
+    return res.status(400).json({ detail: err instanceof Error ? err.message : 'Erro ao criar tarefa semanal.' })
+  }
+})
+
+app.patch('/api/v1/yoy/checklist/:id', (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Record<string, unknown>
+  const updated = yoyStore.updateChecklistItem(String(req.params.id), {
+    ...(typeof body.title === 'string' ? { title: body.title } : {}),
+    ...(typeof body.description === 'string' ? { description: body.description } : {}),
+    ...(typeof body.done === 'boolean' ? { done: body.done } : {}),
+    ...(body.goalMetric === null || typeof body.goalMetric === 'string' ? { goalMetric: body.goalMetric } : {}),
+    ...(body.linkedGrowthActionId === null || typeof body.linkedGrowthActionId === 'string'
+      ? { linkedGrowthActionId: body.linkedGrowthActionId }
+      : {}),
+  })
+  if (!updated) return res.status(404).json({ detail: 'Tarefa não encontrada.' })
+  return res.json(updated)
+})
+
+app.delete('/api/v1/yoy/checklist/:id', (req: Request, res: Response) => {
+  const deleted = yoyStore.deleteChecklistItem(String(req.params.id))
+  if (!deleted) return res.status(404).json({ detail: 'Tarefa não encontrada.' })
+  return res.json({ deleted: true })
+})
 
 // Safe fallback for remaining API endpoints
 app.use('/api', (req: Request, res: Response) => {

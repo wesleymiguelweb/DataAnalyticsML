@@ -45,7 +45,6 @@ function ResultChart({ result }: { result: LabResult }) {
       <Chart label={`${column.name} por ${result.columns[plan.x].name}`}
         style={{ height: 220 }}
         option={{
-          animation: false,
           grid: { left: 64, right: 16, top: 16, bottom: 32 },
           tooltip: { trigger: 'axis' },
           xAxis: {
@@ -57,9 +56,9 @@ function ResultChart({ result }: { result: LabResult }) {
           yAxis: { type: 'value', splitLine: { lineStyle: { color: C.n100 } }, axisLabel: { color: C.n500, fontSize: 12 } },
           // Valores só para desenhar: o número exibido na tabela vem do texto decimal da API.
           series: [{
-            type: plan.kind, name: column.name, connectNulls: false, symbolSize: 7, barMaxWidth: 36,
+            type: plan.kind, name: column.name, connectNulls: false, smooth: 0.25, symbolSize: 7, barMaxWidth: 36,
             data: result.rows.map((row) => (row[y] === null ? null : Number(row[y]))),
-            itemStyle: { color: C.blue }, lineStyle: { width: 2 },
+            itemStyle: { color: C.blue, borderRadius: [4, 4, 0, 0] }, lineStyle: { width: 2.5 },
           }],
         }}
       />

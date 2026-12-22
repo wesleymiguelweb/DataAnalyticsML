@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Chart } from '../../design-system/Chart'
+import { ChartStoryFrame } from '../../design-system/ChartStoryFrame'
+import { buildInvestVsBillingOption } from '../../design-system/chartPresets'
 import { BarChart3, Download, Info, Printer, Search } from 'lucide-react'
 import { CockpitView } from '../cockpit/CockpitView'
 import { SimpleFinancialOverview } from '../home/SimpleFinancialOverview'
@@ -15,8 +17,6 @@ import { type Analysis, type MarketplaceFunnel, type Summary } from './types'
 // Estilos de outras telas que este arquivo reaproveita (declarados aqui: cada tela baixa só o CSS que usa).
 import '../ads/AdvertisingView.css'
 import '../planning/PlanningView.css'
-
-import { C } from '../../lib/chartTheme'
 function MarginDiagnosticsCentral({
   summary,
   admin,
@@ -32,41 +32,41 @@ function MarginDiagnosticsCentral({
   const hasAlerts = hasHighTacos || missingCogsCount > 0
 
   return (
-    <section className="cg-panel" style={{ marginBottom: 16, background: 'var(--card-bg, #ffffff)', border: '1px solid var(--line-color, #e2e8f0)', padding: 18, borderRadius: 12 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+    <section className="mb-4 rounded-xl border border-line bg-surface p-4.5">
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: 'var(--ink)' }}>Central Inteligente de Diagnósticos &amp; Alertas de Margem</h3>
-          <p style={{ margin: '2px 0 0', fontSize: 13, color: 'var(--ink-muted)' }}>Monitoramento automático de TACOS, CMV pendente e saúde financeira da conta.</p>
+          <h3 className="m-0 text-base font-bold text-ink">Central Inteligente de Diagnósticos &amp; Alertas de Margem</h3>
+          <p className="m-0 mt-0.5 text-[13px] text-muted">Monitoramento automático de TACOS, CMV pendente e saúde financeira da conta.</p>
         </div>
         <span className={`cg-badge cg-badge--${hasAlerts ? 'warning' : 'positive'}`}>
           {hasAlerts ? 'Atenção necessária' : 'Operação saudável'}
         </span>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12, marginTop: 12 }}>
-        <div style={{ background: 'var(--bg-subtle, #f8fafc)', padding: 12, borderRadius: 8, border: '1px solid var(--line-color, #e2e8f0)' }}>
-          <strong style={{ fontSize: 13, display: 'block', color: 'var(--ink)' }}>TACOS Global ({formatPercent(summary?.global_tacos_percent ?? null)})</strong>
-          <p style={{ margin: '4px 0 8px', fontSize: 12, color: 'var(--ink-muted)' }}>
+      <div className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3">
+        <div className="rounded-lg border border-line bg-surface-subtle p-3">
+          <strong className="block text-[13px] text-ink">TACOS Global ({formatPercent(summary?.global_tacos_percent ?? null)})</strong>
+          <p className="my-1 mb-2 text-xs text-muted">
             {hasHighTacos ? 'O gasto total em publicidade está acima de 15% da receita líquida.' : 'Investimento em publicidade proporcionalmente equilibrado com a receita.'}
           </p>
-          <button type="button" className="secondary-button" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => onNavigate('advertising')}>
+          <button type="button" className="secondary-button px-2.5 py-1 text-xs" onClick={() => onNavigate('advertising')}>
             Ver Campanhas de Ads →
           </button>
         </div>
-        <div style={{ background: 'var(--bg-subtle, #f8fafc)', padding: 12, borderRadius: 8, border: '1px solid var(--line-color, #e2e8f0)' }}>
-          <strong style={{ fontSize: 13, display: 'block', color: 'var(--ink)' }}>Custos de CMV por SKU</strong>
-          <p style={{ margin: '4px 0 8px', fontSize: 12, color: 'var(--ink-muted)' }}>
+        <div className="rounded-lg border border-line bg-surface-subtle p-3">
+          <strong className="block text-[13px] text-ink">Custos de CMV por SKU</strong>
+          <p className="my-1 mb-2 text-xs text-muted">
             {missingCogsCount > 0 ? `${missingCogsCount} itens sem custo unitário (COGS) cadastrado.` : 'Todos os SKUs principais possuem CMV cadastrado.'}
           </p>
-          <button type="button" className="secondary-button" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => onNavigate('skus')}>
+          <button type="button" className="secondary-button px-2.5 py-1 text-xs" onClick={() => onNavigate('sales-products')}>
             Abrir Portfólio de SKUs →
           </button>
         </div>
-        <div style={{ background: 'var(--bg-subtle, #f8fafc)', padding: 12, borderRadius: 8, border: '1px solid var(--line-color, #e2e8f0)' }}>
-          <strong style={{ fontSize: 13, display: 'block', color: 'var(--ink)' }}>Simulador de Preço &amp; Margem</strong>
-          <p style={{ margin: '4px 0 8px', fontSize: 12, color: 'var(--ink-muted)' }}>
+        <div className="rounded-lg border border-line bg-surface-subtle p-3">
+          <strong className="block text-[13px] text-ink">Simulador de Preço &amp; Margem</strong>
+          <p className="my-1 mb-2 text-xs text-muted">
             Simule o impacto de alterações de preço, comissão ou taxas na margem líquida unitária.
           </p>
-          <button type="button" className="primary-button" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => onNavigate('calculator')}>
+          <button type="button" className="primary-button px-2.5 py-1 text-xs" onClick={() => onNavigate('calculator')}>
             Abrir Calculadora de Produto →
           </button>
         </div>
@@ -246,20 +246,33 @@ export function Overview(props: {
 
           {/* Cargoos 2-Column Middle Grid: Resultado dos pedidos + Saúde do negócio */}
           <section className="cg-dash-bento">
-            <article className="cg-panel">
-              <div className="cg-panel__head">
-                <div>
-                  <h3>Resultado por SKU / Anúncio</h3>
-                  <p>Receita orgânica × atribuída a Ads nas análises declaradas</p>
-                </div>
-                <span className="panel-action">{analyses.length} SKUs</span>
-              </div>
+            <ChartStoryFrame
+              eyebrow="Mix de Receita & Atribuição"
+              title="Resultado por SKU / Anúncio"
+              finding={
+                analyses.length > 0
+                  ? `${analyses.length} anúncio(s) ativo(s): compare quanto entra de forma orgânica versus vendas atribuídas a Product Ads.`
+                  : 'Importe ou registre análises para visualizar a divisão entre receita orgânica e Ads.'
+              }
+              description="Passe o mouse para ver a fatia de Ads em cada item e clique em uma barra para investigar o portfólio de SKUs."
+              sourceLabel={`Análises operacionais · ${analyses.length} SKUs`}
+              nextStep={
+                analyses.length > 0
+                  ? { label: 'Explorar margem por SKU', onClick: () => onNavigate('skus') }
+                  : null
+              }
+            >
               {analyses.length > 0 ? (
-                <Chart label="Receita orgânica e receita atribuída a Ads por SKU ou anúncio" option={revenueChart} style={{ height: 265 }} />
+                <Chart
+                  label="Receita orgânica e receita atribuída a Ads por SKU ou anúncio"
+                  option={revenueChart}
+                  onPointClick={() => onNavigate('skus')}
+                  style={{ height: 265 }}
+                />
               ) : (
                 <FrostedEmpty label="Sem dados neste período" action={openImports} />
               )}
-            </article>
+            </ChartStoryFrame>
 
             <article className="cg-panel">
               <div className="cg-panel__head">
@@ -534,29 +547,15 @@ export function MarketplaceFunnelPanel({
       ? `Data do fato diário de Ads${data.ads_metric_grain ? ` · grão: ${data.ads_metric_grain}` : ''}`
       : 'Nenhuma base de Ads publicada'
   const trendRows = data?.ads_time_series[trendGranularity] ?? []
-  const trendOption = {
-    animation: false,
-    tooltip: { trigger: 'axis' },
-    legend: { top: 4, textStyle: { color: C.n500, fontSize: 12 } },
-    grid: { left: 58, right: 20, top: 38, bottom: 46 },
-    xAxis: {
-      type: 'category',
-      data: trendRows.map((row) => row.label),
-      axisLabel: { color: C.n400, fontSize: 12, rotate: trendRows.length > 8 ? 25 : 0 },
-      axisLine: { lineStyle: { color: C.n150 } },
-    },
-    yAxis: {
-      type: 'value',
-      name: data?.paid.currency_code ?? '',
-      nameTextStyle: { color: C.n400, fontSize: 12 },
-      axisLabel: { color: C.n400, fontSize: 12 },
-      splitLine: { lineStyle: { color: C.n100 } },
-    },
-    series: [
-      { name: 'Receita atribuída a Ads', type: 'bar', data: trendRows.map((row) => row.attributed_revenue ?? '-') },
-      { name: 'Investimento em Ads', type: 'bar', data: trendRows.map((row) => row.spend ?? '-') },
-    ],
-  }
+  const trendOption = buildInvestVsBillingOption({
+    points: trendRows.map((row) => ({
+      label: row.label,
+      spend: row.spend == null ? null : Number(row.spend),
+      revenue: row.attributed_revenue == null ? null : Number(row.attributed_revenue),
+      roas: row.roas_multiple == null ? null : Number(row.roas_multiple),
+    })),
+    currency: data?.paid.currency_code ?? 'BRL',
+  })
 
   return (
     <section className={`panel marketplace-funnel ${compact ? 'is-compact' : ''}`} aria-label="Métricas do marketplace">

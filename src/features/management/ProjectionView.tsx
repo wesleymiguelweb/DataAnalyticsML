@@ -7,7 +7,7 @@ import { api } from '../../lib/api'
 import { formatDate, formatDateTime, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
 import { parseMoneyInput } from './budgetStatus'
 
-import { C } from '../../lib/chartTheme'
+import { C, dvpPalette, formatRichTooltip } from '../../lib/chartTheme'
 type Method = 'dia_da_semana' | 'ritmo_do_mes' | 'mes_anterior'
 type Week = { from: string; to: string; days: number; partial: boolean; projected: string; required: string | null }
 type Goal = {
@@ -163,6 +163,7 @@ function Content({ data, onNavigate }: { data: Projection; onNavigate?: (view: s
 }
 
 function MonthChart({ data }: { data: Projection }) {
+  const pal = dvpPalette()
   const days = [
     ...data.actual_days.map((d) => ({ date: d.date, value: d.value, projected: false })),
     ...data.remaining_days.map((d) => ({ date: d.date, value: d.projected, projected: true })),
@@ -177,13 +178,17 @@ function MonthChart({ data }: { data: Projection }) {
       <Chart label="Vendas brutas da planilha por dia, realizadas e projetadas até o fim do mês"
         style={{ height: 220 }}
         option={{
-          animation: false,
           grid: { left: 70, right: 12, top: 12, bottom: 28 },
           tooltip: {
             trigger: 'axis',
             formatter: (params: Array<{ dataIndex: number }>) => {
               const day = days[params[0].dataIndex]
-              return `${formatDate(day.date)}${day.projected ? ' (projetado)' : ''}<br/>${formatMoney(day.value)}`
+              if (!day) return ''
+              return formatRichTooltip({
+                title: formatDate(day.date),
+                subtitle: day.projected ? 'Projeção por dia da semana' : 'Faturamento realizado',
+                rows: [{ label: 'Vendas brutas', value: formatMoney(day.value), dotColor: day.projected ? C.blueSoft : pal.revenue, tone: 'info' }],
+              })
             },
           },
           xAxis: {
@@ -203,7 +208,7 @@ function MonthChart({ data }: { data: Projection }) {
             // Valores só para desenhar; os números exibidos vêm do texto decimal da API.
             data: days.map((d) => ({
               value: Number(d.value),
-              itemStyle: { color: d.projected ? C.blueSoft : C.blue, borderRadius: [3, 3, 0, 0] },
+              itemStyle: { color: d.projected ? C.blueSoft : pal.revenue, borderRadius: [4, 4, 0, 0] },
             })),
           }],
         }}

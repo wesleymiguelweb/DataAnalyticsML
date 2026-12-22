@@ -4,6 +4,7 @@ import { adminOverviewSchema, financialOverviewSchema } from '../../../frontend/
 import type { AdminDecision, AdminDecisionStatus, AdminOverviewPayload, FinancialOverviewPayload } from '../../../frontend/contracts/analytics'
 import { useAnalyses, useCompanyProfile, useDiagnosticsSummary } from '../../api/queries'
 import { api } from '../../lib/api'
+import { useThemeMode } from '../../lib/theme'
 import { useAnalysisEditor } from '../analysis/useAnalysisEditor'
 import type { DeviationReport, ImportedSummary } from '../import/types'
 import { buildMarginChart, buildRevenueChart } from './charts'
@@ -20,6 +21,7 @@ const NO_ANALYSES: Analysis[] = []
  */
 export function OverviewScreen({ onNavigate }: { onNavigate: (view: string) => void }) {
   const queryClient = useQueryClient()
+  const themeMode = useThemeMode()
   const editor = useAnalysisEditor()
   const [clusterFilter, setClusterFilter] = useState<string | null>(null)
   const { range: funnelRange, setRange: setFunnelRange } = useFunnelRange()
@@ -74,8 +76,14 @@ export function OverviewScreen({ onNavigate }: { onNavigate: (view: string) => v
     },
   })
 
-  const revenueChart = useMemo(() => buildRevenueChart(analyses), [analyses])
-  const marginChart = useMemo(() => buildMarginChart(analyses), [analyses])
+  const revenueChart = useMemo(() => {
+    void themeMode
+    return buildRevenueChart(analyses)
+  }, [analyses, themeMode])
+  const marginChart = useMemo(() => {
+    void themeMode
+    return buildMarginChart(analyses)
+  }, [analyses, themeMode])
 
   return (
     <>

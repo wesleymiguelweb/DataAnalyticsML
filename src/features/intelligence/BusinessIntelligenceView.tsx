@@ -16,7 +16,8 @@ import {
   type BusinessIntelligenceYearOverYearPair,
 } from '../../../frontend/contracts/analytics.schema'
 import { api } from '../../lib/api'
-import { C } from '../../lib/chartTheme'
+import { C, dvpPalette, formatRichTooltip } from '../../lib/chartTheme'
+import { useThemeMode } from '../../lib/theme'
 import {
   decimalSign,
   formatDate,
@@ -203,6 +204,7 @@ function ShareTable({ rows, keyLabel, caption }: { rows: BusinessIntelligenceSha
  * produto, sazonalidade, participação de mercado) aparece como indisponível com o motivo — nunca como zero.
  */
 export function BusinessIntelligenceView({ onNavigate }: Props) {
+  const themeMode = useThemeMode()
   const [ranking, setRanking] = useState<'revenue' | 'orders'>('revenue')
   const query = useQuery({
     queryKey: ['business-intelligence'],
@@ -214,11 +216,29 @@ export function BusinessIntelligenceView({ onNavigate }: Props) {
 
   const monthsOption = useMemo(() => {
     if (!months.length) return null
+    const pal = dvpPalette(themeMode)
     const closed = months.map((m) => (m.complete && m.gross ? Number(m.gross) : null))
     const partial = months.map((m) => (!m.complete && m.gross ? Number(m.gross) : null))
     return {
-      animation: false,
-      tooltip: { trigger: 'axis' as const, backgroundColor: C.tooltipBg, borderWidth: 0, textStyle: { color: C.tooltipInk, fontSize: 12 } },
+      tooltip: {
+        trigger: 'axis' as const,
+        backgroundColor: C.tooltipBg,
+        borderWidth: 0,
+        textStyle: { color: C.tooltipInk, fontSize: 12 },
+        formatter: (input: unknown) => {
+          const params = Array.isArray(input) ? input : [input]
+          const m = months[(params[0] as { dataIndex?: number })?.dataIndex ?? 0]
+          if (!m) return ''
+          return formatRichTooltip({
+            title: m.label,
+            subtitle: m.complete ? 'Mês fechado' : 'Mês parcial',
+            rows: [
+              { label: 'Vendas brutas', value: formatMoney(m.gross ?? null, 'BRL'), dotColor: pal.revenue, tone: 'info' },
+              { label: 'Conversão', value: m.conversion_pct ? `${pct(m.conversion_pct)}` : 'Indisponível', dotColor: pal.media, tone: 'warning' },
+            ],
+          })
+        },
+      },
       legend: { bottom: 0, itemWidth: 12, itemHeight: 8, textStyle: { color: C.n500, fontSize: 12 } },
       grid: { left: 8, right: 44, top: 16, bottom: 40, containLabel: true },
       xAxis: { type: 'category' as const, data: months.map((m) => m.label), axisLabel: { color: C.n500, fontSize: 12 }, axisTick: { show: false } },
@@ -227,19 +247,37 @@ export function BusinessIntelligenceView({ onNavigate }: Props) {
         { type: 'value' as const, axisLabel: { color: C.n500, fontSize: 12, formatter: (v: number) => `${v}%` }, splitLine: { show: false } },
       ],
       series: [
-        { name: 'Mês fechado', type: 'bar' as const, stack: 'gross', data: closed, itemStyle: { color: C.blue, borderRadius: [3, 3, 0, 0] }, barMaxWidth: 46 },
-        { name: 'Mês parcial', type: 'bar' as const, stack: 'gross', data: partial, itemStyle: { color: C.n300, borderRadius: [3, 3, 0, 0] }, barMaxWidth: 46 },
-        { name: 'Conversão', type: 'line' as const, yAxisIndex: 1, data: months.map((m) => (m.conversion_pct ? Number(m.conversion_pct) : null)), itemStyle: { color: C.amber }, lineStyle: { color: C.amber }, connectNulls: false },
+        { name: 'Mês fechado', type: 'bar' as const, stack: 'gross', data: closed, itemStyle: { color: pal.revenue, borderRadius: [4, 4, 0, 0] }, barMaxWidth: 46 },
+        { name: 'Mês parcial', type: 'bar' as const, stack: 'gross', data: partial, itemStyle: { color: C.n300, borderRadius: [4, 4, 0, 0] }, barMaxWidth: 46 },
+        { name: 'Conversão', type: 'line' as const, yAxisIndex: 1, smooth: 0.25, data: months.map((m) => (m.conversion_pct ? Number(m.conversion_pct) : null)), itemStyle: { color: pal.media }, lineStyle: { color: pal.media, width: 2.5 }, connectNulls: false },
       ],
     }
-  }, [months])
+  }, [months, themeMode])
 
   const paretoOption = useMemo(() => {
     const rows = (data?.products?.rows ?? []).slice(0, 15)
     if (rows.length < 2) return null
+    const pal = dvpPalette(themeMode)
     return {
-      animation: false,
-      tooltip: { trigger: 'axis' as const, backgroundColor: C.tooltipBg, borderWidth: 0, textStyle: { color: C.tooltipInk, fontSize: 12 } },
+      tooltip: {
+        trigger: 'axis' as const,
+        backgroundColor: C.tooltipBg,
+        borderWidth: 0,
+        textStyle: { color: C.tooltipInk, fontSize: 12 },
+        formatter: (input: unknown) => {
+          const params = Array.isArray(input) ? input : [input]
+          const row = rows[(params[0] as { dataIndex?: number })?.dataIndex ?? 0]
+          if (!row) return ''
+          return formatRichTooltip({
+            title: `Posição #${row.position}`,
+            subtitle: row.title ?? null,
+            rows: [
+              { label: 'Receita de Ads', value: formatMoney(row.revenue ?? null, 'BRL'), dotColor: pal.efficiency, tone: 'positive' },
+              { label: 'Acumulado', value: pct(row.cumulative_pct), dotColor: C.n700 },
+            ],
+          })
+        },
+      },
       legend: { bottom: 0, itemWidth: 12, itemHeight: 8, textStyle: { color: C.n500, fontSize: 12 } },
       grid: { left: 8, right: 44, top: 16, bottom: 40, containLabel: true },
       xAxis: { type: 'category' as const, data: rows.map((row) => String(row.position)), axisLabel: { color: C.n500, fontSize: 12 }, axisTick: { show: false } },
@@ -248,30 +286,48 @@ export function BusinessIntelligenceView({ onNavigate }: Props) {
         { type: 'value' as const, max: 100, axisLabel: { color: C.n500, fontSize: 12, formatter: (v: number) => `${v}%` }, splitLine: { show: false } },
       ],
       series: [
-        { name: 'Receita de Ads', type: 'bar' as const, data: rows.map((row) => (row.revenue ? Number(row.revenue) : null)), itemStyle: { color: C.teal, borderRadius: [3, 3, 0, 0] }, barMaxWidth: 34 },
-        { name: 'Acumulado', type: 'line' as const, yAxisIndex: 1, data: rows.map((row) => (row.cumulative_pct ? Number(row.cumulative_pct) : null)), itemStyle: { color: C.n700 }, lineStyle: { color: C.n700 } },
+        { name: 'Receita de Ads', type: 'bar' as const, data: rows.map((row) => (row.revenue ? Number(row.revenue) : null)), itemStyle: { color: pal.efficiency, borderRadius: [4, 4, 0, 0] }, barMaxWidth: 34 },
+        { name: 'Acumulado', type: 'line' as const, yAxisIndex: 1, smooth: 0.2, data: rows.map((row) => (row.cumulative_pct ? Number(row.cumulative_pct) : null)), itemStyle: { color: C.n700 }, lineStyle: { color: C.n700, width: 2 } },
       ],
     }
-  }, [data])
+  }, [data, themeMode])
 
   const bandsOption = useMemo(() => {
     const rows = data?.where_money_is?.bands ?? []
     if (rows.length < 2) return null
+    const pal = dvpPalette(themeMode)
     return {
-      animation: false,
-      tooltip: { trigger: 'axis' as const, backgroundColor: C.tooltipBg, borderWidth: 0, textStyle: { color: C.tooltipInk, fontSize: 12 } },
+      tooltip: {
+        trigger: 'axis' as const,
+        backgroundColor: C.tooltipBg,
+        borderWidth: 0,
+        textStyle: { color: C.tooltipInk, fontSize: 12 },
+        formatter: (input: unknown) => {
+          const params = Array.isArray(input) ? input : [input]
+          const row = rows[(params[0] as { dataIndex?: number })?.dataIndex ?? 0]
+          if (!row) return ''
+          return formatRichTooltip({
+            title: row.label,
+            subtitle: 'Faixa de faturamento',
+            rows: [
+              { label: 'Vendas brutas', value: formatMoney(row.gross ?? null, 'BRL'), dotColor: pal.brand, tone: 'info' },
+              { label: 'Participação', value: pct(row.share_pct) },
+            ],
+          })
+        },
+      },
       grid: { left: 8, right: 60, top: 8, bottom: 8, containLabel: true },
       xAxis: { type: 'value' as const, axisLabel: { color: C.n500, fontSize: 12, formatter: (v: number) => (Math.abs(v) >= 1000 ? `${Math.round(v / 1000)} mil` : String(v)) }, splitLine: { lineStyle: { color: C.n100 } } },
       yAxis: { type: 'category' as const, data: rows.map((row) => row.label), axisLabel: { color: C.n500, fontSize: 12 }, axisTick: { show: false } },
       series: [{
         type: 'bar' as const,
         data: rows.map((row) => (row.gross ? Number(row.gross) : null)),
-        itemStyle: { color: C.violet, borderRadius: [0, 3, 3, 0] },
+        itemStyle: { color: pal.brand, borderRadius: [0, 4, 4, 0] },
         label: { show: true, position: 'right' as const, color: C.n600, fontSize: 12, formatter: (p: { dataIndex: number }) => pct(rows[p.dataIndex]?.share_pct) },
         barMaxWidth: 22,
       }],
     }
-  }, [data])
+  }, [data, themeMode])
 
   const heading = (
     <div className="relative overflow-hidden rounded-xl border border-line bg-surface px-5 py-5">

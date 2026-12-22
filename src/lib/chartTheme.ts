@@ -147,10 +147,102 @@ export function seriesOf(mode: ThemeMode = activeMode): string[] {
 export const SERIES = seriesOf('light')
 
 const FONT = '"Inter Variable", Inter, ui-sans-serif, -apple-system, "Segoe UI", sans-serif'
+const MONO_FONT = '"JetBrains Mono", "SFMono-Regular", Consolas, monospace'
 
 /**
- * Tema aplicado a todo gráfico pelo componente `Chart`. Define só aparência (fonte, cor, traço): nada que
- * mude a geometria (grid, tamanhos), para não deslocar gráficos já ajustados. Opção explícita da tela vence.
+ * Paleta dedicada para gráficos DataVizProject: derivada dos tokens validados do tema ativo.
+ * Garante leitura consistente entre claro/escuro e contraste seguro em barras, bolhas, funis e treemaps.
+ */
+export function dvpPalette(mode: ThemeMode = activeMode) {
+  const p = PALETTES[mode]
+  return {
+    revenue: p.blue,
+    revenueSoft: p.blueSoft,
+    profit: p.greenStrong,
+    profitSoft: p.green,
+    media: p.amber,
+    mediaStrong: p.amberStrong,
+    loss: p.red,
+    lossStrong: p.redStrong,
+    efficiency: p.teal,
+    brand: p.violet,
+    accent: p.limeStrong,
+    neutral: p.n500,
+    surface: p.white,
+    grid: p.n100,
+    axis: p.n300,
+    ink: p.n800,
+    muted: p.n500,
+    tooltipBg: p.tooltipBg,
+    tooltipInk: p.tooltipInk,
+  } as const
+}
+
+function escapeTooltipText(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+}
+
+export type TooltipDetailRow = {
+  label: string
+  value: string
+  tone?: 'neutral' | 'positive' | 'negative' | 'warning' | 'info'
+  dotColor?: string
+}
+
+/**
+ * Constrói HTML estruturado com numerais tabulares para tooltips interativos dos gráficos.
+ * Mantém todo texto escapado e respeita contraste sobre `--ds-tooltip-bg`.
+ */
+export function formatRichTooltip(params: {
+  title: string
+  subtitle?: string | null
+  rows: TooltipDetailRow[]
+  footer?: string | null
+  mode?: ThemeMode
+}): string {
+  const p = PALETTES[params.mode ?? activeMode]
+  const toneColor: Record<NonNullable<TooltipDetailRow['tone']>, string> = {
+    neutral: p.tooltipInk,
+    positive: PALETTE_DARK.greenStrong,
+    negative: PALETTE_DARK.redStrong,
+    warning: PALETTE_DARK.amberStrong,
+    info: PALETTE_DARK.blue,
+  }
+  const subtitleHtml = params.subtitle
+    ? `<div style="font-size:12px;color:${PALETTE_DARK.n500};margin-top:2px;line-height:1.35;">${escapeTooltipText(params.subtitle)}</div>`
+    : ''
+  const rowsHtml = params.rows
+    .map((row) => {
+      const valColor = toneColor[row.tone ?? 'neutral']
+      const dot = row.dotColor
+        ? `<span style="display:inline-block;width:7px;height:7px;border-radius:999px;background:${row.dotColor};margin-right:6px;flex-shrink:0;"></span>`
+        : ''
+      return `<div style="display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:12px;line-height:1.45;">
+        <span style="display:inline-flex;align-items:center;color:${PALETTE_DARK.n600};">${dot}${escapeTooltipText(row.label)}</span>
+        <strong style="font-family:${MONO_FONT};font-variant-numeric:tabular-nums;font-weight:600;color:${valColor};">${escapeTooltipText(row.value)}</strong>
+      </div>`
+    })
+    .join('')
+  const footerHtml = params.footer
+    ? `<div style="margin-top:7px;padding-top:6px;border-top:1px solid rgba(148,178,255,0.18);font-size:12px;color:${PALETTE_DARK.lime};font-weight:500;">${escapeTooltipText(params.footer)}</div>`
+    : ''
+
+  return `<div style="min-width:210px;max-width:300px;white-space:normal;">
+    <div style="font-weight:700;font-size:13px;color:${p.tooltipInk};line-height:1.3;">${escapeTooltipText(params.title)}</div>
+    ${subtitleHtml}
+    <div style="margin-top:7px;display:flex;flex-direction:column;gap:3px;">${rowsHtml}</div>
+    ${footerHtml}
+  </div>`
+}
+
+/**
+ * Tema aplicado a todo gráfico pelo componente `Chart`. Define aparência (fonte, cor, traço, animação suave):
+ * nada que quebre geometria existente. Opção explícita da tela vence quando compatível.
  */
 export function dashTheme(mode: ThemeMode = activeMode) {
   const p = PALETTES[mode]
@@ -158,26 +250,33 @@ export function dashTheme(mode: ThemeMode = activeMode) {
   return {
     color: seriesOf(mode),
     backgroundColor: 'transparent',
+    animation: true,
+    animationDuration: 520,
+    animationDurationUpdate: 360,
+    animationEasing: 'cubicOut',
+    animationEasingUpdate: 'cubicInOut',
     textStyle: { fontFamily: FONT, color: p.n600, fontSize: 12 },
     title: {
-      textStyle: { color: p.n900, fontFamily: FONT, fontWeight: 600 },
-      subtextStyle: { color: p.n500, fontFamily: FONT },
+      textStyle: { color: p.n900, fontFamily: FONT, fontWeight: 600, fontSize: 14 },
+      subtextStyle: { color: p.n500, fontFamily: FONT, fontSize: 12 },
     },
     legend: {
       icon: 'roundRect',
       itemWidth: 10,
       itemHeight: 10,
+      itemGap: 14,
       textStyle: { color: p.n600, fontFamily: FONT, fontSize: 12 },
     },
     tooltip: {
+      confine: true,
       backgroundColor: p.tooltipBg,
       borderWidth: 0,
-      padding: [8, 12],
+      padding: [10, 12],
       textStyle: { color: p.tooltipInk, fontFamily: FONT, fontSize: 12 },
       extraCssText:
         mode === 'dark'
-          ? 'border-radius:10px;box-shadow:0 10px 30px rgba(2,6,16,.7);border:1px solid rgba(148,178,255,.14);'
-          : 'border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.25);',
+          ? 'border-radius:10px;box-shadow:0 12px 32px rgba(2,6,16,.72);border:1px solid rgba(148,178,255,.16);backdrop-filter:blur(6px);'
+          : 'border-radius:10px;box-shadow:0 10px 28px rgba(15,23,42,.24);',
     },
     categoryAxis: {
       axisLine: { lineStyle: { color: p.n200 } },
@@ -188,11 +287,12 @@ export function dashTheme(mode: ThemeMode = activeMode) {
     valueAxis: {
       axisLine: { show: false },
       axisTick: { show: false },
-      axisLabel: { color: p.n500, fontSize: 12 },
+      axisLabel: { color: p.n500, fontSize: 12, fontFamily: MONO_FONT },
       splitLine: { lineStyle: { color: grid } },
     },
     logAxis: { splitLine: { lineStyle: { color: grid } } },
     timeAxis: { splitLine: { lineStyle: { color: grid } } },
-    line: { lineStyle: { width: 2.5 }, symbolSize: 6 },
+    line: { lineStyle: { width: 2.5 }, symbolSize: 6, smooth: 0.2 },
+    bar: { itemStyle: { borderRadius: [4, 4, 0, 0] } },
   } as const
 }

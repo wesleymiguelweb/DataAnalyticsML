@@ -6,7 +6,7 @@ import { QueryBoundary } from '../../design-system/QueryBoundary'
 import { api } from '../../lib/api'
 import { decimalSign, formatDate, formatDateTime, formatDecimal, formatInteger, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
 
-import { C } from '../../lib/chartTheme'
+import { C, dvpPalette, formatRichTooltip } from '../../lib/chartTheme'
 type Unit = 'currency' | 'percent' | 'multiple' | 'count'
 type Tone = 'good' | 'bad' | 'neutral'
 type Indicator = {
@@ -285,11 +285,11 @@ function WeekChart({ data, indicator, regular }: { data: Weekly; indicator: Indi
     if (indicator.unit === 'multiple') return `${value}x`
     return compact.format(value)
   }
+  const pal = dvpPalette()
   return (
     <Chart label={chartTitle(indicator, regular)}
       style={{ height: 220 }}
       option={{
-        animation: false,
         grid: { left: 70, right: 12, top: 12, bottom: 28 },
         tooltip: {
           trigger: 'axis',
@@ -297,7 +297,11 @@ function WeekChart({ data, indicator, regular }: { data: Weekly; indicator: Indi
             const index = params[0].dataIndex
             const week = data.weeks[index]
             const shown = daily ? formatPerDay(series[index], indicator.unit) : formatValue(series[index] ?? null, indicator.unit)
-            return `${weekLabel(week.from, week.to)}${!regular && week.days != null ? ` · ${week.days} dias` : ''}<br/>${shown ?? 'indisponível'}`
+            return formatRichTooltip({
+              title: weekLabel(week.from, week.to),
+              subtitle: !regular && week.days != null ? `${week.days} dias no bloco` : null,
+              rows: [{ label: indicator.label, value: shown ?? 'Indisponível', dotColor: pal.revenue, tone: 'info' }],
+            })
           },
         },
         xAxis: {
@@ -317,7 +321,7 @@ function WeekChart({ data, indicator, regular }: { data: Weekly; indicator: Indi
           // Valores só para desenhar; os números exibidos vêm do texto decimal da API. Indisponível fica sem barra.
           data: series.map((value) => ({
             value: value == null ? null : Number(value),
-            itemStyle: { color: C.blue, borderRadius: [4, 4, 0, 0] },
+            itemStyle: { color: pal.revenue, borderRadius: [4, 4, 0, 0] },
           })),
         }],
       }}

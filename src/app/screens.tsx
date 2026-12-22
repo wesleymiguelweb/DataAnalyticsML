@@ -40,6 +40,7 @@ export const screens: Record<string, ScreenLoader> = {
   month: () => import('../features/management/ManagementView').then((m) => nav(m.ManagementView)),
   projection: () => import('../features/management/ProjectionView').then((m) => nav(m.ProjectionView)),
   'account-trend': () => import('../features/trend/AccountTrendView').then((m) => navPadded(m.AccountTrendView)),
+  yoy: () => import('../features/yoy/YoYCentralView').then((m) => nav(m.YoYCentralView)),
   routine: () => import('../features/routine/RoutineView').then((m) => navPadded(m.RoutineView)),
   overview: () => import('../features/overview/OverviewScreen').then((m) => nav(m.OverviewScreen)),
   'sales-products': () => import('../features/skus/SkuPortfolioScreen').then((m) => nav(m.SkuPortfolioScreen)),

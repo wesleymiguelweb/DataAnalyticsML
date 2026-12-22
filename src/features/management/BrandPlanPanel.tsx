@@ -4,10 +4,10 @@ import { Chart } from '../../design-system/Chart'
 import { Save } from 'lucide-react'
 import { Callout, EmptyState, SegmentedControl, Skeleton, StatusPill, type Tone } from '../../design-system/primitives'
 import { api } from '../../lib/api'
-import { compareDecimals, escapeHtml, formatDate, formatDecimal, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
+import { compareDecimals, formatDate, formatDecimal, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
 import { parseMoneyInput } from './budgetStatus'
 
-import { C } from '../../lib/chartTheme'
+import { C, dvpPalette, formatRichTooltip } from '../../lib/chartTheme'
 type NullableString = string | null
 type PlanMode = 'retorno' | 'escala'
 type PlanSaveStatus = 'rascunho' | 'aprovado' | 'arquivado'
@@ -230,13 +230,13 @@ function intervalText(value: [string, string] | null, format: (item: string) => 
 
 function SpendChart({ campaigns }: { campaigns: CampaignLine[] }) {
   if (!campaigns.length) return null
+  const pal = dvpPalette()
   const height = Math.max(190, campaigns.length * 58 + 64)
   return (
     <div className="bp-chart">
       <Chart label="Gráfico de gasto realizado e planejado no mês por campanha"
         style={{ height }}
         option={{
-          animation: false,
           legend: { data: ['Gasto até a data', 'Planejado no mês'], textStyle: { color: C.n600, fontSize: 12 }, top: 0, left: 0 },
           grid: { left: 118, right: 18, top: 34, bottom: 26 },
           tooltip: {
@@ -244,9 +244,15 @@ function SpendChart({ campaigns }: { campaigns: CampaignLine[] }) {
             axisPointer: { type: 'shadow' },
             formatter: (params: Array<{ dataIndex: number }>) => {
               const line = campaigns[params[0].dataIndex]
-              return line
-                ? `${escapeHtml(line.campaign)}<br/>Gasto até a data: ${escapeHtml(money(line.spend))}<br/>Planejado no mês: ${escapeHtml(money(line.planned.month))}`
-                : ''
+              if (!line) return ''
+              return formatRichTooltip({
+                title: line.campaign,
+                subtitle: 'Realizado × planejado no mês',
+                rows: [
+                  { label: 'Gasto até a data', value: money(line.spend), dotColor: pal.revenue, tone: 'info' },
+                  { label: 'Planejado no mês', value: money(line.planned.month), dotColor: C.blueSoft },
+                ],
+              })
             },
           },
           xAxis: {
@@ -271,13 +277,13 @@ function SpendChart({ campaigns }: { campaigns: CampaignLine[] }) {
               type: 'bar',
               barMaxWidth: 14,
               // Valores só para desenhar; os números exibidos vêm do texto decimal da API.
-              data: campaigns.map((line) => ({ value: line.spend == null ? null : Number(line.spend), itemStyle: { color: C.blue, borderRadius: [0, 3, 3, 0] } })),
+              data: campaigns.map((line) => ({ value: line.spend == null ? null : Number(line.spend), itemStyle: { color: pal.revenue, borderRadius: [0, 4, 4, 0] } })),
             },
             {
               name: 'Planejado no mês',
               type: 'bar',
               barMaxWidth: 14,
-              data: campaigns.map((line) => ({ value: line.planned.month == null ? null : Number(line.planned.month), itemStyle: { color: C.blueSoft, borderRadius: [0, 3, 3, 0] } })),
+              data: campaigns.map((line) => ({ value: line.planned.month == null ? null : Number(line.planned.month), itemStyle: { color: C.blueSoft, borderRadius: [0, 4, 4, 0] } })),
             },
           ],
         }}

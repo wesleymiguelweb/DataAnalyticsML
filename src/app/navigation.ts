@@ -56,6 +56,7 @@ export const navAreas: NavArea[] = [
     { view: 'premium-panel', label: 'Painel estratégico', path: '/analises/painel' },
     { view: 'analysis', label: 'Bancada analítica', path: '/ferramentas/analise' },
     { view: 'growth', label: 'Ações de Growth', path: '/analises/growth' },
+    { view: 'yoy', label: 'Comparativo Anual', path: '/comparativo-anual' },
   ] },
   { id: 'data', label: 'Dados', icon: Database, tabs: [
     { view: 'import', label: 'Importar planilhas', path: '/dados/importar' },

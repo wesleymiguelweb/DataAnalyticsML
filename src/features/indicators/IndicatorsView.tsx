@@ -16,7 +16,7 @@ import { Callout, DataStateBadge, SectionHeading, Skeleton, SourceNote } from '.
 import { ForecastPanel } from './ForecastPanel'
 import './Indicators.css'
 
-import { C } from '../../lib/chartTheme'
+import { C, dvpPalette, formatRichTooltip } from '../../lib/chartTheme'
 type Tab = 'weeks' | 'campaigns' | 'goals' | 'store' | 'ads' | 'forecast'
 
 const TABS: Array<{ id: Tab; label: string }> = [
@@ -161,16 +161,32 @@ export function IndicatorsView() {
             ) : data.campaign_analysis.campaigns.map((campaign) => {
               const key = campaign.campaign_id ?? 'sem-campanha'
               const expanded = expandedCampaign === key
+              const pal = dvpPalette()
               const chart = {
-                animation: false,
-                grid: { left: 8, right: 8, top: 16, bottom: 18, containLabel: true },
-                tooltip: { trigger: 'axis' as const },
+                grid: { left: 8, right: 8, top: 16, bottom: 24, containLabel: true },
+                tooltip: {
+                  trigger: 'axis' as const,
+                  formatter: (input: unknown) => {
+                    const params = Array.isArray(input) ? input : [input]
+                    const idx = (params[0] as { dataIndex?: number })?.dataIndex ?? 0
+                    const week = campaign.weekly[idx]
+                    if (!week) return ''
+                    return formatRichTooltip({
+                      title: week.key,
+                      subtitle: campaign.campaign_name ?? campaign.campaign_id ?? 'Campanha',
+                      rows: [
+                        { label: 'Receita Ads', value: showValue(week.attributed_revenue, 'currency', currency), dotColor: pal.revenue, tone: 'info' },
+                        { label: 'Investimento', value: showValue(week.spend, 'currency', currency), dotColor: pal.media, tone: 'warning' },
+                      ],
+                    })
+                  },
+                },
                 legend: { bottom: 0, itemWidth: 9, itemHeight: 9, textStyle: { color: C.n500, fontSize: 12 } },
                 xAxis: { type: 'category' as const, data: campaign.weekly.map((week) => week.key), axisLabel: { color: C.n400, fontSize: 12 } },
                 yAxis: { type: 'value' as const, axisLabel: { color: C.n400, fontSize: 12, formatter: (value: number) => `${Math.round(value)}` }, splitLine: { lineStyle: { color: C.n100 } } },
                 series: [
-                  { name: 'Receita Ads', type: 'bar' as const, data: campaign.weekly.map((week) => Number(week.attributed_revenue ?? 0)), itemStyle: { color: C.blue }, barMaxWidth: 28 },
-                  { name: 'Investimento', type: 'line' as const, smooth: true, data: campaign.weekly.map((week) => Number(week.spend ?? 0)), itemStyle: { color: C.amber } },
+                  { name: 'Receita Ads', type: 'bar' as const, data: campaign.weekly.map((week) => Number(week.attributed_revenue ?? 0)), itemStyle: { color: pal.revenue, borderRadius: [4, 4, 0, 0] }, barMaxWidth: 28 },
+                  { name: 'Investimento', type: 'line' as const, smooth: 0.25, data: campaign.weekly.map((week) => Number(week.spend ?? 0)), itemStyle: { color: pal.media }, lineStyle: { width: 2 } },
                 ],
               }
               return (

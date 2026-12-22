@@ -11,19 +11,13 @@ import { Callout, DataStateBadge, EmptyState, Skeleton, StatusPill } from '../..
 import { Button } from '../../design-system/Button'
 import { cx } from '../../design-system/cx'
 
-import { C } from '../../lib/chartTheme'
+import { PALETTES, dvpPalette, formatRichTooltip } from '../../lib/chartTheme'
+import { useThemeMode } from '../../lib/theme'
 type Props = { onNavigate: (view: string) => void }
 type Row = PeriodDrePayload['series'][number]
 
 const GRANULARITY_LABEL = { month: 'Mensal', quarter: 'Trimestral', year: 'Anual' } as const
 const CARD = 'rounded-xl border border-line bg-surface'
-// Cores do gráfico: tokens do design system (ECharts não lê variável CSS).
-const INK = C.n800
-const MUTED = C.n500
-const GRID = C.n100
-const BAR = C.n600
-const BAR_PARTIAL = C.n300
-const PROFIT = C.blue
 
 function Delta({ value, points = false }: { value: DecimalString | null | undefined; points?: boolean }) {
   if (value == null) return <span className="text-sm text-faint">—</span>
@@ -88,6 +82,7 @@ function PeriodBreakdown({ row, money }: { row: Row; money: (v: DecimalString | 
  * Clique num período (gráfico ou tabela) para ver a composição dele.
  */
 export function PeriodDreView({ onNavigate }: Props) {
+  const themeMode = useThemeMode()
   const [granularity, setGranularity] = useState<'month' | 'quarter' | 'year'>('month')
   const [selected, setSelected] = useState<string | null>(null)
 
@@ -106,14 +101,29 @@ export function PeriodDreView({ onNavigate }: Props) {
 
   const chart = useMemo(() => {
     if (!data?.series.length) return null
+    const pal = dvpPalette(themeMode)
+    const p = PALETTES[themeMode]
+    const MUTED = p.n500
+    const GRID = p.n100
+    const BAR = p.n600
+    const BAR_PARTIAL = p.n300
     const brl = (value: DecimalString | null | undefined) => formatMoney(value ?? null, currency)
     return {
       tooltip: {
-        trigger: 'axis', axisPointer: { type: 'shadow' as const }, backgroundColor: INK, borderWidth: 0,
-        textStyle: { color: C.white, fontSize: 12 },
+        trigger: 'axis', axisPointer: { type: 'shadow' as const }, backgroundColor: p.tooltipBg, borderWidth: 0,
+        textStyle: { color: p.tooltipInk, fontSize: 12 },
         formatter: (items: Array<{ dataIndex: number }>) => {
           const row = data.series[items[0].dataIndex]
-          return `${row.label}${row.incomplete ? ' · vendas incompletas' : ''}<br/>Receita ${brl(row.faturamento)}<br/>Lucro ${row.lucro_liquido == null ? 'indisponível' : brl(row.lucro_liquido)}<br/>MC ${formatPercent(row.margem_contribuicao_percent ?? null, { decimals: 1 })}`
+          if (!row) return ''
+          return formatRichTooltip({
+            title: row.label,
+            subtitle: row.incomplete ? 'Vendas incompletas neste período' : 'Período completo',
+            rows: [
+              { label: 'Receita reconhecida', value: brl(row.faturamento), dotColor: BAR },
+              { label: 'Lucro líquido', value: row.lucro_liquido == null ? 'Indisponível' : brl(row.lucro_liquido), dotColor: pal.revenue, tone: 'info' },
+              { label: 'MC %', value: formatPercent(row.margem_contribuicao_percent ?? null, { decimals: 1 }), dotColor: pal.media, tone: 'warning' },
+            ],
+          })
         },
       },
       legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: MUTED, fontSize: 12 } },
@@ -128,11 +138,11 @@ export function PeriodDreView({ onNavigate }: Props) {
           name: 'Receita reconhecida', type: 'bar', barMaxWidth: 42,
           data: data.series.map((row) => ({ value: row.faturamento, itemStyle: { color: row.incomplete ? BAR_PARTIAL : BAR, borderRadius: [4, 4, 0, 0] } })),
         },
-        { name: 'Lucro líquido', type: 'bar', barMaxWidth: 42, data: data.series.map((row) => row.lucro_liquido), itemStyle: { color: PROFIT, borderRadius: [4, 4, 0, 0] } },
-        { name: 'Margem de contribuição %', type: 'line', yAxisIndex: 1, symbolSize: 7, data: data.series.map((row) => row.margem_contribuicao_percent), itemStyle: { color: INK } },
+        { name: 'Lucro líquido', type: 'bar', barMaxWidth: 42, data: data.series.map((row) => row.lucro_liquido), itemStyle: { color: pal.revenue, borderRadius: [4, 4, 0, 0] } },
+        { name: 'Margem de contribuição %', type: 'line', smooth: 0.25, yAxisIndex: 1, symbolSize: 7, data: data.series.map((row) => row.margem_contribuicao_percent), itemStyle: { color: pal.media }, lineStyle: { width: 2 } },
       ],
     }
-  }, [data, currency])
+  }, [data, currency, themeMode])
 
   const heading = (
     <header className="flex flex-wrap items-end justify-between gap-4">

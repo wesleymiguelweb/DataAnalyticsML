@@ -60,9 +60,9 @@ describe('navegação: uma fonte só para menu, rotas e telas', () => {
     expect(navAreas.map((area) => area.id)).toEqual(['month', 'sales', 'ads', 'result', 'analyses', 'data'])
   })
 
-  it('Análises abre pelo painel estratégico e reúne a bancada analítica e Ações de Growth', () => {
+  it('Análises abre pelo painel estratégico e reúne a bancada analítica, Ações de Growth e Comparativo Anual', () => {
     const analyses = navAreas.find((area) => area.id === 'analyses')!
-    expect(analyses.tabs.map((tab) => tab.view)).toEqual(['premium-panel', 'analysis', 'growth'])
+    expect(analyses.tabs.map((tab) => tab.view)).toEqual(['premium-panel', 'analysis', 'growth', 'yoy'])
     expect(pathOf('premium-panel')).toBe('/analises/painel')
     expect(viewOfPath('/analises/painel')).toBe('premium-panel')
     expect(areaOf('premium-panel').id).toBe('analyses')
@@ -71,6 +71,9 @@ describe('navegação: uma fonte só para menu, rotas e telas', () => {
     expect(pathOf('growth')).toBe('/analises/growth')
     expect(viewOfPath('/analises/growth')).toBe('growth')
     expect(areaOf('growth').id).toBe('analyses')
+    expect(pathOf('yoy')).toBe('/comparativo-anual')
+    expect(viewOfPath('/comparativo-anual')).toBe('yoy')
+    expect(areaOf('yoy').id).toBe('analyses')
   })
 
   it('as telas principais mantêm seus endereços (favoritos e F5 continuam valendo)', () => {

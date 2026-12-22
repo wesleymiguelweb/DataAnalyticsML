@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react'
 import { Chart } from '../../design-system/Chart'
+import { buildAdsFunnelOption } from '../../design-system/chartPresets'
 import { Calculator, Info, Megaphone, RefreshCw, Search, Upload } from 'lucide-react'
 import type { ConversionFunnelPayload } from '../../../frontend/contracts/analytics'
 import type { CompanyContext } from '../../design-system/DataContextBar'
 import { DataContextBar } from '../../design-system/DataContextBar'
 import { FrostedEmpty, LollipopChart, StatusPill } from '../../design-system/primitives'
 import { compareDecimals, decimalSign, formatInteger, formatMoney, formatMultiple, formatPercent, type DecimalString } from '../../lib/format'
+import { useThemeMode } from '../../lib/theme'
 import { readImpressionLoss } from './impressionLoss'
 import './AdvertisingView.css'
 // Estilos de outras telas que este arquivo reaproveita (declarados aqui: cada tela baixa só o CSS que usa).
@@ -82,6 +84,8 @@ export function AdvertisingView({
   onOpenCalculator,
   onRefresh,
 }: Props) {
+  const themeMode = useThemeMode()
+  void themeMode
   const [search, setSearch] = useState('')
   const [clusterFilter, setClusterFilter] = useState<string>('all')
 
@@ -382,21 +386,35 @@ export function AdvertisingView({
             <small>conversão clique → pedido</small>
           </div>
 
-          <svg viewBox="0 0 260 110" className="ads-funnel-svg" aria-hidden="true">
-            <defs>
-              <linearGradient id="cgFunnelGrad" x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0%" stopColor={C.n150} />
-                <stop offset="50%" stopColor={C.limeSoft} />
-                <stop offset="100%" stopColor={C.lime} />
-              </linearGradient>
-            </defs>
-            <path
-              d="M 8,14 C 70,14 90,34 130,38 C 170,42 200,48 252,50 L 252,60 C 200,62 170,68 130,72 C 90,76 70,96 8,96 Z"
-              fill={hasPaidData ? 'url(#cgFunnelGrad)' : C.n100}
+          {hasPaidData && (paid?.impressions != null || paid?.clicks != null) ? (
+            <Chart
+              label="Funil interativo de conversão em Ads: impressões, cliques e pedidos"
+              option={buildAdsFunnelOption({
+                stages: [
+                  { label: 'Impressões', value: paid?.impressions ?? null },
+                  { label: 'Cliques', value: paid?.clicks ?? null },
+                  { label: 'Vendas Ads', value: paid?.attributed_orders ?? null },
+                ],
+              })}
+              style={{ height: 138 }}
             />
-            <line x1="90" y1="8" x2="90" y2="104" stroke={C.n150} strokeDasharray="3 3" />
-            <line x1="175" y1="8" x2="175" y2="104" stroke={C.n150} strokeDasharray="3 3" />
-          </svg>
+          ) : (
+            <svg viewBox="0 0 260 110" className="ads-funnel-svg" aria-hidden="true">
+              <defs>
+                <linearGradient id="cgFunnelGrad" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stopColor={C.n150} />
+                  <stop offset="50%" stopColor={C.limeSoft} />
+                  <stop offset="100%" stopColor={C.lime} />
+                </linearGradient>
+              </defs>
+              <path
+                d="M 8,14 C 70,14 90,34 130,38 C 170,42 200,48 252,50 L 252,60 C 200,62 170,68 130,72 C 90,76 70,96 8,96 Z"
+                fill={C.n100}
+              />
+              <line x1="90" y1="8" x2="90" y2="104" stroke={C.n150} strokeDasharray="3 3" />
+              <line x1="175" y1="8" x2="175" y2="104" stroke={C.n150} strokeDasharray="3 3" />
+            </svg>
+          )}
 
           <div className="ads-funnel-stages">
             <div>

@@ -395,7 +395,6 @@ export function QueryView({ onNavigate, initialPreset, fixed = false }: {
           <Chart label={`${chartMeta.label} por ${result?.dimensions[0]?.label.toLowerCase() ?? 'dimensão'}`}
             style={{ height: 240 }}
             option={{
-              animation: false,
               grid: { left: 64, right: 16, top: 16, bottom: 32 },
               tooltip: {
                 trigger: 'axis',
@@ -415,10 +414,11 @@ export function QueryView({ onNavigate, initialPreset, fixed = false }: {
               series: [{
                 type: spec.dimensions[0] === 'mes' ? 'bar' : 'line',
                 name: chartMeta.label,
+                smooth: 0.25,
                 // Valores só para desenhar: o número exibido vem do texto decimal da API.
                 data: chartRows.map((row) => (row.values[chartMetricId] == null ? null : Number(row.values[chartMetricId]))),
                 itemStyle: { color: C.blue, borderRadius: [4, 4, 0, 0] },
-                lineStyle: { width: 2 },
+                lineStyle: { width: 2.5 },
                 symbolSize: 8,
                 barMaxWidth: 36,
                 connectNulls: false,

@@ -25,7 +25,9 @@ import {
   StatusPill,
 } from '../../design-system/primitives'
 import { Chart } from '../../design-system/Chart'
-import { C, alpha } from '../../lib/chartTheme'
+import { buildAdsFunnelOption } from '../../design-system/chartPresets'
+import { C, alpha, formatRichTooltip } from '../../lib/chartTheme'
+import { useThemeMode } from '../../lib/theme'
 import {
   SEVERITY_TONE,
   SIGNAL_META,
@@ -99,6 +101,8 @@ function DetailBody({
   onNavigate?: (view: string) => void
   onCreateGrowthAction?: (draft: GrowthActionDraft) => void
 }) {
+  const themeMode = useThemeMode()
+  void themeMode
   const currency = detail.context.currency_code ?? 'BRL'
   const metrics = detail.metrics
 
@@ -358,47 +362,47 @@ function DetailBody({
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'shadow' },
-        valueFormatter: (value: unknown) => {
-          if (value == null) return '—'
-          return String(value)
-        },
-        formatter: (params: Array<{ seriesName: string; value: number | null; marker: string; axisValue: string }>) => {
+        formatter: (params: Array<{ seriesName: string; value: number | null; axisValue: string; color?: string }>) => {
           if (!Array.isArray(params) || params.length === 0) return ''
-          const lines = [params[0].axisValue]
-          for (const p of params) {
-            if (p.value == null) {
-              lines.push(`${p.marker} ${p.seriesName}: —`)
-            } else if (p.seriesName.includes('Conversão')) {
-              lines.push(`${p.marker} ${p.seriesName}: ${fmtPtBr(p.value, 2)}%`)
-            } else {
-              lines.push(`${p.marker} ${p.seriesName}: ${formatInteger(p.value)}`)
-            }
-          }
-          return lines.join('<br/>')
+          return formatRichTooltip({
+            title: params[0].axisValue,
+            rows: params.map((p) => ({
+              label: p.seriesName,
+              value:
+                p.value == null
+                  ? '—'
+                  : p.seriesName.includes('Conversão')
+                    ? `${fmtPtBr(p.value, 2)}%`
+                    : formatInteger(p.value),
+              tone: p.seriesName.includes('Conversão') ? ('positive' as const) : ('info' as const),
+              dotColor: p.color,
+            })),
+          })
         },
       },
-      legend: { top: 0, left: 'center', itemGap: 18 },
-      grid: { top: 48, right: 52, bottom: 28, left: 52 },
+      legend: { top: 0, left: 'center', itemGap: 18, textStyle: { fontSize: 12, color: C.n600 } },
+      grid: { top: 48, right: 56, bottom: 28, left: 56 },
       xAxis: {
         type: 'category',
         data: history.map((h) => h.period_label),
-        axisLabel: { fontSize: 10.5 },
+        axisLabel: { fontSize: 12, color: C.n500 },
       },
       yAxis: [
         {
           type: 'value',
           name: 'Visitas',
           nameGap: 12,
-          nameTextStyle: { fontSize: 10.5, align: 'left', padding: [0, 0, 0, -24] },
-          axisLabel: { fontSize: 10.5 },
+          nameTextStyle: { fontSize: 12, color: C.n500, align: 'left', padding: [0, 0, 0, -24] },
+          axisLabel: { fontSize: 12, color: C.n500 },
         },
         {
           type: 'value',
           name: 'Conv. %',
           nameGap: 12,
-          nameTextStyle: { fontSize: 10.5, align: 'right', padding: [0, -24, 0, 0] },
+          nameTextStyle: { fontSize: 12, color: C.n500, align: 'right', padding: [0, -24, 0, 0] },
           axisLabel: {
-            fontSize: 10.5,
+            fontSize: 12,
+            color: C.n500,
             formatter: (v: number) => `${fmtPtBr(v, 1)}%`,
           },
           splitLine: { show: false },
@@ -410,7 +414,7 @@ function DetailBody({
           type: 'bar',
           yAxisIndex: 0,
           barMaxWidth: 38,
-          itemStyle: { color: alpha(C.blue, 0.7), borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: alpha(C.blue, 0.78), borderRadius: [4, 4, 0, 0] },
           data: history.map((h) => h.visits),
         },
         {
@@ -601,12 +605,53 @@ function DetailBody({
         />
       )
     }
+    const totalImpressions = detail.ads.reduce((acc, ad) => acc + (ad.impressions ?? 0), 0)
+    const totalClicks = detail.ads.reduce((acc, ad) => acc + (ad.clicks ?? 0), 0)
+    const totalUnits = detail.ads.reduce((acc, ad) => acc + (ad.units ?? 0), 0)
+    const ctrPct = totalImpressions > 0 ? ((totalClicks / totalImpressions) * 100).toFixed(2) : null
+    const cvrPct = totalClicks > 0 ? ((totalUnits / totalClicks) * 100).toFixed(2) : null
+    const mediaFunnel =
+      totalImpressions > 0 && totalClicks > 0
+        ? buildAdsFunnelOption({
+            stages: [
+              { label: 'Impressões', value: totalImpressions, hint: 'Exibições em Product Ads' },
+              {
+                label: 'Cliques',
+                value: totalClicks,
+                rateLabel: 'CTR',
+                rateValue: ctrPct ? `${ctrPct.replace('.', ',')}%` : null,
+                hint: 'Cliques registrados nos anúncios deste SKU',
+              },
+              {
+                label: 'Unidades Ads',
+                value: totalUnits,
+                rateLabel: 'Conv. clique → venda',
+                rateValue: cvrPct ? `${cvrPct.replace('.', ',')}%` : null,
+                hint: 'Unidades atribuídas pela origem',
+              },
+            ],
+            footer: 'Soma direta apenas dos anúncios vinculados a este SKU',
+          })
+        : null
+
     return (
       <div className="sku-drawer__stack">
         <Callout tone="info" title="Fatos do próprio anúncio, sem rateio">
           Cada linha usa o gasto e a receita declarados para aquele ad_id. O total de uma campanha
           ou a contribuição do SKU não é copiado para os anúncios individuais.
         </Callout>
+        {mediaFunnel && (
+          <div className="sku-panel" style={{ padding: '12px 14px' }}>
+            <h3 className="sku-drawer__section-title" style={{ marginBottom: 6 }}>
+              Funil de mídia do SKU (Impressões → Cliques → Unidades)
+            </h3>
+            <Chart
+              label={`Funil de publicidade do SKU ${detail.sku}: impressões, cliques e unidades`}
+              option={mediaFunnel}
+              style={{ height: 190, width: '100%' }}
+            />
+          </div>
+        )}
         <div className="sku-table-wrap">
           <table className="sku-table sku-table--media sku-table--drawer-fit">
             <thead>
@@ -820,7 +865,7 @@ function SkuPriceSimulator({ detail }: { detail: SkuDetailResponse }) {
         </div>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12, background: 'var(--bg-subtle, #f8fafc)', padding: 14, borderRadius: 8, border: '1px solid var(--line-color, #e2e8f0)' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12, background: 'var(--ds-surface-subtle)', padding: 14, borderRadius: 8, border: '1px solid var(--ds-line)' }}>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
           <span style={{ fontWeight: 600, display: 'flex', justifyContent: 'space-between' }}>
             <span>Variação do Preço de Venda</span>
@@ -833,7 +878,7 @@ function SkuPriceSimulator({ detail }: { detail: SkuDetailResponse }) {
             step="1"
             value={priceDeltaPct}
             onChange={(e) => setPriceDeltaPct(Number(e.target.value))}
-            style={{ width: '100%', accentColor: 'var(--primary)' }}
+            style={{ width: '100%', accentColor: 'var(--ds-brand)' }}
           />
         </label>
 
@@ -849,7 +894,7 @@ function SkuPriceSimulator({ detail }: { detail: SkuDetailResponse }) {
             step="1"
             value={feeDeltaPct}
             onChange={(e) => setFeeDeltaPct(Number(e.target.value))}
-            style={{ width: '100%', accentColor: 'var(--primary)' }}
+            style={{ width: '100%', accentColor: 'var(--ds-brand)' }}
           />
         </label>
 
@@ -865,21 +910,21 @@ function SkuPriceSimulator({ detail }: { detail: SkuDetailResponse }) {
             step="1"
             value={cogsDeltaPct}
             onChange={(e) => setCogsDeltaPct(Number(e.target.value))}
-            style={{ width: '100%', accentColor: 'var(--primary)' }}
+            style={{ width: '100%', accentColor: 'var(--ds-brand)' }}
           />
         </label>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-        <div style={{ padding: 12, borderRadius: 8, border: '1px solid var(--line-color, #e2e8f0)', background: '#fff' }}>
+        <div style={{ padding: 12, borderRadius: 8, border: '1px solid var(--ds-line)', background: 'var(--ds-surface)' }}>
           <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>Contribuição unitária base</span>
-          <strong style={{ display: 'block', fontSize: 15, marginTop: 4 }}>
+          <strong style={{ display: 'block', fontSize: 15, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
             {formatMoney(String(baseUnitPrice - baseCogs - baseCosts - baseAds), currency)}
           </strong>
         </div>
-        <div style={{ padding: 12, borderRadius: 8, border: '1px solid var(--line-color, #e2e8f0)', background: '#fff' }}>
+        <div style={{ padding: 12, borderRadius: 8, border: '1px solid var(--ds-line)', background: 'var(--ds-surface)' }}>
           <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>Contribuição unitária simulada</span>
-          <strong style={{ display: 'block', fontSize: 15, marginTop: 4, color: simulatedGrossMargin >= 0 ? 'var(--positive)' : 'var(--negative)' }}>
+          <strong style={{ display: 'block', fontSize: 15, marginTop: 4, fontVariantNumeric: 'tabular-nums', color: simulatedGrossMargin >= 0 ? 'var(--positive)' : 'var(--negative)' }}>
             {formatMoney(String(simulatedGrossMargin), currency)}
           </strong>
         </div>
@@ -889,21 +934,26 @@ function SkuPriceSimulator({ detail }: { detail: SkuDetailResponse }) {
 }
 
 export function SkuDetailDrawer({
-
   sku,
+  initialTab = 'summary',
   onClose,
   onOpenAnalysis,
   onNavigate,
   onCreateGrowthAction,
 }: {
   sku: string
+  initialTab?: DetailTab
   onClose: () => void
   onOpenAnalysis: (analysisId: string) => void
   onNavigate?: (view: string) => void
   onCreateGrowthAction?: (draft: GrowthActionDraft) => void
 }) {
   const period = usePeriod()
-  const [tab, setTab] = useState<DetailTab>('summary')
+  const [tab, setTab] = useState<DetailTab>(initialTab)
+
+  useEffect(() => {
+    setTab(initialTab)
+  }, [sku, initialTab])
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {

@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react'
 import { fieldList } from '../../lib/labels'
 import { Chart } from '../../design-system/Chart'
+import { buildAdsFunnelOption } from '../../design-system/chartPresets'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../lib/api'
 import { cockpitSchema } from '../../../frontend/contracts/analytics.schema'
 import type { CockpitPayload, CockpitSeriesRow } from '../../../frontend/contracts/analytics'
 import {
   decimalSign,
-  escapeHtml,
   formatInteger,
   formatMoney,
   formatPercent,
@@ -29,7 +29,8 @@ import { Button } from '../../design-system/Button'
 import { GridBackdrop } from '../../design-system/GridBackdrop'
 import { Reveal } from '../../design-system/Reveal'
 
-import { C } from '../../lib/chartTheme'
+import { C, alpha, dvpPalette, formatRichTooltip } from '../../lib/chartTheme'
+import { useThemeMode } from '../../lib/theme'
 type Props = { onNavigate: (view: string) => void }
 
 const SEVERITY_TONE: Record<string, 'info' | 'warning' | 'negative' | 'neutral'> = {
@@ -54,12 +55,13 @@ const ADOPTION_LABEL: Record<string, string> = {
   indeterminate: 'Indeterminado',
 }
 
-function Sparkline({ values, color = C.blue }: { values: Array<number | null>; color?: string }) {
+function Sparkline({ values, color }: { values: Array<number | null>; color?: string }) {
+  const themeMode = useThemeMode()
+  const resolvedColor = color ?? dvpPalette(themeMode).revenue
   // Uma linha precisa de ao menos dois pontos com valor; com menos, o canvas sairia em branco.
   const drawable = values.filter((value) => value != null).length >= 2
   const option = useMemo(
     () => ({
-      animation: false,
       grid: { left: 1, right: 1, top: 4, bottom: 1 },
       xAxis: { type: 'category', show: false, data: values.map((_, index) => index) },
       yAxis: { type: 'value', show: false, scale: true },
@@ -69,15 +71,15 @@ function Sparkline({ values, color = C.blue }: { values: Array<number | null>; c
           data: values,
           showSymbol: false,
           smooth: true,
-          lineStyle: { width: 2, color },
-          areaStyle: { color, opacity: 0.12 },
+          lineStyle: { width: 2, color: resolvedColor },
+          areaStyle: { color: resolvedColor, opacity: 0.12 },
         },
       ],
     }),
-    [values, color],
+    [values, resolvedColor],
   )
   if (!drawable) return <span className="block text-xs leading-[34px] text-faint">sem série para desenhar</span>
-  return <Chart label="Tendência dos últimos períodos" option={option} style={{ height: 34, width: '100%' }} />
+  return <Chart label="Tendência dos últimos períodos" option={option} disableAnimation style={{ height: 34, width: '100%' }} />
 }
 
 /** Valores só para desenhar: ausente continua `null` (o gráfico abre um vazio) e nunca vira zero. */
@@ -93,6 +95,7 @@ function Delta({ value, points = false }: { value: DecimalString | null | undefi
 }
 
 export function CockpitView({ onNavigate }: Props) {
+  const themeMode = useThemeMode()
   // O período vem do seletor do topo (vale para todas as telas); aqui só a granularidade.
   // Mês por padrão: o relatório de Product Ads sai por mês e não entra em semanas (sem rateio por dia).
   const [granularity, setGranularity] = useState<'week' | 'month'>('month')
@@ -115,19 +118,36 @@ export function CockpitView({ onNavigate }: Props) {
 
   const charts = useMemo(() => {
     if (!series.length) return null
+    const pal = dvpPalette(themeMode)
     const labels = series.map((row) => row.label)
     const baseTooltip = {
-      trigger: 'axis',
+      trigger: 'axis' as const,
       axisPointer: { type: 'shadow' as const },
       backgroundColor: C.tooltipBg,
       borderWidth: 0,
       textStyle: { color: C.tooltipInk, fontSize: 12 },
     }
-    const grid = { left: 12, right: 16, top: 24, bottom: 30, containLabel: true }
+    const grid = { left: 12, right: 16, top: 24, bottom: 34, containLabel: true }
     const axisLabel = { color: C.n500, fontSize: 12, interval: 0 }
 
     const revenue = {
-      tooltip: baseTooltip,
+      tooltip: {
+        ...baseTooltip,
+        formatter: (input: unknown) => {
+          const params = Array.isArray(input) ? input : [input]
+          const row = series[(params[0] as { dataIndex?: number })?.dataIndex ?? 0]
+          if (!row) return ''
+          return formatRichTooltip({
+            title: row.label,
+            subtitle: `${row.period_start} a ${row.period_end}`,
+            rows: [
+              { label: 'Receita via Ads', value: formatMoney(row.attributed_revenue, currency), dotColor: pal.revenue, tone: 'info' },
+              { label: 'Receita orgânica (residual)', value: formatMoney(row.organic_revenue, currency), dotColor: pal.profit, tone: 'positive' },
+              { label: 'Investido em Ads', value: formatMoney(row.spend, currency), dotColor: pal.media, tone: 'warning' },
+            ],
+          })
+        },
+      },
       legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: C.n500, fontSize: 12 } },
       grid,
       xAxis: { type: 'category', data: labels, axisLabel, axisLine: { lineStyle: { color: C.n150 } } },
@@ -142,16 +162,16 @@ export function CockpitView({ onNavigate }: Props) {
           type: 'bar',
           stack: 'receita',
           data: series.map((row) => row.attributed_revenue),
-          itemStyle: { color: C.blue },
-          barMaxWidth: 38,
+          itemStyle: { color: pal.revenue },
+          barMaxWidth: 36,
         },
         {
           name: 'Receita orgânica (residual)',
           type: 'bar',
           stack: 'receita',
           data: series.map((row) => row.organic_revenue),
-          itemStyle: { color: C.green, borderRadius: [4, 4, 0, 0] },
-          barMaxWidth: 38,
+          itemStyle: { color: pal.profit, borderRadius: [5, 5, 0, 0] },
+          barMaxWidth: 36,
         },
       ],
     }
@@ -164,11 +184,14 @@ export function CockpitView({ onNavigate }: Props) {
           const index = (params[0] as { dataIndex?: number })?.dataIndex ?? 0
           const row = series[index]
           if (!row) return ''
-          return [
-            `<strong>${escapeHtml(row.label)}</strong>`,
-            `ACOS: ${pct(row.acos_percent)}`,
-            `TACOS: ${pct(row.tacos_percent)}`,
-          ].join('<br/>')
+          return formatRichTooltip({
+            title: row.label,
+            subtitle: 'Eficiência de mídia vs. operação total',
+            rows: [
+              { label: 'ACOS (mídia)', value: formatPercent(row.acos_percent, { decimals: 2 }), dotColor: pal.revenue, tone: 'info' },
+              { label: 'TACOS (operação)', value: formatPercent(row.tacos_percent, { decimals: 2 }), dotColor: pal.brand, tone: 'warning' },
+            ],
+          })
         },
       },
       legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: C.n500, fontSize: 12 } },
@@ -183,24 +206,44 @@ export function CockpitView({ onNavigate }: Props) {
         {
           name: 'ACOS',
           type: 'line',
-          smooth: true,
+          smooth: 0.25,
           symbolSize: 7,
           data: series.map((row) => row.acos_percent),
-          itemStyle: { color: C.blue },
+          itemStyle: { color: pal.revenue },
+          lineStyle: { width: 2.5 },
+          areaStyle: { color: alpha(pal.revenue, 0.08) },
         },
         {
           name: 'TACOS',
           type: 'line',
-          smooth: true,
+          smooth: 0.25,
           symbolSize: 7,
           data: series.map((row) => row.tacos_percent),
-          itemStyle: { color: C.amber },
+          itemStyle: { color: pal.brand },
+          lineStyle: { width: 2.5 },
+          areaStyle: { color: alpha(pal.brand, 0.08) },
         },
       ],
     }
 
     const units = {
-      tooltip: baseTooltip,
+      tooltip: {
+        ...baseTooltip,
+        formatter: (input: unknown) => {
+          const params = Array.isArray(input) ? input : [input]
+          const row = series[(params[0] as { dataIndex?: number })?.dataIndex ?? 0]
+          if (!row) return ''
+          return formatRichTooltip({
+            title: row.label,
+            subtitle: 'Atribuição de pedidos por Ads',
+            rows: [
+              { label: 'Vendas diretas', value: formatInteger(row.direct_orders), dotColor: pal.revenue, tone: 'info' },
+              { label: 'Vendas indiretas', value: formatInteger(row.indirect_orders), dotColor: pal.efficiency, tone: 'positive' },
+              { label: 'Cliques', value: formatInteger(row.clicks) },
+            ],
+          })
+        },
+      },
       legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: C.n500, fontSize: 12 } },
       grid,
       xAxis: { type: 'category', data: labels, axisLabel },
@@ -211,22 +254,37 @@ export function CockpitView({ onNavigate }: Props) {
           type: 'bar',
           stack: 'vendas',
           data: series.map((row) => row.direct_orders),
-          itemStyle: { color: C.teal },
-          barMaxWidth: 38,
+          itemStyle: { color: pal.revenue },
+          barMaxWidth: 36,
         },
         {
           name: 'Vendas indiretas',
           type: 'bar',
           stack: 'vendas',
           data: series.map((row) => row.indirect_orders),
-          itemStyle: { color: C.violet, borderRadius: [4, 4, 0, 0] },
-          barMaxWidth: 38,
+          itemStyle: { color: pal.efficiency, borderRadius: [5, 5, 0, 0] },
+          barMaxWidth: 36,
         },
       ],
     }
 
     const investment = {
-      tooltip: baseTooltip,
+      tooltip: {
+        ...baseTooltip,
+        formatter: (input: unknown) => {
+          const params = Array.isArray(input) ? input : [input]
+          const row = series[(params[0] as { dataIndex?: number })?.dataIndex ?? 0]
+          if (!row) return ''
+          return formatRichTooltip({
+            title: row.label,
+            subtitle: 'Investimento pago vs. sustentação orgânica',
+            rows: [
+              { label: 'Investido', value: formatMoney(row.spend, currency), dotColor: pal.revenue, tone: 'info' },
+              { label: 'Participação orgânica', value: formatPercent(row.organic_share_percent, { decimals: 1 }), dotColor: pal.profit, tone: 'positive' },
+            ],
+          })
+        },
+      },
       legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: C.n500, fontSize: 12 } },
       grid,
       xAxis: { type: 'category', data: labels, axisLabel },
@@ -249,17 +307,18 @@ export function CockpitView({ onNavigate }: Props) {
           name: 'Investido',
           type: 'bar',
           data: series.map((row) => row.spend),
-          itemStyle: { color: C.blue, borderRadius: [4, 4, 0, 0] },
-          barMaxWidth: 38,
+          itemStyle: { color: pal.revenue, borderRadius: [5, 5, 0, 0] },
+          barMaxWidth: 36,
         },
         {
           name: 'Participação orgânica',
           type: 'line',
           yAxisIndex: 1,
-          smooth: true,
+          smooth: 0.25,
           symbolSize: 7,
           data: series.map((row) => row.organic_share_percent),
-          itemStyle: { color: C.green },
+          itemStyle: { color: pal.profit },
+          lineStyle: { width: 2.5 },
         },
       ],
     }
@@ -267,57 +326,44 @@ export function CockpitView({ onNavigate }: Props) {
     const funnelRows = (data?.funnel.stages ?? []).filter(
       (stage) => stage.unit === 'count' && stage.available && typeof stage.value === 'number',
     )
-    const funnel = {
-      tooltip: {
-        trigger: 'item',
-        backgroundColor: C.tooltipBg,
-        borderWidth: 0,
-        textStyle: { color: C.tooltipInk, fontSize: 12 },
-        formatter: (input: unknown) => {
-          const params = input as { name?: string; value?: number }
-          return `<strong>${escapeHtml(params.name ?? '')}</strong><br/>${formatInteger(params.value ?? null)}`
-        },
-      },
-      series: [
-        {
-          type: 'funnel',
-          left: '8%',
-          width: '84%',
-          sort: 'descending',
-          gap: 4,
-          label: { position: 'inside', color: C.white, fontSize: 12, formatter: (item: { name: string; value: number }) => `${item.name}: ${formatInteger(item.value)}` },
-          data: funnelRows.map((stage) => ({ name: stage.label, value: stage.value as number })),
-          itemStyle: { borderColor: C.white, borderWidth: 2 },
-          color: [C.blue, C.blue, C.teal, C.green],
-        },
-      ],
-    }
+    const funnel = buildAdsFunnelOption({
+      stages: funnelRows.map((stage) => ({
+        label: stage.label,
+        value: stage.value as number,
+      })),
+    })
 
     const split = {
       tooltip: {
-        trigger: 'item',
+        trigger: 'item' as const,
         backgroundColor: C.tooltipBg,
         borderWidth: 0,
         textStyle: { color: C.tooltipInk, fontSize: 12 },
-        formatter: (item: { name?: string; value?: number }) => `${item.name ?? ''}: ${item.value ?? 0}%`,
+        formatter: (item: { name?: string; value?: number }) =>
+          formatRichTooltip({
+            title: item.name ?? 'Participação',
+            subtitle: 'Fatia da receita reconhecida',
+            rows: [{ label: 'Participação', value: `${item.value ?? 0}%`, tone: 'info' }],
+          }),
       },
       legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: C.n500, fontSize: 12 } },
       series: [
         {
           type: 'pie',
-          radius: ['46%', '72%'],
+          radius: ['48%', '74%'],
           center: ['50%', '44%'],
           label: { color: C.n600, fontSize: 12, formatter: '{b}\n{d}%' },
+          itemStyle: { borderRadius: 4, borderColor: C.white, borderWidth: 2 },
           data: [
             {
               name: 'Product Ads',
               value: Number(data?.revenue_split.paid_share_percent ?? 0),
-              itemStyle: { color: C.blue },
+              itemStyle: { color: pal.revenue },
             },
             {
               name: 'Orgânico',
               value: Number(data?.revenue_split.organic_share_percent ?? 0),
-              itemStyle: { color: C.violet },
+              itemStyle: { color: pal.efficiency },
             },
           ],
         },
@@ -362,7 +408,7 @@ export function CockpitView({ onNavigate }: Props) {
       hasSplit: data?.revenue_split.status === 'complete_actual',
       hasScore: data?.health.score != null,
     }
-  }, [series, currency, data?.funnel.stages, data?.revenue_split, data?.health.score])
+  }, [series, currency, data?.funnel.stages, data?.revenue_split, data?.health.score, themeMode])
 
   if (query.isLoading) {
     return (

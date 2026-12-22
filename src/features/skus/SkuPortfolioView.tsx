@@ -1,5 +1,6 @@
 import { useDeferredValue, useMemo, useState } from 'react'
 import { Chart } from '../../design-system/Chart'
+import { ChartStoryFrame } from '../../design-system/ChartStoryFrame'
 import { useQuery } from '@tanstack/react-query'
 import {
   AlertTriangle,
@@ -16,9 +17,9 @@ import {
 } from 'lucide-react'
 import { api } from '../../lib/api'
 import { downloadCsv } from '../../lib/csv'
+import { useThemeMode } from '../../lib/theme'
 import {
   decimalSign,
-  escapeHtml,
   formatDateTime,
   formatInteger,
   formatMoney,
@@ -53,6 +54,16 @@ import {
   type SkuSignal,
   type SkuTotals,
 } from './schema'
+import {
+  skuBubbleMatrixOption,
+  skuContributionTreemapOption,
+  skuConversionLollipopOption,
+  skuInvestmentVsRevenueOption,
+  skuPortfolioWaterfallOption,
+  summarizeSkuStory,
+  type SkuFlowChartMode,
+  type SkuProfitChartMode,
+} from './skuCharts'
 import './SkuPortfolio.css'
 // Estilos de outras telas que este arquivo reaproveita (declarados aqui: cada tela baixa só o CSS que usa).
 import '../ads/AdvertisingView.css'
@@ -167,222 +178,24 @@ function buildSkuActionDraft(item: SkuPortfolioItem): GrowthActionDraft {
   }
 }
 
-function riskPoint(item: SkuPortfolioItem) {
-  if (item.ads_revenue_share_percent == null || item.contribution_margin_percent == null) {
-    return null
+function hasBubbleData(items: SkuPortfolioItem[], mode: SkuProfitChartMode): boolean {
+  if (mode === 'invest_revenue') {
+    return items.some((i) => i.ads_spend != null && i.net_revenue != null && (Number(i.ads_spend) > 0 || Number(i.net_revenue) > 0))
   }
-  return {
-    sku: item.sku,
-    displayName: item.display_name,
-    signal: item.signal,
-    adsShare: item.ads_revenue_share_percent,
-    margin: item.contribution_margin_percent,
-    revenue: item.net_revenue,
-    contribution: item.contribution_after_ads,
-    spend: item.ads_spend,
+  if (mode === 'ads_risk') {
+    return items.some((i) => i.ads_revenue_share_percent != null && i.contribution_margin_percent != null)
   }
+  return items.some((i) => i.tacos_percent != null && i.contribution_margin_percent != null)
 }
 
-type RiskPoint = NonNullable<ReturnType<typeof riskPoint>>
-
-function riskMapOption(items: SkuPortfolioItem[], currency: string) {
-  const points = items.map(riskPoint).filter((point): point is RiskPoint => point !== null)
-  const colors: Record<SkuSignal, string> = {
-    pre_ads_deficit: C.redStrong,
-    post_ads_deficit: C.red,
-    break_even: C.amberStrong,
-    no_media: C.n500,
-    profitable: C.greenStrong,
+function hasFlowData(items: SkuPortfolioItem[], mode: SkuFlowChartMode): boolean {
+  if (mode === 'conversion_lollipop') {
+    return items.some((i) => i.visits != null && i.visits > 0 && i.conversion_percent != null)
   }
-  const series = SIGNAL_ORDER.map((signal) => ({
-    name: SIGNAL_META[signal].shortLabel,
-    type: 'scatter',
-    data: points
-      .filter((point) => point.signal === signal)
-      .map((point) => ({
-        value: [Number(point.adsShare), Number(point.margin)],
-        raw: point,
-      })),
-    symbolSize: 15,
-    itemStyle: { color: colors[signal], borderColor: C.white, borderWidth: 1.5 },
-    emphasis: { scale: 1.45 },
-  }))
-
-  return {
-    tooltip: {
-      trigger: 'item',
-      backgroundColor: C.tooltipBg,
-      borderWidth: 0,
-      textStyle: { color: C.tooltipInk, fontSize: 12 },
-      formatter: (input: unknown) => {
-        const params = Array.isArray(input) ? input[0] : input
-        const raw = (params as { data?: { raw?: RiskPoint } })?.data?.raw
-        if (!raw) return ''
-        return [
-          `<strong>${escapeHtml(raw.sku)}</strong>`,
-          escapeHtml(raw.displayName),
-          `Receita líquida: ${formatMoney(raw.revenue, currency)}`,
-          `Contribuição pós-Ads: ${formatMoney(raw.contribution, currency)}`,
-          `Dependência de Ads: ${formatPercent(raw.adsShare)}`,
-          `Margem pós-Ads: ${formatPercent(raw.margin)}`,
-        ].join('<br/>')
-      },
-    },
-    legend: {
-      bottom: 0,
-      itemWidth: 9,
-      itemHeight: 9,
-      textStyle: { color: C.n500, fontSize: 12 },
-    },
-    grid: { left: 12, right: 20, top: 18, bottom: 48, containLabel: true },
-    xAxis: {
-      type: 'value',
-      name: 'Dependência de Ads',
-      nameLocation: 'middle',
-      nameGap: 26,
-      nameTextStyle: { color: C.n400, fontSize: 12 },
-      min: 0,
-      axisLabel: { color: C.n400, fontSize: 12, formatter: '{value}%' },
-      splitLine: { lineStyle: { color: C.n100 } },
-    },
-    yAxis: {
-      type: 'value',
-      name: 'Margem pós-Ads',
-      nameTextStyle: { color: C.n400, fontSize: 12 },
-      axisLabel: { color: C.n400, fontSize: 12, formatter: '{value}%' },
-      splitLine: { lineStyle: { color: C.n100 } },
-    },
-    series: [
-      ...series,
-      {
-        name: 'Referência',
-        type: 'scatter',
-        data: [],
-        markLine: {
-          silent: true,
-          symbol: 'none',
-          lineStyle: { color: C.n400, type: 'dashed' },
-          label: {
-            formatter: 'margem zero',
-            position: 'insideEndTop',
-            color: C.n500,
-            fontSize: 12,
-          },
-          data: [{ yAxis: 0 }],
-        },
-      },
-    ],
+  if (mode === 'treemap') {
+    return items.some((i) => Number(i.net_revenue ?? 0) > 0)
   }
-}
-
-function tacosVsMarginPoint(item: SkuPortfolioItem) {
-  if (item.tacos_percent == null || item.contribution_margin_percent == null) {
-    return null
-  }
-  return {
-    sku: item.sku,
-    displayName: item.display_name,
-    signal: item.signal,
-    tacos: item.tacos_percent,
-    margin: item.contribution_margin_percent,
-    revenue: item.net_revenue,
-    contribution: item.contribution_after_ads,
-    spend: item.ads_spend,
-  }
-}
-
-type TacosPoint = NonNullable<ReturnType<typeof tacosVsMarginPoint>>
-
-function tacosVsMarginMapOption(items: SkuPortfolioItem[], currency: string) {
-  const points = items.map(tacosVsMarginPoint).filter((point): point is TacosPoint => point !== null)
-  const colors: Record<SkuSignal, string> = {
-    pre_ads_deficit: C.redStrong,
-    post_ads_deficit: C.red,
-    break_even: C.amberStrong,
-    no_media: C.n500,
-    profitable: C.greenStrong,
-  }
-  const series = SIGNAL_ORDER.map((signal) => ({
-    name: SIGNAL_META[signal].shortLabel,
-    type: 'scatter',
-    data: points
-      .filter((point) => point.signal === signal)
-      .map((point) => ({
-        value: [Number(point.tacos), Number(point.margin)],
-        raw: point,
-      })),
-    symbolSize: 15,
-    itemStyle: { color: colors[signal], borderColor: C.white, borderWidth: 1.5 },
-    emphasis: { scale: 1.45 },
-  }))
-
-  return {
-    tooltip: {
-      trigger: 'item',
-      backgroundColor: C.tooltipBg,
-      borderWidth: 0,
-      textStyle: { color: C.tooltipInk, fontSize: 12 },
-      formatter: (input: unknown) => {
-        const params = Array.isArray(input) ? input[0] : input
-        const raw = (params as { data?: { raw?: TacosPoint } })?.data?.raw
-        if (!raw) return ''
-        return [
-          `<strong>${escapeHtml(raw.sku)}</strong>`,
-          escapeHtml(raw.displayName),
-          `Receita líquida: ${formatMoney(raw.revenue, currency)}`,
-          `Gasto em Ads: ${formatMoney(raw.spend, currency)}`,
-          `TACOS: ${formatPercent(raw.tacos)}`,
-          `Margem de Contribuição: ${formatPercent(raw.margin)}`,
-        ].join('<br/>')
-      },
-    },
-    legend: {
-      bottom: 0,
-      itemWidth: 9,
-      itemHeight: 9,
-      textStyle: { color: C.n500, fontSize: 12 },
-    },
-    grid: { left: 12, right: 20, top: 18, bottom: 48, containLabel: true },
-    xAxis: {
-      type: 'value',
-      name: 'TACOS (%)',
-      nameLocation: 'middle',
-      nameGap: 26,
-      nameTextStyle: { color: C.n400, fontSize: 12 },
-      min: 0,
-      axisLabel: { color: C.n400, fontSize: 12, formatter: '{value}%' },
-      splitLine: { lineStyle: { color: C.n100 } },
-    },
-    yAxis: {
-      type: 'value',
-      name: 'Margem de Contribuição (%)',
-      nameLocation: 'middle',
-      nameGap: 40,
-      nameTextStyle: { color: C.n400, fontSize: 12 },
-      axisLabel: { color: C.n400, fontSize: 12, formatter: '{value}%' },
-      splitLine: { lineStyle: { color: C.n100 } },
-    },
-    series: [
-      ...series,
-      {
-        name: 'Margem Zero',
-        type: 'scatter',
-        data: [],
-        markLine: {
-          silent: true,
-          symbol: 'none',
-          lineStyle: { color: C.n400, type: 'dashed' },
-          label: {
-            formatter: 'margem zero',
-            position: 'insideEndTop',
-            color: C.n500,
-            fontSize: 12,
-          },
-          data: [{ yAxis: 0 }],
-        },
-      },
-    ],
-  }
+  return items.some((i) => Number(i.net_revenue ?? 0) > 0 || Number(i.contribution_after_ads ?? 0) !== 0)
 }
 
 
@@ -462,6 +275,7 @@ export function SkuPortfolioView({
   onNavigate?: (view: string) => void
 }) {
   const period = usePeriod()
+  const themeMode = useThemeMode()
   const [skuTab, setSkuTab] = useState<'overview' | 'supplier'>('overview')
   const [searchInput, setSearchInput] = useState('')
   const deferredSearch = useDeferredValue(searchInput)
@@ -471,7 +285,15 @@ export function SkuPortfolioView({
   const [order, setOrder] = useState<OrderOption>('desc')
   const [page, setPage] = useState(1)
   const [selectedSku, setSelectedSku] = useState<string | null>(null)
+  const [drawerInitialTab, setDrawerInitialTab] = useState<'summary' | 'simulator'>('summary')
+  const [profitChartMode, setProfitChartMode] = useState<SkuProfitChartMode>('tacos_bubble')
+  const [flowChartMode, setFlowChartMode] = useState<SkuFlowChartMode>('waterfall')
   const [actionDraft, setActionDraft] = useState<GrowthActionDraft | null>(null)
+
+  const openSkuDrawer = (sku: string, initialTab: 'summary' | 'simulator' = 'summary') => {
+    setDrawerInitialTab(initialTab)
+    setSelectedSku(sku)
+  }
 
   const params = useMemo(() => {
     const query = new URLSearchParams({
@@ -930,49 +752,144 @@ export function SkuPortfolioView({
             </Callout>
           )}
 
-          <section className="sku-panel sku-map">
-            <SectionHeading
-              eyebrow="Seleção"
-              title="Mapa de risco do portfólio"
-              description="Cada ponto é um SKU. O eixo horizontal mostra a parcela da receita que passa por Ads; o vertical, a margem depois da mídia. Abaixo de zero, a contribuição é negativa nas premissas declaradas."
-              actions={
-                <SourceNote title="A posição é descritiva; não há limite universal de dependência de Ads.">
-                  Página atual · {data.items.length} SKUs
-                </SourceNote>
-              }
-            />
-            {data.items.some((item) => riskPoint(item) !== null) ? (
-              <Chart label="Mapa de risco: margem pós-Ads e dependência de Ads por SKU da página" option={riskMapOption(data.items, currency)} style={{ height: 320 }} />
-            ) : (
-              <EmptyState
-                title="Sem dados plotáveis"
-                description="Nenhum SKU desta página declara ao mesmo tempo margem pós-Ads e dependência de Ads."
-                icon={<Boxes size={22} />}
-              />
-            )}
-          </section>
+          {(() => {
+            void themeMode
+            const story = summarizeSkuStory(data.items, data.filtered_totals, currency)
+            const sourceText = `${originLabel(data.context.data_origin)} · ${data.items.length} SKUs`
+            const dateText = data.context.data_as_of ? formatDateTime(data.context.data_as_of) : null
+            const profitOption =
+              profitChartMode === 'invest_revenue'
+                ? skuInvestmentVsRevenueOption(data.items, currency)
+                : skuBubbleMatrixOption(data.items, currency, profitChartMode)
+            const flowOption =
+              flowChartMode === 'treemap'
+                ? skuContributionTreemapOption(data.items, currency)
+                : flowChartMode === 'conversion_lollipop'
+                  ? skuConversionLollipopOption(data.items, currency)
+                  : skuPortfolioWaterfallOption(data.items, currency)
 
-          <section className="sku-panel sku-map">
-            <SectionHeading
-              eyebrow="Atribuição Avançada"
-              title="TACOS vs. Margem de Contribuição por SKU"
-              description="Compara o TACOS (Gasto Total em Ads ÷ Receita Líquida) com a Margem de Contribuição Líquida de cada SKU. SKUs com TACOS acima da margem operam com prejuízo gerencial."
-              actions={
-                <SourceNote title="Métricas calculadas por SKU com base nas premissas e CMV declarados.">
-                  Página atual · {data.items.length} SKUs
-                </SourceNote>
-              }
-            />
-            {data.items.some((item) => tacosVsMarginPoint(item) !== null) ? (
-              <Chart label="Gráfico dinâmico TACOS vs Margem de Contribuição por SKU" option={tacosVsMarginMapOption(data.items, currency)} style={{ height: 320 }} />
-            ) : (
-              <EmptyState
-                title="Sem dados plotáveis"
-                description="Nenhum SKU desta página possui TACOS e margem de contribuição calculados simultaneamente."
-                icon={<Boxes size={22} />}
-              />
-            )}
-          </section>
+            const profitTableData = {
+              caption: 'Resumo tabular dos SKUs exibidos nos gráficos de lucratividade e mídia',
+              columns: ['SKU', 'Receita líquida', 'Gasto Ads', 'TACOS', 'Margem pós-Ads'],
+              rows: data.items.slice(0, 12).map((item) => [
+                item.sku,
+                formatMoney(item.net_revenue, currency),
+                formatMoney(item.ads_spend, currency),
+                item.tacos_percent ? formatPercent(item.tacos_percent) : '—',
+                item.contribution_margin_percent ? formatPercent(item.contribution_margin_percent) : '—',
+              ]),
+            }
+
+            const flowTableData = {
+              caption: 'Composição financeira, visitas e conversão dos principais SKUs do recorte',
+              columns: ['SKU', 'Receita líquida', 'Contrib. pós-Ads', 'Visitas', 'Conversão'],
+              rows: data.items.slice(0, 12).map((item) => [
+                item.sku,
+                formatMoney(item.net_revenue, currency),
+                item.contribution_after_ads != null ? formatMoney(item.contribution_after_ads, currency) : '—',
+                item.visits != null ? formatInteger(item.visits) : '—',
+                item.conversion_percent ? formatPercent(item.conversion_percent, { decimals: 2 }) : '—',
+              ]),
+            }
+
+            return (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                <ChartStoryFrame<SkuProfitChartMode>
+                  eyebrow="Atribuição Avançada & Gargalos"
+                  title="Lucratividade, TACOS e Eficiência de Mídia por SKU"
+                  finding={story.profitFinding}
+                  description="O tamanho das bolhas acompanha a receita líquida (ou unidades em Investimento × Faturamento). Passe o mouse para detalhes e clique em qualquer SKU para abrir custos e simulador."
+                  sourceLabel={sourceText}
+                  dataAsOf={dateText}
+                  coverageStatus={data.context.coverage_status}
+                  tabs={[
+                    { id: 'tacos_bubble', label: 'TACOS × Margem (Bolhas)' },
+                    { id: 'ads_risk', label: 'Dependência Ads × Margem' },
+                    { id: 'invest_revenue', label: 'Investimento × Faturamento' },
+                  ]}
+                  activeTab={profitChartMode}
+                  onTabChange={setProfitChartMode}
+                  tableData={profitTableData}
+                  nextStep={
+                    story.profitActionSku
+                      ? {
+                          label: story.profitActionLabel,
+                          tone: 'primary',
+                          onClick: () => openSkuDrawer(story.profitActionSku!, 'simulator'),
+                        }
+                      : null
+                  }
+                >
+                  {hasBubbleData(data.items, profitChartMode) ? (
+                    <Chart
+                      key={`profit-${profitChartMode}`}
+                      label="Gráfico interativo de lucratividade, TACOS e investimento vs faturamento por SKU"
+                      option={profitOption}
+                      onPointClick={(point) => {
+                        if (point.sku) openSkuDrawer(point.sku, 'summary')
+                      }}
+                      style={{ height: 340 }}
+                    />
+                  ) : (
+                    <EmptyState
+                      title="Sem dados plotáveis neste modo"
+                      description="Nenhum SKU desta página declara simultaneamente as métricas necessárias para esta visualização."
+                      icon={<Boxes size={22} />}
+                    />
+                  )}
+                </ChartStoryFrame>
+
+                <ChartStoryFrame<SkuFlowChartMode>
+                  eyebrow="Composição Financeira & Conversão"
+                  title="Cascata de Margem, Concentração e Gargalos de Conversão"
+                  finding={story.flowFinding}
+                  description="Alterne entre a cascata de deduções até a sobra pós-Ads, o mapa de receita por SKU (Treemap) e o ranking de conversão por visitas (Lollipop)."
+                  sourceLabel={sourceText}
+                  dataAsOf={dateText}
+                  coverageStatus={data.context.coverage_status}
+                  tabs={[
+                    { id: 'waterfall', label: 'Cascata de Margem' },
+                    { id: 'treemap', label: 'Treemap de Receita' },
+                    { id: 'conversion_lollipop', label: 'Gargalos de Conversão' },
+                  ]}
+                  activeTab={flowChartMode}
+                  onTabChange={setFlowChartMode}
+                  tableData={flowTableData}
+                  nextStep={
+                    story.flowActionSku
+                      ? {
+                          label: story.flowActionLabel,
+                          onClick: () => openSkuDrawer(story.flowActionSku!, 'summary'),
+                        }
+                      : onNavigate
+                        ? {
+                            label: story.flowActionLabel,
+                            onClick: () => onNavigate('planning'),
+                          }
+                        : null
+                  }
+                >
+                  {hasFlowData(data.items, flowChartMode) ? (
+                    <Chart
+                      key={`flow-${flowChartMode}`}
+                      label="Visualização de cascata de margem, treemap de receita ou gargalos de conversão por SKU"
+                      option={flowOption}
+                      onPointClick={(point) => {
+                        if (point.sku) openSkuDrawer(point.sku, 'summary')
+                      }}
+                      style={{ height: 320 }}
+                    />
+                  ) : (
+                    <EmptyState
+                      title="Sem dados suficientes para este gráfico"
+                      description="Importe Desempenho das Publicações (visitas/conversão) ou Vendas BR para destravar esta leitura."
+                      icon={<Boxes size={22} />}
+                    />
+                  )}
+                </ChartStoryFrame>
+              </div>
+            )
+          })()}
 
 
           <section className="sku-panel sku-list">
@@ -1308,6 +1225,7 @@ export function SkuPortfolioView({
       {selectedSku && (
         <SkuDetailDrawer
           sku={selectedSku}
+          initialTab={drawerInitialTab}
           onClose={() => setSelectedSku(null)}
           onOpenAnalysis={(analysisId) => {
             setSelectedSku(null)
