@@ -672,7 +672,7 @@ export class LabSqlEngine {
           line.status_norm,
           line.status_original,
           line.ad_sale ? 1 : 0,
-          null,
+          line.logistic_label ?? null,
           line.allocated_from_pack ? 1 : 0,
           line.units,
           line.line_amount,

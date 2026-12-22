@@ -5,6 +5,7 @@ Esta pasta registra, por dataset e por análise, grão, chave, aliases, nulos, r
 ## Datasets (planilhas importadas)
 
 - `order_items.md` — Relatório de Vendas do Mercado Livre (itens de pedido) e DRE por pedido/SKU.
+- `ml_sales.md` — Vendas BR / Ventas BR como sai do Seller Center (PT e ES, XLSX e CSV): colunas, situação, pacotes e reconciliação com o Total.
 - `product_ads.md` — Relatório de Product Ads (anúncios patrocinados por anúncio) e hierarquia campanha → grupo → anúncio.
 - `ml_campaign_summary.md` — Relatório de campanha (Mercado Ads › Campanhas): participação de impressões, perdida por orçamento × por classificação.
 - `ml_campaign_placement.md` — Campanhas por espaço de publicidade (Mercado Ads): campanha × semana × espaço, linhas repetidas somadas.

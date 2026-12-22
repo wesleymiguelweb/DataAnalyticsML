@@ -35,6 +35,8 @@ export type SalesLine = {
   refund_amount: number | null
   bonus_amount: number | null
   ml_total: number | null
+  /** Desconto embutido no Total que o relatório não detalha em nenhuma coluna (positivo = saiu do vendedor). */
+  undetailed_deduction?: number | null
   ad_sale: boolean | null
   sku: string | null
   listing_id: string | null
@@ -65,9 +67,11 @@ export function normalizeLogisticType(raw: string | null | undefined): MlLogisti
   if (folded.includes('full') || folded.includes('fulfillment')) return 'full'
   if (
     folded.includes('coleta') ||
+    folded.includes('colecta') ||
     folded.includes('agencia') ||
     folded.includes('flex') ||
     folded.includes('correio') ||
+    folded.includes('correo') ||
     folded.includes('mercado envios') ||
     folded.includes('places') ||
     folded.includes('me2') ||
@@ -76,7 +80,8 @@ export function normalizeLogisticType(raw: string | null | undefined): MlLogisti
     folded.includes('cross_docking') ||
     folded.includes('xd_drop_off') ||
     folded.includes('retirar') ||
-    folded.includes('a combinar')
+    folded.includes('a combinar') ||
+    folded.includes('acuerdo con')
   ) {
     return 'non_full'
   }
@@ -414,7 +419,7 @@ const REPORT_META: Record<ReportKind, { label: string; description: string }> = 
 }
 
 const MONTHS_PT: Record<string, number> = {
-  jan: 1, janeiro: 1,
+  jan: 1, janeiro: 1, ene: 1, enero: 1,
   fev: 2, fevereiro: 2, feb: 2,
   mar: 3, marco: 3,
   abr: 4, abril: 4, apr: 4,
@@ -425,7 +430,7 @@ const MONTHS_PT: Record<string, number> = {
   set: 9, setembro: 9, sep: 9,
   out: 10, outubro: 10, oct: 10,
   nov: 11, novembro: 11,
-  dez: 12, dezembro: 12, dec: 12,
+  dez: 12, dezembro: 12, dec: 12, dic: 12, diciembre: 12,
 }
 
 const MONTH_INDEX_LIST = [
@@ -433,12 +438,18 @@ const MONTH_INDEX_LIST = [
   'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro',
 ]
 
-// Buyer PII columns that must NEVER be read or persisted from sales spreadsheets
-const NEVER_READ_KEYS = [
-  'comprador', 'cpf', 'cnpj', 'documento', 'endereco', 'cep', 'cidade',
-  'inscricao', 'contribuinte', 'rastreamento', 'url de acompanhamento',
-  'identificador do envio', 'dados pessoais', 'telefone', 'email',
-]
+// Buyer PII columns that must NEVER be read or persisted from sales spreadsheets (PT-BR e ES).
+// Comparação por palavra inteira: "cidade" não pode barrar "Venda por publicidade".
+const NEVER_READ_PATTERN = new RegExp(
+  `\\b(?:${[
+    'comprador', 'cpf', 'cnpj', 'documento', 'endereco', 'cep', 'cidade',
+    'inscricao', 'contribuinte', 'rastreamento', 'url de acompanhamento',
+    'identificador do envio', 'dados pessoais', 'telefone', 'e ?mail', 'negocio',
+    // Seller Center em espanhol
+    'dni', 'domicilio', 'direccion', 'ciudad', 'codigo postal', 'contribuyente',
+    'seguimiento', 'identificador de envio', 'datos personales', 'telefono', 'estado2',
+  ].join('|')})\\b`,
+)
 
 export function sha256(buf: Buffer): string {
   return crypto.createHash('sha256').update(buf).digest('hex')
@@ -653,43 +664,61 @@ function ratioStr(num: number, den: number, places = 2): string | null {
 
 type SheetData = { name: string; rows: unknown[][]; pctRows?: boolean[][] }
 
-function parseCsvRows(text: string): unknown[][] {
-  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/)
-  const firstNonEmpty = lines.find((l) => l.trim().length > 0) ?? ''
-  const delim = (firstNonEmpty.match(/;/g)?.length ?? 0) > (firstNonEmpty.match(/,/g)?.length ?? 0) ? ';' : ','
-  const out: unknown[][] = []
-  for (const line of lines) {
-    if (!line.trim()) continue
-    const cells: string[] = []
-    let cur = ''
-    let inQuotes = false
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i]
-      if (ch === '"') {
-        if (inQuotes && line[i + 1] === '"') {
-          cur += '"'
-          i++
-        } else {
-          inQuotes = !inQuotes
-        }
-      } else if (ch === delim && !inQuotes) {
-        cells.push(cur)
-        cur = ''
-      } else {
-        cur += ch
-      }
-    }
-    cells.push(cur)
-    out.push(cells.slice(0, MAX_COLUMNS))
-    if (out.length >= MAX_ROWS) break
+/** UTF-8 quando válido; senão Windows-1252, a codificação do CSV exportado pelo Seller Center. */
+function decodeCsv(buffer: Buffer): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buffer)
+  } catch {
+    return new TextDecoder('windows-1252').decode(buffer)
   }
+}
+
+/** O título acima do cabeçalho pode não ter delimitador: vale a linha com mais ocorrências entre as primeiras. */
+function detectDelimiter(text: string): string {
+  const head = text.slice(0, 64 * 1024).split(/\r?\n/, 15)
+  const most = (d: string) => Math.max(0, ...head.map((l) => l.split(d).length - 1))
+  return most(';') > most(',') ? ';' : ','
+}
+
+function parseCsvRows(raw: string): unknown[][] {
+  const text = raw.replace(/^\uFEFF/, '')
+  const delim = detectDelimiter(text)
+  const out: unknown[][] = []
+  let cells: string[] = []
+  let cur = ''
+  let inQuotes = false
+  const endRow = () => {
+    cells.push(cur)
+    cur = ''
+    if (cells.some((c) => c.trim() !== '')) out.push(cells.slice(0, MAX_COLUMNS))
+    cells = []
+  }
+  // Percorre o texto inteiro (e não linha a linha): campo entre aspas pode conter quebra de linha.
+  for (let i = 0; i < text.length && out.length < MAX_ROWS; i++) {
+    const ch = text[i]
+    if (inQuotes) {
+      if (ch !== '"') cur += ch
+      else if (text[i + 1] === '"') {
+        cur += '"'
+        i++
+      } else inQuotes = false
+    } else if (ch === '"' && cur.trim() === '') {
+      cur = ''
+      inQuotes = true
+    } else if (ch === delim) {
+      cells.push(cur)
+      cur = ''
+    } else if (ch === '\n') endRow()
+    else if (ch !== '\r') cur += ch
+  }
+  if ((cur !== '' || cells.length > 0) && out.length < MAX_ROWS) endRow()
   return out
 }
 
 async function loadSheets(buffer: Buffer, fileName: string): Promise<SheetData[]> {
   const lower = fileName.toLowerCase()
   if (lower.endsWith('.csv')) {
-    return [{ name: 'CSV', rows: parseCsvRows(buffer.toString('utf-8')) }]
+    return [{ name: 'CSV', rows: parseCsvRows(decodeCsv(buffer)) }]
   }
   if (!lower.endsWith('.xlsx') && !lower.endsWith('.xlsm')) {
     throw new Error('Formato não suportado. Envie arquivos .xlsx, .xlsm ou .csv.')
@@ -739,8 +768,8 @@ function headerSet(row: unknown[]): Set<string> {
 }
 
 function isPiiColumn(rawHeader: unknown): boolean {
-  const k = foldText(rawHeader)
-  return NEVER_READ_KEYS.some((term) => k.includes(term))
+  // normKey descarta o texto entre parênteses: "(pago pelo comprador)" descreve dinheiro, não é dado do comprador.
+  return NEVER_READ_PATTERN.test(normKey(rawHeader))
 }
 
 function findHeaderCol(row: unknown[], prefixes: string[], skipPii = false): number {
@@ -766,41 +795,69 @@ function buildPeriodNeeds(parsed: ParsedReport, hints?: Hints): ParsedReport {
 }
 
 // --- 1. Vendas BR (ml_sales) ---
+
+const ORDER_HEADERS = ['n o de venda', 'n de venda', 'no de venda', 'numero de venda', '# de venta']
+const SELLER_KEPT_MONEY = /(?:devolvemos|te demos) o dinheiro|te dimos el dinero|liberamos o dinheiro|devolucion rechazada/
+
+/**
+ * Situação da venda a partir do texto do Mercado Livre (PT-BR e ES), conferida com o dinheiro da linha.
+ *
+ * O texto sozinho engana: "Reclamação encerrada. Devolvemos o dinheiro" é dinheiro devolvido ao vendedor
+ * (venda válida), e "No entregado" pode ter reembolso integral. Contrato: docs/contracts/ml_sales.md.
+ */
+export function classifySaleStatus(
+  raw: string,
+  money: { refund: number | null; total: number | null } = { refund: null, total: null },
+): SalesLine['status_norm'] {
+  const text = foldText(raw)
+  if (text.includes('cancel')) return 'cancelada'
+  const refunded = money.refund !== null && money.refund < 0
+  if (SELLER_KEPT_MONEY.test(text) && !(refunded && (money.total ?? 0) <= 0)) return 'outro'
+  // Reembolso parcial: a venda continua valendo; o valor reembolsado fica em refund_amount.
+  if (text.includes('reembolso parcial') && (money.total ?? 0) > 0) return 'outro'
+  if (/devol|devuel|reembols/.test(text)) return 'devolvida'
+  if (refunded && money.total !== null && money.total <= 0) return 'devolvida'
+  if (/\b(?:no|nao|para) entreg/.test(text)) return 'outro'
+  if (/entreg|conclu|aprov/.test(text)) return 'entregue'
+  return 'outro'
+}
+
 function tryParseSales(sheets: SheetData[], fileName: string, fileHash: string): ParsedReport | null {
   for (const sheet of sheets) {
     for (let r = 0; r < Math.min(12, sheet.rows.length); r++) {
       const row = sheet.rows[r]
       const keys = headerSet(row)
-      const hasOrder = keys.has('n o de venda') || keys.has('n de venda') || keys.has('no de venda') || keys.has('numero de venda')
-      const hasDate = [...keys].some((k) => k.startsWith('data de venda') || k.startsWith('data da venda'))
-      const hasRev = [...keys].some((k) => k.startsWith('receita por produtos'))
+      const hasOrder = ORDER_HEADERS.some((k) => keys.has(k))
+      const hasDate = [...keys].some((k) => k.startsWith('data de venda') || k.startsWith('data da venda') || k.startsWith('fecha de venta'))
+      const hasRev = [...keys].some((k) => k.startsWith('receita por produtos') || k.startsWith('ingresos por productos'))
       if (!hasOrder || !hasDate || !hasRev) continue
 
       const col = {
-        order_number: findHeaderCol(row, ['n o de venda', 'n de venda', 'no de venda', 'numero de venda'], true),
-        order_date: findHeaderCol(row, ['data de venda', 'data da venda'], true),
+        order_number: findHeaderCol(row, ORDER_HEADERS, true),
+        order_date: findHeaderCol(row, ['data de venda', 'data da venda', 'fecha de venta'], true),
         status: findHeaderCol(row, ['estado'], true),
-        status_detail: findHeaderCol(row, ['descricao do status'], true),
-        pack: findHeaderCol(row, ['pacote de diversos produtos'], true),
+        status_detail: findHeaderCol(row, ['descricao do status', 'descripcion del estado'], true),
+        pack: findHeaderCol(row, ['pacote de diversos produtos', 'paquete de varios productos'], true),
         units: findHeaderCol(row, ['unidades'], true),
-        product_revenue: findHeaderCol(row, ['receita por produtos'], true),
-        price_increase: findHeaderCol(row, ['receita por acrescimo no preco'], true),
-        installment_fee: findHeaderCol(row, ['taxa de parcelamento equivalente'], true),
-        sale_fee: findHeaderCol(row, ['tarifa de venda e impostos'], true),
-        shipping_revenue: findHeaderCol(row, ['receita por envio'], true),
-        shipping_fee: findHeaderCol(row, ['tarifas de envio'], true),
-        shipping_declared: findHeaderCol(row, ['custo de envio com base nas medidas'], true),
-        shipping_diff: findHeaderCol(row, ['custo por diferencas nas medidas'], true),
-        discounts_bonus: findHeaderCol(row, ['descontos e bonus'], true),
-        refunds: findHeaderCol(row, ['cancelamentos e reembolsos'], true),
+        product_revenue: findHeaderCol(row, ['receita por produtos', 'ingresos por productos'], true),
+        price_increase: findHeaderCol(row, ['receita por acrescimo no preco', 'ingreso por el interes en el precio'], true),
+        installment_fee: findHeaderCol(row, ['taxa de parcelamento equivalente', 'cargo por financiacion equivalente'], true),
+        sale_fee: findHeaderCol(row, ['tarifa de venda e impostos', 'cargo por venta e impuestos'], true),
+        shipping_revenue: findHeaderCol(row, ['receita por envio', 'ingresos por envio'], true),
+        shipping_fee: findHeaderCol(row, ['tarifas de envio', 'costos de envio'], true),
+        shipping_exchange: findHeaderCol(row, ['costo de envio por cambio de producto'], true),
+        shipping_declared: findHeaderCol(row, ['custo de envio com base nas medidas', 'costo de envio basado en medidas'], true),
+        shipping_diff: findHeaderCol(row, ['custo por diferencas nas medidas', 'cargo por diferencias en medidas'], true),
+        discounts_bonus: findHeaderCol(row, ['descontos e bonus', 'descuentos y bonificaciones'], true),
+        refunds: findHeaderCol(row, ['cancelamentos e reembolsos', 'anulaciones y reembolsos'], true),
         total: findHeaderCol(row, ['total'], true),
-        ad_sale: findHeaderCol(row, ['venda por publicidade'], true),
+        ad_sale: findHeaderCol(row, ['venda por publicidade', 'venta por publicidad'], true),
         sku: findHeaderCol(row, ['sku'], true),
-        listing_id: findHeaderCol(row, ['# de anuncio', 'de anuncio'], true),
-        title: findHeaderCol(row, ['titulo do anuncio'], true),
-        variation: findHeaderCol(row, ['variacao'], true),
-        unit_price: findHeaderCol(row, ['preco unitario de venda do anuncio'], true),
-        listing_type: findHeaderCol(row, ['tipo de anuncio'], true),
+        listing_id: findHeaderCol(row, ['# de anuncio', 'de anuncio', '# de publicacion'], true),
+        title: findHeaderCol(row, ['titulo do anuncio', 'titulo de la publicacion'], true),
+        variation: findHeaderCol(row, ['variacao', 'variante'], true),
+        unit_price: findHeaderCol(row, ['preco unitario de venda do anuncio', 'precio unitario de venta de la publicacion'], true),
+        listing_type: findHeaderCol(row, ['tipo de anuncio', 'tipo de publicacion'], true),
         logistic_type: findHeaderCol(
           row,
           ['forma de entrega', 'tipo de logistica', 'logistica', 'tipo de envio', 'modalidade de envio', 'envio pelo'],
@@ -816,6 +873,9 @@ function tryParseSales(sheets: SheetData[], fileName: string, fileHash: string):
       let packHeaders = 0
       let packItems = 0
       let rowsRead = 0
+      let linesWithoutMoney = 0
+
+      const textOrNull = (value: unknown) => String(value ?? '').trim() || null
 
       // Pending pack money to allocate proportionally across subsequent child rows
       let activePack: {
@@ -826,6 +886,8 @@ function tryParseSales(sheets: SheetData[], fileName: string, fileHash: string):
         refund_amount: number | null
         bonus_amount: number | null
         ml_total: number | null
+        undetailed_deduction: number | null
+        logistic_label: string | null
         children: SalesLine[]
       } | null = null
 
@@ -854,6 +916,7 @@ function tryParseSales(sheets: SheetData[], fileName: string, fileHash: string):
           allocateField(activePack.refund_amount, (c, v) => { c.refund_amount = v })
           allocateField(activePack.bonus_amount, (c, v) => { c.bonus_amount = v })
           allocateField(activePack.ml_total, (c, v) => { c.ml_total = v })
+          allocateField(activePack.undetailed_deduction, (c, v) => { c.undetailed_deduction = v })
           children.forEach((c) => { c.allocated_from_pack = true })
           packItems += children.length
         }
@@ -876,18 +939,9 @@ function tryParseSales(sheets: SheetData[], fileName: string, fileHash: string):
         if (!maxDate || orderDate > maxDate) maxDate = orderDate
 
         const statusRaw = String(get(dr, col.status) ?? '').trim()
-        const statusFold = foldText(statusRaw)
-        const statusNorm: SalesLine['status_norm'] = statusFold.includes('cancel')
-          ? 'cancelada'
-          : statusFold.includes('devol')
-            ? 'devolvida'
-            : statusFold.includes('entreg') || statusFold.includes('conclu') || statusFold.includes('aprov')
-              ? 'entregue'
-              : 'outro'
-
         const statusDetail = foldText(get(dr, col.status_detail))
         const packText = foldText(get(dr, col.pack))
-        const isPackHeader = statusDetail.includes('pacote de') || (packText.includes('pacote de') && !get(dr, col.listing_id))
+        const packMatch = `${foldText(statusRaw)} ${statusDetail} ${packText}`.match(/(?:pacote|paquete) de\s+(\d+)/)
 
         const rev = parseMlNumber(get(dr, col.product_revenue))
         const inc = parseMlNumber(get(dr, col.price_increase))
@@ -895,6 +949,7 @@ function tryParseSales(sheets: SheetData[], fileName: string, fileHash: string):
         const fee = parseMlNumber(get(dr, col.sale_fee))
         const shipRev = parseMlNumber(get(dr, col.shipping_revenue))
         const shipFee = parseMlNumber(get(dr, col.shipping_fee))
+        const shipExchange = parseMlNumber(get(dr, col.shipping_exchange))
         const shipDecl = parseMlNumber(get(dr, col.shipping_declared))
         const shipDiff = parseMlNumber(get(dr, col.shipping_diff))
         const bonus = parseMlNumber(get(dr, col.discounts_bonus))
@@ -906,22 +961,36 @@ function tryParseSales(sheets: SheetData[], fileName: string, fileHash: string):
           return present.length ? -present.reduce((a, b) => a + b, 0) : null
         }
         const saleFee = netCost([fee, inst, inc])
-        const shippingCost = netCost([shipFee, shipDecl, shipDiff, shipRev])
+        // "Medidas declaradas" + "diferenças" costuma ser o detalhamento da tarifa de envio, não um custo a mais.
+        const measured = round2((shipDecl ?? 0) + (shipDiff ?? 0))
+        const isBreakdown = shipFee !== null && Math.abs(shipFee - measured) < 0.01
+        const shippingCost = netCost([shipFee, shipExchange, shipRev, ...(isBreakdown ? [] : [shipDecl, shipDiff])])
         const refundAmt = refunds === null ? null : -refunds
+        const undetailed =
+          total === null || rev === null
+            ? null
+            : round2(rev - (saleFee ?? 0) - (shippingCost ?? 0) - (refundAmt ?? 0) + (bonus ?? 0) - total) + 0 // + 0: evita -0
+
+        // Linha-mãe do pacote: traz o dinheiro, sem anúncio. Pode vir com outro texto ("Venta con solicitud de cambio").
+        const hasListing = textOrNull(get(dr, col.listing_id)) !== null
+        const hasSku = textOrNull(get(dr, col.sku)) !== null
+        const isPackHeader = !hasListing && !hasSku && (packMatch !== null || (rev !== null && !textOrNull(get(dr, col.units))))
+        const logisticLabelStr = textOrNull(get(dr, col.logistic_type))
 
         if (isPackHeader) {
           flushPack()
           packs++
           packHeaders++
-          const countMatch = (statusDetail + ' ' + packText).match(/pacote de\s+(\d+)/)
           activePack = {
-            remaining: countMatch ? Number(countMatch[1]) : 99,
+            remaining: packMatch ? Number(packMatch[1]) : 99,
             line_amount: rev,
             sale_fee: saleFee,
             shipping_cost: shippingCost,
             refund_amount: refundAmt,
             bonus_amount: bonus,
             ml_total: total,
+            undetailed_deduction: undetailed,
+            logistic_label: logisticLabelStr,
             children: [],
           }
           continue
@@ -930,15 +999,11 @@ function tryParseSales(sheets: SheetData[], fileName: string, fileHash: string):
         const unitsRaw = parseMlNumber(get(dr, col.units))
         const units = unitsRaw !== null && unitsRaw >= 0 ? unitsRaw : 1
         const adSaleRaw = foldText(get(dr, col.ad_sale))
-        const adSale = adSaleRaw === 'sim' || adSaleRaw === 'si' ? true : adSaleRaw === 'nao' || adSaleRaw === 'no' ? false : null
-        const skuVal = get(dr, col.sku)
-        const listingVal = get(dr, col.listing_id)
-        const titleVal = get(dr, col.title)
-        const varVal = get(dr, col.variation)
-        const typeVal = get(dr, col.listing_type)
-        const logisticVal = get(dr, col.logistic_type)
-        const listingTypeStr = typeVal ? String(typeVal).trim() : null
-        const logisticLabelStr = logisticVal ? String(logisticVal).trim() : null
+        const adSale = adSaleRaw === 'sim' || adSaleRaw === 'si' ? true : col.ad_sale >= 0 ? false : null
+        const listingTypeStr = textOrNull(get(dr, col.listing_type))
+        const packChild = activePack !== null && rev === null && activePack.remaining > 0
+        // O envio do pacote vem só na linha-mãe.
+        const logisticLabel = logisticLabelStr ?? (packChild ? (activePack?.logistic_label ?? null) : null)
 
         const line: SalesLine = {
           batch_id: '',
@@ -946,7 +1011,7 @@ function tryParseSales(sheets: SheetData[], fileName: string, fileHash: string):
           order_date: orderDate,
           order_month: orderDate.slice(0, 7),
           status_original: statusRaw,
-          status_norm: statusNorm,
+          status_norm: classifySaleStatus(statusRaw, { refund: refunds, total }),
           units,
           line_amount: rev,
           sale_fee: saleFee,
@@ -954,31 +1019,35 @@ function tryParseSales(sheets: SheetData[], fileName: string, fileHash: string):
           refund_amount: refundAmt,
           bonus_amount: bonus,
           ml_total: total,
+          undetailed_deduction: undetailed,
           ad_sale: adSale,
-          sku: skuVal ? String(skuVal).trim() : null,
-          listing_id: extractListingCode(listingVal),
-          title: titleVal ? String(titleVal).trim() : null,
-          variation: varVal ? String(varVal).trim() : null,
+          sku: textOrNull(get(dr, col.sku)),
+          listing_id: extractListingCode(get(dr, col.listing_id)),
+          title: textOrNull(get(dr, col.title)),
+          variation: textOrNull(get(dr, col.variation)),
           unit_price: parseMlNumber(get(dr, col.unit_price)),
           listing_type: listingTypeStr,
           listing_tier: normalizeListingTier(listingTypeStr),
-          logistic_type: normalizeLogisticType(logisticLabelStr),
-          logistic_label: logisticLabelStr,
+          logistic_type: normalizeLogisticType(logisticLabel),
+          logistic_label: logisticLabel,
           allocated_from_pack: false,
         }
 
-        if (activePack && rev === null && activePack.remaining > 0) {
+        if (activePack && packChild) {
           activePack.children.push(line)
           activePack.remaining--
           lines.push(line)
           if (activePack.remaining === 0) flushPack()
         } else {
           flushPack()
+          if (rev === null) linesWithoutMoney++
           lines.push(line)
         }
       }
       flushPack()
 
+      const undetailedLines = lines.filter((l) => Math.abs(l.undetailed_deduction ?? 0) >= 0.01)
+      const undetailedSum = undetailedLines.reduce((s, l) => s + (l.undetailed_deduction ?? 0), 0)
       const orderIds = new Set(lines.map((l) => l.order_number))
       const totalUnits = lines.reduce((s, l) => s + l.units, 0)
       const grossRev = lines.reduce((s, l) => s + (l.line_amount ?? 0), 0)
@@ -1003,6 +1072,10 @@ function tryParseSales(sheets: SheetData[], fileName: string, fileHash: string):
         warnings: [
           'Colunas pessoais do comprador (nome, CPF, endereço, rastreio) foram ignoradas automaticamente.',
           ...(packs > 0 ? [`${packs} pacote(s) com ${packItems} item(ns) tiveram valores rateados pelo preço × unidades.`] : []),
+          ...(undetailedLines.length > 0
+            ? [`Em ${undetailedLines.length} item(ns) o Total do Mercado Livre difere da soma das colunas (R$ ${str2(undetailedSum)}). O relatório não informa o motivo; a diferença fica registrada por item.`]
+            : []),
+          ...(linesWithoutMoney > 0 ? [`${linesWithoutMoney} item(ns) vieram sem valor e fora de pacote; a receita deles fica indisponível.`] : []),
         ],
         sales_lines: lines,
         preview_stats: {
@@ -1013,6 +1086,8 @@ function tryParseSales(sheets: SheetData[], fileName: string, fileHash: string):
           packs,
           pack_items: packItems,
           bonus_amount: str2(bonusSum),
+          undetailed_deduction: str2(undetailedSum),
+          undetailed_lines: undetailedLines.length,
         },
       }
     }
