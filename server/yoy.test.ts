@@ -177,3 +177,91 @@ describe('yoyAnalytics engine & YoYStore', () => {
     assert.equal(store.listChecklist().length, 0)
   })
 })
+
+describe('Comparativo Anual: recorte justo e diagnóstico das quedas', () => {
+  const HEADER = 'Pedido;Dados;Mês;Canal;EAN;Produto;EAN;Descrição;Marca;Qtde; Preço ; Total '
+  const csv = [
+    HEADER,
+    '1;10/03/2025;MARÇO;MELI FULL;7890000000017;INT-A;7,89E+12;"Lâmpada &amp; Suporte";MarcaX;10; R$ 100,00 ; R$ 1.000,00 ',
+    '2;11/03/2025;MARÇO;MERCADO LIVRE;7890000000024;INT-B;7,89E+12;Panela;MarcaY;20; R$ 100,00 ; R$ 2.000,00 ',
+    '3;12/03/2025;MARÇO;MERCADO LIVRE 02;7890000000031;INT-C;7,89E+12;Copo;MarcaY;5; R$ 100,00 ; R$ 500,00 ',
+    '4;20/11/2025;NOVEMBRO;MELI FULL;7890000000017;INT-A;7,89E+12;"Lâmpada &amp; Suporte";MarcaX;90; R$ 100,00 ; R$ 9.000,00 ',
+    '5;12/03/2025;MARÇO;SHOPEE;7890000000031;INT-C;7,89E+12;Copo;MarcaY;5; R$ 100,00 ; R$ 500,00 ',
+  ].join('\r\n')
+  const lines: SalesLine[] = [
+    makeCurrentLine({ order_number: 'C1', order_date: '2026-03-10', sku: '7890000000017', units: 4, line_amount: 400, logistic_type: 'full' }),
+    makeCurrentLine({ order_number: 'C2', order_date: '2026-03-31', sku: '7890000000024', units: 20, line_amount: 1500, logistic_type: 'non_full' }),
+    makeCurrentLine({ order_number: 'C3', order_date: '2026-03-12', sku: '7899999999999', units: 1, line_amount: 100, logistic_type: 'non_full' }),
+    makeCurrentLine({ order_number: 'C4', order_date: '2026-03-12', sku: '7890000000024', units: 3, line_amount: 300, logistic_type: 'non_full', status_norm: 'cancelada' }),
+  ]
+
+  async function setup() {
+    const store = new YoYStore({ persistPath: null })
+    const { preview, commitData } = await processHistoricalFile(
+      Buffer.from(csv, 'latin1'), 'base.csv', {}, buildCatalogContext(lines, new Map()), 'commit',
+    )
+    assert.ok(commitData)
+    store.commitBatch(commitData)
+    const compare = (extra: Partial<Parameters<typeof computeYoYComparison>[0]> = {}) =>
+      computeYoYComparison({ yoyStore: store, salesLines: lines, skuCostsMap: new Map(), mode: 'quarterly_seasonal', ...extra })
+    return { preview, commitData, compare }
+  }
+  const kpi = (r: ReturnType<typeof computeYoYComparison>, id: string) => r.kpis.find((k) => k.id === id)!
+
+  it('lê o CSV Windows-1252 do ERP com acentos e entidades HTML', async () => {
+    const { preview, commitData } = await setup()
+    assert.equal(preview.mappingUsed.description, 7)
+    assert.equal(preview.mappingUsed.unit_price, 10)
+    assert.equal(commitData.facts.find((f) => f.sku === 'INT-A')?.description, 'Lâmpada & Suporte')
+    assert.equal(preview.totalGrossRevenueCents, 1250000)
+  })
+
+  it('compara o ano só até a última venda importada', async () => {
+    const r = (await setup()).compare()
+    assert.deepEqual([r.priorWindow.from, r.priorWindow.to], ['2025-01-01', '2025-03-31'])
+    assert.equal(kpi(r, 'gross_revenue').priorValue, 3500)
+    assert.equal(kpi(r, 'gross_revenue').currentValue, 2000)
+    // Novembro fica fora do indicador e continua visível como referência sazonal.
+    assert.equal(r.series.find((p) => p.key === '11')?.priorRevenue, 9000)
+    assert.equal(r.series.find((p) => p.key === '11')?.currentRevenue, null)
+  })
+
+  it('aplica o filtro de canal aos dois anos', async () => {
+    const { compare } = await setup()
+    const full = compare({ channel: 'ml_full' })
+    assert.equal(kpi(full, 'gross_revenue').currentValue, 400)
+    assert.equal(kpi(full, 'gross_revenue').priorValue, 1000)
+    assert.equal(kpi(full, 'full_share').currentValue, 20)
+    assert.equal(kpi(compare({ logisticType: 'full' }), 'gross_revenue').currentValue, 400)
+    const conta02 = compare({ channel: 'ml_02' })
+    assert.equal(kpi(conta02, 'gross_revenue').currentValue, null)
+    assert.equal(conta02.diagnosis, null)
+    // Tipo de anúncio não existe na base anterior: não pode reduzir só um dos lados.
+    assert.equal(kpi(compare({ listingTier: 'premium' }), 'gross_revenue').currentValue, 2000)
+  })
+
+  it('ordena as quedas em R$ e em %, separa volume de preço e concilia com o total', async () => {
+    const d = (await setup()).compare().diagnosis!
+    assert.deepEqual(d.products.byValue.map((p) => [p.sku, p.deltaRevenue, p.deltaPct, p.driver]), [
+      ['INT-A', -600, -60, 'volume'],
+      ['INT-B', -500, -25, 'preco'],
+      ['INT-C', -500, -100, 'sem_venda'],
+    ])
+    assert.deepEqual(d.products.byPct.map((p) => p.sku), ['INT-A', 'INT-B'])
+    assert.deepEqual(d.products.stopped.map((p) => p.sku), ['INT-C'])
+    assert.equal(Math.round((d.products.totalGain - d.products.totalLoss) * 100), -150000)
+    assert.equal(d.brands[0].label, 'MarcaY')
+    assert.equal(d.unlinkedCurrentRevenue, 100)
+  })
+
+  it('mostra a faixa de resultado e pede o que falta', async () => {
+    const d = (await setup()).compare().diagnosis!
+    assert.deepEqual(d.scenarios.map((s) => [s.id, s.priorRevenue, s.currentRevenue]), [
+      ['padrao', 3500, 2000],
+      ['sem_conta_02', 3000, 2000],
+      ['com_canceladas', 3500, 2300],
+      ['ambos', 3000, 2300],
+    ])
+    assert.deepEqual(d.pending.map((p) => p.id), ['de_para', 'conta_02', 'status_anterior', 'ads', 'visitas', 'custos'])
+  })
+})

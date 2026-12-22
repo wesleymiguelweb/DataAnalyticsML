@@ -10,6 +10,8 @@ import {
 } from './yoyHistorical'
 import type { YoYStore } from './yoyStore'
 
+import { buildYoYDiagnosis, UNKNOWN_BRAND, type YoYDiagnosis } from './yoyDiagnosis'
+
 export type YoYComparisonMode = 'same_window' | 'month_run_rate' | 'quarterly_seasonal'
 export type YoYChannelFilter = 'all' | HistoricalMlChannel
 export type YoYListingTierFilter = 'all' | 'classic' | 'premium'
@@ -228,8 +230,10 @@ export type YoYComparisonResponse = {
   skuTotalCount: number
   recommendations: YoYRecommendedAction[]
   seasonalCurve: Array<{ month: string; label: string; revenue: number; sharePct: number; isPeak: boolean }>
+  diagnosis: YoYDiagnosis | null
 }
 
+const MONTH_NAMES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
 const MONTH_LABELS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
 
 function daysBetweenInclusive(from: string, to: string): number {
@@ -364,7 +368,10 @@ function buildCurrentWindow(
   if (mode === 'quarterly_seasonal') {
     const refYear = Number((to || fallbackEnd).slice(0, 4))
     from = `${refYear}-01-01`
-    to = `${refYear}-12-31`
+    // Ano até a última venda importada: comparar 12 meses com um ano em curso infla a queda.
+    const yearEnd = `${refYear}-12-31`
+    to = maxSalesDate && maxSalesDate.startsWith(String(refYear)) ? maxSalesDate : yearEnd
+    if (requestedTo && requestedTo.startsWith(String(refYear)) && requestedTo < to) to = requestedTo
     const days = daysBetweenInclusive(from, to)
     return { from, to, days, elapsedDays: days, totalDaysInMonth: 31, maxSalesDate }
   }
@@ -398,14 +405,24 @@ export function computeYoYComparison(params: {
   search?: string | null
   from?: string | null
   to?: string | null
+  hasCurrentAds?: boolean
 }): YoYComparisonResponse {
   const { yoyStore, catalogStore, salesLines, skuCostsMap } = params
   const mode: YoYComparisonMode =
     params.mode === 'month_run_rate' || params.mode === 'quarterly_seasonal' ? params.mode : 'same_window'
-  const channelFilter: YoYChannelFilter =
+  // Logística e canal são a mesma dimensão nas duas bases. O filtro vale para os dois anos.
+  const requestedChannel: YoYChannelFilter =
     params.channel === 'ml_classic' || params.channel === 'ml_full' || params.channel === 'ml_02' ? params.channel : 'all'
-  const listingTierFilter: YoYListingTierFilter =
-    params.listingTier === 'classic' || params.listingTier === 'premium' ? params.listingTier : 'all'
+  const channelFilter: YoYChannelFilter =
+    requestedChannel !== 'all'
+      ? requestedChannel
+      : params.logisticType === 'full'
+        ? 'ml_full'
+        : params.logisticType === 'non_full'
+          ? 'ml_classic'
+          : 'all'
+  // A base anterior não traz tipo de anúncio: filtrar só o ano atual criaria queda falsa.
+  const listingTierFilter: YoYListingTierFilter = 'all'
   const logisticFilter: YoYLogisticFilter =
     params.logisticType === 'full' || params.logisticType === 'non_full' ? params.logisticType : 'all'
   const brandFilter = params.brand && params.brand.trim() && params.brand !== 'all' ? params.brand.trim() : null
@@ -462,6 +479,7 @@ export function computeYoYComparison(params: {
       skuTotalCount: 0,
       recommendations: [],
       seasonalCurve: [],
+      diagnosis: null,
     }
   }
 
@@ -480,9 +498,7 @@ export function computeYoYComparison(params: {
         ? `${priorMonthPrefix}-01`
         : `${priorYear}${curWin.from.slice(4)}`
   const priorTo =
-    mode === 'quarterly_seasonal'
-      ? `${priorYear}-12-31`
-      : mode === 'month_run_rate'
+    mode === 'month_run_rate'
         ? `${priorMonthPrefix}-${String(daysInMonth(priorYear, Number(curWin.from.slice(5, 7)))).padStart(2, '0')}`
         : (() => {
             const m = Number(curWin.to.slice(5, 7))
@@ -543,9 +559,17 @@ export function computeYoYComparison(params: {
   const priorDailyMap = new Map<string, { cents: number; units: number }>()
   const priorMonthlyMap = new Map<string, { cents: number; units: number }>()
 
+  const priorFullMonthlyMap = new Map<string, { cents: number; units: number }>()
+
   for (const f of combined.facts) {
-    if (f.date < priorFrom || f.date > priorTo) continue
     if (!matchFactFilter(f)) continue
+    if (channelFilter === 'all' || f.channel === channelFilter) {
+      const full = priorFullMonthlyMap.get(f.month.slice(5, 7)) ?? { cents: 0, units: 0 }
+      full.cents += f.revenueCents
+      full.units += f.units
+      priorFullMonthlyMap.set(f.month.slice(5, 7), full)
+    }
+    if (f.date < priorFrom || f.date > priorTo) continue
 
     priorByChannel[f.channel].cents += f.revenueCents
     priorByChannel[f.channel].units += f.units
@@ -595,7 +619,7 @@ export function computeYoYComparison(params: {
   }
   const canUseExactOrderCounts = !brandFilter && !searchLower
   const priorOrders = canUseExactOrderCounts
-    ? mode === 'month_run_rate' || mode === 'quarterly_seasonal'
+    ? mode === 'month_run_rate'
       ? sumOrdersMap(combined.monthlyOrdersByChannel, priorFrom, priorTo, channelFilter, true)
       : sumOrdersMap(combined.dailyOrdersByChannel, priorFrom, priorTo, channelFilter, false)
     : priorUnits // Fallback label handled transparently if filtered by brand/search
@@ -666,16 +690,13 @@ export function computeYoYComparison(params: {
   let currentRevenueCents = 0
   let currentUnits = 0
   let currentLinesMatched = 0
+  let cancelledCurrentCents = 0
+  let currentAllChannelsCents = 0
   let unlinkedCurrentRows = 0
   let unlinkedCurrentCents = 0
 
   for (const line of salesLines) {
-    if (isCancelled(line)) continue
     if (!line.order_date || line.order_date < curWin.from || line.order_date > curWin.to) continue
-
-    // Apply ML modality filters only when the column exists on the line (never silently zero when absent)
-    if (listingTierFilter !== 'all' && hasListingTier && line.listing_tier !== listingTierFilter) continue
-    if (logisticFilter !== 'all' && hasLogisticType && line.logistic_type !== logisticFilter) continue
 
     // Resolve canonical identity: CatalogStore (ERP > hist) -> 2025 EAN bridge -> MLB sem vínculo
     let resolvedKey = ''
@@ -737,7 +758,7 @@ export function computeYoYComparison(params: {
     }
 
     const priorSkuInfo = priorSkuMap.get(resolvedKey) ?? priorMetaBySku.get(resolvedKey)
-    const inferredBrand = resolvedBrand ?? priorSkuInfo?.brand ?? 'Sem marca (atual)'
+    const inferredBrand = resolvedBrand ?? priorSkuInfo?.brand ?? UNKNOWN_BRAND
     if (brandFilter && inferredBrand !== brandFilter) continue
     if (searchLower) {
       const hay = `${resolvedKey} ${resolvedInternalSku ?? ''} ${resolvedEan} ${line.sku ?? ''} ${line.listing_id ?? ''} ${line.title ?? ''} ${inferredBrand}`.toLowerCase()
@@ -745,6 +766,26 @@ export function computeYoYComparison(params: {
     }
 
     const lineCents = Math.round((line.line_amount ?? 0) * 100)
+    // Mesmo recorte do ano anterior. Sem coluna de logística (ou na conta 02, que não tem
+    // origem atual) não há par comparável: fica indisponível, nunca o total da conta.
+    const inChannel =
+      channelFilter === 'all' ||
+      (channelFilter === 'ml_full' && line.logistic_type === 'full') ||
+      (channelFilter === 'ml_classic' && line.logistic_type === 'non_full')
+    if (isCancelled(line)) {
+      if (!inChannel) continue
+      cancelledCurrentCents += lineCents
+      continue
+    }
+    // A abertura por canal usa a conta toda, para a participação não virar 100% no filtro.
+    currentAllChannelsCents += lineCents
+    if (hasLogisticType && (line.logistic_type === 'full' || line.logistic_type === 'non_full')) {
+      const chBucket: HistoricalMlChannel = line.logistic_type === 'full' ? 'ml_full' : 'ml_classic'
+      currentByChannel[chBucket].cents += lineCents
+      currentByChannel[chBucket].units += line.units
+      if (line.order_number) currentByChannel[chBucket].orders.add(line.order_number)
+    }
+    if (!inChannel) continue
     currentLinesMatched++
     currentRevenueCents += lineCents
     currentUnits += line.units
@@ -752,13 +793,6 @@ export function computeYoYComparison(params: {
     if (!isLinked) {
       unlinkedCurrentRows++
       unlinkedCurrentCents += lineCents
-    }
-
-    if (hasLogisticType) {
-      const chBucket: HistoricalMlChannel = line.logistic_type === 'full' ? 'ml_full' : 'ml_classic'
-      currentByChannel[chBucket].cents += lineCents
-      currentByChannel[chBucket].units += line.units
-      if (line.order_number) currentByChannel[chBucket].orders.add(line.order_number)
     }
 
     const sCur = currentSkuMap.get(resolvedKey) ?? {
@@ -818,8 +852,8 @@ export function computeYoYComparison(params: {
       : 1
 
   const currentFullSharePct =
-    currentChannelSplitDetected && currentRevenueCents > 0
-      ? round1((currentByChannel.ml_full.cents / currentRevenueCents) * 100)
+    currentChannelSplitDetected && currentAllChannelsCents > 0
+      ? round1((currentByChannel.ml_full.cents / currentAllChannelsCents) * 100)
       : null
 
   const priorRevenue = round2(priorRevenueCents / 100)
@@ -849,7 +883,11 @@ export function computeYoYComparison(params: {
       qualityStatus: currentDataAvailable ? (mode === 'month_run_rate' && runRateFactor > 1 ? 'partial' : 'complete') : 'partial',
       note:
         !currentDataAvailable
-          ? 'Sem vendas atuais importadas neste período; exibindo linha de base de 2025.'
+          ? channelFilter === 'ml_02'
+            ? `Não há vendas atuais identificadas como conta 02; exibindo só ${priorYear}.`
+            : channelFilter !== 'all' && !hasLogisticType
+              ? `O relatório atual não separa Full; exibindo só ${priorYear}.`
+              : `Sem vendas atuais importadas neste período; exibindo só ${priorYear}.`
           : mode === 'month_run_rate' && runRateFactor > 1
             ? `Projeção linear com base em ${curWin.elapsedDays} de ${curWin.totalDaysInMonth} dias do mês.`
             : null,
@@ -932,7 +970,9 @@ export function computeYoYComparison(params: {
   if (mode === 'quarterly_seasonal') {
     for (let i = 0; i < 12; i++) {
       const mStr = String(i + 1).padStart(2, '0')
-      const p = priorMonthlyMap.get(mStr) ?? { cents: 0, units: 0 }
+      // Meses depois do corte não entram nos indicadores; aparecem cheios como referência sazonal.
+      const p =
+        (mStr > curWin.to.slice(5, 7) ? priorFullMonthlyMap.get(mStr) : priorMonthlyMap.get(mStr)) ?? { cents: 0, units: 0 }
       const c = currentMonthlyMap.get(mStr) ?? null
       series.push({
         key: mStr,
@@ -941,7 +981,9 @@ export function computeYoYComparison(params: {
         currentRevenue: c ? round2(c.cents / 100) : null,
         projectedRevenue: null,
         priorOrders: canUseExactOrderCounts
-          ? combined.monthlyOrdersByChannel[`${priorYear}-${mStr}`]?.[channelFilter === 'all' ? 'all' : channelFilter] ?? 0
+          ? mStr === curWin.to.slice(5, 7)
+            ? sumOrdersMap(combined.dailyOrdersByChannel, `${priorYear}-${mStr}-01`, priorTo, channelFilter, false)
+            : combined.monthlyOrdersByChannel[`${priorYear}-${mStr}`]?.[channelFilter === 'all' ? 'all' : channelFilter] ?? 0
           : 0,
         currentOrders: c ? c.orders.size : null,
         priorUnits: p.units,
@@ -1009,7 +1051,7 @@ export function computeYoYComparison(params: {
   const channels: YoYChannelRow[] = (['ml_classic', 'ml_full', 'ml_02'] as HistoricalMlChannel[]).map((ch) => {
     const pCents = priorByChannel[ch].cents
     const pOrders = canUseExactOrderCounts
-      ? mode === 'month_run_rate' || mode === 'quarterly_seasonal'
+      ? mode === 'month_run_rate'
         ? sumOrdersMap(combined.monthlyOrdersByChannel, priorFrom, priorTo, ch, true)
         : sumOrdersMap(combined.dailyOrdersByChannel, priorFrom, priorTo, ch, false)
       : 0
@@ -1018,7 +1060,7 @@ export function computeYoYComparison(params: {
     const cRev = cCents !== null ? round2(cCents / 100) : null
     const pRev = round2(pCents / 100)
     const cShare =
-      cCents !== null && currentRevenueCents > 0 ? round1((cCents / currentRevenueCents) * 100) : null
+      cCents !== null && currentAllChannelsCents > 0 ? round1((cCents / currentAllChannelsCents) * 100) : null
     const pShare = priorTotalAllChannelsCents > 0 ? round1((pCents / priorTotalAllChannelsCents) * 100) : 0
     return {
       channel: ch,
@@ -1140,7 +1182,7 @@ export function computeYoYComparison(params: {
       ean,
       ncm,
       description: catalogProd?.description || p?.description || c?.title || skuKey,
-      brand: catalogProd?.brand || p?.brand || c?.brand || 'Sem marca (atual)',
+      brand: catalogProd?.brand || p?.brand || c?.brand || UNKNOWN_BRAND,
       matchStatus,
       matchLabel,
       isLinked,
@@ -1229,7 +1271,7 @@ export function computeYoYComparison(params: {
   } else {
     // When no current ML lines exist yet, show the 2025 composition waterfall by ML channel
     waterfall.push(
-      { id: 'ml_classic', label: 'ML Clássico', value: round2(priorByChannel.ml_classic.cents / 100), kind: 'delta', note: 'Contribuição em 2025' },
+      { id: 'ml_classic', label: 'Fora do Full', value: round2(priorByChannel.ml_classic.cents / 100), kind: 'delta', note: 'Contribuição em 2025' },
       { id: 'ml_full', label: 'Meli Full', value: round2(priorByChannel.ml_full.cents / 100), kind: 'delta', note: 'Contribuição em 2025' },
       { id: 'ml_02', label: 'ML 02', value: round2(priorByChannel.ml_02.cents / 100), kind: 'delta', note: 'Contribuição em 2025' },
       { id: 'total', label: `Total ML ${priorYear}`, value: round2(priorTotalAllChannelsCents / 100), kind: 'total', note: 'Receita consolidada ML' },
@@ -1289,7 +1331,7 @@ export function computeYoYComparison(params: {
       severity: 'warning',
       category: 'channel_share',
       title: `Base ${priorYear} pronta — importe vendas atuais para comparar desvios`,
-      detail: `Participação histórica: Full ${priorFullSharePct.toFixed(1)}% · Clássico ${(100 - priorFullSharePct - (priorTotalAllChannelsCents > 0 ? round1((priorByChannel.ml_02.cents / priorTotalAllChannelsCents) * 100) : 0)).toFixed(1)}%.`,
+      detail: `Participação histórica: Full ${priorFullSharePct.toFixed(1)}% · fora do Full ${(100 - priorFullSharePct - (priorTotalAllChannelsCents > 0 ? round1((priorByChannel.ml_02.cents / priorTotalAllChannelsCents) * 100) : 0)).toFixed(1)}%.`,
       targetType: 'conta',
       targetId: null,
       targetLabel: 'Mercado Livre',
@@ -1313,6 +1355,35 @@ export function computeYoYComparison(params: {
       actionHint: 'Subir planilha de custos em Custos e despesas.',
     })
   }
+
+  const diagnosis =
+    currentDataAvailable && currentRevenue !== null
+      ? buildYoYDiagnosis({
+          priorYear,
+          currentYear: Number(curWin.to.slice(0, 4)),
+          from: curWin.from,
+          to: curWin.to,
+          priorRevenue,
+          priorUnits,
+          currentRevenue,
+          currentUnits,
+          cancelledCurrentRevenue: round2(cancelledCurrentCents / 100),
+          accountWithoutCurrentRevenue: channelFilter === 'all' ? round2(priorByChannel.ml_02.cents / 100) : 0,
+          unlinkedCurrentRevenue: round2(unlinkedCurrentCents / 100),
+          products: skus,
+          channels: channelFilter === 'all'
+            ? channels.map((c) => ({ key: c.channel, label: c.label, priorRevenue: c.priorRevenue, currentRevenue: c.currentRevenue }))
+            : [],
+          months: [...new Set([...priorMonthlyMap.keys(), ...currentMonthlyMap.keys()])].sort().map((key) => ({
+            key,
+            label: MONTH_NAMES[Number(key) - 1],
+            priorRevenue: round2((priorMonthlyMap.get(key)?.cents ?? 0) / 100),
+            currentRevenue: round2((currentMonthlyMap.get(key)?.cents ?? 0) / 100),
+          })),
+          hasCosts: skuCostsMap.size > 0,
+          hasCurrentAds: params.hasCurrentAds === true,
+        })
+      : null
 
   // Action recommendations (idempotent sourceKey)
   const promotedMap = yoyStore.getPromotedKeysMap()
@@ -1454,6 +1525,7 @@ export function computeYoYComparison(params: {
     skuTotalCount: skus.length,
     recommendations,
     seasonalCurve,
+    diagnosis,
   }
 }
 

@@ -200,7 +200,7 @@ export function YoYImportWizard({
               <p className="yoy-note">
                 Envie sua planilha consolidada do ano anterior (XLSX ou CSV, até 60 MB). Mesmo arquivos Excel renomeados com
                 extensão <strong>.csv</strong> são detectados pela assinatura binária. Apenas os canais Mercado Livre
-                (Clássico, Meli Full e Conta 02) entram na base comparativa YoY.
+                (fora do Full, Meli Full e conta 02) entram na base comparativa YoY.
               </p>
               <button
                 type="button"

@@ -2178,6 +2178,7 @@ app.get('/api/v1/yoy/comparison', (req: Request, res: Response) => {
     search: qStr('search'),
     from: qStr('from'),
     to: qStr('to'),
+    hasCurrentAds: mlStore.getRawAdsRows().length > 0 || mlStore.getRawCampaignSummaryRows().length > 0,
   })
   return res.json(result)
 })

@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import ExcelJS from 'exceljs'
+import { decodeCsv } from './mlParsers'
 
 export const ML_CHANNEL_MAP: Record<string, HistoricalMlChannel> = {
   'MERCADO LIVRE': 'ml_classic',
@@ -25,7 +26,7 @@ export const ML_CHANNEL_MAP: Record<string, HistoricalMlChannel> = {
 export type HistoricalMlChannel = 'ml_classic' | 'ml_full' | 'ml_02'
 
 export const HISTORICAL_CHANNEL_LABELS: Record<HistoricalMlChannel, string> = {
-  ml_classic: 'Mercado Livre Clássico',
+  ml_classic: 'Mercado Livre fora do Full',
   ml_full: 'Meli Full',
   ml_02: 'Mercado Livre 02',
 }
@@ -535,7 +536,7 @@ async function iterateRows(
   onRow: (rowNumber: number, cells: unknown[]) => boolean | void,
 ): Promise<string> {
   if (detectedFormat === 'csv') {
-    const text = buffer.toString('utf8').replace(/^\uFEFF/, '')
+    const text = decodeCsv(buffer).replace(/^\uFEFF/, '')
     const lines = text.split(/\r?\n/)
     const firstNonEmpty = lines.find((l) => l.trim().length > 0) ?? ''
     const delimiter = detectCsvDelimiter(firstNonEmpty)
@@ -847,7 +848,12 @@ export async function processHistoricalFile(
     const sku = String(extractCellValue(getRaw(mapping.sku)).value ?? '').trim()
     const ean = normalizeEanKey(extractCellValue(getRaw(mapping.ean)).value)
     const brand = String(extractCellValue(getRaw(mapping.brand)).value ?? '').trim() || 'Sem marca'
-    const description = String(extractCellValue(getRaw(mapping.description)).value ?? '').trim()
+    // O ERP exporta a descrição com entidades HTML ("Preto &amp; Branco").
+    const description = String(extractCellValue(getRaw(mapping.description)).value ?? '')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&amp;/g, '&')
+      .trim()
 
     if (!sku) rowsMissingSku++
     if (!ean) rowsMissingEan++

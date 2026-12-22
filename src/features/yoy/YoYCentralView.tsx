@@ -20,6 +20,7 @@ import { ChartStoryFrame } from '../../design-system/ChartStoryFrame'
 import { Button } from '../../design-system/Button'
 import { EmptyState, Skeleton } from '../../design-system/primitives'
 import { SkuDetailDrawer } from '../skus/SkuDetailDrawer'
+import { YoYDiagnosisPanel } from './YoYDiagnosisPanel'
 import { YoYImportWizard } from './YoYImportWizard'
 import {
   buildYoYEvolutionOption,
@@ -36,8 +37,6 @@ import {
   type YoYComparisonMode,
   type YoYComparisonResponse,
   type YoYGoalSimulationResult,
-  type YoYListingTierFilter,
-  type YoYLogisticFilter,
   type YoYRecommendedAction,
 } from './types'
 import './YoYCentral.css'
@@ -49,9 +48,9 @@ const fmtBrl = (v: number) => formatMoney(v.toFixed(2), 'BRL')
 const fmtPct = (v: number, signed = true) => formatPercent(v.toFixed(1), { decimals: 1, signed })
 
 const MODE_OPTIONS: Array<{ id: YoYComparisonMode; label: string }> = [
-  { id: 'same_window', label: 'Mesma janela' },
-  { id: 'month_run_rate', label: 'Mês civil + ritmo' },
-  { id: 'quarterly_seasonal', label: 'Trimestral / sazonal' },
+  { id: 'quarterly_seasonal', label: 'Ano até a data' },
+  { id: 'month_run_rate', label: 'Mês e projeção' },
+  { id: 'same_window', label: 'Últimos 30 dias' },
 ]
 
 export function YoYCentralView({ onNavigate }: Props) {
@@ -60,8 +59,6 @@ export function YoYCentralView({ onNavigate }: Props) {
 
   const [mode, setMode] = useState<YoYComparisonMode>('quarterly_seasonal')
   const [channel, setChannel] = useState<YoYChannelFilter>('all')
-  const [listingTier, setListingTier] = useState<YoYListingTierFilter>('all')
-  const [logisticType, setLogisticType] = useState<YoYLogisticFilter>('all')
   const [brand, setBrand] = useState<string>('all')
   const [searchInput, setSearchInput] = useState('')
   const [searchApplied, setSearchApplied] = useState('')
@@ -86,11 +83,9 @@ export function YoYCentralView({ onNavigate }: Props) {
   }, [searchInput])
 
   const comparisonQuery = useQuery({
-    queryKey: ['yoy-comparison', mode, channel, listingTier, logisticType, brand, searchApplied],
+    queryKey: ['yoy-comparison', mode, channel, brand, searchApplied],
     queryFn: () => {
       const qs = new URLSearchParams({ mode, channel })
-      if (listingTier !== 'all') qs.set('listing_tier', listingTier)
-      if (logisticType !== 'all') qs.set('logistic_type', logisticType)
       if (brand !== 'all') qs.set('brand', brand)
       if (searchApplied) qs.set('search', searchApplied)
       return api<YoYComparisonResponse>(`/api/v1/yoy/comparison?${qs.toString()}`)
@@ -238,11 +233,13 @@ export function YoYCentralView({ onNavigate }: Props) {
         <div className="yoy-head__copy">
           <h1 className="yoy-head__title">Comparativo Anual (YoY)</h1>
           <div className="yoy-head__meta">
-            <span>Mercado Livre (Clássico, Full e Conta 02)</span>
+            <span>Mercado Livre (fora do Full, Full e conta 02)</span>
             {data?.priorYear && (
               <>
                 <span aria-hidden="true">·</span>
-                <span>Base {data.priorYear}: {formatDate(data.priorWindow.from)} a {formatDate(data.priorWindow.to)}</span>
+                <span>
+                  {formatDate(data.currentWindow.from)} a {formatDate(data.currentWindow.to)} contra o mesmo período de {data.priorYear}
+                </span>
               </>
             )}
             {data?.batchSummary && (
@@ -277,7 +274,7 @@ export function YoYCentralView({ onNavigate }: Props) {
           <EmptyState
             icon={<UploadCloud size={28} aria-hidden="true" />}
             title="Importe sua planilha histórica de 2025 para ativar a Central YoY"
-            description="Aceita XLSX e CSV (até 60 MB, incluindo arquivos Excel salvos como .csv). O sistema filtra apenas os canais Mercado Livre (Clássico, Meli Full e Conta 02), reconcilia pedidos únicos e conecta os desvios diretamente ao Quadro de Growth e ao Checklist Semanal."
+            description="Aceita XLSX e CSV (até 60 MB, incluindo arquivos Excel salvos como .csv). O sistema filtra apenas os canais Mercado Livre (fora do Full, Meli Full e conta 02), reconcilia pedidos únicos e conecta os desvios diretamente ao Quadro de Growth e ao Checklist Semanal."
             action={
               <Button variant="primary" onClick={() => setWizardOpen(true)}>
                 <UploadCloud size={15} aria-hidden="true" />
@@ -320,42 +317,6 @@ export function YoYCentralView({ onNavigate }: Props) {
                   </button>
                 ))}
               </div>
-              <div className="cg-segmented" role="tablist" aria-label="Tipo de anúncio ML">
-                {([
-                  { id: 'all', label: 'Tipo: Todos' },
-                  { id: 'classic', label: 'Clássico' },
-                  { id: 'premium', label: 'Premium' },
-                ] as const).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={listingTier === opt.id}
-                    className={listingTier === opt.id ? 'is-active' : ''}
-                    onClick={() => setListingTier(opt.id)}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-              <div className="cg-segmented" role="tablist" aria-label="Logística ML">
-                {([
-                  { id: 'all', label: 'Log.: Todos' },
-                  { id: 'full', label: 'Full' },
-                  { id: 'non_full', label: 'Não-Full' },
-                ] as const).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={logisticType === opt.id}
-                    className={logisticType === opt.id ? 'is-active' : ''}
-                    onClick={() => setLogisticType(opt.id)}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
             </div>
 
             <div className="yoy-toolbar__group">
@@ -391,13 +352,13 @@ export function YoYCentralView({ onNavigate }: Props) {
                   ? kpi.unit === 'currency'
                     ? fmtBrl(kpi.currentValue)
                     : kpi.unit === 'percent'
-                      ? `${kpi.currentValue.toFixed(1)}%`
+                      ? fmtPct(kpi.currentValue, false)
                       : formatInteger(kpi.currentValue)
                   : kpi.priorValue !== null
                     ? kpi.unit === 'currency'
                       ? fmtBrl(kpi.priorValue)
                       : kpi.unit === 'percent'
-                        ? `${kpi.priorValue.toFixed(1)}%`
+                        ? fmtPct(kpi.priorValue, false)
                         : formatInteger(kpi.priorValue)
                     : '—'
               const deltaClass =
@@ -410,14 +371,18 @@ export function YoYCentralView({ onNavigate }: Props) {
                     {kpi.currentValue !== null && kpi.priorValue !== null ? (
                       <>
                         <span className={deltaClass}>
-                          {kpi.deltaPct !== null ? fmtPct(kpi.deltaPct, true) : '—'}
+                          {kpi.deltaPct === null
+                            ? '—'
+                            : kpi.deltaUnit === 'pp'
+                              ? `${fmtPct(kpi.deltaPct, true).replace('%', '').trim()} p.p.`
+                              : fmtPct(kpi.deltaPct, true)}
                         </span>
                         <span>
                           vs {data.priorYear}:{' '}
                           {kpi.unit === 'currency'
                             ? fmtBrl(kpi.priorValue)
                             : kpi.unit === 'percent'
-                              ? `${kpi.priorValue.toFixed(1)}%`
+                              ? fmtPct(kpi.priorValue, false)
                               : formatInteger(kpi.priorValue)}
                         </span>
                       </>
@@ -438,6 +403,10 @@ export function YoYCentralView({ onNavigate }: Props) {
               )
             })}
           </section>
+
+          {data.diagnosis && data.priorYear && (
+            <YoYDiagnosisPanel diagnosis={data.diagnosis} priorYear={data.priorYear} onOpenSku={setSelectedSku} />
+          )}
 
           {/* Alerts */}
           {data.alerts.length > 0 && (
@@ -534,7 +503,7 @@ export function YoYCentralView({ onNavigate }: Props) {
               finding={
                 data.currentDataAvailable
                   ? 'Separa o ganho/perda em volume, preço médio, SKUs novos e itens parados.'
-                  : 'Mostra o peso real de Clássico, Meli Full e Conta 02 na receita de referência.'
+                  : 'Mostra o peso do Meli Full, das vendas fora do Full e da conta 02 na receita de referência.'
               }
               sourceLabel={`Base histórica ${data.priorYear}`}
               dataAsOf={data.dataAsOfPrior}

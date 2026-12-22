@@ -665,7 +665,7 @@ function ratioStr(num: number, den: number, places = 2): string | null {
 type SheetData = { name: string; rows: unknown[][]; pctRows?: boolean[][] }
 
 /** UTF-8 quando válido; senão Windows-1252, a codificação do CSV exportado pelo Seller Center. */
-function decodeCsv(buffer: Buffer): string {
+export function decodeCsv(buffer: Buffer): string {
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(buffer)
   } catch {

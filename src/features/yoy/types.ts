@@ -227,6 +227,57 @@ export type YoYRecommendedAction = {
   promotedActionId: string | null
 }
 
+export type YoYDiagnosisProduct = {
+  sku: string
+  ean: string
+  description: string
+  brand: string
+  priorRevenue: number
+  currentRevenue: number
+  deltaRevenue: number
+  deltaPct: number | null
+  priorUnits: number
+  currentUnits: number
+  shareOfLossPct: number
+  volumeEffect: number | null
+  priceEffect: number | null
+  driver: 'sem_venda' | 'volume' | 'preco'
+}
+
+export type YoYDiagnosisGroup = {
+  key: string
+  label: string
+  priorRevenue: number
+  currentRevenue: number
+  deltaRevenue: number
+  deltaPct: number | null
+}
+
+export type YoYDiagnosis = {
+  statements: Array<{
+    context: 'conta' | 'mes' | 'canal' | 'marca' | 'produto' | 'confiabilidade'
+    title: string
+    detail: string
+  }>
+  scenarios: Array<Omit<YoYDiagnosisGroup, 'key'> & { id: string }>
+  products: {
+    byValue: YoYDiagnosisProduct[]
+    byPct: YoYDiagnosisProduct[]
+    stopped: YoYDiagnosisProduct[]
+    pctMinPriorRevenue: number
+    totalLoss: number
+    totalGain: number
+    decliningCount: number
+    countForHalfLoss: number
+  }
+  brands: YoYDiagnosisGroup[]
+  channels: YoYDiagnosisGroup[]
+  months: YoYDiagnosisGroup[]
+  unlinkedCurrentRevenue: number
+  unlinkedCurrentSharePct: number
+  pending: Array<{ id: string; title: string; impact: string; request: string }>
+}
+
 export type YoYComparisonResponse = {
   hasHistoricalData: boolean
   availableYears: number[]
@@ -271,6 +322,7 @@ export type YoYComparisonResponse = {
   skus: YoYSkuRow[]
   skuTotalCount: number
   recommendations: YoYRecommendedAction[]
+  diagnosis?: YoYDiagnosis | null
   seasonalCurve: Array<{ month: string; label: string; revenue: number; sharePct: number; isPeak: boolean }>
 }
 
@@ -325,7 +377,7 @@ export type YoYChecklistItem = {
 
 export const CHANNEL_FILTER_LABELS: Record<YoYChannelFilter, string> = {
   all: 'Todos ML',
-  ml_classic: 'ML Clássico',
+  ml_classic: 'Fora do Full',
   ml_full: 'Meli Full',
   ml_02: 'ML 02',
 }

@@ -21,6 +21,7 @@ Esta pasta registra, por dataset e por análise, grão, chave, aliases, nulos, r
 - `campaign_diagnosis.md` — Diagnóstico de campanhas: retorno contra o ROAS objetivo e a causa da perda de impressões.
 - `brand_plan.md` — Plano de verba por marca: verba mensal distribuída nas campanhas próprias (prova por histórico semanal, capacidade por impressões perdidas), planos salvos versionados e diário de ações.
 - `minimum_roas.md` — ROAS mínimo por anúncio: preço e custos digitados viram contribuição pré-Ads e ROAS mínimo da venda atribuída, comparado ao ROAS real do relatório (card no detalhe do anúncio).
+- `yoy.md` — Comparativo Anual: base de vendas do ano anterior, recorte igual nos dois anos e quedas por conta, mês, canal, marca e produto.
 - `projection.md` — Projeção e meta do mês.
 - `weekly_indicators.md` — Indicadores por semana.
 - `routine.md` — Rotina de análise por janela (diário, semanal, 30/60/90 dias): cobertura por fonte, leituras e o que exportar.

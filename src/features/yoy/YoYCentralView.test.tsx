@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { YoYCentralView } from './YoYCentralView'
-import type { YoYComparisonResponse, YoYGoalSimulationResult } from './types'
+import type { YoYComparisonResponse, YoYDiagnosis, YoYGoalSimulationResult } from './types'
 
 vi.mock('../../design-system/Chart', () => ({
   Chart: ({ label }: { label: string }) => <div role="img" aria-label={label} data-testid="chart-mock" />,
@@ -239,5 +239,43 @@ describe('YoYCentralView', () => {
     // Switch to Simulator tab
     fireEvent.click(screen.getByRole('tab', { name: /Simulador de Meta Anual/i }))
     expect(await screen.findByText('Meta anual (Todos ML)')).toBeInTheDocument()
+  })
+
+  it('mostra as quedas por contexto e o que falta', async () => {
+    const product = {
+      sku: 'INT-A', ean: '789', description: 'Panela', brand: 'MarcaX', priorRevenue: 1000, currentRevenue: 400,
+      deltaRevenue: -600, deltaPct: -60, priorUnits: 10, currentUnits: 4, shareOfLossPct: 100,
+      volumeEffect: -600, priceEffect: 0, driver: 'volume' as const,
+    }
+    const group = { key: 'g', priorRevenue: 1000, currentRevenue: 400, deltaRevenue: -600, deltaPct: -60 }
+    const diagnosis: YoYDiagnosis = {
+      statements: [{ context: 'conta', title: 'As vendas caíram R$ 600', detail: 'Unidades: −60,0%.' }],
+      scenarios: [{ ...group, id: 'padrao', label: 'Leitura padrão' }],
+      products: { byValue: [product], byPct: [], stopped: [], pctMinPriorRevenue: 1000, totalLoss: 600, totalGain: 0, decliningCount: 1, countForHalfLoss: 1 },
+      brands: [{ ...group, label: 'MarcaX' }],
+      channels: [{ ...group, label: 'Meli Full' }],
+      months: [{ ...group, label: 'Março' }],
+      unlinkedCurrentRevenue: 0,
+      unlinkedCurrentSharePct: 0,
+      pending: [{ id: 'ads', title: 'Relatórios de publicidade', impact: 'Impacto.', request: 'Exporte.' }],
+    }
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+      new Response(
+        JSON.stringify(
+          String(input).includes('/api/v1/yoy/comparison')
+            ? { ...mockPopulatedComparison, diagnosis }
+            : String(input).includes('/simulate') ? mockSimulation : { items: [], total: 0, done: 0 },
+        ),
+        { status: 200 },
+      ),
+    )
+    renderWithQuery(<YoYCentralView />)
+    expect(await screen.findByText('As vendas caíram R$ 600')).toBeInTheDocument()
+    expect(screen.getByText('Menos unidades')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Maior queda em %' }))
+    expect(screen.getByText('Nada a mostrar neste recorte.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Mês' }))
+    expect(screen.getByRole('cell', { name: 'Março' })).toBeInTheDocument()
+    expect(screen.getByText('Relatórios de publicidade')).toBeInTheDocument()
   })
 })
