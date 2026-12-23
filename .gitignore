@@ -77,3 +77,7 @@ coverage.xml
 
 # Cópia de referência de outro projeto (não faz parte deste app)
 external/
+
+# Planilhas do vendedor (dados de compradores) nunca vão para o Git
+public/assets/aistudio/*.[cC][sS][vV]
+public/assets/aistudio/*.[xX][lL][sS]*
