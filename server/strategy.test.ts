@@ -96,6 +96,7 @@ test('ROAS mínimo: confere com a planilha de referência, e vazio não vira zer
   assert.equal((minimumRoas({ ...base, actual_roas: '5' }) as any).target.situation, 'limit')
   assert.equal((minimumRoas({ ...base, actual_roas: '4' }) as any).target.situation, 'loss')
   assert.equal((minimumRoas({ ...base, desired_profit_percent: '30' }) as any).target.status, 'target_above_margin')
+  assert.equal((minimumRoas({ ...base, desired_profit_percent: '30' }) as any).target.start_roas, null)
   const missing = minimumRoas({ ...base, freight_cost: null }) as any
   assert.deepEqual([missing.results.minimum_roas, missing.missing_labels], [null, ['frete']])
   assert.equal((minimumRoas({ ...base, product_cost: '90' }) as any).minimum_roas_status, 'no_space')

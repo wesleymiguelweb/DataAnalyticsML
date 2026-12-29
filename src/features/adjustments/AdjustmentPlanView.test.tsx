@@ -47,6 +47,15 @@ describe('Plano de ajustes', () => {
     expect(screen.getByText(/Ciclo atual: Black Friday/)).toBeTruthy()
   })
 
+  it('mostra o alvo pela margem, ou diz que falta custo', async () => {
+    const path = { equilibrium: '4.00', lowest: '4.50', start: { from: '4.50', to: '5.00' }, realized: '6.00', steps: 4 }
+    setup({ ...plan, campaigns: [{ ...item, target_path: path }, { ...item, campaign: 'Campanha C', target_path: { equilibrium: null, lowest: null, start: null, realized: '6.00', steps: null } }] })
+    const card = await screen.findByRole('article', { name: /Campanha A/ })
+    expect(within(card).getByText(/equilíbrio 4,00x, menor meta com lucro 4,50x/)).toBeInTheDocument()
+    expect(within(card).getByText(/pelo menos 4 reduções de 20%/)).toBeInTheDocument()
+    expect(within(screen.getByRole('article', { name: /Campanha C/ })).getByText(/falta custo/)).toBeInTheDocument()
+  })
+
   it('mostra de quanto para quanto, o motivo e o que conferir antes', async () => {
     const { onNavigate, user } = setup()
     const card = await screen.findByRole('article', { name: 'Campanha A: Reduzir a meta de ROAS' })

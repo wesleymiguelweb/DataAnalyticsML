@@ -63,6 +63,15 @@ export function roasLevers(w: LeverInput) {
   ]
 }
 
+/** Alvo inicial de campanha nova: de 12,5% a 25% acima do equilíbrio (equilíbrio 4, alvo de 4,5 a 5). */
+export const START_TARGET = { low: 1.125, high: 1.25 }
+/** Menor ROAS objetivo que ainda deixa lucro: acima do equilíbrio e da margem mínima. Nulo sem custo; infinito sem margem. */
+export const lowestTarget = (floor: number | null, safe: number | null): number | null => (floor === null && safe === null ? null : Math.max(safe ?? 0, (floor ?? 0) * START_TARGET.low))
+export function startTarget(floor: number | null, safe: number | null): { from: number; to: number } | null {
+  const from = lowestTarget(floor, safe)
+  return floor === null || from === null || from === Infinity ? null : { from, to: Math.max(floor * START_TARGET.high, from) }
+}
+
 /** Bater a meta não quer dizer lucro: compara o objetivo com o ROAS em que a venda por Ads empata e com o que ainda paga a margem mínima. */
 export function goalVersusMargin(target: number | null, floor: number | null, safe: number | null): { code: 'sem_custo' | 'sem_objetivo' | 'prejuizo' | 'sem_reserva' | 'cobre'; text: string } {
   const x = (n: number) => `${n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}x`

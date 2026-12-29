@@ -8,6 +8,8 @@ export type Cycle = {
   days: number; spend: Value; spend_day: Value; attributed_revenue: Value; orders: number | null; clicks: number; roas: Value; roas_direct: Value; acos_percent: Value; cpc: Value
   target: Value; budget_use_pct: Value; lost_budget_pct: Value; lost_rank_pct: Value; won_pct: Value
 }
+/** Caminho do ROAS objetivo pela margem. `steps`: quantos passos de 20% separam a meta atual do mínimo. */
+export type TargetPath = { equilibrium: Value; lowest: Value; start: { from: string; to: string } | null; realized: Value; steps: number | null }
 export type PlanCampaign = {
   campaign: string; status: string | null; goal: Goal; group: 'ajustar' | 'observar' | 'manter' | 'aguardar'; code: string; title: string; reason: string
   change: { kind: 'orcamento' | 'roas'; label: string; from: string; to: string; change_pct: string; expected_roas: Value } | null
@@ -15,7 +17,7 @@ export type PlanCampaign = {
   current: Cycle; previous: Cycle
   why: { change_pct: string; main: string; noisy: boolean; parts: Array<{ id: string; label: string; change_pct: string }> } | null
   wave: number | null
-  goal_gap?: { current: RoasGoal; previous: RoasGoal }; levers?: Lever[] | null; objective_check?: ObjectiveCheck; how?: string[]
+  goal_gap?: { current: RoasGoal; previous: RoasGoal }; levers?: Lever[] | null; objective_check?: ObjectiveCheck; how?: string[]; target_path?: TargetPath
   symptom: { id: string; label: string; text: string } | null
   fix_first: Array<{ listing_id: string; title: string | null; spend: Value; fails: string[] }>
 }

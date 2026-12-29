@@ -5,7 +5,7 @@ import { adsMargins, fixedCosts, recognized, reserveOf, shiftDay, summarize, typ
 import { readJsonState, writeJsonState } from './localFile'
 import type { StoreSnapshot } from './mlAnalytics'
 import type { CampaignSummaryRow } from './mlParsers'
-import { goalVersusMargin, roasGoal, roasLevers } from './roasGoal'
+import { START_TARGET, goalVersusMargin, lowestTarget, roasGoal, roasLevers, startTarget } from './roasGoal'
 import { buildAdsReadiness } from './strategy'
 
 /**
@@ -26,9 +26,11 @@ export const RULES = {
   budget_slack: 50,
   budget_step: 25,
   contain_step: 20,
-  target_cut: 15,
-  target_cut_small: 10,
-  target_raise: 10,
+  /** A meta de ROAS só muda entre estes dois passos, conforme a distância até o realizado. */
+  target_step_min: 10,
+  target_step_max: 20,
+  /** Teste barato em campanha parada pela própria meta. */
+  unlock_step: 15,
   /** Fatia do gasto da conta que pode mudar no mesmo ciclo; o resto é o grupo de comparação. */
   max_changed_spend: 50,
   /** Pedidos por ciclo que o orçamento mínimo ainda precisa comprar: abaixo disso a campanha para de gerar dado. */
@@ -36,6 +38,8 @@ export const RULES = {
   /** Diferença mínima contra o próprio histórico para apontar um sintoma. */
   symptom_gap: 20,
   history_min_days: 28,
+  /** Por quanto tempo uma redução reprovada impede repetir o mesmo nível. */
+  failed_days: 90,
 } as const
 /** 80% de confiança; o valor do pedido varia, então o ruído do ROAS é maior que o da contagem de pedidos. */
 const NOISE = 1.28 * 1.4
@@ -267,7 +271,7 @@ export function symptomOf(cur: Window, past: Window): Symptom {
   // Queda de pedidos só vira sintoma quando passa da oscilação normal da contagem.
   if (low <= -RULES.symptom_gap && expected - orders > NOISE * Math.sqrt(expected)) return { id: 'conversao', label: 'Problema de conversão', text: `${orders} pedidos onde a própria conversão daria ${pt(expected, 0)}. O clique chega e não compra: olhe preço, prazo, estoque e avaliações antes de mexer na meta.` }
   const cpc = gap(cur.spend / Math.max(1, cur.clicks), past.spend / past.clicks)
-  if (cpc >= RULES.symptom_gap) return { id: 'clique', label: 'Clique mais caro', text: `CPC de ${brl(cur.spend / cur.clicks)}, ${pt(cpc, 0)}% acima do que foi ${n}. A conversão não piorou além do normal: costuma ser disputa maior, como em data comercial. O ajuste aqui é de meta, não de anúncio.` }
+  if (cpc >= RULES.symptom_gap) return { id: 'clique', label: 'Clique mais caro', text: `CPC de ${brl(cur.spend / cur.clicks)}, ${pt(cpc, 0)}% acima do que foi ${n}. A conversão não piorou além do normal: costuma ser disputa maior, como em data comercial, e não defeito do anúncio.` }
   const ctr = cur.impressions > 0 ? gap(cur.clicks / cur.impressions, past.clicks / past.impressions) : 0
   if (ctr <= -RULES.symptom_gap) return { id: 'procura', label: 'Menos gente clica', text: `A taxa de clique caiu ${pt(-ctr, 0)}% contra a que foi ${n}. Olhe foto principal, título e preço exibido.` }
   const ticket = orders > 0 && past.revenue > 0 ? gap(cur.revenue / orders, past.revenue / past.orders) : 0
@@ -286,7 +290,15 @@ type Input = {
   floor: number | null; safe: number | null; conversion: number | null
   /** ROAS que o ACOS máximo digitado exige; substitui a reserva da margem quando existe. */
   limit?: number | null
+  /** Parte da receita atribuída que paga o anúncio: venda nova que não foi cancelada (0 a 1). */
+  kept?: number
+  /** Maior meta reduzida que já foi medida e não valeu a pena: o app não volta a sugerir esse nível. */
+  failed?: number | null
 }
+
+/** Passo da meta: metade da distância até o realizado, entre 10% e 20%. */
+export const targetStep = (real: number, target: number): number => Math.min(RULES.target_step_max, Math.max(RULES.target_step_min, Math.round(Math.abs(real / target - 1) * 50)))
+const up1 = (n: number) => Math.ceil(n * 10 - 1e-9) / 10
 export type Decision = {
   group: 'ajustar' | 'observar' | 'manter' | 'aguardar'
   code: string; title: string; reason: string
@@ -320,64 +332,70 @@ export function decide(c: Input): Decision {
   const ePrev = (prev.roas ?? 0) / (c.prevTarget ?? target)
   // Quanto da meta a campanha entrega hoje; aplicado à meta nova dá o ROAS prudente depois do corte.
   const attain = Math.min(1, (pooled ?? 0) / target)
-  const cut = (pct: number) => {
-    const to = round(target * (1 - pct / 100), 'roas')
-    return { to, expected: to * attain }
+  const lowest = lowestTarget(c.floor, c.safe)
+  /** Reduz a meta sem passar do que a margem paga nem voltar a um nível já reprovado; sem espaço, diz o motivo. */
+  const lower = (code: string, title: string, why: string, pct: number): Decision => {
+    const to = Math.max(round(target * (1 - pct / 100), 'roas'), lowest === null ? 0 : up1(lowest), c.safe === null ? 0 : up1(c.safe / attain))
+    if (c.failed != null && to <= c.failed) return say('manter', 'ja_testado', 'Não reduzir: esse nível já foi testado', `${why} Você já levou a meta a ${x(c.failed)} e a medição mostrou que não valeu.`)
+    // Menos de 10% não se separa do acaso; a folga de 0,05 é o arredondamento da meta.
+    if (to > target * (1 - R.target_step_min / 100) + 0.05 + 1e-9) return say('manter', 'no_minimo', 'Meta no mínimo que a margem permite', `${why} Mas ${lowest === Infinity ? 'os produtos não deixam a margem mínima que você quer preservar, com nenhuma meta' : `reduzir mais deixaria o ROAS abaixo do que ${c.limit != null && lowest === c.limit ? 'o seu ACOS máximo exige' : 'a margem precisa'} (${x(lowest!)})`}. Para vender mais, melhore preço, custo ou conversão.`)
+    return say('ajustar', code, title, why, { kind: 'roas', from: target, to, expected: to * attain })
   }
   const affordable = (roas: number) => c.safe === null || roas >= c.safe
   const limit = c.limit ?? null
   const bar = c.safe === Infinity ? 'e a margem não cobre nem a reserva' : limit !== null && c.safe === limit ? `abaixo dos ${x(limit)} que o seu ACOS máximo exige` : `abaixo dos ${x(c.safe ?? 0)} de que a margem precisa`
   if (few) {
-    const t = cut(R.target_cut)
-    if (c.goal === 'receita' && use !== null && use < R.budget_slack && blockedByRank(cur) && blockedByRank(prev) && orders >= 5 && pooled !== null && pooled >= target * R.within_target && affordable(t.expected)) {
-      return say('ajustar', 'destravar', 'Reduzir a meta para sair da inércia', `Entrega ${x(pooled)} contra meta de ${x(target)}, mas usa ${pt(use, 0)}% do orçamento e perde ${pt(cur.lostRank!, 0)}% das impressões por classificação. São só ${orders} pedidos em 28 dias: trate como teste barato.`, { kind: 'roas', from: target, to: t.to, expected: t.expected })
+    if (c.goal === 'receita' && use !== null && use < R.budget_slack && blockedByRank(cur) && blockedByRank(prev) && orders >= 5 && pooled !== null && pooled >= target * R.within_target) {
+      return lower('destravar', 'Reduzir a meta para sair da inércia', `Entrega ${x(pooled)} contra meta de ${x(target)}, mas usa ${pt(use, 0)}% do orçamento e perde ${pt(cur.lostRank!, 0)}% das impressões por classificação. São só ${orders} pedidos em 28 dias: trate como teste barato.`, R.unlock_step)
     }
     return say('observar', 'poucos_dados', 'Poucos pedidos para decidir', `${prev.orders ?? 0} pedidos no ciclo anterior e ${cur.orders ?? 0} no atual; são precisos ${R.min_orders} em cada. Nesse volume um único pedido muda o ROAS inteiro.`)
   }
   const avg = cur.spend / cur.days
   // Orçamento mínimo: o gasto que, no custo por pedido atual, ainda traz pedidos suficientes para medir o próximo ciclo.
   const minimum = orders > 0 ? Math.ceil(((spend / orders) * R.floor_orders) / R.cycle_days) : null
+  // Conter é sempre pelo orçamento: subir a meta não faz a campanha se esforçar mais, só restringe o alcance.
   const contain = (code: string, why: string): Decision => {
-    const cutTo = budget !== null ? round(budget * (1 - R.contain_step / 100), 'orcamento') : null
-    const lower = cutTo !== null && minimum !== null ? Math.max(cutTo, minimum) : cutTo
-    if (budget !== null && lower !== null && lower < avg && lower < budget) return say('ajustar', code, 'Conter pelo orçamento', `${why} O gasto encosta no limite, então o corte freia de fato.${minimum !== null ? ` Não desça de ${brl(minimum)} por dia: é o que ainda compra ${R.floor_orders} pedidos por ciclo.` : ''}`, { kind: 'orcamento', from: budget, to: lower, expected: null })
-    return say('ajustar', code, 'Conter pela meta de ROAS', `${why}${budget !== null ? ` Cortar ${R.contain_step}% do orçamento não faria nada: ela gasta ${brl(avg)} por dia de ${brl(budget)}.` : ''} Subir a meta é o que reduz o lance.`, change('roas', target, 1 + R.target_raise / 100, null))
+    if (budget === null) return say('ajustar', code, 'Conter o investimento', `${why} O relatório não traz o orçamento: reduza o gasto em ${R.contain_step}%, para cerca de ${brl(avg * (1 - R.contain_step / 100))} por dia.`)
+    const base = Math.min(avg, budget)
+    const to = Math.max(round(base * (1 - R.contain_step / 100), 'orcamento'), minimum ?? 0)
+    if (to >= base) return say('ajustar', code, 'Pausar ou rever preço e custo', `${why} Ela já gasta perto do mínimo que ainda compra ${R.floor_orders} pedidos por ciclo: cortar mais só tiraria o dado para decidir.`)
+    return say('ajustar', code, 'Conter pelo orçamento', `${why} ${avg < budget * 0.9 ? `O limite de ${brl(budget)} não segura nada: ela gasta ${brl(avg)} por dia. ` : ''}O limite de ${brl(to)} corta ${pt((1 - to / base) * 100, 0)}% do gasto real.${minimum !== null ? ` Não desça de ${brl(minimum)} por dia: é o que ainda compra ${R.floor_orders} pedidos por ciclo.` : ''}`, { kind: 'orcamento', from: budget, to, expected: null })
   }
   const both = `${x(prev.roas ?? 0)} e ${x(cur.roas ?? 0)} nos dois ciclos`
   const losing = c.floor !== null && (cur.roas ?? 0) < c.floor && (prev.roas ?? 0) < c.floor
-  // Meta bem abaixo do empate não se corrige em passos de 10%: o problema é a margem do produto.
-  if (losing && target * (1 + R.target_raise / 100) < c.floor!) {
+  // Meta abaixo do empate: nem cumprida ela dá lucro. O problema é a margem do produto.
+  if (losing && target * 1.1 < c.floor!) {
     if (c.floor === Infinity) return say('ajustar', 'sem_margem', 'Rever preço e custo, ou pausar', `ROAS de ${both}, mas os produtos vendidos não deixam margem nem antes dos Ads: nenhuma meta de ROAS dá lucro.`)
     return say('ajustar', 'sem_margem', 'Rever preço e custo, ou pausar', `ROAS de ${both}, e o equilíbrio é ${x(c.floor!)}. Nem cumprindo a meta de ${x(target)} a venda por Ads se paga: mexer no lance não resolve.`)
   }
   if (losing) return contain('prejuizo', `ROAS de ${both}, abaixo do ponto de equilíbrio de ${x(c.floor!)}: cada venda por Ads dá prejuízo.`)
   if (limit !== null && (cur.roas ?? 0) < limit && (prev.roas ?? 0) < limit) return contain('acima_do_acos', `ROAS de ${both}, abaixo dos ${x(limit)} que o seu ACOS máximo exige.`)
+  // Só o ciclo atual: o relatório traz o orçamento do dia da exportação, então o uso do ciclo anterior é aproximado.
+  const full = budget !== null && use !== null && use >= R.budget_full
+  const fullNote = full && prevUse !== null && prevUse < R.budget_full ? ' O limite só encheu neste ciclo: confira se não foi uma data comercial.' : ''
+  const step = targetStep(pooled!, target)
   if (eCur < R.within_target && ePrev < R.within_target) {
-    const t = cut(R.target_cut)
     const why = `ROAS de ${both}, abaixo da meta de ${x(target)}.`
     if (c.goal === 'margem') return contain('abaixo_margem', `${why} O objetivo desta campanha é margem.`)
-    if (!affordable(t.expected)) return contain('abaixo_sem_folga', `${why} Baixar a meta levaria o ROAS a cerca de ${x(t.expected)}, ${bar}.`)
-    // Com o limite cheio não há alcance a ganhar: lance maior compra menos cliques com o mesmo dinheiro.
-    if (use !== null && use >= R.budget_full) return say('manter', 'limite_cheio', 'Não baixar a meta: o limite já está cheio', `${why} Ela usa ${pt(use, 0)}% do orçamento, então lance maior só encareceria o clique. Melhore conversão e preço, ou escolha proteger margem.`)
-    return say('ajustar', 'abaixo_receita', 'Reduzir a meta de ROAS', `${why} A meta atual não está sendo cumprida e só limita o alcance.`, { kind: 'roas', from: target, to: t.to, expected: t.expected })
+    if (!affordable(pooled!)) return contain('abaixo_sem_folga', `${why} O retorno atual fica ${bar}.`)
+    if (full) {
+      // Com o limite cheio não há alcance a ganhar: lance maior compra menos cliques com o mesmo dinheiro. Se a margem paga com folga, a meta é que está alta.
+      if (lowest !== null && pooled! >= lowest * R.above_target) return say('ajustar', 'ampliar', 'Aumentar o orçamento', `${why} Mas a meta é que está alta: a margem pede só ${x(lowest)}, e o limite está ${pt(use!, 0)}% usado. Baixar a meta aqui só encareceria o clique.${fullNote}`, change('orcamento', budget!, 1 + R.budget_step / 100, pooled))
+      return say('manter', 'limite_cheio', 'Não baixar a meta: o limite já está cheio', `${why} Ela usa ${pt(use!, 0)}% do orçamento, então lance maior só encareceria o clique. ${lowest === null ? `Falta o custo ou o imposto dos produtos: se a margem antes dos Ads passar de ${pt((100 * R.above_target * START_TARGET.low) / (pooled! * (c.kept ?? 1)))}%, o certo é aumentar o orçamento.` : 'A margem não tem folga para aumentar o orçamento: melhore conversão e preço.'}`)
+    }
+    return lower('abaixo_receita', 'Reduzir a meta de ROAS', `${why} A meta está fora do que a campanha entrega e só limita o alcance.`, step)
   }
   if (eCur < R.within_target) return say('observar', 'um_ciclo', 'Abaixo da meta em um ciclo só', `Caiu de ${x(prev.roas ?? 0)} para ${x(cur.roas ?? 0)} (meta ${x(target)}). Um ciclo não basta: se repetir, vira ajuste.`)
   if (ePrev < R.within_target) return say('manter', 'recuperou', 'Voltou para a meta', `Subiu de ${x(prev.roas ?? 0)} para ${x(cur.roas ?? 0)} (meta ${x(target)}). Confirme no próximo ciclo antes de mexer.`)
-  const limited = (w: Window, u: number | null) => (w.lostBudget !== null ? w.lostBudget >= R.budget_loss : u !== null && u >= R.budget_full)
-  if (budget !== null && limited(cur, use) && limited(prev, prevUse)) {
-    if (!affordable(pooled!)) return say('manter', 'sem_folga', 'Na meta, mas sem margem para escalar', `Falta orçamento, só que o ROAS é de ${x(pooled!)}, ${bar}.`)
-    return say('ajustar', 'ampliar', 'Aumentar o orçamento', `Dentro da meta nos dois ciclos e perdendo impressões por orçamento${cur.lostBudget !== null ? ` (${pt(cur.lostBudget, 0)}%)` : ''}.`, change('orcamento', budget, 1 + R.budget_step / 100, pooled))
+  if (full) {
+    if (!affordable(pooled!)) return say('manter', 'sem_folga', 'Na meta, mas sem margem para escalar', `O orçamento está cheio, só que o ROAS é de ${x(pooled!)}, ${bar}.`)
+    return say('ajustar', 'ampliar', 'Aumentar o orçamento', `Dentro da meta nos dois ciclos e com ${pt(use!, 0)}% do limite usado.${cur.lostBudget !== null && cur.lostBudget < 5 ? ` Só ${pt(cur.lostBudget, 0)}% das impressões se perdem por orçamento: o ganho pode ser pequeno.` : ''}${fullNote}`, change('orcamento', budget!, 1 + R.budget_step / 100, pooled))
   }
-  if (c.goal === 'margem') {
-    if (eCur >= R.above_target && ePrev >= R.above_target) return say('ajustar', 'proteger', 'Subir a meta para proteger margem', `ROAS de ${both}, com folga sobre a meta de ${x(target)}.`, change('roas', target, 1 + R.target_raise / 100, null))
-    return say('manter', 'na_meta', 'Na meta: não mexer', `ROAS de ${both}, meta de ${x(target)}.`)
+  if (c.goal === 'margem') return say('manter', 'na_meta', 'Na meta: não mexer', `ROAS de ${both}, meta de ${x(target)}. O objetivo é margem, então a folga fica como lucro.`)
+  if (eCur >= R.above_target && ePrev >= R.above_target) {
+    return lower('acima_da_meta', 'Reduzir a meta para vender mais', `ROAS de ${both}, acima da meta de ${x(target)} de forma sustentada. O sistema está conservador: a meta menor libera alcance.`, step)
   }
-  const small = cut(R.target_cut_small)
-  if (blockedByRank(cur) && blockedByRank(prev) && pooled! >= target && (use === null || use < R.budget_full)) {
-    if (!affordable(small.expected)) return say('manter', 'sem_folga', 'Na meta, mas sem margem para escalar', `Baixar a meta levaria o ROAS a cerca de ${x(small.expected)}, ${bar}.`)
-    return say('ajustar', 'ganhar_alcance', 'Reduzir um pouco a meta para ganhar alcance', `Entrega ${x(pooled!)} contra meta de ${x(target)}, e o que limita é a classificação (${pt(cur.lostRank!, 0)}% das impressões), não o orçamento (${use === null ? 'uso desconhecido' : `${pt(use, 0)}% usado`}). Mais verba traria pouco.`, { kind: 'roas', from: target, to: small.to, expected: small.expected })
-  }
-  return say('manter', 'na_meta', 'Na meta: não mexer', `ROAS de ${both}, meta de ${x(target)}.`)
+  return say('manter', 'na_meta', 'Na meta: não mexer', `ROAS de ${both}, meta de ${x(target)}.${lowest !== null && target > lowest * START_TARGET.high ? ` A margem aceitaria uma meta de até ${x(up1(lowest))}: se precisar de volume, é aqui que há espaço.` : ''}`)
 }
 
 const show = (w: Window, budget: number | null, target: number | null) => ({
@@ -478,6 +496,10 @@ export function buildAdjustmentPlan(data: StoreSnapshot & CostData, source: read
     const limit = typed !== null && typed > 0 ? 100 / ((typed * limits.newSalesPct) / 100) : null
     // O ACOS digitado substitui a reserva calculada, mas nunca autoriza vender abaixo do equilíbrio.
     const safe = limit !== null ? Math.max(limit, floor ?? 0) : be !== null && be > reserve.pct ? 100 / (be - reserve.pct) : be !== null ? Infinity : null
+    const lowest = lowestTarget(floor, safe)
+    const range = startTarget(floor, safe)
+    const start = range && { from: up1(range.from), to: up1(range.to) }
+    const failed = mine.filter((a) => a.kind === 'roas' && a.from !== null && a.to !== null && a.to < a.from && a.effective_date > shiftDay(end, -RULES.failed_days) && measured.get(a.id)?.verdict === 'nao_valeu').reduce<number | null>((t, a) => Math.max(t ?? 0, a.to!), null)
     const firstDay = own.find((r) => r.impressions > 0)?.week_from ?? null
     const startsWithData = firstDay === rows[0].week_from
     const active = !last.status || fold(last.status).startsWith('ativ')
@@ -492,7 +514,8 @@ export function buildAdjustmentPlan(data: StoreSnapshot & CostData, source: read
       const undo = latest && m?.verdict === 'nao_valeu' && latest.from !== null && latest.to !== null && end < shiftDay(latest.effective_date, 2 * n - 1) && (latest.kind === 'orcamento' ? budget : target) !== latest.from
       d = undo
         ? { group: 'ajustar', code: 'desfazer', title: 'Voltar ao valor anterior', reason: m!.message, change: { kind: latest.kind as 'orcamento' | 'roas', from: latest.to!, to: latest.from!, expected: null } }
-        : decide({ campaign, goal: goalOf(campaign), cur, prev, budget, target, prevTarget, prevBudget, firstDay: startsWithData ? null : firstDay, prevStart: cycles.previous.from, floor, safe, conversion, limit })
+        : decide({ campaign, goal: goalOf(campaign), cur, prev, budget, target, prevTarget, prevBudget, firstDay: startsWithData ? null : firstDay, prevStart: cycles.previous.from, floor, safe, conversion, limit, failed, kept: (margins.kept * limits.newSalesPct) / 100 })
+      if (d.code === 'nova') d.reason += start ? ` Alvo inicial pela margem: ${x(start.from)} a ${x(start.to)}${target !== null && target > start.to ? `; o atual, ${x(target)}, pode estar segurando o alcance` : ''}.` : floor === null ? ' Sem o custo e o imposto dos produtos não dá para dizer o alvo inicial pela margem.' : ''
     }
     const grows = d.change !== null && ((d.change.kind === 'orcamento' && d.change.to > d.change.from) || (d.change.kind === 'roas' && d.change.to < d.change.from))
     const avg = cur.days > 0 ? cur.spend / cur.days : 0
@@ -535,6 +558,7 @@ export function buildAdjustmentPlan(data: StoreSnapshot & CostData, source: read
         required_margin_pct: be === null ? m2(need) : null, checks, mismatch, symptom,
         goal_gap: { current: roasGoal([{ spend: cur.spend, revenue: cur.revenue, target }]), previous: roasGoal([{ spend: prev.spend, revenue: prev.revenue, target: prevTarget }]) },
         how, levers: roasLevers({ ...cur, target }), objective_check: goalVersusMargin(target, floor, safe), acos_limit_roas: m2(limit),
+        target_path: { equilibrium: m2(floor), lowest: m2(lowest), start: start && { from: m2(start.from), to: m2(start.to) }, realized: m2(div(cur.revenue + prev.revenue, cur.spend + prev.spend)), steps: target !== null && lowest !== null && lowest < target ? Math.ceil(Math.log(lowest / target) / Math.log(1 - RULES.target_step_max / 100) - 1e-9) : null },
         fix_first: grows ? (fixList.get(campaign) ?? []).sort((a, b) => b.spend - a.spend).slice(0, 3).map((f) => ({ ...f, spend: m2(f.spend) })) : [],
         budget: m2(budget), target: m2(target), floor_roas: m2(floor), safe_roas: m2(safe), safe_impossible: safe === Infinity, margin_estimated: margins.campaigns.get(campaign)?.estimated ?? false,
         current: show(cur, budget, target), previous: show(prev, prevBudget, prevTarget),

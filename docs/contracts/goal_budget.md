@@ -16,8 +16,8 @@ e regras. Recalcula a cada leitura: mudar meta, vendas, margem mínima, ACOS má
 
 ## Quanto cada campanha pode gastar
 
-1. **Quem muda é decidido no Plano de ajustes.** Crescem `ampliar`, `ganhar_alcance`, `destravar`, `abaixo_receita` e, por último,
-   `na_meta`. Caem 20% `prejuizo`, `sem_margem`, `acima_do_acos`, `abaixo_sem_folga` e `abaixo_margem`. As demais ficam no ritmo.
+1. **Quem muda é decidido no Plano de ajustes.** Crescem `ampliar`, `acima_da_meta`, `destravar`, `abaixo_receita` e, por último,
+   `na_meta` e `no_minimo`. Caem 20% `prejuizo`, `sem_margem`, `acima_do_acos`, `abaixo_sem_folga` e `abaixo_margem`. As demais ficam no ritmo.
 2. **ROAS exigido:** com custo, o que paga a margem mínima ou o ACOS máximo. Sem custo, 90% do ROAS objetivo, a única régua que existe.
 3. **Teto (`proven_day`):** maior gasto médio por dia entre os 6 últimos ciclos de 14 dias com o ROAS exigido e 10 pedidos. Ciclo com
    data comercial é avisado na `note`.

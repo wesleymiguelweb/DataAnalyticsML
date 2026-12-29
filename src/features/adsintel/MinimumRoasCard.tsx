@@ -174,6 +174,7 @@ export function MinimumRoasCard({
             <Fact label="Margem antes dos Ads" value={formatPercent(r?.margin_before_ads_percent, { decimals: 2 })} />
             <Fact label="ACOS máximo" value={formatPercent(r?.break_even_acos_percent, { decimals: 2 })} />
             <Fact label="Gasto máximo por venda" value={formatMoney(r?.max_spend_per_sale, currency)} />
+            {target?.start_roas && <Fact label="ROAS objetivo para começar" value={`${formatMultiple(target.start_roas.from)} a ${formatMultiple(target.start_roas.to)}`} />}
           </dl>
 
           {target && (target.status !== 'unavailable' || target.result_per_sale !== null) && (

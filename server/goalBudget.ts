@@ -20,7 +20,7 @@ export const RULES = {
 } as const
 
 /** O plano manda crescer; depois, quem está na meta e só não cresce porque nada exigia. */
-const GROW: Record<string, number> = { ampliar: 0, ganhar_alcance: 0, destravar: 0, abaixo_receita: 0, na_meta: 1 }
+const GROW: Record<string, number> = { ampliar: 0, acima_da_meta: 0, destravar: 0, abaixo_receita: 0, na_meta: 1, no_minimo: 1 }
 const CUT = new Set(['prejuizo', 'sem_margem', 'acima_do_acos', 'abaixo_sem_folga', 'abaixo_margem'])
 
 const m2 = (n: number | null | undefined) => (n === null || n === undefined || !Number.isFinite(n) ? null : n.toFixed(2))

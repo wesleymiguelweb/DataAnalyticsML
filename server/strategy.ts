@@ -2,6 +2,7 @@ import path from 'node:path'
 import { accountAds, periodFits } from './adsPeriods'
 import { readJsonState, writeJsonState } from './localFile'
 import type { StoreSnapshot } from './mlAnalytics'
+import { startTarget } from './roasGoal'
 import type { ListingPerfRow, SaleProblemRow, SalesLine } from './mlParsers'
 
 const money = (n: number) => n.toFixed(2)
@@ -57,6 +58,7 @@ export function minimumRoas(body: Record<string, unknown>): Record<string, unkno
     : actualAcos > margin ? 'loss' : actualAcos > margin - LIMIT_POINTS ? 'limit' : 'profit'
   const verdict = minRoas === null || actualRoas === null ? (left !== null && left <= 0 && actualRoas !== null ? 'below_minimum' : 'unavailable')
     : Math.abs(actualRoas - minRoas) < 0.005 ? 'at_minimum' : actualRoas > minRoas ? 'above_minimum' : 'below_minimum'
+  const start = targetAcos === 0 ? null : startTarget(minRoas, targetAcos === null ? null : 100 / targetAcos)
   const s = (v: number | null, places = 2) => (v === null ? null : v.toFixed(places))
   return {
     status: ok ? 'ok' : 'unavailable',
@@ -82,6 +84,8 @@ export function minimumRoas(body: Record<string, unknown>): Record<string, unkno
       desired_profit_percent: s(wanted),
       acos_percent: s(targetAcos),
       roas: targetAcos !== null && targetAcos > 0 ? s(100 / targetAcos) : null,
+      // Campanha nova: um pouco acima do equilíbrio, nunca abaixo do lucro desejado.
+      start_roas: start && { from: s(start.from), to: s(start.to) },
       status: targetAcos === null ? 'unavailable' : targetAcos > 0 ? 'ok' : 'target_above_margin',
       situation,
       actual_acos_percent: s(actualAcos),

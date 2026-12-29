@@ -67,6 +67,9 @@ ROAS objetivo  = 100 ÷ ACOS alvo                     (só com ACOS alvo > 0)
 sobra por venda = preço × (margem pré-Ads − ACOS real) ÷ 100
 ```
 
+`start_roas`: ROAS objetivo para começar uma campanha, de 12,5% a 25% acima do ROAS mínimo (mínimo 4, início de 4,5 a 5) e nunca abaixo do
+ROAS objetivo do lucro desejado. Nulo sem margem ou com lucro desejado maior que ela. Mesma regra do Plano de ajustes (`startTarget`).
+
 Situação: ACOS real acima da margem = prejuízo; a menos de 5 pontos dela = no limite; senão, lucro. Confere com a planilha de
 ROAS da pasta de ferramentas (margem 22,16%, ROAS mínimo 4,51, ACOS alvo 12,16%, ROAS objetivo 8,23, sobra R$ 6,44).
 

@@ -37,13 +37,25 @@ Código: `server/adsTuning.ts` (`buildAdjustmentPlan`, `decide`, `measure`). Tel
 5. ROAS abaixo do equilíbrio nos dois ciclos: `prejuizo` (conter) ou `sem_margem` (nem a meta paga a venda: rever preço ou pausar).
    Margem dos produtos zero ou negativa: o equilíbrio não existe e vale `sem_margem`.
    Abaixo do ROAS que o ACOS máximo digitado exige nos dois ciclos: `acima_do_acos` (conter).
-6. Abaixo de 90% da meta nos dois ciclos: objetivo margem, conter; objetivo receita, meta −15% se o ROAS esperado paga a margem
-   (senão `abaixo_sem_folga`, conter) e se o orçamento não está cheio (senão `limite_cheio`, não mexer).
+6. Abaixo de 90% da meta nos dois ciclos: objetivo margem, `abaixo_margem` (conter). Objetivo receita: `abaixo_sem_folga` (conter) se a
+   margem não paga o ROAS atual; senão `abaixo_receita`, reduzir a meta. Com 90% ou mais do limite usado no ciclo atual a meta não
+   desce: `ampliar` se o ROAS dos dois ciclos passa em 20% da menor meta com lucro; senão `limite_cheio`, não mexer. Sem custo, o
+   motivo diz a partir de que margem o aumento valeria.
 7. Abaixo em um ciclo só: `um_ciclo` (observar) ou `recuperou` (manter).
-8. Na meta e perdendo 15% ou mais por orçamento nos dois ciclos: orçamento +25%. Sem parcela de impressões no relatório, vale uso de 90%.
-9. Na meta: objetivo margem com 20% de folga, meta +10%; objetivo receita limitado por classificação, meta −10%; senão `na_meta`.
+8. Na meta nos dois ciclos e com 90% ou mais do limite usado no atual: `ampliar`, orçamento +25%; `sem_folga` se a margem não paga.
+   O uso do ciclo anterior não decide: o relatório só traz o orçamento do dia da exportação.
+9. 20% ou mais acima da meta nos dois ciclos, objetivo receita: `acima_da_meta`, reduzir a meta.
+10. Senão, `na_meta`: manter e monitorar.
 
-**Conter** corta 20% do orçamento, sem descer do mínimo que ainda compra 10 pedidos por ciclo (gasto por pedido × 10 ÷ 14 dias), se o valor novo fica abaixo do gasto médio; se não, sobe a meta 10%, porque cortar limite sem uso não freia.
+**Reduzir a meta** (6 e 9): passo = metade da distância entre realizado e meta, de 10% a 20%. Nunca abaixo da menor meta com lucro nem do
+valor em que o ROAS esperado deixaria de pagar a margem (`no_minimo`), nem de um nível reprovado na medição há menos de 90 dias (`ja_testado`).
+
+**Conter** é sempre pelo orçamento; a meta nunca sobe. Limite novo = menor entre gasto médio e limite atual, −20%, sem descer do que ainda
+compra 10 pedidos por ciclo (gasto por pedido × 10 ÷ 14 dias). Se já está nesse mínimo, a recomendação é pausar ou rever preço e custo.
+
+**Alvo pela margem** (`target_path`): equilíbrio = 100 ÷ ACOS de equilíbrio; menor meta com lucro (`lowest`) = maior entre equilíbrio × 1,125 e
+`safe_roas`; início de campanha nova (`start`) = de `lowest` até equilíbrio × 1,25. `steps` = passos de 20% entre a meta atual e o menor alvo.
+Sem custo, tudo nulo.
 
 `wave`: ajustes de urgência primeiro, depois por gasto; quando a soma passa de 50% do gasto da conta, o resto vai para o ciclo seguinte.
 `loose_limits`: limite muito acima do gasto. Sugestão: o maior entre 3× a média, 1,5× o pico e R$ 20.

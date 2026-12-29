@@ -8,7 +8,8 @@ import type { CampaignSummaryRow } from './mlParsers'
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dash-ajustes-'))
 const file = path.join(dir, 'aj.json')
 process.env.ADS_ADJUSTMENTS_FILE = file
-const { buildAdjustmentPlan, cancelAdjustment, decide, fromJournal, listAdjustments, measure, saveAdjustment, saveGoal, symptomOf, whyRoasMoved, windowOf } = await import('./adsTuning')
+const { buildAdjustmentPlan, cancelAdjustment, decide, fromJournal, listAdjustments, measure, saveAdjustment, saveGoal, symptomOf, targetStep, whyRoasMoved, windowOf } = await import('./adsTuning')
+const { startTarget } = await import('./roasGoal')
 const { MlStore } = await import('./mlStore')
 const { shiftDay } = await import('./costs')
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }))
@@ -40,34 +41,52 @@ test('na meta e limitada pelo orçamento nos dois ciclos: aumenta 25%', () => {
   assert.ok(Number(c.required_margin_pct) > 8 && Number(c.required_margin_pct) < 10)
 })
 
-test('orçamento quase todo usado, mas sem perder impressão por ele: não aumenta verba', () => {
+test('limite cheio com pouca perda por orçamento: aumenta, mas avisa que o ganho pode ser pequeno', () => {
   const c = one(campaign('A', () => ({ spend: 98, revenue: 1100, share_lost_budget: 3 })))
-  assert.notEqual(c.code, 'ampliar')
-  assert.equal(c.change, null)
+  assert.equal(c.code, 'ampliar')
+  assert.match(c.reason, /ganho pode ser pequeno/)
+  // Cheio só no ciclo atual: vale, com aviso, porque o orçamento do ciclo anterior não está no relatório.
+  const now = one(campaign('A', (n) => (n ? { spend: 98, revenue: 1100 } : { revenue: 440 })))
+  assert.equal(now.code, 'ampliar')
+  assert.match(now.reason, /só encheu neste ciclo/)
 })
 
-test('na meta e limitada por classificação: reduz a meta em 10% e pede limite de proteção', () => {
-  const c = one(campaign('A', () => ({ daily_budget: 600, revenue: 440 })))
-  assert.equal(c.code, 'ganhar_alcance')
-  assert.deepEqual([c.change.kind, c.change.to], ['roas', '9.00'])
+test('perto da meta não mexe; 20% acima nos dois ciclos reduz a meta para vender mais', () => {
+  assert.deepEqual([one(campaign('A', () => ({ daily_budget: 600, revenue: 440 }))).code, one(campaign('A', () => ({ revenue: 440 }))).change], ['na_meta', null])
+  assert.equal(one(campaign('A', (n) => ({ revenue: n ? 520 : 440 }))).code, 'na_meta')
+  const c = one(campaign('A', () => ({ daily_budget: 600, revenue: 520 })))
+  // 30% acima: metade da distância, 15%.
+  assert.deepEqual([c.code, c.change.kind, c.change.to], ['acima_da_meta', 'roas', '8.50'])
   assert.ok(c.checks.some((t: string) => t.includes('não protege')))
+  assert.equal(one(campaign('A', () => ({ revenue: 640 }))).change.to, '8.00')
+})
+
+test('o passo da meta fica entre 10% e 20%, e o alvo nasce da margem', () => {
+  assert.deepEqual([targetStep(8, 5), targetStep(3, 6), targetStep(11, 10), targetStep(7, 10)], [20, 20, 10, 15])
+  // Margem de 25%: equilíbrio 4, alvo inicial de 4,5 a 5; margem mínima maior manda.
+  assert.deepEqual(startTarget(4, null), { from: 4.5, to: 5 })
+  assert.deepEqual(startTarget(4, 6), { from: 6, to: 6 })
+  assert.deepEqual([startTarget(null, null), startTarget(4, Infinity), startTarget(Infinity, Infinity)], [null, null, null])
 })
 
 test('abaixo da meta por dois ciclos: reduz a meta se o objetivo é receita e contém se é margem', () => {
   const rows = campaign('Meta', () => ({ revenue: 240 }))
-  assert.deepEqual([one(rows, 'Meta').code, one(rows, 'Meta').change.to], ['abaixo_receita', '8.50'])
+  assert.deepEqual([one(rows, 'Meta').code, one(rows, 'Meta').change.to], ['abaixo_receita', '8.00'])
   saveGoal({ campaign: 'Meta', goal: 'margem' })
   const c = one(rows, 'Meta')
-  // Gasta 40 de 100: cortar 20% do orçamento não frearia nada.
-  assert.deepEqual([c.code, c.change.kind, c.change.to], ['abaixo_margem', 'roas', '11.00'])
+  // Gasta 40 de 100: o corte parte do gasto real, senão não frearia nada. A meta nunca sobe.
+  assert.deepEqual([c.code, c.change.kind, c.change.from, c.change.to], ['abaixo_margem', 'orcamento', '100.00', '32.00'])
+  assert.match(c.reason, /não segura nada/)
   const full = one(campaign('Meta', () => ({ spend: 95, revenue: 570 })), 'Meta')
-  assert.deepEqual([full.change.kind, full.change.to], ['orcamento', '80.00'])
+  assert.deepEqual([full.change.kind, full.change.to], ['orcamento', '76.00'])
   assert.throws(() => saveGoal({ campaign: 'Meta', goal: 'volume' }), /objetivo/)
 })
 
 test('abaixo da meta com o limite cheio: baixar a meta só encareceria o clique', () => {
   const c = one(campaign('A', () => ({ spend: 98, revenue: 600, share_lost_budget: 5 })))
   assert.deepEqual([c.code, c.change], ['limite_cheio', null])
+  // ROAS de 6,12: com 20% de folga sobre o menor alvo (equilíbrio × 1,125), a margem teria de passar de 22,1%.
+  assert.match(c.reason, /passar de 22,1%/)
 })
 
 test('abaixo da meta em um ciclo só: observa; poucos pedidos: não decide', () => {
@@ -93,14 +112,26 @@ test('com margem conhecida: contém quem dá prejuízo e não baixa a meta para 
   const w = (roas: number) => windowOf(campaign('A', () => ({ revenue: 40 * roas })).slice(0, 14), START, END)
   const base = { campaign: 'A', goal: 'receita' as const, budget: 100, target: 10, prevTarget: 10, prevBudget: 100, firstDay: null, prevStart: START, conversion: 0.1 }
   assert.equal(decide({ ...base, cur: w(6), prev: w(6), floor: 7, safe: 8 }).code, 'prejuizo')
-  assert.equal(decide({ ...base, cur: w(6), prev: w(6), floor: 5, safe: 5.8 }).code, 'abaixo_sem_folga')
+  assert.equal(decide({ ...base, cur: w(6), prev: w(6), floor: 5, safe: 6.2 }).code, 'abaixo_sem_folga')
+  // O retorno atual paga, mas a meta menor já não pagaria: fica onde está.
+  assert.equal(decide({ ...base, cur: w(6), prev: w(6), floor: 5, safe: 5.8 }).code, 'no_minimo')
   assert.equal(decide({ ...base, cur: w(6), prev: w(6), floor: 4, safe: 4 }).code, 'abaixo_receita')
-  assert.equal(decide({ ...base, cur: w(11), prev: w(11), floor: 9.5, safe: 9.5 }).code, 'sem_folga')
-  // Meta de 10 com equilíbrio em 30: nenhum passo de 10% resolve.
+  assert.equal(decide({ ...base, cur: w(11), prev: w(11), floor: 9.5, safe: 9.5 }).code, 'na_meta')
   // ACOS máximo digitado: abaixo dele nos dois ciclos, conter; margem negativa: nenhuma meta resolve.
   assert.equal(decide({ ...base, cur: w(6), prev: w(6), floor: 4, safe: 8, limit: 8 }).code, 'acima_do_acos')
   assert.match(decide({ ...base, cur: w(8.5), prev: w(8.5), floor: 4, safe: 8, limit: 8 }).reason, /seu ACOS máximo exige/)
   assert.match(decide({ ...base, cur: w(6), prev: w(6), floor: Infinity, safe: Infinity }).reason, /nem antes dos Ads/)
+  // Muito acima da meta, a redução para no menor alvo que a margem paga (equilíbrio 8 → 9).
+  assert.deepEqual(decide({ ...base, cur: w(16), prev: w(16), floor: 8, safe: 8 }).change, { kind: 'roas', from: 10, to: 9, expected: 9 })
+  const floorHit = decide({ ...base, cur: w(16), prev: w(16), floor: 9, safe: 9 })
+  assert.deepEqual([floorHit.code, floorHit.change], ['no_minimo', null])
+  assert.match(decide({ ...base, cur: w(16), prev: w(16), floor: 9, safe: Infinity }).reason, /não deixam a margem mínima/)
+  assert.equal(decide({ ...base, cur: w(16), prev: w(16), floor: null, safe: null, failed: 8 }).code, 'ja_testado')
+  // Limite cheio e abaixo da meta: com folga de margem, a meta é que está alta e o ajuste é no orçamento.
+  const w2 = (roas: number) => windowOf(campaign('A', () => ({ spend: 95, revenue: 95 * roas })).slice(0, 14), START, END)
+  assert.deepEqual(decide({ ...base, cur: w2(7), prev: w2(7), floor: 4, safe: 4 }).change, { kind: 'orcamento', from: 100, to: 125, expected: 7 })
+  assert.equal(decide({ ...base, cur: w2(5), prev: w2(5), floor: 4, safe: 4 }).code, 'limite_cheio')
+  assert.equal(decide({ ...base, cur: w2(9.2), prev: w2(9.2), floor: 9, safe: 9.5 }).code, 'sem_folga')
   const hopeless = decide({ ...base, cur: w(6), prev: w(6), floor: 30, safe: 30 })
   assert.deepEqual([hopeless.code, hopeless.change], ['sem_margem', null])
 })

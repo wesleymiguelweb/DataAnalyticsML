@@ -83,6 +83,20 @@ function Facts({ item }: { item: PlanCampaign }) {
   )
 }
 
+/** De onde o ROAS objetivo deveria nascer: a margem dos produtos vendidos na campanha. */
+function TargetFromMargin({ item }: { item: PlanCampaign }) {
+  const p = item.target_path
+  if (!p) return null
+  if (p.equilibrium === null) return <p className="m-0 text-sm text-muted"><strong className="text-ink">Alvo pela margem: falta custo ou imposto.</strong> Cadastre a alíquota e o custo dos produtos que somam metade da receita de Ads desta campanha para ver o ROAS de equilíbrio e até onde a meta pode descer.</p>
+  if (p.lowest === null) return null
+  return (
+    <p className="m-0 text-sm text-ink">
+      <strong>Alvo pela margem:</strong> equilíbrio {formatMultiple(p.equilibrium)}, menor meta com lucro {formatMultiple(p.lowest)}, realizado {formatMultiple(p.realized)} em dois ciclos, meta atual {formatMultiple(item.target)}.
+      {p.steps !== null && p.steps > 0 && <span className="text-muted"> São pelo menos {p.steps} {p.steps === 1 ? 'redução' : 'reduções'} de 20%, uma por ciclo, até o mínimo. Pare antes se a receita a mais deixar de pagar o gasto a mais.</span>}
+    </p>
+  )
+}
+
 function AdjustCard({ item, plan }: { item: PlanCampaign; plan: Plan }) {
   const [open, setOpen] = useState(false)
   const goal = useGoal()
@@ -108,6 +122,7 @@ function AdjustCard({ item, plan }: { item: PlanCampaign; plan: Plan }) {
       )}
       <p className="m-0 text-sm leading-relaxed text-ink">{item.reason}</p>
       <GoalGapDetail item={item} />
+      <TargetFromMargin item={item} />
       <Facts item={item} />
       <Why item={item} />
       <Symptom item={item} />
@@ -244,10 +259,12 @@ function Rules() {
       <summary className="cursor-pointer text-sm font-semibold text-ink">Regras usadas e o que muda em relação ao curso</summary>
       <ul className="m-0 mt-3 flex flex-col gap-2 pl-5 text-sm leading-relaxed text-ink">
         <li><strong>Uma mudança por campanha, 14 dias de observação.</strong> Dentro da meta é entregar 90% dela ou mais, nos dois ciclos.</li>
-        <li><strong>Orçamento sobe 25%</strong> só quando a campanha perde 15% ou mais das impressões por orçamento. Gastar 90% do limite não basta: dá para gastar tudo e ainda perder quase nada por isso.</li>
-        <li><strong>Meta de ROAS desce 10% ou 15%</strong> para ganhar alcance, e só se o ROAS esperado ficar acima do ponto de equilíbrio. Se a campanha já gasta o limite inteiro, baixar a meta só encarece o clique. Sem custo cadastrado, o app mostra de quanta margem a decisão precisa.</li>
-        <li><strong>Conter corta 20% do orçamento ou sobe a meta 10%.</strong> Vale o que freia: se a campanha usa 6% do limite, cortar o limite não muda nada. O corte para no valor que ainda compra 10 pedidos por ciclo: abaixo disso a campanha deixa de gerar dado para decidir.</li>
-        <li><strong>O sintoma compara a campanha com ela mesma.</strong> Conversão pede revisão do anúncio; clique mais caro pede meta; menos cliques por impressão pede foto, título e preço.</li>
+        <li><strong>Orçamento sobe 25%</strong> só com 90% ou mais do limite usado e o ROAS na meta nos dois ciclos. Se quase nenhuma impressão se perde por orçamento, o app avisa que o ganho pode ser pequeno.</li>
+        <li><strong>O ROAS objetivo nasce da margem.</strong> Equilíbrio = 1 ÷ margem antes dos Ads. Campanha nova começa de 12,5% a 25% acima dele (equilíbrio 4, alvo de 4,5 a 5). O app nunca sugere meta abaixo desse início nem da margem mínima digitada.</li>
+        <li><strong>A meta desce de 10% a 20% por vez</strong>, conforme a distância até o realizado, em dois casos: 20% ou mais acima dela nos dois ciclos (libera alcance) ou abaixo nos dois ciclos, se a margem paga o retorno atual. Perto da meta, não mexe.</li>
+        <li><strong>Limite cheio e ROAS abaixo da meta não baixa a meta.</strong> Com o dinheiro todo gasto, lance maior só encarece o clique. Se a margem paga com 20% de folga, o ajuste é no orçamento; sem custo cadastrado, o app espera.</li>
+        <li><strong>Conter é sempre pelo orçamento; a meta não sobe.</strong> Meta mais alta não faz a campanha se esforçar, só restringe o alcance. O novo limite é 20% menor que o gasto real, não que o limite antigo, e para no valor que ainda compra 10 pedidos por ciclo.</li>
+        <li><strong>O sintoma compara a campanha com ela mesma.</strong> Conversão pede revisão do anúncio; clique mais caro costuma ser disputa, não defeito do anúncio; menos cliques por impressão pede foto, título e preço.</li>
         <li><strong>Pausar e reativar recomeça a contagem de 14 dias</strong>, como qualquer ajuste. Registre a reativação para o app esperar.</li>
         <li><strong>Menos de 10 pedidos no ciclo não gera ajuste.</strong> Poucos cliques com ACOS alto é falta de dado, não prova de conversão ruim: na sua conta, anúncios assim renderam a média da marca no mês seguinte. Cliques sem venda só viram diagnóstico quando a conversão média da conta esperaria 3 pedidos ou mais.</li>
         <li><strong>Só metade do gasto da conta muda por ciclo.</strong> O resto serve de comparação para separar o efeito do ajuste de Natal, janeiro ou promoção.</li>
