@@ -685,7 +685,7 @@ test('MlStore persists published reports to disk and restores them on a new inst
   }
 })
 
-test('runAnalysisTemplate emits part_to_whole and sankey visuals from published reports', async () => {
+test('runAnalysisTemplate emits part_to_whole and funnel visuals from published reports', async () => {
   const fs = await import('node:fs/promises')
   const store = new MlStore()
   const adsBuf = await fs.readFile(path.join(SAMPLE_DIR, 'ads_por_anuncio.xlsx'))
@@ -700,9 +700,14 @@ test('runAnalysisTemplate emits part_to_whole and sankey visuals from published 
   }) as Record<string, any>
   const kinds = (run.visuals as Array<Record<string, any>>).map((v) => v.kind)
   assert.ok(kinds.includes('part_to_whole'), `esperava part_to_whole em ${kinds.join(',')}`)
-  assert.ok(kinds.includes('sankey'), `esperava sankey em ${kinds.join(',')}`)
+  assert.ok(kinds.includes('funnel'), `esperava funnel em ${kinds.join(',')}`)
   assert.ok(kinds.includes('bullet'), `esperava bullet em ${kinds.join(',')}`)
   assert.ok(kinds.includes('radar'), `esperava radar em ${kinds.join(',')}`)
+
+  const pareto = (run.visuals as Array<Record<string, any>>).find((v) => v.kind === 'pareto')!
+  const cumulative = pareto.data.map((d: any) => Number(d.cumulative_percent))
+  assert.ok(cumulative[0] > 0 && cumulative.every((v: number, i: number) => i === 0 || v >= cumulative[i - 1]) && cumulative.at(-1) <= 100)
+  assert.equal(pareto.data[0].cumulative_percent, Number(pareto.data[0].share_percent).toFixed(2))
 
   const part = (run.visuals as Array<Record<string, any>>).find((v) => v.kind === 'part_to_whole')
   assert.deepEqual(
@@ -715,14 +720,12 @@ test('runAnalysisTemplate emits part_to_whole and sankey visuals from published 
   )
   assert.ok(Math.abs(shareSum - 100) < 0.05, `shares somam ${shareSum}`)
 
-  const flow = (run.visuals as Array<Record<string, any>>).find((v) => v.kind === 'sankey')
-  assert.equal(flow.data[0].source, 'Impressões')
-  assert.equal(flow.data[0].target, 'Cliques')
-  assert.ok(Number(flow.data[0].value) > 0)
-  assert.equal(Number(flow.summary.clicks), Number(flow.data[0].value))
-  assert.equal(flow.data[1]?.target, 'Pedidos atribuídos')
-  assert.ok(Number(flow.data[1]?.value) > 0)
-  assert.equal(Number(flow.summary.attributed_orders), Number(flow.data[1].value))
+  const flow = (run.visuals as Array<Record<string, any>>).find((v) => v.kind === 'funnel')!
+  assert.deepEqual(flow.data.map((d: any) => d.label), ['Impressões', 'Cliques', 'Pedidos atribuídos'])
+  assert.deepEqual(flow.data.map((d: any) => d.value), [flow.summary.impressions, flow.summary.clicks, flow.summary.attributed_orders])
+  assert.ok(flow.data[0].value > flow.data[1].value && flow.data[2].value > 0)
+  assert.equal(flow.data[0].rate_percent, null)
+  assert.equal(flow.data[1].rate_percent, ((flow.summary.clicks / flow.summary.impressions) * 100).toFixed(2))
 
   const bullet = (run.visuals as Array<Record<string, any>>).find((v) => v.kind === 'bullet')
   assert.ok((bullet.data as Array<Record<string, any>>).length > 0)

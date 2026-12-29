@@ -37,8 +37,8 @@ const INPUT = 'h-9 rounded-sm border border-line-strong bg-surface px-2 text-sm 
 function Origins({ series }: { series: Month[] }) {
   const c = PALETTES[useThemeMode()]
   const parts = useMemo(() => [
-    { name: 'Orgânica', key: 'organic', color: c.blue }, { name: 'Ads, venda direta', key: 'direct', color: c.amber },
-    { name: 'Ads, venda indireta', key: 'indirect', color: c.violet }, { name: 'Ads, sem detalhe', key: 'ads_undetailed', color: c.n400 },
+    { name: 'Orgânica', key: 'organic', color: c.s2 }, { name: 'Ads, venda direta', key: 'direct', color: c.s1 },
+    { name: 'Ads, venda indireta', key: 'indirect', color: c.s4 }, { name: 'Ads, sem detalhe', key: 'ads_undetailed', color: c.n400 },
   ] as const, [c])
   const option = useMemo(() => {
     return {

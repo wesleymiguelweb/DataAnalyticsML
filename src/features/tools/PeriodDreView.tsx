@@ -11,6 +11,7 @@ import { Callout, DataStateBadge, EmptyState, Skeleton, StatusPill } from '../..
 import { Button } from '../../design-system/Button'
 import { cx } from '../../design-system/cx'
 
+import { moneyAxis } from '../../design-system/chartLayout'
 import { PALETTES, dvpPalette, formatRichTooltip } from '../../lib/chartTheme'
 import { useThemeMode } from '../../lib/theme'
 type Props = { onNavigate: (view: string) => void }
@@ -107,7 +108,6 @@ export function PeriodDreView({ onNavigate }: Props) {
     const p = PALETTES[themeMode]
     const MUTED = p.n500
     const GRID = p.n100
-    const BAR = p.n600
     const BAR_PARTIAL = p.n300
     const brl = (value: DecimalString | null | undefined) => formatMoney(value ?? null, currency)
     return {
@@ -121,9 +121,9 @@ export function PeriodDreView({ onNavigate }: Props) {
             title: row.label,
             subtitle: row.incomplete ? 'Vendas incompletas neste período' : 'Período completo',
             rows: [
-              { label: 'Receita reconhecida', value: brl(row.faturamento), dotColor: BAR },
-              { label: 'Lucro líquido', value: row.lucro_liquido == null ? 'Indisponível' : brl(row.lucro_liquido), dotColor: pal.revenue, tone: 'info' },
-              { label: 'MC %', value: formatPercent(row.margem_contribuicao_percent ?? null, { decimals: 1 }), dotColor: pal.media, tone: 'warning' },
+              { label: 'Receita reconhecida', value: brl(row.faturamento), dotColor: pal.revenue },
+              { label: 'Lucro líquido', value: row.lucro_liquido == null ? 'Indisponível' : brl(row.lucro_liquido), dotColor: pal.organic, tone: 'info' },
+              { label: 'MC %', value: formatPercent(row.margem_contribuicao_percent ?? null, { decimals: 1 }), dotColor: pal.efficiency, tone: 'warning' },
             ],
           })
         },
@@ -132,16 +132,17 @@ export function PeriodDreView({ onNavigate }: Props) {
       grid: { left: 12, right: 16, top: 24, bottom: 36, containLabel: true },
       xAxis: { type: 'category', data: data.series.map((row) => (row.incomplete ? `${row.label}*` : row.label)), axisLabel: { color: MUTED, fontSize: 12, interval: 0 } },
       yAxis: [
-        { type: 'value', axisLabel: { color: MUTED, fontSize: 12, formatter: (value: number) => formatMoney(String(value), currency) }, splitLine: { lineStyle: { color: GRID } } },
+        { type: 'value', axisLabel: { color: MUTED, fontSize: 12, formatter: moneyAxis }, splitLine: { lineStyle: { color: GRID } } },
         { type: 'value', axisLabel: { color: MUTED, fontSize: 12, formatter: (value: number) => `${value}%` }, splitLine: { show: false } },
       ],
       series: [
         {
-          name: 'Receita reconhecida', type: 'bar', barMaxWidth: 42,
-          data: data.series.map((row) => ({ value: row.faturamento, itemStyle: { color: row.incomplete ? BAR_PARTIAL : BAR, borderRadius: [4, 4, 0, 0] } })),
+          name: 'Receita reconhecida', type: 'bar', barMaxWidth: 42, itemStyle: { color: pal.revenue },
+          data: data.series.map((row) => ({ value: row.faturamento, itemStyle: { color: row.incomplete ? BAR_PARTIAL : pal.revenue, borderRadius: [4, 4, 0, 0] } })),
         },
-        { name: 'Lucro líquido', type: 'bar', barMaxWidth: 42, data: data.series.map((row) => row.lucro_liquido), itemStyle: { color: pal.revenue, borderRadius: [4, 4, 0, 0] } },
-        { name: 'Margem de contribuição %', type: 'line', smooth: 0.25, yAxisIndex: 1, symbolSize: 7, data: data.series.map((row) => row.margem_contribuicao_percent), itemStyle: { color: pal.media }, lineStyle: { width: 2 } },
+        // Sem nenhum lucro calculado, a legenda não promete a barra: o motivo está nos cartões.
+        ...(data.series.some((row) => row.lucro_liquido != null) ? [{ name: 'Lucro líquido', type: 'bar', barMaxWidth: 42, data: data.series.map((row) => row.lucro_liquido), itemStyle: { color: pal.organic, borderRadius: [4, 4, 0, 0] } }] : []),
+        { name: 'Margem de contribuição %', type: 'line', smooth: 0.25, yAxisIndex: 1, symbolSize: 7, data: data.series.map((row) => row.margem_contribuicao_percent), itemStyle: { color: pal.efficiency }, lineStyle: { width: 2 } },
       ],
     }
   }, [data, currency, themeMode])
@@ -247,7 +248,7 @@ export function PeriodDreView({ onNavigate }: Props) {
             <p className="m-0 text-xs text-muted">Barras em {currency} · linha da margem em pontos percentuais · * e barra clara = vendas incompletas · clique para detalhar</p>
           </div>
           {chart && (
-            <Chart label="Receita, lucro e margem de contribuição por período: barras em reais e linha em pontos percentuais" option={chart} style={{ height: 300 }} notMerge
+            <Chart label="Receita, lucro e margem de contribuição por período: barras em reais e linha em pontos percentuais" option={chart} style={{ height: 340 }} notMerge
               onEvents={{ click: (event: { dataIndex: number }) => setSelected(data.series[event.dataIndex]?.key ?? null) }} />
           )}
         </section>

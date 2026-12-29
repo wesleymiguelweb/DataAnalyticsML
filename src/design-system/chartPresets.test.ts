@@ -9,11 +9,10 @@ test('buildAdsFunnelOption builds descending funnel stages and drops empty stage
       { label: 'Pedidos', value: 0 },
     ],
   })
-  const series = (opt.series as Array<{ type: string; data: Array<{ name: string; value: number }> }>)[0]
-  expect(series.type).toBe('funnel')
-  expect(series.data).toHaveLength(2)
-  expect(series.data[0].name).toBe('Impressões')
-  expect(series.data[1].value).toBe(480)
+  const series = (opt.series as Array<{ type: string; data: number[] }>)[0]
+  expect(series.type).toBe('bar')
+  expect(series.data).toEqual([12000, 480])
+  expect((opt.yAxis as { data: string[] }).data).toEqual(['Impressões', 'Cliques'])
 })
 
 test('buildInvestVsBillingOption builds bar + ROAS line when ROAS is present', () => {

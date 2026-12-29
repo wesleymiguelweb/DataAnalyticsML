@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ComponentProps } from 'react'
+import { isEmptyOption, tidyOption } from './chartLayout'
 import ReactECharts from 'echarts-for-react'
 import { dashTheme } from '../lib/chartTheme'
 import { useThemeMode } from '../lib/theme'
@@ -85,7 +86,7 @@ export function Chart({
 
   const resolvedOption = useMemo(() => {
     if (!option || typeof option !== 'object') return option
-    const opt = option as Record<string, unknown>
+    const opt = tidyOption(option as Record<string, unknown>)
     const shouldAnimate = !disableAnimation && !reducedMotion
     return {
       ...opt,
@@ -111,6 +112,8 @@ export function Chart({
         : {}),
     }
   }, [onPointClick, onEvents])
+
+  if (isEmptyOption(option)) return <p role="status" className="m-0 rounded-md border border-dashed border-line px-4 py-6 text-center text-sm text-muted">Sem dado no período para este gráfico.</p>
 
   return (
     <div

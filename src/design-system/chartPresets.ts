@@ -1,5 +1,5 @@
 import type { EChartsOption } from 'echarts'
-import { alpha, dvpPalette, formatRichTooltip, type TooltipDetailRow } from '../lib/chartTheme'
+import { dvpPalette, formatRichTooltip, type TooltipDetailRow } from '../lib/chartTheme'
 import { formatInteger, formatMoney, formatMultiple } from '../lib/format'
 
 export type FunnelStageInput = {
@@ -11,8 +11,9 @@ export type FunnelStageInput = {
 }
 
 /**
- * Funil de eficiência de mídia (DataVizProject Funnel):
- * Impressões → Cliques → Pedidos/Vendas atribuídas, com taxas de passagem no tooltip.
+ * Etapas da mídia (impressões, cliques, vendas) em barras na mesma escala. O desenho de funil precisa de largura mínima
+ * para caber texto e fazia 62 mil cliques parecerem um terço de 34 milhões de impressões. Só entram etapas em que cada
+ * uma é parte da anterior.
  */
 export function buildAdsFunnelOption(params: {
   stages: FunnelStageInput[]
@@ -20,69 +21,27 @@ export function buildAdsFunnelOption(params: {
 }): EChartsOption {
   const pal = dvpPalette()
   const valid = params.stages.filter((s): s is FunnelStageInput & { value: number } => s.value != null && s.value > 0)
-  const colors = [pal.revenue, pal.efficiency, pal.profitSoft, pal.media]
-
   return {
     tooltip: {
       trigger: 'item',
       formatter: (input: unknown) => {
-        const item = (input as { data?: { stage?: FunnelStageInput; value?: number } })?.data
-        const stage = item?.stage
+        const stage = valid[(input as { dataIndex?: number })?.dataIndex ?? 0]
         if (!stage) return ''
-        const rows: TooltipDetailRow[] = [
-          { label: 'Volume', value: formatInteger(stage.value), tone: 'info' },
-        ]
-        if (stage.rateLabel && stage.rateValue) {
-          rows.push({ label: stage.rateLabel, value: stage.rateValue, tone: 'positive' })
-        }
-        return formatRichTooltip({
-          title: stage.label,
-          subtitle: stage.hint,
-          rows,
-          footer: params.footer ?? null,
-        })
+        const rows: TooltipDetailRow[] = [{ label: 'Volume', value: formatInteger(stage.value), tone: 'info' }]
+        if (stage.rateLabel && stage.rateValue) rows.push({ label: stage.rateLabel, value: stage.rateValue, tone: 'positive' })
+        return formatRichTooltip({ title: stage.label, subtitle: stage.hint, rows, footer: params.footer ?? null })
       },
     },
-    series: [
-      {
-        name: 'Funil de conversão',
-        type: 'funnel',
-        left: '6%',
-        right: '6%',
-        top: 10,
-        bottom: 10,
-        width: '88%',
-        minSize: '18%',
-        maxSize: '100%',
-        sort: 'descending',
-        gap: 6,
-        label: {
-          show: true,
-          position: 'inside',
-          color: pal.tooltipInk,
-          fontSize: 12,
-          fontWeight: 600,
-          formatter: (p: unknown) => {
-            const item = p as { name?: string; value?: unknown }
-            return `${item.name ?? ''}: ${formatInteger(Number(item.value ?? 0))}`
-          },
-        },
-        itemStyle: {
-          borderColor: pal.surface,
-          borderWidth: 2,
-          borderRadius: 4,
-        },
-        emphasis: {
-          label: { fontSize: 13 },
-        },
-        data: valid.map((stage, idx) => ({
-          name: stage.label,
-          value: stage.value,
-          stage,
-          itemStyle: { color: colors[idx % colors.length] },
-        })),
+    grid: { left: 8, right: 196, top: 4, bottom: 4, containLabel: true },
+    xAxis: { type: 'value', show: false },
+    yAxis: { type: 'category', inverse: true, data: valid.map((s) => s.label), axisTick: { show: false }, axisLine: { show: false }, axisLabel: { color: pal.muted, fontSize: 12 } },
+    series: [{
+      name: 'Etapas', type: 'bar', barMaxWidth: 20, barMinHeight: 2, itemStyle: { color: pal.revenue, borderRadius: [0, 4, 4, 0] }, data: valid.map((s) => s.value),
+      label: {
+        show: true, position: 'right', color: pal.ink, fontSize: 12,
+        formatter: (p: unknown) => { const s = valid[(p as { dataIndex: number }).dataIndex]; return `${formatInteger(s.value)}${s.rateValue ? ` · ${s.rateValue} ${s.rateLabel ?? ''}`.trimEnd() : ''}` },
       },
-    ],
+    }],
   }
 }
 
@@ -122,7 +81,7 @@ export function buildInvestVsBillingOption(params: {
         if (!pt) return ''
         const rows: TooltipDetailRow[] = [
           {
-            label: params.revenueLabel ?? 'Receita atribuída',
+            label: params.revenueLabel ?? 'Receita de Ads',
             value: pt.revenue == null ? 'Indisponível' : formatMoney(pt.revenue.toFixed(2), currency),
             tone: 'positive',
             dotColor: pal.revenue,
@@ -188,7 +147,7 @@ export function buildInvestVsBillingOption(params: {
         ? [
             {
               type: 'value' as const,
-              axisLabel: { color: pal.efficiency, fontSize: 12, formatter: (v: number) => `${v}x` },
+              axisLabel: { color: pal.muted, fontSize: 12, formatter: (v: number) => `${v}x` },
               splitLine: { show: false },
             },
           ]
@@ -196,7 +155,7 @@ export function buildInvestVsBillingOption(params: {
     ],
     series: [
       {
-        name: params.revenueLabel ?? 'Receita atribuída',
+        name: params.revenueLabel ?? 'Receita de Ads',
         type: 'bar',
         barMaxWidth: 24,
         itemStyle: { color: pal.revenue, borderRadius: [4, 4, 0, 0] },
@@ -219,7 +178,6 @@ export function buildInvestVsBillingOption(params: {
               symbolSize: 7,
               lineStyle: { width: 2.5, color: pal.efficiency },
               itemStyle: { color: pal.efficiency },
-              areaStyle: { color: alpha(pal.efficiency, 0.08) },
               data: points.map((p) => p.roas ?? null),
             },
           ]

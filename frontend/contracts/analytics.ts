@@ -336,13 +336,13 @@ export interface CockpitSeriesRow {
   label: string;
   period_start: string;
   period_end: string;
-  impressions: number;
-  clicks: number;
+  impressions: number | null;
+  clicks: number | null;
   spend: DecimalString | null;
   attributed_revenue: DecimalString | null;
   attributed_orders: number | null;
-  direct_orders: number;
-  indirect_orders: number;
+  direct_orders: number | null;
+  indirect_orders: number | null;
   recognized_orders: number;
   published_sales_revenue?: DecimalString | null;
   ctr_percent: DecimalString | null;

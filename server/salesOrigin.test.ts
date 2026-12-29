@@ -113,6 +113,15 @@ test('Cada base que falta tira só o próprio detalhe', async () => {
   assert.equal(cockpit.kpis.organic_revenue, null)
 })
 
+test('Relatório de Ads sem vendas diretas e indiretas deixa a divisão sem dado, nunca zero', async () => {
+  const { series } = buildCockpit((await shop()).snap(), { granularity: 'month' }) as unknown as { series: Array<Record<string, unknown>> }
+  const march = series.find((row) => row.key === '2027-03')!
+  assert.equal(march.attributed_orders, 4)
+  assert.deepEqual([march.direct_orders, march.indirect_orders], [null, null])
+  const noAds = buildCockpit((await shop(['sales'])).snap(), { granularity: 'month' }) as unknown as { series: Array<Record<string, unknown>> }
+  assert.deepEqual([noAds.series[0].impressions, noAds.series[0].clicks, noAds.series[0].direct_orders], [null, null, null])
+})
+
 test('Taxa criada pela pessoa alcança só as vendas escolhidas e atualiza todas as telas', async () => {
   const { planning, snap } = await shop()
   planning.saveRate('effective_tax_rate_percent', '10', HISTORY_START)

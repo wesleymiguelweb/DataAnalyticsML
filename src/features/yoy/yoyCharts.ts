@@ -18,9 +18,10 @@ function fmtPct(value: number, signed = true): string {
 
 function compactMoney(value: number): string {
   const abs = Math.abs(value)
-  if (abs >= 1_000_000) return `R$ ${(value / 1_000_000).toFixed(1).replace('.', ',')}M`
-  if (abs >= 1_000) return `R$ ${(value / 1_000).toFixed(0)}k`
-  return `R$ ${Math.round(value)}`
+  const sign = value < 0 ? '−' : ''
+  if (abs >= 1_000_000) return `${sign}R$ ${(abs / 1_000_000).toFixed(1).replace('.', ',')}M`
+  if (abs >= 1_000) return `${sign}R$ ${(abs / 1_000).toFixed(0)}k`
+  return `${sign}R$ ${Math.round(abs)}`
 }
 
 /**
@@ -182,7 +183,7 @@ export function buildYoYWaterfallOption(params: {
       bars.push({
         value: Math.max(0, step.value),
         step,
-        itemStyle: { color: step.kind === 'base' ? pal.neutral : pal.revenue, borderRadius: [4, 4, 0, 0] },
+        itemStyle: { color: step.kind === 'base' ? pal.neutral : pal.revenue, borderRadius: [0, 4, 4, 0] },
       })
       running = step.value
     } else if (step.value >= 0) {
@@ -190,7 +191,7 @@ export function buildYoYWaterfallOption(params: {
       bars.push({
         value: step.value,
         step,
-        itemStyle: { color: pal.profitSoft, borderRadius: [4, 4, 0, 0] },
+        itemStyle: { color: pal.profitSoft, borderRadius: [0, 4, 4, 0] },
       })
       running += step.value
     } else {
@@ -199,7 +200,7 @@ export function buildYoYWaterfallOption(params: {
       bars.push({
         value: Math.abs(step.value),
         step,
-        itemStyle: { color: pal.loss, borderRadius: [4, 4, 0, 0] },
+        itemStyle: { color: pal.loss, borderRadius: [4, 0, 0, 4] },
       })
       running = next
     }
@@ -208,7 +209,7 @@ export function buildYoYWaterfallOption(params: {
   return {
     animationDuration: 420,
     animationEasing: 'cubicOut',
-    grid: { top: 20, right: 16, bottom: 54, left: 66 },
+    grid: { top: 8, right: 72, bottom: 8, left: 8, containLabel: true },
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
@@ -228,14 +229,16 @@ export function buildYoYWaterfallOption(params: {
         return formatRichTooltip({ title: step.label, subtitle: step.note, rows })
       },
     },
-    xAxis: {
+    // Deitada: em pé, os nomes das etapas não cabiam e metade das barras ficava sem dizer o que é.
+    yAxis: {
       type: 'category',
+      inverse: true,
       data: params.steps.map((s) => s.label),
       axisLine: { lineStyle: { color: pal.axis } },
       axisTick: { show: false },
-      axisLabel: { color: pal.muted, fontSize: 12, interval: 0, width: 88, overflow: 'truncate' },
+      axisLabel: { color: pal.muted, fontSize: 12, interval: 0, width: 130, overflow: 'break' },
     },
-    yAxis: {
+    xAxis: {
       type: 'value',
       axisLabel: { color: pal.muted, fontSize: 12, formatter: (v: number) => compactMoney(v) },
       splitLine: { lineStyle: { color: pal.grid } },
@@ -254,7 +257,12 @@ export function buildYoYWaterfallOption(params: {
         name: 'Valor',
         type: 'bar',
         stack: 'wf',
-        barMaxWidth: 42,
+        barMaxWidth: 24,
+        // O sinal escrito: verde e vermelho sozinhos não se separam para quem é daltônico.
+        label: {
+          show: true, position: 'right', color: pal.ink, fontSize: 12,
+          formatter: (p: { dataIndex: number }) => { const { step } = bars[p.dataIndex]; return `${step.kind === 'delta' && step.value > 0 ? '+' : ''}${compactMoney(step.value)}` },
+        },
         data: bars,
       },
     ],

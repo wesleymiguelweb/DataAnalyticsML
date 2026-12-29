@@ -1,3 +1,4 @@
+import { moneyAxis } from '../../design-system/chartLayout'
 import { useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, ArrowDownRight, ArrowUpRight, CircleAlert, Info, Table2, Target } from 'lucide-react'
@@ -234,7 +235,7 @@ export function BusinessIntelligenceView({ onNavigate }: Props) {
             subtitle: m.complete ? 'Mês fechado' : 'Mês parcial',
             rows: [
               { label: 'Vendas brutas', value: formatMoney(m.gross ?? null, 'BRL'), dotColor: pal.revenue, tone: 'info' },
-              { label: 'Conversão', value: m.conversion_pct ? `${pct(m.conversion_pct)}` : 'Indisponível', dotColor: pal.media, tone: 'warning' },
+              { label: 'Conversão', value: m.conversion_pct ? `${pct(m.conversion_pct)}` : 'Indisponível', dotColor: pal.efficiency, tone: 'warning' },
             ],
           })
         },
@@ -249,7 +250,7 @@ export function BusinessIntelligenceView({ onNavigate }: Props) {
       series: [
         { name: 'Mês fechado', type: 'bar' as const, stack: 'gross', data: closed, itemStyle: { color: pal.revenue, borderRadius: [4, 4, 0, 0] }, barMaxWidth: 46 },
         { name: 'Mês parcial', type: 'bar' as const, stack: 'gross', data: partial, itemStyle: { color: C.n300, borderRadius: [4, 4, 0, 0] }, barMaxWidth: 46 },
-        { name: 'Conversão', type: 'line' as const, yAxisIndex: 1, smooth: 0.25, data: months.map((m) => (m.conversion_pct ? Number(m.conversion_pct) : null)), itemStyle: { color: pal.media }, lineStyle: { color: pal.media, width: 2.5 }, connectNulls: false },
+        { name: 'Conversão', type: 'line' as const, yAxisIndex: 1, smooth: 0.25, data: months.map((m) => (m.conversion_pct ? Number(m.conversion_pct) : null)), itemStyle: { color: pal.efficiency }, lineStyle: { color: pal.efficiency, width: 2.5 }, connectNulls: false },
       ],
     }
   }, [months, themeMode])
@@ -272,8 +273,8 @@ export function BusinessIntelligenceView({ onNavigate }: Props) {
             title: `Posição #${row.position}`,
             subtitle: row.title ?? null,
             rows: [
-              { label: 'Receita de Ads', value: formatMoney(row.revenue ?? null, 'BRL'), dotColor: pal.efficiency, tone: 'positive' },
-              { label: 'Acumulado', value: pct(row.cumulative_pct), dotColor: C.n700 },
+              { label: 'Receita de Ads', value: formatMoney(row.revenue ?? null, 'BRL'), dotColor: pal.revenue, tone: 'positive' },
+              { label: 'Acumulado', value: pct(row.cumulative_pct), dotColor: pal.efficiency },
             ],
           })
         },
@@ -286,8 +287,8 @@ export function BusinessIntelligenceView({ onNavigate }: Props) {
         { type: 'value' as const, max: 100, axisLabel: { color: C.n500, fontSize: 12, formatter: (v: number) => `${v}%` }, splitLine: { show: false } },
       ],
       series: [
-        { name: 'Receita de Ads', type: 'bar' as const, data: rows.map((row) => (row.revenue ? Number(row.revenue) : null)), itemStyle: { color: pal.efficiency, borderRadius: [4, 4, 0, 0] }, barMaxWidth: 34 },
-        { name: 'Acumulado', type: 'line' as const, yAxisIndex: 1, smooth: 0.2, data: rows.map((row) => (row.cumulative_pct ? Number(row.cumulative_pct) : null)), itemStyle: { color: C.n700 }, lineStyle: { color: C.n700, width: 2 } },
+        { name: 'Receita de Ads', type: 'bar' as const, data: rows.map((row) => (row.revenue ? Number(row.revenue) : null)), itemStyle: { color: pal.revenue, borderRadius: [4, 4, 0, 0] }, barMaxWidth: 34 },
+        { name: 'Acumulado', type: 'line' as const, yAxisIndex: 1, smooth: 0.2, data: rows.map((row) => (row.cumulative_pct ? Number(row.cumulative_pct) : null)), itemStyle: { color: pal.efficiency }, lineStyle: { color: pal.efficiency, width: 2 } },
       ],
     }
   }, [data, themeMode])
@@ -310,20 +311,20 @@ export function BusinessIntelligenceView({ onNavigate }: Props) {
             title: row.label,
             subtitle: 'Faixa de faturamento',
             rows: [
-              { label: 'Vendas brutas', value: formatMoney(row.gross ?? null, 'BRL'), dotColor: pal.brand, tone: 'info' },
+              { label: 'Vendas brutas', value: formatMoney(row.gross ?? null, 'BRL'), dotColor: pal.revenue, tone: 'info' },
               { label: 'Participação', value: pct(row.share_pct) },
             ],
           })
         },
       },
-      grid: { left: 8, right: 60, top: 8, bottom: 8, containLabel: true },
-      xAxis: { type: 'value' as const, axisLabel: { color: C.n500, fontSize: 12, formatter: (v: number) => (Math.abs(v) >= 1000 ? `${Math.round(v / 1000)} mil` : String(v)) }, splitLine: { lineStyle: { color: C.n100 } } },
+      grid: { left: 8, right: 84, top: 8, bottom: 8, containLabel: true },
+      xAxis: { type: 'value' as const, axisLabel: { color: C.n500, fontSize: 12, formatter: moneyAxis }, splitLine: { lineStyle: { color: C.n100 } } },
       yAxis: { type: 'category' as const, data: rows.map((row) => row.label), axisLabel: { color: C.n500, fontSize: 12 }, axisTick: { show: false } },
       series: [{
         type: 'bar' as const,
         data: rows.map((row) => (row.gross ? Number(row.gross) : null)),
-        itemStyle: { color: pal.brand, borderRadius: [0, 4, 4, 0] },
-        label: { show: true, position: 'right' as const, color: C.n600, fontSize: 12, formatter: (p: { dataIndex: number }) => pct(rows[p.dataIndex]?.share_pct) },
+        itemStyle: { color: pal.revenue, borderRadius: [0, 4, 4, 0] },
+        label: { show: true, position: 'right' as const, color: C.n600, fontSize: 12, formatter: (p: { dataIndex: number }) => { const r = rows[p.dataIndex]; return r?.share_pct == null ? (r?.gross == null ? '' : moneyAxis(Number(r.gross))) : pct(r.share_pct) } },
         barMaxWidth: 22,
       }],
     }
@@ -446,7 +447,7 @@ export function BusinessIntelligenceView({ onNavigate }: Props) {
         title="Faturamento por mês"
         lead="Barras: vendas brutas do mês (as cinza são meses parciais, que ficam fora de toda soma e comparação). Linha: conversão, só em mês fechado."
       >
-        {monthsOption && <Chart label="Faturamento e conversão por mês" style={{ height: 300 }} option={monthsOption} />}
+        {monthsOption && <Chart label="Faturamento e conversão por mês" style={{ height: 340 }} option={monthsOption} />}
         <MonthTable months={months} />
         {months.some((m) => !m.complete) && (
           <Callout tone="info" title="Meses parciais nesta base">
@@ -557,7 +558,7 @@ export function BusinessIntelligenceView({ onNavigate }: Props) {
               </>
             )}
           </div>
-          {paretoOption && <Chart label={`Receita${productsFromSales ? '' : ' de Ads'} por produto, do maior para o menor, com acumulado`} style={{ height: 260 }} option={paretoOption} />}
+          {paretoOption && <Chart label={`Receita${productsFromSales ? '' : ' de Ads'} por produto, do maior para o menor, com acumulado`} style={{ height: 320 }} option={paretoOption} />}
           {products.margin?.status !== 'complete' && (
             <Callout tone="warning" title={products.margin?.status === 'estimated' ? 'Margem por produto é estimada' : 'Falta custo para a margem por produto'}>
               {products.margin?.reason} <span className="text-faint">{products.margin?.how_to_fix}</span>{' '}

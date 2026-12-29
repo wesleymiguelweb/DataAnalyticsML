@@ -29,8 +29,8 @@ export function buildRevenueChart(analyses: Analysis[]) {
           subtitle:
             [item.sku ? `SKU ${item.sku}` : null, item.campaign_name ?? null].filter(Boolean).join(' · ') || null,
           rows: [
-            { label: 'Orgânico', value: money(item.organic_revenue), dotColor: pal.revenue },
-            { label: 'Atribuído a Ads', value: `${money(item.current_revenue)} (${paidShare})`, dotColor: pal.profit, tone: 'positive' },
+            { label: 'Orgânico', value: money(item.organic_revenue), dotColor: pal.organic },
+            { label: 'Atribuído a Ads', value: `${money(item.current_revenue)} (${paidShare})`, dotColor: pal.revenue, tone: 'info' },
             { label: 'Total declarado', value: money(item.total_gross_revenue), tone: 'info' },
           ],
           footer: item.sku ? 'Clique para abrir o detalhamento do SKU' : null,
@@ -58,7 +58,7 @@ export function buildRevenueChart(analyses: Analysis[]) {
         type: 'bar',
         stack: 'receita',
         data: chartable.map((item) => ({ value: item.organic_revenue, sku: item.sku })),
-        itemStyle: { color: pal.revenue },
+        itemStyle: { color: pal.organic },
         barMaxWidth: 34,
       },
       {
@@ -66,7 +66,7 @@ export function buildRevenueChart(analyses: Analysis[]) {
         type: 'bar',
         stack: 'receita',
         data: chartable.map((item) => ({ value: item.current_revenue, sku: item.sku })),
-        itemStyle: { color: pal.profit, borderRadius: [5, 5, 0, 0] },
+        itemStyle: { color: pal.revenue, borderRadius: [4, 4, 0, 0] },
       },
     ],
   }

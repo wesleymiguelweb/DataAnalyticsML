@@ -4,7 +4,7 @@ import { cx } from './cx'
 /**
  * Entrada em movimento (padrão Pulse): fade-up de 500ms com easing do tema,
  * disparado uma única vez pelo IntersectionObserver quando o bloco entra na
- * viewport (margem inferior de 30%). O `delay` escalona irmãos em passos de
+ * viewport. Sem margem: com ela, um gráfico já à vista na parte de baixo da tela ficava em branco. O `delay` escalona irmãos em passos de
  * 60ms. Só anima transform/opacity; em `prefers-reduced-motion` ou sem
  * IntersectionObserver, o conteúdo já nasce visível.
  *
@@ -41,7 +41,7 @@ export function Reveal({
           io.disconnect()
         }
       },
-      { threshold: 0.12, rootMargin: '0px 0px -30% 0px' },
+      { threshold: 0 },
     )
     io.observe(el)
     return () => io.disconnect()

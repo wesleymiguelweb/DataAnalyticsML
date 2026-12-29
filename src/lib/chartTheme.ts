@@ -36,6 +36,12 @@ const TOKEN_OF = {
   lime: '--ds-lime-500',
   limeStrong: '--ds-lime-600',
   limeSoft: '--ds-lime-200',
+  s1: '--ds-series-1',
+  s2: '--ds-series-2',
+  s3: '--ds-series-3',
+  s4: '--ds-series-4',
+  s5: '--ds-series-5',
+  s6: '--ds-series-6',
   tooltipBg: '--ds-tooltip-bg',
   tooltipInk: '--ds-tooltip-ink',
 } as const satisfies Record<string, `--ds-${string}`>
@@ -70,6 +76,12 @@ export const PALETTE_LIGHT: ChartColors = {
   lime: '#84cc16',
   limeStrong: '#65a30d',
   limeSoft: '#d9f99d',
+  s1: '#2563eb',
+  s2: '#0d9488',
+  s3: '#d97706',
+  s4: '#db2777',
+  s5: '#7c3aed',
+  s6: '#16a34a',
   tooltipBg: '#0f172a',
   tooltipInk: '#f8fbff',
 }
@@ -100,6 +112,12 @@ export const PALETTE_DARK: ChartColors = {
   lime: '#bef264',
   limeStrong: '#a3e635',
   limeSoft: '#2a4411',
+  s1: '#3b82f6',
+  s2: '#0d9488',
+  s3: '#d97706',
+  s4: '#ec4899',
+  s5: '#8b5cf6',
+  s6: '#16a34a',
   tooltipBg: '#16203a',
   tooltipInk: '#f5f8ff',
 }
@@ -138,10 +156,13 @@ export function alpha(color: string, opacity: number): string {
   return `rgba(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}, ${opacity})`
 }
 
-/** Paleta categórica (séries sem cor explícita): sete matizes que se distinguem entre si e do cinza. */
+/**
+ * Paleta categórica, em ordem fixa: azul, petróleo, âmbar, rosa, violeta, verde. A ordem é o que separa as cores vizinhas para
+ * quem é daltônico; a sétima série não ganha cor nova (docs/frontend/CHARTS.md).
+ */
 export function seriesOf(mode: ThemeMode = activeMode): string[] {
   const p = PALETTES[mode]
-  return [p.blue, p.green, p.amber, p.violet, p.teal, p.red, p.n500]
+  return [p.s1, p.s2, p.s3, p.s4, p.s5, p.s6]
 }
 
 export const SERIES = seriesOf('light')
@@ -156,16 +177,22 @@ const MONO_FONT = '"JetBrains Mono", "SFMono-Regular", Consolas, monospace'
 export function dvpPalette(mode: ThemeMode = activeMode) {
   const p = PALETTES[mode]
   return {
-    revenue: p.blue,
+    /** Receita e tudo o que vem de Ads. */
+    revenue: p.s1,
+    /** Venda orgânica. */
+    organic: p.s2,
+    /** Venda indireta de Ads. */
+    indirect: p.s4,
     revenueSoft: p.blueSoft,
     profit: p.greenStrong,
     profitSoft: p.green,
-    media: p.amber,
+    /** Gasto em Ads. */
+    media: p.s3,
     mediaStrong: p.amberStrong,
     loss: p.red,
     lossStrong: p.redStrong,
-    efficiency: p.teal,
-    brand: p.violet,
+    efficiency: p.s5,
+    brand: p.s4,
     accent: p.limeStrong,
     neutral: p.n500,
     surface: p.white,
@@ -292,7 +319,7 @@ export function dashTheme(mode: ThemeMode = activeMode) {
     },
     logAxis: { splitLine: { lineStyle: { color: grid } } },
     timeAxis: { splitLine: { lineStyle: { color: grid } } },
-    line: { lineStyle: { width: 2.5 }, symbolSize: 6, smooth: 0.2 },
+    line: { lineStyle: { width: 2.5 }, symbolSize: 6, smooth: false },
     bar: { itemStyle: { borderRadius: [4, 4, 0, 0] } },
   } as const
 }

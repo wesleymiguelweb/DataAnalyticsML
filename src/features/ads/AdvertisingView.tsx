@@ -127,9 +127,9 @@ export function AdvertisingView({
   // Aggregate active campaigns breakdown by cluster type from operational analyses when available
   const campaignGroups = useMemo(() => {
     const groups = [
-      { key: 'champion', label: 'Rentabilidade', color: C.lime, count: 0, orders: 0, rev: 0 },
-      { key: 'opportunity_budget', label: 'Crescimento', color: C.blue, count: 0, orders: 0, rev: 0 },
-      { key: 'opportunity_rank', label: 'Visibilidade', color: C.violet, count: 0, orders: 0, rev: 0 },
+      { key: 'champion', label: 'Rentabilidade', color: C.s1, count: 0, orders: 0, rev: 0 },
+      { key: 'opportunity_budget', label: 'Crescimento', color: C.s2, count: 0, orders: 0, rev: 0 },
+      { key: 'opportunity_rank', label: 'Visibilidade', color: C.s3, count: 0, orders: 0, rev: 0 },
     ]
     let totalRev = 0
     for (const item of analyses) {
@@ -228,7 +228,7 @@ export function AdvertisingView({
                   <strong>{formatMoney(paid.spend, currency)}</strong>
                   <small>CPC {paid.cpc ? formatMoney(paid.cpc, currency) : 'Indisponível'}</small>
                 </div>
-                <LollipopChart points={spendPoints} color={C.lime} />
+                <LollipopChart points={spendPoints} color={C.s3} />
               </>
             ) : (
               <>
@@ -249,7 +249,7 @@ export function AdvertisingView({
                   <strong>{formatMoney(paid.attributed_revenue, currency)}</strong>
                   <small>{formatInteger(paid.attributed_orders)} pedidos atribuídos</small>
                 </div>
-                <LollipopChart points={revenuePoints} color={C.green} />
+                <LollipopChart points={revenuePoints} color={C.s1} />
               </>
             ) : (
               <>
@@ -372,7 +372,7 @@ export function AdvertisingView({
             </tbody>
           </table></div>
 
-          <LollipopChart points={roasPoints} color={C.lime} />
+          <LollipopChart points={roasPoints} color={C.s5} />
         </article>
 
         {/* Col 4: Funil de conversão */}
@@ -393,27 +393,13 @@ export function AdvertisingView({
                 stages: [
                   { label: 'Impressões', value: paid?.impressions ?? null },
                   { label: 'Cliques', value: paid?.clicks ?? null },
-                  { label: 'Vendas Ads', value: paid?.attributed_orders ?? null },
+                  { label: 'Vendas Ads', value: paid?.attributed_orders ?? null, rateLabel: 'dos cliques', rateValue: paid?.conversion_percent ? formatPercent(paid.conversion_percent, { decimals: 2 }) : null },
                 ],
               })}
               style={{ height: 138 }}
             />
           ) : (
-            <svg viewBox="0 0 260 110" className="ads-funnel-svg" aria-hidden="true">
-              <defs>
-                <linearGradient id="cgFunnelGrad" x1="0" y1="0" x2="1" y2="0">
-                  <stop offset="0%" stopColor={C.n150} />
-                  <stop offset="50%" stopColor={C.limeSoft} />
-                  <stop offset="100%" stopColor={C.lime} />
-                </linearGradient>
-              </defs>
-              <path
-                d="M 8,14 C 70,14 90,34 130,38 C 170,42 200,48 252,50 L 252,60 C 200,62 170,68 130,72 C 90,76 70,96 8,96 Z"
-                fill={C.n100}
-              />
-              <line x1="90" y1="8" x2="90" y2="104" stroke={C.n150} strokeDasharray="3 3" />
-              <line x1="175" y1="8" x2="175" y2="104" stroke={C.n150} strokeDasharray="3 3" />
-            </svg>
+            <p className="m-0 text-sm text-muted">Importe Anúncios patrocinados para ver as etapas.</p>
           )}
 
           <div className="ads-funnel-stages">

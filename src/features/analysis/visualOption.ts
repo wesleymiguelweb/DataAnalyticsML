@@ -1,9 +1,9 @@
 import type { EChartsOption } from 'echarts'
 import { escapeHtml, formatInteger, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
-import { C, alpha } from '../../lib/chartTheme'
+import { moneyAxis } from '../../design-system/chartLayout'
+import { buildAdsFunnelOption } from '../../design-system/chartPresets'
+import { C, alpha, seriesOf } from '../../lib/chartTheme'
 import type { AnalysisVisual } from './schema'
-
-const PALETTE = [C.blue, C.green, C.amber, C.teal, C.violet, C.red]
 
 function asNumber(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) return value
@@ -29,6 +29,8 @@ function axisLabel(unit: string, currency: string) {
 }
 
 export function buildOption(visual: AnalysisVisual, currency: string): EChartsOption | null {
+  // Lida a cada desenho: no carregamento do arquivo o tema ainda não é conhecido.
+  const PALETTE = seriesOf()
   const rows = visual.data
   if (rows.length === 0) return null
   const labels = rows.map((row) => String(row.label ?? ''))
@@ -42,7 +44,7 @@ export function buildOption(visual: AnalysisVisual, currency: string): EChartsOp
   const grid = { left: 8, right: 18, top: 18, bottom: 8, containLabel: true }
 
   if (visual.kind === 'hbar' || visual.kind === 'bar') {
-    const values = rows.map((row) => asNumber(row.value) ?? 0)
+    const values = rows.map((row) => asNumber(row.value))
     const horizontal = visual.kind === 'hbar'
     const categories = horizontal ? labels : labels
     const option = {
@@ -68,7 +70,7 @@ export function buildOption(visual: AnalysisVisual, currency: string): EChartsOp
           barMaxWidth: 26,
           data: values.map((value) => ({
             value,
-            itemStyle: { color: value < 0 ? C.red : C.blue, borderRadius: horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0] },
+            itemStyle: { color: (value ?? 0) < 0 ? C.red : C.s1, borderRadius: horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0] },
           })),
           label: {
             show: true,
@@ -88,8 +90,7 @@ export function buildOption(visual: AnalysisVisual, currency: string): EChartsOp
   }
 
   if (visual.kind === 'pareto') {
-    const values = rows.map((row) => asNumber(row.value) ?? 0)
-    const cumulative = rows.map((row) => asNumber(row.cumulative_percent) ?? 0)
+    const values = rows.map((row) => asNumber(row.value))
     const option = {
       tooltip: {
         ...tooltipBase,
@@ -104,23 +105,28 @@ export function buildOption(visual: AnalysisVisual, currency: string): EChartsOp
           ].join('<br/>')
         },
       },
-      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: C.n500, fontSize: 12 } },
-      grid: { ...grid, bottom: 28 },
-      xAxis: { type: 'category', data: labels, axisLabel: { color: C.n500, fontSize: 12, interval: 0, rotate: labels.length > 5 ? 26 : 0 } },
-      yAxis: [
-        { type: 'value', axisLabel: { color: C.n400, fontSize: 12, formatter: axisLabel(visual.unit, currency) }, splitLine: { lineStyle: { color: C.n100 } } },
-        { type: 'value', min: 0, max: 100, axisLabel: { color: C.n400, fontSize: 12, formatter: (value: number) => `${value}%` }, splitLine: { show: false } },
-      ],
-      series: [
-        { name: String(visual.series[0]?.label ?? 'Valor'), type: 'bar', data: values, barMaxWidth: 34, itemStyle: { color: C.blue, borderRadius: [4, 4, 0, 0] } },
-        { name: 'Acumulado', type: 'line', yAxisIndex: 1, data: cumulative, smooth: true, symbolSize: 6, itemStyle: { color: C.amber }, lineStyle: { width: 2 } },
-      ],
+      // Deitado e com o acumulado escrito: em pé, os nomes dos produtos giravam e se cobriam, e a curva pedia um segundo eixo.
+      grid: { left: 8, right: 170, top: 4, bottom: 4, containLabel: true },
+      xAxis: { type: 'value', show: false },
+      yAxis: { type: 'category', inverse: true, data: labels, axisTick: { show: false }, axisLine: { show: false }, axisLabel: { color: C.n600, fontSize: 12, interval: 0, width: 150, overflow: 'truncate' } },
+      series: [{
+        name: String(visual.series[0]?.label ?? 'Valor'), type: 'bar', data: values, barMaxWidth: 14, itemStyle: { color: C.s1, borderRadius: [0, 4, 4, 0] },
+        label: {
+          show: true, position: 'right', color: C.n600, fontSize: 12,
+          formatter: (p: { dataIndex: number }) => {
+            const cumulative = rows[p.dataIndex]?.cumulative_percent
+            const value = values[p.dataIndex]
+            const text = value == null ? '' : visual.unit === 'currency' && currency === 'BRL' ? moneyAxis(value) : formatValue(visual.unit, rows[p.dataIndex]?.value, currency)
+            return cumulative == null ? text : `${text} · até aqui ${formatPercent(String(cumulative), { decimals: 0 })}`
+          },
+        },
+      }],
     }
     return option as unknown as EChartsOption
   }
 
   if (visual.kind === 'histogram') {
-    const values = rows.map((row) => asNumber(row.value) ?? 0)
+    const values = rows.map((row) => asNumber(row.value))
     const option = {
       tooltip: {
         ...tooltipBase,
@@ -134,7 +140,7 @@ export function buildOption(visual: AnalysisVisual, currency: string): EChartsOp
       xAxis: { type: 'category', data: labels, axisLabel: { color: C.n500, fontSize: 12, interval: 0, rotate: labels.length > 5 ? 24 : 0 } },
       yAxis: { type: 'value', minInterval: 1, axisLabel: { color: C.n400, fontSize: 12 }, splitLine: { lineStyle: { color: C.n100 } } },
       series: [
-        { type: 'bar', data: values, barMaxWidth: 44, itemStyle: { color: C.blue, borderRadius: [4, 4, 0, 0] }, label: { show: true, position: 'top', color: C.n600, fontSize: 12 } },
+        { type: 'bar', data: values, barMaxWidth: 44, itemStyle: { color: C.s1, borderRadius: [4, 4, 0, 0] }, label: { show: true, position: 'top', color: C.n600, fontSize: 12 } },
       ],
     }
     return option as unknown as EChartsOption
@@ -178,7 +184,7 @@ export function buildOption(visual: AnalysisVisual, currency: string): EChartsOp
         {
           type: 'scatter',
           symbolSize: 9,
-          itemStyle: { color: C.blue, opacity: 0.78 },
+          itemStyle: { color: C.s1, opacity: 0.78 },
           data: points.map((point) => ({ value: [point.x, point.y], label: point.label })),
         },
       ],
@@ -187,41 +193,14 @@ export function buildOption(visual: AnalysisVisual, currency: string): EChartsOp
   }
 
   if (visual.kind === 'funnel') {
-    const values = rows.map((row) => asNumber(row.value) ?? 0)
-    const option = {
-      tooltip: {
-        ...tooltipBase,
-        trigger: 'item' as const,
-        formatter: (input: unknown) => {
-          const params = input as { dataIndex?: number }
-          const row = rows[params.dataIndex ?? 0]
-          if (!row) return ''
-          const rate = row.rate_percent == null ? '' : `<br/>Taxa da etapa: ${escapeHtml(formatPercent(String(row.rate_percent)))}`
-          return `<strong>${escapeHtml(String(row.label ?? ''))}</strong><br/>${escapeHtml(formatInteger(asNumber(row.value) ?? 0))}${rate}`
-        },
-      },
-      series: [
-        {
-          type: 'funnel',
-          sort: 'none',
-          top: 8,
-          bottom: 8,
-          left: '8%',
-          right: '8%',
-          minSize: '26%',
-          maxSize: '100%',
-          gap: 2,
-          label: { position: 'inside', color: C.white, fontSize: 12, formatter: (params: unknown) => String((params as { name?: string }).name ?? '') },
-          itemStyle: { borderColor: C.white, borderWidth: 1 },
-          data: rows.map((row, index) => ({
-            name: String(row.label ?? ''),
-            value: values[index],
-            itemStyle: { color: PALETTE[index % PALETTE.length] },
-          })),
-        },
-      ],
-    }
-    return option as unknown as EChartsOption
+    return buildAdsFunnelOption({
+      stages: rows.map((row) => ({
+        label: String(row.label ?? ''),
+        value: asNumber(row.value),
+        rateLabel: 'da etapa anterior',
+        rateValue: row.rate_percent == null ? null : formatPercent(String(row.rate_percent)),
+      })),
+    })
   }
 
   if (visual.kind === 'waterfall') {
@@ -299,7 +278,6 @@ export function buildOption(visual: AnalysisVisual, currency: string): EChartsOp
       series: seriesKeys.map((key, index) => ({
         name: visual.series.find((item) => item.key === key)?.label ?? key,
         type: 'line',
-        smooth: true,
         symbolSize: 6,
         areaStyle: visual.kind === 'area' ? { opacity: 0.12 } : undefined,
         itemStyle: { color: PALETTE[index % PALETTE.length] },
@@ -338,13 +316,10 @@ export function buildOption(visual: AnalysisVisual, currency: string): EChartsOp
         series: [
           {
             type: 'treemap',
-            data: positive.map((part, index) => ({
-              name: part.label,
-              value: part.value,
-              itemStyle: { color: PALETTE[index % PALETTE.length], borderColor: C.white },
-            })),
+            data: positive.map((part) => ({ name: part.label, value: part.value })),
             label: { show: true, color: C.white, fontSize: 12 },
-            itemStyle: { borderColor: C.white, borderWidth: 1 },
+            // Uma cor só: a área já mostra o tamanho e o rótulo diz quem é.
+            itemStyle: { color: C.s1, borderColor: C.white, borderWidth: 2, gapWidth: 2 },
           },
         ],
       }
@@ -441,7 +416,7 @@ export function buildOption(visual: AnalysisVisual, currency: string): EChartsOp
           barMaxWidth: 18,
           data: items.map((item) => ({
             value: item.value,
-            itemStyle: { color: C.blue, borderRadius: [0, 4, 4, 0] },
+            itemStyle: { color: C.s1, borderRadius: [0, 4, 4, 0] },
           })),
         },
         {
@@ -487,7 +462,7 @@ export function buildOption(visual: AnalysisVisual, currency: string): EChartsOp
         textStyle: { color: C.white, fontSize: 12 },
       },
       legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: C.n500, fontSize: 12 } },
-      radar: { indicator: indicators, axisName: { color: C.n500, fontSize: 12 } },
+      radar: { indicator: indicators, axisName: { color: C.n500, fontSize: 12 }, splitArea: { show: false }, splitLine: { lineStyle: { color: C.n150 } }, axisLine: { lineStyle: { color: C.n150 } } },
       series: [
         {
           type: 'radar',
@@ -496,7 +471,7 @@ export function buildOption(visual: AnalysisVisual, currency: string): EChartsOp
             value: entity.values,
             itemStyle: { color: PALETTE[index % PALETTE.length] },
             lineStyle: { color: PALETTE[index % PALETTE.length] },
-            areaStyle: { color: alpha(PALETTE[index % PALETTE.length], 0.12) },
+            areaStyle: { color: alpha(PALETTE[index % PALETTE.length], 0.06) },
           })),
         },
       ],

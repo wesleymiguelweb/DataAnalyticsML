@@ -15,9 +15,9 @@ export type RailItem = {
 }
 
 const TONE_DOT: Record<NonNullable<RailItem['tone']>, string> = {
-  mint: C.green,
-  accent: C.amber,
-  neutral: C.n300,
+  get mint() { return C.green },
+  get accent() { return C.amber },
+  get neutral() { return C.n300 },
 }
 
 const TONE_LABEL: Record<NonNullable<RailItem['tone']>, string> = {

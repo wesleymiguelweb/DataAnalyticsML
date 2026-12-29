@@ -117,6 +117,14 @@
   --ds-blue-700: #1d4ed8;
   --ds-blue-800: #1e40af;
 
+  /* Séries de gráfico, nesta ordem: calculada para daltonismo, contraste e leitura (docs/frontend/CHARTS.md). Não reordene. */
+  --ds-series-1: #2563eb;
+  --ds-series-2: #0d9488;
+  --ds-series-3: #d97706;
+  --ds-series-4: #db2777;
+  --ds-series-5: #7c3aed;
+  --ds-series-6: #16a34a;
+
   /* Azul-petróleo: só para a 5ª série categórica dos gráficos (precisa se distinguir do azul). */
   --ds-teal-500: #14b8a6;
 
@@ -288,6 +296,14 @@
   --ds-blue-600: #7cb6ff;
   --ds-blue-700: #a5ccff;
   --ds-blue-800: #c7e0ff;
+
+  /* Mesma ordem, em tons próprios para o fundo escuro. */
+  --ds-series-1: #3b82f6;
+  --ds-series-2: #0d9488;
+  --ds-series-3: #d97706;
+  --ds-series-4: #ec4899;
+  --ds-series-5: #8b5cf6;
+  --ds-series-6: #16a34a;
 
   --ds-teal-500: #2dd4bf;
 

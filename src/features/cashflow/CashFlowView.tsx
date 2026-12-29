@@ -17,6 +17,7 @@ import {
 } from '../../design-system/primitives'
 import './CashFlowView.css'
 
+import { moneyAxis } from '../../design-system/chartLayout'
 import { C, dvpPalette, formatRichTooltip } from '../../lib/chartTheme'
 import { useThemeMode } from '../../lib/theme'
 type Props = { onNavigate: (view: string) => void }
@@ -74,7 +75,7 @@ export function CashFlowView({ onNavigate }: Props) {
         axisLabel: {
           color: C.n400,
           fontSize: 12,
-          formatter: (value: number) => formatMoney(String(value), currency),
+          formatter: moneyAxis,
         },
         splitLine: { lineStyle: { color: C.n100 } },
       },

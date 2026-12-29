@@ -14,6 +14,12 @@ describe('Chart', () => {
     expect(image).toContainElement(screen.getByTestId('canvas'))
   })
 
+  it('sem nenhum valor, avisa em vez de desenhar um eixo vazio', () => {
+    render(<Chart label="Vendas" option={{ series: [{ type: 'bar', data: [null, null] }] }} />)
+    expect(screen.getByRole('status')).toHaveTextContent('Sem dado no período')
+    expect(screen.queryByTestId('canvas')).toBeNull()
+  })
+
   it('é o único ponto que importa o ECharts: nenhuma tela desenha gráfico sem descrição', () => {
     const sources = import.meta.glob(
       ['/src/**/*.ts', '/src/**/*.tsx', '!/src/**/*.test.ts', '!/src/**/*.test.tsx', '!/src/design-system/Chart.tsx'],

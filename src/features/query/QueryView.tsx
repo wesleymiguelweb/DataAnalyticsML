@@ -417,7 +417,7 @@ export function QueryView({ onNavigate, initialPreset, fixed = false }: {
                 smooth: 0.25,
                 // Valores só para desenhar: o número exibido vem do texto decimal da API.
                 data: chartRows.map((row) => (row.values[chartMetricId] == null ? null : Number(row.values[chartMetricId]))),
-                itemStyle: { color: C.blue, borderRadius: [4, 4, 0, 0] },
+                itemStyle: { color: C.s1, borderRadius: [4, 4, 0, 0] },
                 lineStyle: { width: 2.5 },
                 symbolSize: 8,
                 barMaxWidth: 36,

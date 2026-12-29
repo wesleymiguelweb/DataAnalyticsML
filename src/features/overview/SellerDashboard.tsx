@@ -118,8 +118,8 @@ function CampaignBars({ bars }: { bars: Bar[] }) {
                 title: bar.campaign,
                 subtitle: bar.brand ? `Marca: ${bar.brand}` : null,
                 rows: [
-                  { label: 'Gasto em Ads', value: formatMoney(bar.spend, 'BRL', '—'), dotColor: pal.revenue },
-                  { label: 'Receita de Ads', value: formatMoney(bar.revenue, 'BRL', '—'), dotColor: pal.profit, tone: 'positive' },
+                  { label: 'Gasto em Ads', value: formatMoney(bar.spend, 'BRL', '—'), dotColor: pal.media },
+                  { label: 'Receita de Ads', value: formatMoney(bar.revenue, 'BRL', '—'), dotColor: pal.revenue, tone: 'info' },
                   { label: 'ROAS bruto', value: formatMultiple(bar.roas), dotColor: pal.efficiency, tone: 'info' },
                   ...(bar.clicks ? [{ label: 'Cliques', value: formatDecimal(bar.clicks, 0) ?? '—' }] : []),
                 ],
@@ -139,7 +139,7 @@ function CampaignBars({ bars }: { bars: Bar[] }) {
             type: 'category',
             inverse: true,
             data: bars.map((bar) => bar.campaign),
-            axisLabel: { color: C.n600, fontSize: 12 },
+            axisLabel: { color: C.n600, fontSize: 12, width: 138, overflow: 'truncate' },
             axisLine: { lineStyle: { color: C.n300 } },
           },
           series: [
@@ -148,7 +148,7 @@ function CampaignBars({ bars }: { bars: Bar[] }) {
               type: 'bar',
               barMaxWidth: 14,
               // A cor fica na série (não em cada barra): é dela que a legenda tira o quadradinho.
-              itemStyle: { color: pal.revenue, borderRadius: [0, 4, 4, 0] },
+              itemStyle: { color: pal.media, borderRadius: [0, 4, 4, 0] },
               // Valores só para desenhar; os números exibidos vêm do texto decimal da API.
               data: bars.map((bar) => (bar.spend == null ? null : Number(bar.spend))),
             },
@@ -156,7 +156,7 @@ function CampaignBars({ bars }: { bars: Bar[] }) {
               name: 'Receita de Ads',
               type: 'bar',
               barMaxWidth: 14,
-              itemStyle: { color: pal.profit, borderRadius: [0, 4, 4, 0] },
+              itemStyle: { color: pal.revenue, borderRadius: [0, 4, 4, 0] },
               data: bars.map((bar) => (bar.revenue == null ? null : Number(bar.revenue))),
             },
           ],
@@ -185,8 +185,8 @@ function RoasTrend({ points }: { points: SellerDashboardData['trend'] }) {
                 subtitle: 'Bloco publicado de campanha',
                 rows: [
                   { label: 'ROAS bruto', value: formatMultiple(point.roas), dotColor: pal.efficiency, tone: 'info' },
-                  { label: 'Gasto em Ads', value: formatMoney(point.spend, 'BRL', '—'), dotColor: pal.revenue },
-                  { label: 'Receita de Ads', value: formatMoney(point.revenue, 'BRL', '—'), dotColor: pal.profit, tone: 'positive' },
+                  { label: 'Gasto em Ads', value: formatMoney(point.spend, 'BRL', '—'), dotColor: pal.media },
+                  { label: 'Receita de Ads', value: formatMoney(point.revenue, 'BRL', '—'), dotColor: pal.revenue, tone: 'info' },
                 ],
               })
             },

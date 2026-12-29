@@ -26,7 +26,7 @@ import {
 } from '../../design-system/primitives'
 import { Chart } from '../../design-system/Chart'
 import { buildAdsFunnelOption } from '../../design-system/chartPresets'
-import { C, alpha, formatRichTooltip } from '../../lib/chartTheme'
+import { C, formatRichTooltip } from '../../lib/chartTheme'
 import { useThemeMode } from '../../lib/theme'
 import {
   SEVERITY_TONE,
@@ -539,7 +539,7 @@ function DetailBody({
           type: 'bar',
           yAxisIndex: 0,
           barMaxWidth: 38,
-          itemStyle: { color: alpha(C.blue, 0.78), borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: C.s1, borderRadius: [4, 4, 0, 0] },
           data: history.map((h) => h.visits),
         },
         {
@@ -548,8 +548,8 @@ function DetailBody({
           yAxisIndex: 1,
           smooth: true,
           symbolSize: 8,
-          lineStyle: { color: C.greenStrong, width: 2.5 },
-          itemStyle: { color: C.greenStrong },
+          lineStyle: { color: C.s5, width: 2 },
+          itemStyle: { color: C.s5 },
           data: history.map((h) => (h.conversion_sales_percent != null ? Number(h.conversion_sales_percent) : null)),
         },
       ],
@@ -569,7 +569,7 @@ function DetailBody({
                 <Chart
                   label={`Histórico de visitas e conversão de vendas por período do SKU ${detail.sku}`}
                   option={chartOption}
-                  style={{ height: 220, width: '100%' }}
+                  style={{ height: 280, width: '100%' }}
                 />
               </div>
               <div className="sku-table-wrap">

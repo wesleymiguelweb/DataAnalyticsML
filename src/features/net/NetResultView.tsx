@@ -45,7 +45,7 @@ function Bars({ groups, metric, label, onPick }: { groups: Group[]; metric: Metr
     yAxis: { type: 'category', data: rows.map((g) => g.label), axisLabel: { color: c.n600, width: 150, overflow: 'truncate' }, axisTick: { show: false }, axisLine: { show: false } },
     series: [{
       type: 'bar', barMaxWidth: 22, cursor: 'pointer',
-      data: rows.map((g) => ({ value: g[metric], itemStyle: { color: Number(g[metric]) < 0 ? c.red : c.blue, borderRadius: Number(g[metric]) < 0 ? [4, 0, 0, 4] : [0, 4, 4, 0] } })),
+      data: rows.map((g) => ({ value: g[metric], itemStyle: { color: Number(g[metric]) < 0 ? c.red : c.s1, borderRadius: Number(g[metric]) < 0 ? [4, 0, 0, 4] : [0, 4, 4, 0] } })),
       label: { show: true, position: 'right', color: c.n700, formatter: (p: { dataIndex: number }) => pct(rows[p.dataIndex][metric]) },
     }],
   }), [rows, metric, label, c])

@@ -90,7 +90,7 @@ function Roles({ data }: { data: AllocationOk }) {
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: (v: unknown) => formatMoney(v == null ? null : String(v)) },
     xAxis: { type: 'value', show: false },
     yAxis: { type: 'category', data: rows.map((r) => r.label), axisTick: { show: false }, axisLine: { show: false }, axisLabel: { color: c.n500 } },
-    series: [{ name: 'Proposta', key: 'amount' as const, color: c.blue }, { name: 'Hoje', key: 'now' as const, color: c.n300 }].map((s) => ({
+    series: [{ name: 'Proposta', key: 'amount' as const, color: c.s1 }, { name: 'Hoje', key: 'now' as const, color: c.n300 }].map((s) => ({
       name: s.name, type: 'bar', barMaxWidth: 12, data: rows.map((r) => r[s.key]), itemStyle: { color: s.color, borderRadius: [0, 4, 4, 0] },
       label: { show: true, position: 'right', color: c.n500, fontSize: 11, formatter: (p: { value: unknown }) => formatMoney(String(p.value)) },
     })),
@@ -103,7 +103,7 @@ function Roles({ data }: { data: AllocationOk }) {
         <p className="m-0 text-sm text-muted">Gasto de 30 dias por papel do anúncio.</p>
       </div>
       <ul className="m-0 flex list-none gap-4 p-0 text-xs text-muted">
-        {[['Hoje', c.n300], ['Proposta', c.blue]].map(([label, color]) => <li key={label} className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm" style={{ background: color }} aria-hidden />{label}</li>)}
+        {[['Hoje', c.n300], ['Proposta', c.s1]].map(([label, color]) => <li key={label} className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm" style={{ background: color }} aria-hidden />{label}</li>)}
       </ul>
       <Chart label={`Gasto de 30 dias da ${data.brand} por papel do anúncio, hoje e na proposta: ${data.roles.map((r) => `${r.label} ${formatMoney(r.now)} e ${formatMoney(r.amount)}`).join('; ')}`} option={option} style={{ height: 24 + rows.length * 42 }} />
       <dl className="m-0 grid gap-x-6 gap-y-1 text-sm [grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr))]">

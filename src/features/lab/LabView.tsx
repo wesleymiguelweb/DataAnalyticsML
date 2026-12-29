@@ -58,7 +58,7 @@ function ResultChart({ result }: { result: LabResult }) {
           series: [{
             type: plan.kind, name: column.name, connectNulls: false, smooth: 0.25, symbolSize: 7, barMaxWidth: 36,
             data: result.rows.map((row) => (row[y] === null ? null : Number(row[y]))),
-            itemStyle: { color: C.blue, borderRadius: [4, 4, 0, 0] }, lineStyle: { width: 2.5 },
+            itemStyle: { color: C.s1, borderRadius: [4, 4, 0, 0] }, lineStyle: { width: 2.5 },
           }],
         }}
       />

@@ -29,7 +29,8 @@ import { Button } from '../../design-system/Button'
 import { GridBackdrop } from '../../design-system/GridBackdrop'
 import { Reveal } from '../../design-system/Reveal'
 
-import { C, alpha, dvpPalette, formatRichTooltip } from '../../lib/chartTheme'
+import { moneyAxis } from '../../design-system/chartLayout'
+import { C, dvpPalette, formatRichTooltip } from '../../lib/chartTheme'
 import { useThemeMode } from '../../lib/theme'
 type Props = { onNavigate: (view: string) => void }
 
@@ -82,6 +83,25 @@ function Sparkline({ values, color }: { values: Array<number | null>; color?: st
   return <Chart label="Tendência dos últimos períodos" option={option} disableAnimation style={{ height: 34, width: '100%' }} />
 }
 
+/** Duas partes que somam o todo: os números bastam, e a barra só mostra a proporção. */
+function RevenueSplit({ paid, organic, note }: { paid: string; organic: string; note: string }) {
+  const parts = [{ label: 'Publicidade', share: paid, color: C.s1 }, { label: 'Orgânica', share: organic, color: C.s2 }]
+  return (
+    <div className="flex flex-col gap-3">
+      <dl className="m-0 flex flex-wrap gap-8">
+        {parts.map((p) => (
+          <div key={p.label}>
+            <dt className="flex items-center gap-1.5 text-sm text-muted"><span className="size-2.5 rounded-sm" style={{ background: p.color }} aria-hidden />{p.label}</dt>
+            <dd className="m-0 text-3xl font-bold text-ink tabular-nums">{formatPercent(p.share, { decimals: 1 })}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="flex h-3 gap-0.5 overflow-hidden rounded-sm" aria-hidden>{parts.map((p) => <span key={p.label} style={{ width: `${p.share}%`, background: p.color }} />)}</div>
+      <p className="cockpit-footnote">{note}</p>
+    </div>
+  )
+}
+
 /** Valores só para desenhar: ausente continua `null` (o gráfico abre um vazio) e nunca vira zero. */
 function asChartValues(values: Array<string | number | null | undefined>): Array<number | null> {
   return values.map((value) => (value == null ? null : Number(value)))
@@ -114,10 +134,13 @@ export function CockpitView({ onNavigate }: Props) {
   const currency = data?.currency_code ?? 'BRL'
   const money = (value: DecimalString | null | undefined) => formatMoney(value ?? null, currency)
   const pct = (value: DecimalString | null | undefined) => formatPercent(value ?? null, { decimals: 2 })
-  const series = useMemo(() => data?.series ?? [], [data])
+  const allSeries = useMemo(() => data?.series ?? [], [data])
 
   const charts = useMemo(() => {
-    if (!series.length) return null
+    // Os quatro gráficos mensais começam no primeiro mês com relatório de Ads: antes dele não há o que comparar.
+    const first = allSeries.findIndex((row) => row.spend != null || row.attributed_revenue != null)
+    if (!allSeries.length) return null
+    const series = first < 0 ? [] : allSeries.slice(first)
     const pal = dvpPalette(themeMode)
     const labels = series.map((row) => row.label)
     const baseTooltip = {
@@ -142,7 +165,7 @@ export function CockpitView({ onNavigate }: Props) {
             subtitle: `${row.period_start} a ${row.period_end}`,
             rows: [
               { label: 'Receita via Ads', value: formatMoney(row.attributed_revenue, currency), dotColor: pal.revenue, tone: 'info' },
-              { label: 'Receita orgânica', value: formatMoney(row.organic_revenue, currency), dotColor: pal.profit, tone: 'positive' },
+              { label: 'Receita orgânica', value: formatMoney(row.organic_revenue, currency), dotColor: pal.organic },
               { label: 'Investido em Ads', value: formatMoney(row.spend, currency), dotColor: pal.media, tone: 'warning' },
             ],
           })
@@ -153,7 +176,7 @@ export function CockpitView({ onNavigate }: Props) {
       xAxis: { type: 'category', data: labels, axisLabel, axisLine: { lineStyle: { color: C.n150 } } },
       yAxis: {
         type: 'value',
-        axisLabel: { color: C.n400, fontSize: 12, formatter: (value: number) => formatMoney(String(value), currency) },
+        axisLabel: { color: C.n400, fontSize: 12, formatter: moneyAxis },
         splitLine: { lineStyle: { color: C.n100 } },
       },
       series: [
@@ -170,7 +193,7 @@ export function CockpitView({ onNavigate }: Props) {
           type: 'bar',
           stack: 'receita',
           data: series.map((row) => row.organic_revenue),
-          itemStyle: { color: pal.profit, borderRadius: [5, 5, 0, 0] },
+          itemStyle: { color: pal.organic, borderRadius: [4, 4, 0, 0] },
           barMaxWidth: 36,
         },
       ],
@@ -196,7 +219,7 @@ export function CockpitView({ onNavigate }: Props) {
       },
       legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: C.n500, fontSize: 12 } },
       grid,
-      xAxis: { type: 'category', data: labels, axisLabel, boundaryGap: false },
+      xAxis: { type: 'category', data: labels, axisLabel },
       yAxis: {
         type: 'value',
         axisLabel: { color: C.n400, fontSize: 12, formatter: (value: number) => `${value}%` },
@@ -211,7 +234,6 @@ export function CockpitView({ onNavigate }: Props) {
           data: series.map((row) => row.acos_percent),
           itemStyle: { color: pal.revenue },
           lineStyle: { width: 2.5 },
-          areaStyle: { color: alpha(pal.revenue, 0.08) },
         },
         {
           name: 'TACOS',
@@ -221,7 +243,6 @@ export function CockpitView({ onNavigate }: Props) {
           data: series.map((row) => row.tacos_percent),
           itemStyle: { color: pal.brand },
           lineStyle: { width: 2.5 },
-          areaStyle: { color: alpha(pal.brand, 0.08) },
         },
       ],
     }
@@ -238,7 +259,7 @@ export function CockpitView({ onNavigate }: Props) {
             subtitle: 'Atribuição de pedidos por Ads',
             rows: [
               { label: 'Vendas diretas', value: formatInteger(row.direct_orders), dotColor: pal.revenue, tone: 'info' },
-              { label: 'Vendas indiretas', value: formatInteger(row.indirect_orders), dotColor: pal.efficiency, tone: 'positive' },
+              { label: 'Vendas indiretas', value: formatInteger(row.indirect_orders), dotColor: pal.indirect },
               { label: 'Cliques', value: formatInteger(row.clicks) },
             ],
           })
@@ -262,7 +283,7 @@ export function CockpitView({ onNavigate }: Props) {
           type: 'bar',
           stack: 'vendas',
           data: series.map((row) => row.indirect_orders),
-          itemStyle: { color: pal.efficiency, borderRadius: [5, 5, 0, 0] },
+          itemStyle: { color: pal.indirect, borderRadius: [4, 4, 0, 0] },
           barMaxWidth: 36,
         },
       ],
@@ -279,8 +300,8 @@ export function CockpitView({ onNavigate }: Props) {
             title: row.label,
             subtitle: 'Investimento pago vs. sustentação orgânica',
             rows: [
-              { label: 'Investido', value: formatMoney(row.spend, currency), dotColor: pal.revenue, tone: 'info' },
-              { label: 'Participação orgânica', value: formatPercent(row.organic_share_percent, { decimals: 1 }), dotColor: pal.profit, tone: 'positive' },
+              { label: 'Investido', value: formatMoney(row.spend, currency), dotColor: pal.media, tone: 'warning' },
+              { label: 'Participação orgânica', value: formatPercent(row.organic_share_percent, { decimals: 1 }), dotColor: pal.organic },
             ],
           })
         },
@@ -291,7 +312,7 @@ export function CockpitView({ onNavigate }: Props) {
       yAxis: [
         {
           type: 'value',
-          axisLabel: { color: C.n400, fontSize: 12, formatter: (value: number) => formatMoney(String(value), currency) },
+          axisLabel: { color: C.n400, fontSize: 12, formatter: moneyAxis },
           splitLine: { lineStyle: { color: C.n100 } },
         },
         {
@@ -307,7 +328,7 @@ export function CockpitView({ onNavigate }: Props) {
           name: 'Investido',
           type: 'bar',
           data: series.map((row) => row.spend),
-          itemStyle: { color: pal.revenue, borderRadius: [5, 5, 0, 0] },
+          itemStyle: { color: pal.media, borderRadius: [4, 4, 0, 0] },
           barMaxWidth: 36,
         },
         {
@@ -317,58 +338,24 @@ export function CockpitView({ onNavigate }: Props) {
           smooth: 0.25,
           symbolSize: 7,
           data: series.map((row) => row.organic_share_percent),
-          itemStyle: { color: pal.profit },
-          lineStyle: { width: 2.5 },
+          itemStyle: { color: pal.organic },
+          lineStyle: { width: 2 },
         },
       ],
     }
 
+    // Pedidos da loja inteira não saem dos cliques em Ads: ficam na lista ao lado, fora das etapas.
     const funnelRows = (data?.funnel.stages ?? []).filter(
-      (stage) => stage.unit === 'count' && stage.available && typeof stage.value === 'number',
+      (stage) => stage.unit === 'count' && stage.available && stage.key !== 'recognized_orders' && typeof stage.value === 'number',
     )
     const funnel = buildAdsFunnelOption({
       stages: funnelRows.map((stage) => ({
         label: stage.label,
         value: stage.value as number,
+        rateLabel: 'da etapa anterior',
+        rateValue: stage.conversion_from_previous_percent == null ? null : formatPercent(String(stage.conversion_from_previous_percent), { decimals: 2 }),
       })),
     })
-
-    const split = {
-      tooltip: {
-        trigger: 'item' as const,
-        backgroundColor: C.tooltipBg,
-        borderWidth: 0,
-        textStyle: { color: C.tooltipInk, fontSize: 12 },
-        formatter: (item: { name?: string; value?: number }) =>
-          formatRichTooltip({
-            title: item.name ?? 'Participação',
-            subtitle: 'Fatia da receita reconhecida',
-            rows: [{ label: 'Participação', value: `${item.value ?? 0}%`, tone: 'info' }],
-          }),
-      },
-      legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: C.n500, fontSize: 12 } },
-      series: [
-        {
-          type: 'pie',
-          radius: ['48%', '74%'],
-          center: ['50%', '44%'],
-          label: { color: C.n600, fontSize: 12, formatter: '{b}\n{d}%' },
-          itemStyle: { borderRadius: 4, borderColor: C.white, borderWidth: 2 },
-          data: [
-            {
-              name: 'Product Ads',
-              value: Number(data?.revenue_split.paid_share_percent ?? 0),
-              itemStyle: { color: pal.revenue },
-            },
-            {
-              name: 'Orgânico',
-              value: Number(data?.revenue_split.organic_share_percent ?? 0),
-              itemStyle: { color: pal.efficiency },
-            },
-          ],
-        },
-      ],
-    }
 
     const gauge = {
       series: [
@@ -379,11 +366,11 @@ export function CockpitView({ onNavigate }: Props) {
           min: 0,
           max: 100,
           radius: '92%',
-          progress: { show: true, width: 10 },
+          progress: { show: true, width: 10, itemStyle: { color: C.s1 } },
           axisLine: {
             lineStyle: {
               width: 10,
-              color: [[0.4, C.red], [0.7, C.amber], [1, C.green]],
+              color: [[1, C.n150]],
             },
           },
           pointer: { show: false },
@@ -391,7 +378,7 @@ export function CockpitView({ onNavigate }: Props) {
           splitLine: { show: false },
           axisLabel: { show: false },
           detail: { formatter: '{value}', fontSize: 26, offsetCenter: [0, '2%'], color: C.n800 },
-          data: [{ value: Number(data?.health.score ?? 0) }],
+          data: [{ value: Number(data?.health.score) }],
         },
       ],
     }
@@ -402,13 +389,11 @@ export function CockpitView({ onNavigate }: Props) {
       units,
       investment,
       funnel,
-      split,
       gauge,
       hasFunnel: funnelRows.length >= 2,
-      hasSplit: data?.revenue_split.status === 'complete_actual',
       hasScore: data?.health.score != null,
     }
-  }, [series, currency, data?.funnel.stages, data?.revenue_split, data?.health.score, themeMode])
+  }, [allSeries, currency, data?.funnel.stages, data?.health.score, themeMode])
 
   if (query.isLoading) {
     return (
@@ -429,7 +414,7 @@ export function CockpitView({ onNavigate }: Props) {
     )
   }
 
-  if (!data || (data.status === 'unavailable' && !series.length)) {
+  if (!data || (data.status === 'unavailable' && !allSeries.length)) {
     return (
       <div className="cockpit-view">
         <SectionHeading
@@ -560,19 +545,19 @@ export function CockpitView({ onNavigate }: Props) {
       <section className="cockpit-spark-grid" aria-label="Tendência dos principais números">
         <article className="cockpit-spark-card">
           <div><h3>Investido em Ads</h3><strong>{money(kpis.spend as DecimalString | null)}</strong></div>
-          <Sparkline values={asChartValues(series.map((row) => row.spend))} color={C.blue} />
+          <Sparkline values={asChartValues(allSeries.map((row) => row.spend))} color={C.s3} />
         </article>
         <article className="cockpit-spark-card">
           <div><h3>Vendas por Ads</h3><strong>{money(kpis.attributed_revenue as DecimalString | null)}</strong></div>
-          <Sparkline values={asChartValues(series.map((row) => row.attributed_revenue))} color={C.green} />
+          <Sparkline values={asChartValues(allSeries.map((row) => row.attributed_revenue))} color={C.s1} />
         </article>
         <article className="cockpit-spark-card">
           <div><h3>Unidades vendidas</h3><strong>{formatInteger(kpis.attributed_orders as number | null)}</strong></div>
-          <Sparkline values={series.map((row) => row.attributed_orders ?? null)} color={C.teal} />
+          <Sparkline values={allSeries.map((row) => row.attributed_orders ?? null)} color={C.s1} />
         </article>
         <article className="cockpit-spark-card">
           <div><h3>Lucro depois da mídia</h3><strong>{money(data.profit.last)}</strong></div>
-          <Sparkline values={asChartValues(data.profit.series.map((row) => row.lucro_liquido))} color={C.amber} />
+          <Sparkline values={asChartValues(data.profit.series.map((row) => row.lucro_liquido))} color={C.s2} />
         </article>
       </section>
       </Reveal>
@@ -592,12 +577,14 @@ export function CockpitView({ onNavigate }: Props) {
         <article className="cockpit-panel">
           <h3>Vendas diretas × indiretas</h3>
           <p>Contagens declaradas pela fonte · não somar a pedidos distintos</p>
-          {charts && <Chart label="Vendas diretas e indiretas por mês, em contagem" option={charts.units} style={{ height: 250 }} />}
+          {allSeries.some((row) => row.direct_orders != null || row.indirect_orders != null)
+            ? charts && <Chart label="Vendas diretas e indiretas por mês, em contagem" option={charts.units} style={{ height: 250 }} />
+            : <EmptyState title="O relatório importado não separa" description="Os relatórios de Ads deste período não trazem as colunas Vendas diretas e Vendas indiretas. A divisão em reais, pela planilha de vendas por publicidade, está em Vendas › Origem das vendas." />}
         </article>
         <article className="cockpit-panel">
           <h3>Investido e participação orgânica</h3>
-          <p>Gasto efetivo (barras) × participação orgânica (linha, %)</p>
-          {charts && <Chart label="Gasto em Ads (barras, em reais) e participação orgânica (linha, em %) por mês" option={charts.investment} style={{ height: 250 }} />}
+          <p>Gasto em Ads e parcela da venda que não veio de Ads</p>
+          {charts && <Chart label="Gasto em Ads, em reais, e participação orgânica, em %, por mês" option={charts.investment} style={{ height: 300 }} />}
         </article>
       </section>
       </Reveal>
@@ -608,13 +595,8 @@ export function CockpitView({ onNavigate }: Props) {
           <div className="cockpit-panel__head">
             <div><h3>Divisão de vendas</h3><p>Vendas válidas, pela marca da planilha</p></div>
           </div>
-          {charts?.hasSplit ? (
-            <>
-              <Chart label="Divisão da receita entre Ads e orgânico" option={charts.split} style={{ height: 230 }} />
-              <p className="cockpit-footnote">
-                Ads {pct(data.revenue_split.paid_share_percent)} · orgânico {pct(data.revenue_split.organic_share_percent)} · {data.revenue_split.note}
-              </p>
-            </>
+          {data.revenue_split.paid_share_percent != null && data.revenue_split.organic_share_percent != null ? (
+            <RevenueSplit paid={String(data.revenue_split.paid_share_percent)} organic={String(data.revenue_split.organic_share_percent)} note={data.revenue_split.note} />
           ) : (
             <EmptyState
               title="Divisão indisponível"
@@ -669,7 +651,7 @@ export function CockpitView({ onNavigate }: Props) {
               </tr>
             </thead>
             <tbody>
-              {series.map((row: CockpitSeriesRow) => (
+              {allSeries.map((row: CockpitSeriesRow) => (
                 <tr key={row.key}>
                   <td><strong>{row.label}</strong><small>{row.period_start} a {row.period_end}</small></td>
                   <td>{formatInteger(row.impressions)}</td>
@@ -694,7 +676,7 @@ export function CockpitView({ onNavigate }: Props) {
           <div className="cockpit-panel__head">
             <div><h3>Funil de conversão</h3><p>Impressões → cliques → vendas atribuídas → receita</p></div>
           </div>
-          {charts?.hasFunnel && <Chart label="Funil de conversão: impressões pagas, cliques e vendas atribuídas" option={charts.funnel} style={{ height: 240 }} />}
+          {charts?.hasFunnel && <Chart label="Etapas da publicidade na mesma escala: impressões, cliques e vendas atribuídas" option={charts.funnel} style={{ height: 130 }} />}
           <div className="cockpit-stage-list">
             {(data.funnel.stages ?? []).map((stage) => (
               <div key={stage.key} className={`cockpit-stage ${stage.available ? '' : 'cockpit-stage--unavailable'}`}>

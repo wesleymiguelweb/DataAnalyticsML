@@ -460,8 +460,9 @@ export function buildCockpit(
     spend: number
     rev: number
     orders: number
-    direct_orders: number
-    indirect_orders: number
+    /** Nulo assim que uma linha do mês não traz o detalhe: a soma do resto seria um total falso. */
+    direct_orders: number | null
+    indirect_orders: number | null
     sales_rev: number
     sales_in_ads: number
     /** Gasto de Ads só dos dias que a base de vendas cobre (denominador e numerador iguais). */
@@ -542,6 +543,9 @@ export function buildCockpit(
       b.spend += r.spend
       b.rev += r.revenue
       b.orders += r.orders
+      // O relatório semanal não separa venda direta de indireta.
+      b.direct_orders = null
+      b.indirect_orders = null
       b.has_ads = true
     }
   } else {
@@ -556,8 +560,8 @@ export function buildCockpit(
       b.spend += r.spend
       b.rev += r.attributed_revenue
       b.orders += r.total_orders
-      b.direct_orders += r.direct_orders ?? 0
-      b.indirect_orders += r.indirect_orders ?? 0
+      b.direct_orders = b.direct_orders === null || r.direct_orders === null ? null : b.direct_orders + r.direct_orders
+      b.indirect_orders = b.indirect_orders === null || r.indirect_orders === null ? null : b.indirect_orders + r.indirect_orders
       b.has_ads = true
     }
   }
@@ -581,13 +585,13 @@ export function buildCockpit(
       label: b.label,
       period_start: b.period_start,
       period_end: b.period_end,
-      impressions: b.impressions,
-      clicks: b.clicks,
+      impressions: b.has_ads ? b.impressions : null,
+      clicks: b.has_ads ? b.clicks : null,
       spend: b.has_ads ? decReq(b.spend) : null,
       attributed_revenue: b.has_ads ? decReq(b.rev) : null,
       attributed_orders: b.has_ads ? b.orders : null,
-      direct_orders: b.direct_orders,
-      indirect_orders: b.indirect_orders,
+      direct_orders: b.has_ads ? b.direct_orders : null,
+      indirect_orders: b.has_ads ? b.indirect_orders : null,
       recognized_orders: b.sales_orders,
       published_sales_revenue: b.has_sales ? decReq(b.sales_rev) : null,
       ctr_percent: dec(bCtr),
@@ -2123,7 +2127,11 @@ export function runQuickAnalysis(snapshot: StoreSnapshot, body: Record<string, u
           unit: metricDef.unit,
           x_field: 'label',
           series: [{ key: 'value', label: metricDef.label }],
-          data: rows.map((r) => ({ label: r.label, value: Number(r.value), share_percent: r.share_percent ? Number(r.share_percent) : null })),
+          // Acumulado sobre os valores sem arredondar; razões (ACOS, ROAS) não se acumulam.
+          data: rows.map((r, i) => ({
+            label: r.label, value: Number(r.value), share_percent: r.share_percent ? Number(r.share_percent) : null,
+            cumulative_percent: topNShare === null ? null : dec((shown.slice(0, i + 1).reduce((t, x) => t + x.val, 0) / positiveTotal!) * 100),
+          })),
           summary: { total: dec(totalVal) },
         }
       : null,
@@ -2215,28 +2223,30 @@ export function runAnalysisTemplate(snapshot: StoreSnapshot, body: Record<string
   const flowClicks = snapshot.adsRows.reduce((s, r) => s + (r.clicks ?? 0), 0)
   const flowOrders = snapshot.adsRows.reduce((s, r) => s + (r.total_orders ?? 0), 0)
   if (snapshot.adsRows.length > 0 && flowClicks > 0) {
-    const links = [
-      { source: 'Impressões', target: 'Cliques', value: flowClicks },
-      ...(flowOrders > 0 ? [{ source: 'Cliques', target: 'Pedidos atribuídos', value: flowOrders }] : []),
+    const rate = (part: number, whole: number) => (whole > 0 ? dec((part / whole) * 100) : null)
+    const stages = [
+      ...(flowImpressions > 0 ? [{ label: 'Impressões', value: flowImpressions, rate_percent: null }] : []),
+      { label: 'Cliques', value: flowClicks, rate_percent: rate(flowClicks, flowImpressions) },
+      { label: 'Pedidos atribuídos', value: flowOrders, rate_percent: rate(flowOrders, flowClicks) },
     ]
     visuals.push({
       visual_id: `template-${tpl.template_id}-flow`,
-      kind: 'sankey',
-      title: 'Fluxo de atenção paga',
+      kind: 'funnel',
+      title: 'Etapas da publicidade',
       headline: 'Impressões viram cliques; cliques viram pedidos atribuídos',
-      reading: 'A largura é a contagem que segue para a próxima etapa. A sobra de cada etapa não segue adiante.',
+      reading: 'As barras estão na mesma escala; a porcentagem é quanto da etapa anterior chegou até ali.',
       action: 'Compare a perda entre etapas antes de aumentar verba: o gargalo pode ser clique ou conversão.',
       guide: {
-        when_to_use: 'Mostrar fluxo entre etapas com conservação parcial das contagens.',
+        when_to_use: 'Mostrar etapas em que cada uma é parte da anterior.',
         example: 'Funil de Ads das impressões aos pedidos atribuídos.',
         avoid: 'Não ler atribuição como causalidade nem somar fluxos de janelas/monedas diferentes.',
       },
       status: 'ok',
       reason: null,
       unit: 'count',
-      x_field: 'source',
+      x_field: 'label',
       series: [{ key: 'value', label: 'Contagem' }],
-      data: links.map((l) => ({ source: l.source, target: l.target, value: l.value })),
+      data: stages,
       summary: { impressions: flowImpressions, clicks: flowClicks, attributed_orders: flowOrders },
     })
   }

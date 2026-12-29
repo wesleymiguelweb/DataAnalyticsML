@@ -129,7 +129,7 @@ function Limits({ campaigns }: { campaigns: PlanCampaign[] }) {
   const c = PALETTES[useThemeMode()]
   const rows = useMemo(() => campaigns.filter((i) => i.current.won_pct !== null).sort((a, b) => Number(a.current.spend) - Number(b.current.spend)), [campaigns])
   const parts = useMemo(() => [
-    { name: 'Impressões obtidas', key: 'won_pct', color: c.blue }, { name: 'Perdidas por orçamento', key: 'lost_budget_pct', color: c.amber }, { name: 'Perdidas por classificação', key: 'lost_rank_pct', color: c.n300 },
+    { name: 'Impressões obtidas', key: 'won_pct', color: c.s1 }, { name: 'Perdidas por orçamento', key: 'lost_budget_pct', color: c.s3 }, { name: 'Perdidas por classificação', key: 'lost_rank_pct', color: c.n300 },
   ] as const, [c])
   const option = useMemo(() => ({
     grid: { left: 8, right: 16, top: 4, bottom: 4, containLabel: true },

@@ -38,6 +38,8 @@ function formatCell(unit: string, value: unknown, currency: string): string {
   return String(value)
 }
 
+const EXTRA_LABEL: Record<string, string> = { rate_percent: '% da etapa anterior', cumulative_percent: 'Acumulado', share_percent: 'Participação' }
+
 export function VisualDataTable({ visual, currency }: { visual: AnalysisVisual; currency: string }) {
   const rows = visual.data
   if (rows.length === 0) return null
@@ -57,7 +59,7 @@ export function VisualDataTable({ visual, currency }: { visual: AnalysisVisual; 
               <th key={s.key} className="num">{s.label}</th>
             ))}
             {extraKeys.map((key) => (
-              <th key={key} className="num">{key}</th>
+              <th key={key} className="num">{EXTRA_LABEL[key] ?? key}</th>
             ))}
           </tr>
         </thead>
@@ -69,7 +71,7 @@ export function VisualDataTable({ visual, currency }: { visual: AnalysisVisual; 
                 <td key={s.key} className="num">{formatCell(visual.unit, row[s.key], currency)}</td>
               ))}
               {extraKeys.map((key) => (
-                <td key={key} className="num">{formatCell(visual.unit, row[key], currency)}</td>
+                <td key={key} className="num">{formatCell(key.endsWith('_percent') ? 'percent' : visual.unit, row[key], currency)}</td>
               ))}
             </tr>
           ))}

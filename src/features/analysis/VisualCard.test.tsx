@@ -68,6 +68,15 @@ describe('VisualCard kind dinâmicos (datavizproject)', () => {
     expect(option).toBeNull()
   })
 
+  it('pareto fica em um eixo só, com o acumulado escrito em cada barra', () => {
+    const option = buildOption(visual({ kind: 'pareto', data: [{ label: 'A', value: '300', cumulative_percent: '60' }, { label: 'B', value: null, cumulative_percent: null }] }), 'BRL')
+    const series = firstSeries(option) as unknown as { data: unknown[]; label: { formatter: (p: { dataIndex: number }) => string } }
+    expect(series.data).toEqual([300, null])
+    expect(series.label.formatter({ dataIndex: 0 })).toContain('até aqui 60%')
+    expect(series.label.formatter({ dataIndex: 1 })).toBe('')
+    expect(Array.isArray((option as { yAxis?: unknown }).yAxis)).toBe(false)
+  })
+
   it('sankey monta nós únicos e só links com fluxo positivo', () => {
     const option = buildOption(
       visual({

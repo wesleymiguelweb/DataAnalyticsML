@@ -15,19 +15,18 @@ import { usePeriod } from '../period/usePeriod'
 import { ProfitSettings } from '../settings/ProfitSettings'
 
 import { C, alpha } from '../../lib/chartTheme'
-// Paleta validada (skill de visualização): série 1 azul, série 2 laranja, queda vermelho, alta água.
-// Laranja e água ficam abaixo de 3:1 sobre o branco: toda barra delas leva rótulo visível.
+// Getters: a cor é lida na hora de desenhar, então acompanha o tema (ver lib/chartTheme.ts).
 const P = {
-  blue: C.blue,
-  blueLight: C.blueSoft,
-  orange: C.amber,
-  red: C.red,
-  aqua: C.green,
-  ink: C.n800,
-  ink2: C.n500,
-  grid: C.n100,
-  axis: C.n300,
-  unknown: C.n150,
+  get blue() { return C.s1 },
+  get blueLight() { return C.blueSoft },
+  get orange() { return C.s3 },
+  get red() { return C.red },
+  get aqua() { return C.greenStrong },
+  get ink() { return C.n800 },
+  get ink2() { return C.n500 },
+  get grid() { return C.n100 },
+  get axis() { return C.n300 },
+  get unknown() { return C.n150 },
 }
 
 type Kpi = { value: string | null; change_pct?: string | null; change_pp?: string | null; max?: string | null; source?: string | null; basis?: string;
@@ -87,8 +86,8 @@ const FLOW_LABELS: Record<string, string> = {
 }
 const n = (value: string | number | null | undefined, places = 0) => formatDecimal(value == null ? null : String(value), places) ?? '—'
 const short = (text: string | null, size = 34) => (!text ? '' : text.length > size ? `${text.slice(0, size - 1)}…` : text)
-const axisText = { color: P.ink2, fontSize: 12 }
-const tooltipBase = { trigger: 'axis' as const, backgroundColor: C.tooltipBg, borderWidth: 0, textStyle: { color: C.tooltipInk, fontSize: 12 } }
+const axisText = { get color() { return P.ink2 }, fontSize: 12 }
+const tooltipBase = { trigger: 'axis' as const, borderWidth: 0, get backgroundColor() { return C.tooltipBg }, get textStyle() { return { color: C.tooltipInk, fontSize: 12 } } }
 
 function Delta({ value, unit = '%', invert = false }: { value: string | null | undefined; unit?: string; invert?: boolean }) {
   if (value == null) return null
@@ -317,7 +316,7 @@ function paretoOption(points: Array<{ spend_pct: string; revenue_pct: string }>,
       { type: 'line', data: [[0, 0], [100, 100]], showSymbol: false, lineStyle: { color: P.axis, type: 'dashed', width: 1 }, tooltip: { show: false }, silent: true },
       {
         type: 'line', data: points.map((p) => [Number(p.spend_pct), Number(p.revenue_pct)]), showSymbol: false, smooth: false,
-        lineStyle: { color: P.blue, width: 2 }, areaStyle: { color: alpha(C.blue, 0.08) },
+        lineStyle: { color: P.blue, width: 2 }, areaStyle: { color: alpha(C.s1, 0.08) },
         markPoint: marker ? {
           symbol: 'circle', symbolSize: 10, itemStyle: { color: P.blue, borderColor: C.white, borderWidth: 2 },
           data: [{ coord: [Number(marker.spend_pct), Number(marker.revenue_pct)] }],

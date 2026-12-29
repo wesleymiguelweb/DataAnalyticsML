@@ -585,9 +585,9 @@ export function SkuPortfolioView({
               <article className="sku-bento-card">
                 <span>Curva ABC</span>
                 <div className="ads-seg-bar" style={{ marginTop: 8 }}>
-                  <span style={{ width: `${Math.max(4, Number(data.abc.revenue.A.share_percent ?? 0))}%`, background: C.lime }} />
-                  <span style={{ width: `${Math.max(4, Number(data.abc.revenue.B.share_percent ?? 0))}%`, background: C.blue }} />
-                  <span style={{ width: `${Math.max(4, Number(data.abc.revenue.C.share_percent ?? 0))}%`, background: C.violet }} />
+                  <span style={{ width: `${Math.max(4, Number(data.abc.revenue.A.share_percent ?? 0))}%`, background: C.s1 }} />
+                  <span style={{ width: `${Math.max(4, Number(data.abc.revenue.B.share_percent ?? 0))}%`, background: C.s2 }} />
+                  <span style={{ width: `${Math.max(4, Number(data.abc.revenue.C.share_percent ?? 0))}%`, background: C.s3 }} />
                 </div>
                 <small>
                   A ({data.abc.revenue.A.sku_count}) · B ({data.abc.revenue.B.sku_count}) · C ({data.abc.revenue.C.sku_count})

@@ -20,17 +20,18 @@ type Props = { onNavigate: (view: string) => void }
 function trendPalette(mode: ThemeMode) {
   const c = PALETTES[mode]
   const P = {
-    blue: c.blue,
+    blue: c.s1,
+    amber: c.s3,
+    teal: c.s2,
     blueLight: c.blueSoft,
-    orange: c.amber,
+    orange: c.s5,
     red: c.red,
-    aqua: c.green,
+    aqua: c.greenStrong,
     ink: c.n800,
     ink2: c.n500,
     grid: c.n100,
     muted: c.n300,
     partial: c.n150,
-    violet: c.blue,
   }
   return {
     P,
@@ -237,7 +238,6 @@ export function AccountTrendView({ onNavigate }: Props) {
           name: 'Conversão (vendas ÷ visitas únicas)', type: 'line', yAxisIndex: 1, symbolSize: 7, connectNulls: false,
           data: months.map((m) => (m.conversion_pct == null ? null : Number(m.conversion_pct))),
           itemStyle: { color: P.orange }, lineStyle: { width: 2 },
-          label: { show: true, position: 'top', fontSize: 12, color: P.ink, formatter: (p: { value: number | null }) => (p.value == null ? '' : `${formatDecimal(String(p.value), 2)}%`) },
         },
       ],
     }
@@ -287,7 +287,8 @@ export function AccountTrendView({ onNavigate }: Props) {
     const line = (name: string, key: 'visits' | 'conversion' | 'ticket' | 'price_per_unit', color: string, dashed = false) => ({
       name, type: 'line', symbolSize: 6, data: rows.map((m) => (m.index?.[key] == null ? null : Number(m.index[key]))),
       itemStyle: { color }, lineStyle: { width: 2, type: dashed ? 'dashed' : 'solid' },
-      endLabel: { show: true, fontSize: 12, color, formatter: (p: { value: number }) => formatDecimal(String(p.value), 0) ?? '' },
+      labelLayout: { moveOverlap: 'shiftY' },
+      endLabel: { show: true, fontSize: 12, color: P.ink, formatter: (p: { value: number }) => formatDecimal(String(p.value), 0) ?? '' },
     })
     return {
       animationDuration: 300,
@@ -299,8 +300,8 @@ export function AccountTrendView({ onNavigate }: Props) {
       series: [
         line(MEDIDAS.visitas.nome, 'visits', P.blue),
         line(MEDIDAS.conversao.nome, 'conversion', P.orange),
-        line(MEDIDAS.ticket_venda.nome, 'ticket', P.violet, true),
-        line('Preço por unidade', 'price_per_unit', P.aqua, true),
+        line(MEDIDAS.ticket_venda.nome, 'ticket', P.amber, true),
+        line('Preço por unidade', 'price_per_unit', P.teal, true),
         { type: 'line', silent: true, data: [], markLine: { silent: true, symbol: 'none', lineStyle: { color: P.ink2, type: 'dotted' }, label: { show: false }, data: [{ yAxis: 100 }] } },
       ],
     }
@@ -398,7 +399,7 @@ export function AccountTrendView({ onNavigate }: Props) {
         }
       >
         {mainChart && (
-          <Chart label="Vendas brutas por mês (barras) e conversão (linha)" option={mainChart} style={{ height: 320 }} notMerge
+          <Chart label="Vendas brutas e conversão por mês, em dois quadros com o mesmo eixo de tempo" option={mainChart} style={{ height: 320 }} notMerge
             onEvents={{ click: (event: { dataIndex?: number }) => { if (event.dataIndex != null) selectTarget(months[event.dataIndex].month) } }} />
         )}
         <MonthTable months={months} />
