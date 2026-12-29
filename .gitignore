@@ -46,6 +46,8 @@ data/catalog-store.json
 data/catalog-store.json.*.tmp
 data/ads-checklist.json
 data/ads-checklist.json.*.tmp
+data/ads-adjustments.json
+data/ads-adjustments.json.*.tmp
 data/yoy-store.json
 data/yoy-store.json.*.tmp
 data/settings-state.json

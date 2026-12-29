@@ -286,7 +286,7 @@ export function saveChecklist(listingId: string, body: Record<string, unknown>):
 /** O relatório de publicações usa só os números do código; o de Ads usa "MLB" na frente. */
 const digits = (id: string) => id.replace(/\D/g, '')
 
-export function buildAdsReadiness(snapshot: StoreSnapshot, opts: { from?: string | null; to?: string | null; group?: string; search?: string; page?: number; pageSize?: number } = {}): Record<string, unknown> {
+export function buildAdsReadiness(snapshot: StoreSnapshot, opts: { from?: string | null; to?: string | null; group?: string; search?: string; page?: number; pageSize?: number; all?: boolean } = {}): Record<string, unknown> {
   const spans = [...new Map(snapshot.listingPerfRows.map((r) => [`${r.period_start}|${r.period_end}`, { from: r.period_start, to: r.period_end }])).values()]
     .filter((p) => (!opts.to || p.from <= opts.to) && (!opts.from || p.to >= opts.from))
     // O recorte que fica inteiro no período vem primeiro; senão, o mais recente que o toca.
@@ -404,7 +404,8 @@ export function buildAdsReadiness(snapshot: StoreSnapshot, opts: { from?: string
   const filtered = items
     .filter((i) => (!opts.group || i.group === opts.group) && (!needle || fold(i.title).includes(needle) || i.listing_id.includes(digits(needle) || needle)))
     .sort((a, b) => (b.spend ?? 0) - (a.spend ?? 0) || (b.sales ?? 0) - (a.sales ?? 0) || a.listing_id.localeCompare(b.listing_id))
-  const pageSize = Math.max(1, Math.min(100, opts.pageSize ?? 25))
+  // `all` é uso interno do plano de ajustes; a rota sempre pagina.
+  const pageSize = opts.all ? Math.max(1, filtered.length) : Math.max(1, Math.min(100, opts.pageSize ?? 25))
   const page = Math.max(1, opts.page ?? 1)
   const account = accountAds(snapshot, opts.from, opts.to)
   return {

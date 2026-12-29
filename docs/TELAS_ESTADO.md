@@ -45,7 +45,7 @@ planilhas não alimenta.
 
 | Tela | Endpoint | Estado medido | Causa | Decisão |
 |---|---|---|---|---|
-| Diagnóstico | `/management/campaign-diagnosis` | ok | — | manter |
+| Plano de ajustes (e diagnóstico do período) | `/management/ads-adjustments`, `/management/campaign-diagnosis` | ok | — | manter |
 | Teto por campanha | `/management/ads-budget` | ok | — | manter |
 | Verba por marca | `/management/brand-budget` | ok | — | manter |
 | CPC e ROAS objetivo | `/management/cpc` | ok (parcial declarado) | — | manter |

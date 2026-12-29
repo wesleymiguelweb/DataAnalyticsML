@@ -5,6 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MAX_UPLOAD_BYTES, type Hints } from './server/mlParsers'
 import { buildAdsReadiness, buildSaleProblems, minimumRoas, saveChecklist } from './server/strategy'
+import { cancelAdjustment, fromJournal, saveAdjustment, saveGoal } from './server/adsTuning'
 import { mlStore } from './server/mlStore'
 import { planningStore } from './server/planningStore'
 import { proportionZTest, wilsonInterval } from './server/stats'
@@ -849,6 +850,27 @@ app.put('/api/v1/management/ads-readiness/:listingId', (req: Request, res: Respo
   } catch (err) {
     res.status(422).json({ detail: err instanceof Error ? err.message : 'Resposta inválida.' })
   }
+})
+app.get('/api/v1/management/ads-adjustments', (req: Request, res: Response) => {
+  res.json(mlStore.getAdjustmentPlan(typeof req.query.period_to === 'string' && req.query.period_to ? req.query.period_to : null, fromJournal(planningStore.listBrandActions())))
+})
+app.post('/api/v1/management/ads-adjustments', (req: Request, res: Response) => {
+  try {
+    res.json(saveAdjustment((req.body ?? {}) as Record<string, unknown>))
+  } catch (err) {
+    res.status(422).json({ detail: err instanceof Error ? err.message : 'Ajuste inválido.' })
+  }
+})
+app.put('/api/v1/management/ads-adjustments/goal', (req: Request, res: Response) => {
+  try {
+    res.json(saveGoal((req.body ?? {}) as Record<string, unknown>))
+  } catch (err) {
+    res.status(422).json({ detail: err instanceof Error ? err.message : 'Objetivo inválido.' })
+  }
+})
+app.delete('/api/v1/management/ads-adjustments/:id', (req: Request, res: Response) => {
+  if (!cancelAdjustment(String(req.params.id))) return res.status(404).json({ detail: 'Ajuste não encontrado.' })
+  return res.json({ canceled: String(req.params.id) })
 })
 app.get('/api/v1/management/ads-intelligence', (req: Request, res: Response) => {
   const report = typeof req.query.report === 'string' ? req.query.report : null

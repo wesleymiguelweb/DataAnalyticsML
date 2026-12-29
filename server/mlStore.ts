@@ -38,6 +38,7 @@ import {
 } from './catalogStore'
 import { CostBook, adsMargins, costGap, digits as costDigits, summarize, type Summary } from './costs'
 import { tacosParts, accountAds, campaignWeeks, distinctPeriods, periodFits, periodWeek, planOverlap, type AccountAds, type Period } from './adsPeriods'
+import { buildAdjustmentPlan, type Adjustment } from './adsTuning'
 import type { MonthlyAdjustment, PlanningStore } from './planningStore'
 import { daysOfStock, type MetricSnapshot } from './stats'
 
@@ -3174,6 +3175,10 @@ export class MlStore {
   }
 
   // --- Campaign Diagnosis (from ml_campaign_summary) ---
+
+  getAdjustmentPlan(to?: string | null, journal: readonly Adjustment[] = []): Record<string, unknown> {
+    return buildAdjustmentPlan(this.getStateSnapshot(), this.campaignRows(), { to, journal })
+  }
 
   getCampaignDiagnosis(weeksLimit = 4): Record<string, unknown> | null {
     const source = this.campaignRows()

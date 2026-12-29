@@ -51,7 +51,7 @@ export const screens: Record<string, ScreenLoader> = {
   'sales-cancel': () => import('../features/problems/SaleProblemsView').then((m) => nav(m.SaleProblemsView)),
   query: () => import('../features/query/QueryView').then((m) => nav(m.QueryView)),
   lab: () => import('../features/lab/LabView').then((m) => plain(m.LabView)),
-  'ads-diagnosis': () => import('../features/management/CampaignDiagnosisView').then((m) => nav(m.CampaignDiagnosisView)),
+  'ads-diagnosis': () => import('../features/adjustments/AdjustmentPlanView').then((m) => nav(m.AdjustmentPlanView)),
   'ads-brand': () => import('../features/management/BrandBudgetView').then((m) => nav(m.BrandBudgetView)),
   'ads-budget': () => import('../features/management/AdsBudgetView').then((m) => nav(m.AdsBudgetView)),
   'ads-cpc': () => import('../features/management/CpcControlView').then((m) => nav(m.CpcControlView)),

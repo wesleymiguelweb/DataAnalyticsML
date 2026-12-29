@@ -36,7 +36,7 @@ export const navAreas: NavArea[] = [
     { view: 'query', label: 'Consulta livre', path: '/vendas/consulta' },
   ] },
   { id: 'ads', label: 'Publicidade', icon: Megaphone, tabs: [
-    { view: 'ads-diagnosis', label: 'Diagnóstico', path: '/ads/diagnostico' },
+    { view: 'ads-diagnosis', label: 'Plano de ajustes', path: '/ads/diagnostico' },
     { view: 'ads-budget', label: 'Limite por campanha', path: '/ads/verba' },
     { view: 'ads-brand', label: 'Verba por marca', path: '/ads/marcas' },
     { view: 'ads-cpc', label: 'CPC e ROAS objetivo', path: '/ads/cpc' },

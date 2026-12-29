@@ -26,7 +26,7 @@ export const screenGuide: Record<string, ScreenGuide> = {
   'sales-period': { question: 'Como cada mês vendeu?', decision: 'Achar o mês fora do padrão.', needs: ['ml_sales'], adds: {} },
   'sales-cancel': { question: 'Quanto se perde em cancelamentos e devoluções?', decision: 'Atacar a causa mais cara.', needs: ['ml_sales'], adds: { ml_sale_problems: 'motivo de cada problema' } },
   query: { question: 'Um corte que nenhuma tela mostra?', decision: 'Responder a sua própria pergunta.', needs: ['ml_sales'], adds: { ml_ads: 'consultas de Ads' } },
-  'ads-diagnosis': { question: 'Cada campanha perde por verba ou por classificação?', decision: 'Aumentar verba, mudar o objetivo ou pausar.', needs: ['ml_campaign_summary'], adds: { ml_campaigns: ENDED, ml_sales: 'peso no faturamento' } },
+  'ads-diagnosis': { question: 'O que mudar em cada campanha, quanto e quando reavaliar?', decision: 'Ajustar meta ou orçamento, uma mudança por vez.', needs: ['ml_campaign_summary'], adds: { ml_sales: 'ponto de equilíbrio', ml_ads: 'margem por campanha', ml_listing_performance: 'anúncios a arrumar antes' } },
   'ads-budget': { question: 'Quanto cada campanha pode gastar?', decision: 'Distribuir a verba do mês.', needs: ['ml_campaign_summary'], adds: { ml_campaigns: ENDED } },
   'ads-brand': { question: 'Quanto investir em cada marca?', decision: 'Dividir a verba por marca.', needs: ['ml_campaign_summary'], adds: { ml_ads_sales: 'marca da venda indireta', ml_sales: 'faturamento por marca' } },
   'ads-cpc': { question: 'Qual ACOS e ROAS objetivo ainda deixam lucro?', decision: 'Configurar o objetivo da campanha.', needs: ['ml_ads'], adds: { ml_sales: 'margem e TACOS', ml_campaign_summary: 'orçamento e objetivo atual' } },

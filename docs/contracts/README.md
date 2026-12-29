@@ -19,6 +19,7 @@ Esta pasta registra, por dataset e por análise, grão, chave, aliases, nulos, r
 ## Análises e telas
 
 - `ads_periods.md` — Períodos de Ads no app local: recorte que fica guardado, total da conta em fonte única e TACOS nos dias em comum.
+- `ads_adjustments.md` — Plano de ajustes: uma mudança por campanha (meta ou orçamento), registro e medição de antes e depois.
 - `ads_readiness.md` — Prontos para Ads: checklist por anúncio, grupos e quanto do gasto está em cada um.
 - `ads_intelligence.md` — Anúncios de Ads: achados, evidência por anúncio (binomial com correção de múltiplos testes), regra de parada, decomposição do ROAS, perfis e termos dos títulos.
 - `cost_impact.md` — Custos informados à mão: de onde sai cada custo e quais indicadores mudam com ele.
