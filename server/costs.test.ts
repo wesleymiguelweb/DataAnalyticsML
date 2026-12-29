@@ -97,7 +97,8 @@ test('Informar custo muda DRE, CPC, painel de Ads e diagnóstico com o mesmo nú
   assert.equal(of('Cafés').break_even_acos, '23.75')
   assert.equal(of('Cafés').surplus_after_ads_est, '137.50')
   assert.equal(of('Chás').acos_max, '0.00')
-  assert.equal(of('Chás').recommendation.action, 'sem_margem')
+  // Sem dois ciclos no relatório de Campanhas o CPC não inventa conselho: a recomendação é só a do Plano de ajustes.
+  assert.equal(of('Chás').recommendation.action, 'sem_plano')
 
   const products = buildCostProducts(data(), {}) as { items: Array<{ key: string; flag: string; max_cost: string }>; counts: Record<string, number> }
   assert.deepEqual(products.items.map((p) => [p.key, p.flag]), [['CAFE-1', 'ok'], ['cha-2', 'prejuizo'], ['9000000003', 'ok']])

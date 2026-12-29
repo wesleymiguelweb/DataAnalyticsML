@@ -44,6 +44,7 @@ import {
   buildAnalysisTemplates,
   buildBusinessIntelligence,
   buildCockpit,
+  acosLimits,
   buildCpcControl,
   buildIndicatorReview,
   buildIntelligenceSkills,
@@ -824,7 +825,11 @@ app.get('/api/v1/management/cpc', (req: Request, res: Response) => {
   const month = typeof req.query.month === 'string' ? req.query.month : null
   const acosMax = typeof req.query.acos_max === 'string' ? req.query.acos_max : null
   const inc = typeof req.query.incrementalidade === 'string' ? req.query.incrementalidade : null
-  res.json(buildCpcControl(mlStore.getStateSnapshot(), { month, acos_max: acosMax, incrementalidade: inc }))
+  // Mês fechado: a recomendação é a que valia no fim dele. Mês corrente: a mais recente.
+  const last = mlStore.getStateSnapshot().dataRange.ads.at(-1)?.to.slice(0, 7)
+  const to = month && last && month < last ? new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10) : null
+  const plan = mlStore.getAdjustmentPlan(to, fromJournal(planningStore.listBrandActions()), acosLimits({ acos_max: acosMax, incrementalidade: inc }))
+  res.json(buildCpcControl(mlStore.getStateSnapshot(), { month, acos_max: acosMax, incrementalidade: inc }, plan))
 })
 app.put('/api/v1/management/ads-targets', (req: Request, res: Response) => {
   try {
@@ -1497,7 +1502,7 @@ app.get('/api/v1/analytics/period-story', (_req: Request, res: Response) => {
 })
 app.get('/api/v1/management/campaign-diagnosis', (req: Request, res: Response) => {
   const weeks = Math.max(1, Number(req.query.weeks) || 4)
-  const live = mlStore.getCampaignDiagnosis(weeks)
+  const live = mlStore.getCampaignDiagnosis(weeks, fromJournal(planningStore.listBrandActions()))
   if (live) return res.json(live)
   res.json({
     status: 'sem_dados',
@@ -1623,7 +1628,7 @@ app.get('/api/v1/management/projection', (_req: Request, res: Response) => {
   try {
     return res.json(buildProjection(mlStore.getStateSnapshot(), {
       revenueGoal: (month) => settingsStore.getRevenueGoal(month),
-      minMarginPct: settingsStore.getMinMargin() ?? planningStore.costBook(settingsStore.companyProfile).minMargin(),
+      minMarginPct: settingsStore.getMinMargin(),
     }))
   } catch (err) {
     return res.status(500).json({ detail: err instanceof Error ? err.message : 'Falha ao projetar o mês.' })

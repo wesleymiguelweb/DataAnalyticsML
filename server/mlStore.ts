@@ -40,7 +40,9 @@ import {
 } from './catalogStore'
 import { CostBook, adsMargins, costGap, digits as costDigits, summarize, type Summary } from './costs'
 import { tacosParts, accountAds, campaignWeeks, distinctPeriods, periodFits, periodWeek, planOverlap, type AccountAds, type Period } from './adsPeriods'
-import { buildAdjustmentPlan, type Adjustment } from './adsTuning'
+import { buildAdjustmentPlan, type AcosLimits, type Adjustment } from './adsTuning'
+import { acosLimits } from './mlAnalytics'
+import { roasGoal } from './roasGoal'
 import type { MonthlyAdjustment, PlanningStore } from './planningStore'
 import { daysOfStock, type MetricSnapshot } from './stats'
 
@@ -3231,11 +3233,11 @@ export class MlStore {
 
   // --- Campaign Diagnosis (from ml_campaign_summary) ---
 
-  getAdjustmentPlan(to?: string | null, journal: readonly Adjustment[] = []): Record<string, unknown> {
-    return buildAdjustmentPlan(this.getStateSnapshot(), this.campaignRows(), { to, journal })
+  getAdjustmentPlan(to?: string | null, journal: readonly Adjustment[] = [], limits: AcosLimits = acosLimits()): Record<string, unknown> {
+    return buildAdjustmentPlan(this.getStateSnapshot(), this.campaignRows(), { to, journal, limits })
   }
 
-  getCampaignDiagnosis(weeksLimit = 4): Record<string, unknown> | null {
+  getCampaignDiagnosis(weeksLimit = 4, journal: readonly Adjustment[] = []): Record<string, unknown> | null {
     const source = this.campaignRows()
     if (source.length === 0) return null
 
@@ -3262,6 +3264,9 @@ export class MlStore {
     let rowsWithoutShare = 0
     const globalShareCounts = new Map<string, { rows: number; spend: number }>()
     const margins = adsMargins(this.getStateSnapshot(), pFrom, pTo)
+    // O diagnóstico descreve; o que fazer vem só do Plano de ajustes.
+    const plan = this.getAdjustmentPlan(null, journal)
+    const advice = new Map(((plan.campaigns ?? []) as Array<{ campaign: string; title: string; reason: string }>).map((i) => [i.campaign, i]))
 
     const campaigns = [...byCamp.entries()].map(([campaign, list]) => {
       const spend = list.reduce((s, r) => s + r.spend, 0)
@@ -3272,15 +3277,9 @@ export class MlStore {
       const target = latest.roas_target
       const breakEven = margins.campaigns.get(campaign)?.breakEven ?? null
 
-      let roasVsTarget: 'acima' | 'perto' | 'abaixo' | 'sem_objetivo' | 'indisponivel' = 'indisponivel'
-      let roasPctOfTarget: string | null = null
-      if (roas !== null && target && target > 0) {
-        const pct = (roas / target) * 100
-        roasPctOfTarget = str2(pct)
-        roasVsTarget = pct >= 105 ? 'acima' : pct >= 85 ? 'perto' : 'abaixo'
-      } else if (roas !== null) {
-        roasVsTarget = 'sem_objetivo'
-      }
+      const goal = roasGoal([{ spend, revenue: rev, target }])
+      const roasVsTarget = goal.status === 'sem_dado' || roas === null ? 'indisponivel' : goal.status
+      const roasPctOfTarget = goal.gap_pct !== null ? str2(100 + Number(goal.gap_pct)) : null
 
       const cShare = new Map<string, { rows: number; spend: number }>()
       let cWith = 0
@@ -3310,34 +3309,16 @@ export class MlStore {
       const rankLost = cShare.get('classificacao')?.rows ?? 0
       const limit = cWith === 0 ? 'indisponivel' : budgetLost > rankLost ? 'orcamento' : rankLost > budgetLost ? 'classificacao' : 'sem_gargalo'
 
-      let verdict = 'manter'
-      let verdictLabel = 'Manter e acompanhar'
-      let action = 'Manter configuração atual e monitorar semanalmente.'
-      if (spend === 0) {
-        verdict = 'sem_gasto'
-        verdictLabel = 'Sem gasto'
-        action = 'Campanha sem investimento no período.'
-      } else if (rev === 0) {
-        verdict = 'sem_venda'
-        verdictLabel = 'Sem venda'
-        action = 'Revisar anúncios participantes, preço e ROAS objetivo.'
-      } else if (breakEven !== null && acos !== null && acos > breakEven) {
-        verdict = 'prejuizo'
-        verdictLabel = 'Dá prejuízo'
-        action = 'Subir o ROAS objetivo ou rever preço e custo: a venda por Ads custa mais do que deixa.'
-      } else if (roasVsTarget === 'abaixo') {
-        verdict = 'abaixo_do_objetivo'
-        verdictLabel = 'Abaixo do objetivo'
-        action = 'Ajustar lances/ROAS objetivo ou pausar anúncios drenando verba.'
-      } else if (limit === 'orcamento' && (roasVsTarget === 'acima' || roasVsTarget === 'perto' || roasVsTarget === 'sem_objetivo')) {
-        verdict = 'candidata_a_verba'
-        verdictLabel = 'Candidata a mais verba'
-        action = 'Aumentar orçamento diário gradualmente para capturar impressões perdidas.'
-      } else if (limit === 'classificacao') {
-        verdict = 'limitada_por_classificacao'
-        verdictLabel = 'Limitada por classificação'
-        action = 'Melhorar relevância, oferta ou revisar ROAS objetivo antes de aumentar verba.'
-      }
+      const [verdict, verdictLabel] =
+        spend === 0 ? ['sem_gasto', 'Sem gasto']
+        : rev === 0 ? ['sem_venda', 'Sem venda']
+        : breakEven !== null && acos !== null && acos > breakEven ? ['prejuizo', 'Dá prejuízo']
+        : roasVsTarget === 'abaixo' ? ['abaixo_do_objetivo', 'Abaixo do objetivo']
+        : limit === 'orcamento' ? ['candidata_a_verba', 'Perde impressão por orçamento']
+        : limit === 'classificacao' ? ['limitada_por_classificacao', 'Limitada por classificação']
+        : ['manter', roasVsTarget === 'sem_objetivo' ? 'Sem gargalo' : 'Na meta']
+      const next = advice.get(campaign)
+      const action = next ? `Plano de ajustes: ${next.title}.` : 'Plano de ajustes: sem recomendação, faltam dois ciclos de 14 dias com dados.'
 
       const codes: Array<'orcamento' | 'classificacao' | 'sem_gargalo'> = ['orcamento', 'classificacao', 'sem_gargalo']
       return {
@@ -3354,6 +3335,8 @@ export class MlStore {
         acos_percent: acos !== null ? str2(acos) : null,
         roas_vs_target: roasVsTarget,
         roas_pct_of_target: roasPctOfTarget,
+        roas_gap_pct: goal.gap_pct,
+        roas_missing_revenue: goal.missing_revenue,
         share: {
           limit,
           weeks_with_share: cWith,

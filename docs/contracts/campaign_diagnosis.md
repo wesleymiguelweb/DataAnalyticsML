@@ -44,6 +44,8 @@ percentuais (`campaign_share.classify_share`: orçamento ≥ 15, classificação
 6. `limitada_por_classificacao`: perde por classificação e retorno não está abaixo.
 7. `manter`: o resto, inclusive sem participação calculada, sem objetivo e causas mistas.
 
+No app local o veredito só descreve; `action` repete a recomendação do Plano de ajustes ([`roas_goal.md`](roas_goal.md)).
+
 Os limites (15 e 50 pontos, 90% do objetivo, 2 semanas) são regras de leitura do app, não parâmetros do Mercado Livre, e
 saem em `method` na resposta.
 

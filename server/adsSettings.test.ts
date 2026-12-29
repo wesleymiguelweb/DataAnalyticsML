@@ -178,3 +178,45 @@ test('aviso de gravação: marca a resposta de quem gravou e avisa as outras aba
   assert.equal(marked, 2)
   assert.deepEqual(events, ['aba-1'])
 })
+
+test('a recomendação de ROAS é uma só: CPC e diagnóstico repetem o Plano de ajustes, e as premissas mudam os três', async () => {
+  const { acosLimits, buildCpcControl, saveAcosTargets, saveAdsAssumptions } = await import('./mlAnalytics')
+  const store = new MlStore({ stateFile: null }) as Any
+  for (let i = 0; i < 28; i += 1) {
+    const day = `2027-06-${String(i + 1).padStart(2, '0')}`
+    store.campaignSummaryRows.push({ batch_id: 'c', campaign: 'Gama', status: 'Ativa', daily_budget: 100, roas_target: 20, week_from: day, week_to: day, impressions: 1000, clicks: 40, spend: 40, revenue: 400, orders: 3, direct_orders: null, indirect_orders: null, direct_revenue: null, indirect_revenue: null, units: null, share_won: 20, share_lost_budget: 0, share_lost_rank: 80, share_top_search: null, shares_note: null })
+  }
+  const read = () => {
+    const plan = store.getAdjustmentPlan() as Any
+    const cpc = buildCpcControl(store.getStateSnapshot(), { month: '2027-06' }, plan) as Any
+    return { item: plan.campaigns[0], goal: plan.roas_goal.current, cpc: cpc.campaigns[0], account: cpc.roas_goal, diagnosis: (store.getCampaignDiagnosis(4) as Any).campaigns[0] }
+  }
+  const before = read()
+  assert.deepEqual([before.goal.gap_pct, before.account.gap_pct, before.cpc.roas_gap_pct, before.diagnosis.roas_gap_pct], ['-50.00', '-50.00', '-50.00', '-50.00'])
+  assert.equal(before.item.code, 'abaixo_receita')
+  assert.deepEqual([before.cpc.recommendation.label, before.cpc.recommendation.suggested_roas_target], [before.item.title, before.item.change.to])
+  assert.ok(before.diagnosis.action.includes(before.item.title))
+  // Sem declaração, o ACOS digitado vale inteiro: 8% exige ROAS 12,5, e o real é 10.
+  assert.equal(acosLimits().newSalesPct, 100)
+  saveAcosTargets([{ scope: 'conta', acos_max_pct: '8' }])
+  const after = read()
+  assert.deepEqual([after.item.code, after.item.acos_limit_roas, after.cpc.acos_max, after.cpc.recommendation.code], ['acima_do_acos', '12.50', '8.00', 'acima_do_acos'])
+  saveAcosTargets([{ scope: 'conta', acos_max_pct: '16' }])
+  assert.equal(read().item.code, 'abaixo_receita')
+  saveAdsAssumptions({ incrementality_pct: '50' })
+  assert.deepEqual([read().item.code, read().item.acos_limit_roas], ['acima_do_acos', '12.50'])
+  saveAdsAssumptions({ incrementality_pct: null })
+  saveAcosTargets([{ scope: 'conta', acos_max_pct: null }])
+  assert.equal(read().item.code, 'abaixo_receita')
+})
+
+test('margem mínima digitada em Projeção ou em Configurações é a mesma e chega ao cálculo', async () => {
+  const { SettingsStore } = await import('./settingsStore')
+  const f = file()
+  const settings = new SettingsStore(f)
+  settings.saveRevenueGoal({ month: '2027-04', min_contribution_margin_pct: '25' })
+  assert.equal(new PlanningStore({ stateFile: null }).costBook(settings.companyProfile).minMargin(), 25)
+  settings.updateCompanyProfile({ min_margin_guardrail_percent: '10' })
+  assert.deepEqual([settings.getMinMargin(), new SettingsStore(f).getMinMargin()], [10, 10])
+  assert.deepEqual((JSON.parse(fs.readFileSync(f, 'utf-8')).goals.min_contribution_margin_pct as Any[]).map((g) => g.value), ['25.00', '10.00'])
+})

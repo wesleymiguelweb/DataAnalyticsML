@@ -636,7 +636,7 @@ export function buildBrandPlan(
       .filter((l) => l.proof === 'prova_acima' && l.capacity.share_lost_rank_pct !== null && l.capacity.share_lost_budget_pct !== null && Number(l.capacity.share_lost_rank_pct) > Number(l.capacity.share_lost_budget_pct))
       .map((l) => l.campaign)
     for (const line of lines) {
-      if (line.proof === 'incerta') levers.push({ kind: 'reavaliar_incerta', campaign: line.campaign, text: 'Faixa cruza o piso: espere mais semanas ou baixe o ROAS objetivo para testar com pouco dinheiro.' })
+      if (line.proof === 'incerta') levers.push({ kind: 'reavaliar_incerta', campaign: line.campaign, text: 'Faixa cruza o piso: espere mais semanas antes de pôr mais verba. O ajuste de ROAS desta campanha, se houver, está no Plano de ajustes.' })
     }
     for (const name of rankLimited) levers.push({ kind: 'posicao', campaign: name, text: 'A maior perda é por posição, não por orçamento: subir verba pode não trazer mais impressões.' })
     levers.push({ kind: 'reserva', campaign: '', text: 'Manter a sobra como reserva para a próxima semana ou para um teste novo.' })

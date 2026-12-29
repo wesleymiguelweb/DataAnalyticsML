@@ -10,6 +10,7 @@ import { formatDate, formatDateTime, formatMoney, formatMultiple, formatPercent 
 import { useThemeMode } from '../../lib/theme'
 import { CampaignDiagnosisView } from '../management/CampaignDiagnosisView'
 import { AdjustmentForm } from './AdjustmentForm'
+import { GoalGapDetail, RoasGoalPanel } from './RoasGoalPanel'
 import { showSetting, type AdjustmentPlan, type AdjustmentRow, type Goal, type PlanCampaign } from './adjustmentModel'
 
 type Plan = Extract<AdjustmentPlan, { status: 'ok' }>
@@ -106,6 +107,7 @@ function AdjustCard({ item, plan }: { item: PlanCampaign; plan: Plan }) {
         </p>
       )}
       <p className="m-0 text-sm leading-relaxed text-ink">{item.reason}</p>
+      <GoalGapDetail item={item} />
       <Facts item={item} />
       <Why item={item} />
       <Symptom item={item} />
@@ -115,6 +117,12 @@ function AdjustCard({ item, plan }: { item: PlanCampaign; plan: Plan }) {
         <div>
           <strong className="text-sm text-ink">Antes de aplicar</strong>
           <ul className="m-0 mt-1 flex flex-col gap-1 pl-5 text-sm text-ink">{item.checks.map((c) => <li key={c}>{c}</li>)}</ul>
+        </div>
+      )}
+      {item.how && item.how.length > 0 && (
+        <div>
+          <strong className="text-sm text-ink">Como aplicar</strong>
+          <ol className="m-0 mt-1 flex flex-col gap-1 pl-5 text-sm text-ink">{item.how.map((step) => <li key={step}>{step}</li>)}</ol>
         </div>
       )}
       {goal.isError && <p role="alert" className="m-0 text-sm text-negative">{goal.error.message}</p>}
@@ -172,7 +180,7 @@ function Others({ campaigns }: { campaigns: PlanCampaign[] }) {
                 <td className={`${TD} font-semibold`}>{i.campaign}</td>
                 <td className={TD}><StatusPill tone={GROUP[i.group].tone}>{GROUP[i.group].label}</StatusPill></td>
                 <td className={TD}><strong>{i.title}.</strong> {i.reason}{i.mismatch && <span className="block text-negative">{i.mismatch}</span>}{i.code === 'um_ciclo' && <Why item={i} />}{i.group === 'observar' && <Symptom item={i} />}</td>
-                <td className={`${TD} whitespace-nowrap tabular-nums`}>{formatMultiple(i.previous.roas)} → {formatMultiple(i.current.roas)}<small className="block text-xs text-muted">meta {formatMultiple(i.target)}</small></td>
+                <td className={`${TD} whitespace-nowrap tabular-nums`}>{formatMultiple(i.previous.roas)} → {formatMultiple(i.current.roas)}<small className="block text-xs text-muted">meta {formatMultiple(i.target)}{i.goal_gap?.current.gap_pct ? ` (${formatPercent(i.goal_gap.current.gap_pct, { decimals: 0, signed: true })})` : ''}</small></td>
                 <td className={TD}>
                   <select aria-label={`Objetivo de ${i.campaign}`} value={i.goal} onChange={(e) => goal.mutate({ campaign: i.campaign, goal: e.target.value as Goal })} className="h-8 rounded-sm border border-line-strong bg-surface px-1 text-xs text-ink">
                     {GOALS.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
@@ -287,6 +295,7 @@ function Content({ data, onNavigate }: { data: Plan; onNavigate?: (view: string)
         </Callout>
       )}
       {data.dates.text && <Callout tone="info" title="Há data comercial misturada na comparação">{data.dates.text}</Callout>}
+      {data.roas_goal && <RoasGoalPanel goal={data.roas_goal} campaigns={data.campaigns} cycle={data.cycles.current} />}
       {now.length > 0 && (
         <section className="flex flex-col gap-3" aria-labelledby="plan-now">
           <h3 id="plan-now" className="m-0 text-lg font-bold text-ink">Ajustes deste ciclo</h3>

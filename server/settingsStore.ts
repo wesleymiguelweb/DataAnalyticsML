@@ -40,6 +40,13 @@ const REGIME_LABELS: Record<string, string> = {
 }
 
 const MARGIN_KEY = 'min_contribution_margin_pct'
+/** A mesma margem mínima, digitada em Configurações ou em Projeção e meta: o perfil guarda o valor vigente e `goals`, o histórico. */
+const PROFILE_MARGIN = 'min_margin_guardrail_percent'
+
+const asNumber = (raw: unknown): number | null => {
+  const n = raw === null || raw === undefined || raw === '' ? NaN : Number(String(raw).replace(',', '.'))
+  return Number.isFinite(n) ? n : null
+}
 
 /** Perfil da empresa, análises do usuário, diário semanal e metas: o que antes se perdia ao reiniciar. */
 export class SettingsStore<Analysis extends { id: string } = { id: string }> {
@@ -60,6 +67,9 @@ export class SettingsStore<Analysis extends { id: string } = { id: string }> {
     if (Array.isArray(saved.analyses)) this.analyses = saved.analyses as Analysis[]
     if (Array.isArray(saved.weeklyNotes)) this.weeklyNotes = saved.weeklyNotes as WeeklyNote[]
     if (saved.goals && typeof saved.goals === 'object') this.goals = saved.goals as Record<string, GoalVersion[]>
+    // Arquivos antigos guardavam a margem mínima em dois lugares: vale a gravada por último.
+    const last = this.goals[MARGIN_KEY]?.at(-1)
+    if (last && (this.companyProfile[PROFILE_MARGIN] == null || last.saved_at > String(this.companyProfile.updated_at ?? ''))) this.companyProfile[PROFILE_MARGIN] = last.value
   }
 
   save(): void {
@@ -77,9 +87,14 @@ export class SettingsStore<Analysis extends { id: string } = { id: string }> {
   updateCompanyProfile(patch: Record<string, unknown>): Record<string, unknown> {
     const next: Record<string, unknown> = { ...this.companyProfile, ...patch, updated_at: new Date().toISOString() }
     next.tax_regime_label = REGIME_LABELS[String(next.tax_regime)] ?? String(next.tax_regime)
+    if (PROFILE_MARGIN in patch && this.getMinMargin() !== asNumber(patch[PROFILE_MARGIN])) this.remember(MARGIN_KEY, asNumber(patch[PROFILE_MARGIN])?.toFixed(2) ?? null)
     this.companyProfile = next
     this.save()
     return next
+  }
+
+  private remember(key: string, value: string | null): void {
+    this.goals[key] = [...(this.goals[key] ?? []), { value, saved_at: new Date().toISOString() }]
   }
 
   private current(key: string): number | null {
@@ -92,7 +107,7 @@ export class SettingsStore<Analysis extends { id: string } = { id: string }> {
   }
 
   getMinMargin(): number | null {
-    return this.current(MARGIN_KEY)
+    return asNumber(this.companyProfile[PROFILE_MARGIN])
   }
 
   /** Campo ausente não muda; vazio apaga o valor vigente (o histórico fica). */
@@ -114,7 +129,8 @@ export class SettingsStore<Analysis extends { id: string } = { id: string }> {
     }
     if (MARGIN_KEY in body) pending.push([MARGIN_KEY, parse(body[MARGIN_KEY], 'Margem mínima', 100)])
     for (const [key, value] of pending) {
-      this.goals[key] = [...(this.goals[key] ?? []), { value, saved_at: new Date().toISOString() }]
+      this.remember(key, value)
+      if (key === MARGIN_KEY) this.companyProfile = { ...this.companyProfile, [PROFILE_MARGIN]: value }
     }
     this.save()
     return pending.length

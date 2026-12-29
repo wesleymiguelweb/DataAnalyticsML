@@ -1,4 +1,5 @@
 import { formatMoney, formatMultiple } from '../../lib/format'
+import type { Lever, ObjectiveCheck, RoasGoal } from './roasGoalModel'
 
 type Value = string | null
 export type Goal = 'receita' | 'margem'
@@ -14,6 +15,7 @@ export type PlanCampaign = {
   current: Cycle; previous: Cycle
   why: { change_pct: string; main: string; noisy: boolean; parts: Array<{ id: string; label: string; change_pct: string }> } | null
   wave: number | null
+  goal_gap?: { current: RoasGoal; previous: RoasGoal }; levers?: Lever[] | null; objective_check?: ObjectiveCheck; how?: string[]
   symptom: { id: string; label: string; text: string } | null
   fix_first: Array<{ listing_id: string; title: string | null; spend: Value; fails: string[] }>
 }
@@ -26,6 +28,7 @@ export type AdjustmentPlan = { adjustments: AdjustmentRow[] } & (
   | {
     status: 'ok'; cycles: { current: { from: string; to: string }; previous: { from: string; to: string } }; data_as_of: string; calculated_at: string; source: string; next_review: string
     headline: string; findings: string[]; season: { change_pct: string } | null; dates: { text: string | null }; has_margin: boolean
+    roas_goal?: { current: RoasGoal; previous: RoasGoal }
     totals: { budget_day: string; spend_day: string; use_pct: Value; now: number; next: number; watching: number }
     campaigns: PlanCampaign[]; loose_limits: Array<{ campaign: string; budget: string; spend_day: string; suggested: string }>
   })

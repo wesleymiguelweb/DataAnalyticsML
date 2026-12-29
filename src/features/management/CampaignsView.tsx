@@ -4,6 +4,7 @@ import { Eye, Pencil, Rocket, Search, Target, X } from 'lucide-react'
 import { Callout, Skeleton, StatusPill, type Tone } from '../../design-system/primitives'
 import { api } from '../../lib/api'
 import { formatDate, formatDecimal, formatMoney, formatPercent } from '../../lib/format'
+import { gapText } from '../adjustments/roasGoalModel'
 import type { Campaign, CpcData } from './CpcControlView'
 
 const TYPES: Array<{ value: string; label: string; tone: Tone; help: string; icon: typeof Target }> = [
@@ -166,6 +167,7 @@ export function CampaignsView({ onNavigate }: { onNavigate?: (view: string) => v
         <article className="cmp-card">
           <h3>Retorno sobre Ads (ROAS)</h3>
           <strong>{num(a.roas, 2)}</strong>
+          {data.roas_goal?.objective && <small>{gapText(data.roas_goal.gap_pct, 1)} de {num(data.roas_goal.objective, 2)}</small>}
           <table className="cmp-card__metrics">
             <thead><tr><th>Métrica</th><th className="num">Atual</th><th className="num">Máx. sugerido</th></tr></thead>
             <tbody>
@@ -252,7 +254,7 @@ export function CampaignsView({ onNavigate }: { onNavigate?: (view: string) => v
                         {surplus ? formatMoney(surplus) : '—'}
                         <small>{surplus ? 'estimada' : 'sem custo do produto'}</small>
                       </td>
-                      <td className="num">{num(row.roas, 2)}</td>
+                      <td className="num">{num(row.roas, 2)}{row.roas_gap_pct && <small title={`ROAS objetivo ${num(row.roas_target, 2)}`}>{gapText(row.roas_gap_pct)}</small>}</td>
                       <td className="num">
                         {formatPercent(row.acos, { decimals: 2 })}
                         <small>{row.acos_max ? formatPercent(row.acos_max, { decimals: 2 }) : '—'}{row.acos_max_source?.startsWith('sugerido') ? ' sug.' : ''}</small>

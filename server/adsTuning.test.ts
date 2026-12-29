@@ -97,6 +97,10 @@ test('com margem conhecida: contém quem dá prejuízo e não baixa a meta para 
   assert.equal(decide({ ...base, cur: w(6), prev: w(6), floor: 4, safe: 4 }).code, 'abaixo_receita')
   assert.equal(decide({ ...base, cur: w(11), prev: w(11), floor: 9.5, safe: 9.5 }).code, 'sem_folga')
   // Meta de 10 com equilíbrio em 30: nenhum passo de 10% resolve.
+  // ACOS máximo digitado: abaixo dele nos dois ciclos, conter; margem negativa: nenhuma meta resolve.
+  assert.equal(decide({ ...base, cur: w(6), prev: w(6), floor: 4, safe: 8, limit: 8 }).code, 'acima_do_acos')
+  assert.match(decide({ ...base, cur: w(8.5), prev: w(8.5), floor: 4, safe: 8, limit: 8 }).reason, /seu ACOS máximo exige/)
+  assert.match(decide({ ...base, cur: w(6), prev: w(6), floor: Infinity, safe: Infinity }).reason, /nem antes dos Ads/)
   const hopeless = decide({ ...base, cur: w(6), prev: w(6), floor: 30, safe: 30 })
   assert.deepEqual([hopeless.code, hopeless.change], ['sem_margem', null])
 })

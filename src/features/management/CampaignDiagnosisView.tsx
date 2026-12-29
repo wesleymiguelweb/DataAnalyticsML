@@ -5,6 +5,7 @@ import { QueryBoundary } from '../../design-system/QueryBoundary'
 import { GridBackdrop } from '../../design-system/GridBackdrop'
 import { Reveal } from '../../design-system/Reveal'
 import { api } from '../../lib/api'
+import { gapText } from '../adjustments/roasGoalModel'
 import { formatDate, formatDateTime, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
 
 type ShareClass = { code: 'orcamento' | 'classificacao' | 'sem_gargalo'; rows: number; spend_pct: string | null }
@@ -22,6 +23,7 @@ type CampaignRow = {
   acos_percent: string | null
   roas_vs_target: 'acima' | 'perto' | 'abaixo' | 'sem_objetivo' | 'indisponivel'
   roas_pct_of_target: string | null
+  roas_gap_pct?: string | null
   share: { limit: string; weeks_with_share: number; weeks_without_share: number; classes: ShareClass[] }
   verdict: string
   verdict_label: string
@@ -222,7 +224,7 @@ function Content({ data, totals, onNavigate }: {
                   <td className="num">{formatMoney(c.spend)}</td>
                   <td className="num">
                     <strong>{formatMultiple(c.roas)}</strong>
-                    <small>{c.roas_target ? `objetivo ${formatMultiple(c.roas_target)}${c.roas_pct_of_target ? ` · ${formatPercent(c.roas_pct_of_target)} atingido` : ''}` : 'sem objetivo informado'}</small>
+                    <small>{c.roas_target ? `objetivo ${formatMultiple(c.roas_target)}${c.roas_gap_pct ? ` · ${gapText(c.roas_gap_pct)}` : c.roas_pct_of_target ? ` · ${formatPercent(c.roas_pct_of_target)} atingido` : ''}` : 'sem objetivo informado'}</small>
                   </td>
                   <td>{LIMIT_LABEL[c.share.limit] ?? c.share.limit}</td>
                   {hasCaps && <td className="num">{formatMoney(c.monthly_cap, 'BRL', '—')}</td>}

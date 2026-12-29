@@ -1,4 +1,6 @@
 import { CAMPAIGN_TYPES, type CampaignType } from './adsSettings'
+import type { AcosLimits } from './adsTuning'
+import { gapPct, gapStatus, roasGoal } from './roasGoal'
 import { brandResolver } from './brands'
 import { tacosParts, accountAds, accountAdsByMonth, periodFits, periodMonth, periodWeek } from './adsPeriods'
 import { preserveUnreadable, reportSaveFailure } from './localFile'
@@ -180,6 +182,9 @@ type TargetHistoryEntry = {
   updated_at: string
 }
 
+/** Sem declaração, toda receita atribuída conta como venda nova: nenhum conselho nasce de um desconto que ninguém informou. */
+const UNDECLARED_NEW_SALES = 100
+const UNDECLARED = 'padrão (não declarado)'
 const cpcConfigState: {
   accountAcosMaxPct: number | null
   campaignAcosMaxPct: Map<string, number>
@@ -189,8 +194,8 @@ const cpcConfigState: {
 } = {
   accountAcosMaxPct: null,
   campaignAcosMaxPct: new Map(),
-  incrementalityPct: 50,
-  incrementalitySource: 'padrão (não declarado)',
+  incrementalityPct: UNDECLARED_NEW_SALES,
+  incrementalitySource: UNDECLARED,
   history: [],
 }
 
@@ -228,6 +233,8 @@ function loadCpcConfig() {
     if (typeof parsed.incrementalitySource === 'string') {
       cpcConfigState.incrementalitySource = parsed.incrementalitySource
     }
+    // Versões antigas gravavam 50% sem ninguém ter informado.
+    if (cpcConfigState.incrementalitySource === UNDECLARED) cpcConfigState.incrementalityPct = UNDECLARED_NEW_SALES
     if (parsed.accountAcosMaxPct === null || typeof parsed.accountAcosMaxPct === 'number') {
       cpcConfigState.accountAcosMaxPct = parsed.accountAcosMaxPct as number | null
     }
@@ -248,6 +255,20 @@ function loadCpcConfig() {
 }
 
 loadCpcConfig()
+
+/** O que foi digitado (ou simulado) sobre ACOS máximo e venda nova, para o Plano de ajustes. */
+export function acosLimits(sim: { acos_max?: string | null; incrementalidade?: string | null } = {}): AcosLimits {
+  const read = (raw: string | null | undefined, max: number) => {
+    const n = raw ? Number(raw.replace(',', '.')) : NaN
+    return Number.isFinite(n) && n > 0 && n <= max ? n : null
+  }
+  const simulated = read(sim.acos_max, 200)
+  return {
+    account: simulated ?? cpcConfigState.accountAcosMaxPct,
+    campaigns: simulated !== null ? new Map() : cpcConfigState.campaignAcosMaxPct,
+    newSalesPct: read(sim.incrementalidade, 100) ?? cpcConfigState.incrementalityPct,
+  }
+}
 
 export function getAdsAssumptions(snapshot: StoreSnapshot): Record<string, unknown> {
   const latestMonth = snapshot.dataRange.vendas?.to?.slice(0, 7) ?? snapshot.dataRange.ads.at(-1)?.to.slice(0, 7) ?? '2026-11'
@@ -270,8 +291,8 @@ export function getAdsAssumptions(snapshot: StoreSnapshot): Record<string, unkno
 export function saveAdsAssumptions(body: Record<string, unknown>): { saved: number; incrementality_pct: string } {
   const raw = body.incrementality_pct
   if (raw === null || raw === undefined || raw === '') {
-    cpcConfigState.incrementalityPct = 50
-    cpcConfigState.incrementalitySource = 'padrão (não declarado)'
+    cpcConfigState.incrementalityPct = UNDECLARED_NEW_SALES
+    cpcConfigState.incrementalitySource = UNDECLARED
     persistCpcConfig()
     return { saved: 1, incrementality_pct: decReq(cpcConfigState.incrementalityPct, 2) }
   }
@@ -2293,7 +2314,7 @@ export function runAnalysisTemplate(snapshot: StoreSnapshot, body: Record<string
         title: 'ACOS atual × meta por campanha',
         headline: 'A marca escura é a meta de ACOS; a barra é o ACOS observado',
         reading: 'Meta pela precedência: ACOS máximo da campanha, da conta, ou o equivalente ao ROAS objetivo do relatório de campanhas.',
-        action: 'Campanhas com a barra além da marca pedem revisão de verba, ROAS objetivo ou criativo antes de escalar.',
+        action: 'Barra além da marca: veja no Plano de ajustes o que mudar nessa campanha.',
         guide: {
           when_to_use: 'Comparar o valor atual com a meta declarada na mesma escala.',
           example: 'ACOS observado de cada campanha contra seu teto configurado.',
@@ -2395,9 +2416,13 @@ const MIN_CAMPAIGN_ATTRIBUTED = 500
 
 // --- 5. CPC & ROAS Objetivo (GET /api/v1/management/cpc) ---
 
+type PlanItem = { campaign: string; group: string; code: string; title: string; reason: string; wave: number | null; change: { kind: string; to: string | null } | null }
+
+/** `plan` é o Plano de ajustes: a única recomendação do app. Aqui ela só é repetida ao lado do CPC. */
 export function buildCpcControl(
   snapshot: StoreSnapshot,
   params: { month?: string | null; acos_max?: string | null; incrementalidade?: string | null },
+  plan: Record<string, unknown> | null = null,
 ): Record<string, unknown> {
   const latestMonth =
     params.month && /^\d{4}-\d{2}$/.test(params.month)
@@ -2590,6 +2615,8 @@ export function buildCpcControl(
     return target >= min * 2 ? 'rentabilidade' : target >= min ? 'crescimento' : 'visibilidade'
   }
 
+  const planItems = new Map(((plan?.campaigns ?? []) as PlanItem[]).map((i) => [i.campaign, i]))
+  const planMissing = typeof plan?.reason === 'string' ? plan.reason : 'Esta campanha não está no relatório de Campanhas dos dois últimos ciclos de 14 dias.'
   const campaignsOut = [...cMap.values()]
     .map((c) => {
       accSpend += c.spend
@@ -2622,45 +2649,16 @@ export function buildCpcControl(
       const daysCov = Math.max(1, c.days.size)
       const spendPerDay = c.spend / daysCov
       const budgetUsePct = meta?.daily_budget && meta.daily_budget > 0 ? (spendPerDay / meta.daily_budget) * 100 : null
-      const isPaused = normalizeKey(meta?.status).includes('paus')
 
-      let recommendation: { action: string; text: string; suggested_roas_target?: string; suggested_daily_budget?: string }
-      if (isPaused) {
-        recommendation = { action: 'pausada', text: 'Campanha pausada na exportação do relatório.' }
-      } else if (cAcosMax === null) {
-        recommendation = { action: 'definir_acos', text: 'Defina o ACOS máximo da conta para liberar recomendação.' }
-      } else if (cAcosMax <= 0) {
-        recommendation = { action: 'sem_margem', text: 'Os produtos anunciados não deixam margem para Ads depois do que você quer preservar: revise preço, custo ou pause.' }
-      } else if (c.clicks < 100 || c.orders < 5) {
-        recommendation = { action: 'pouco_dado', text: `Amostra pequena (${c.clicks} cliques, ${c.orders} vendas); aguarde 100+ cliques e 5+ vendas.` }
-      } else if (acos !== null && acos <= cAcosMax * 0.6) {
-        if (budgetUsePct !== null && budgetUsePct >= 90 && meta?.daily_budget) {
-          recommendation = {
-            action: 'aumentar_orcamento',
-            text: 'ACOS confortável e orçamento perto do limite; aumente em ~20%.',
-            suggested_daily_budget: decReq(meta.daily_budget * 1.2),
+      const advice = planItems.get(c.campaign)
+      const recommendation = advice
+        ? {
+            action: advice.group, code: advice.code, label: advice.title, text: advice.reason, later: advice.group === 'ajustar' && advice.wave !== 1,
+            ...(advice.change?.kind === 'roas' ? { suggested_roas_target: advice.change.to } : {}),
+            ...(advice.change?.kind === 'orcamento' ? { suggested_daily_budget: advice.change.to } : {}),
           }
-        } else if (meta?.roas_target) {
-          recommendation = {
-            action: 'baixar_roas_objetivo',
-            text: 'ACOS bem abaixo do máximo; reduza o ROAS objetivo em até 25% para ganhar volume.',
-            suggested_roas_target: decReq(meta.roas_target * 0.75),
-          }
-        } else {
-          recommendation = { action: 'manter', text: 'Desempenho saudável dentro da meta.' }
-        }
-      } else if (acos !== null && acos > cAcosMax) {
-        const yFactor = yieldPct && yieldPct > 0 ? yieldPct / 100 : 1
-        const targetRoas = (100 / cAcosMax) / Math.max(0.25, yFactor)
-        const minBump = meta?.roas_target ? meta.roas_target * 1.1 : targetRoas
-        recommendation = {
-          action: 'subir_roas_objetivo',
-          text: `ACOS acima de ${cAcosMax.toFixed(1)}%. Suba o ROAS objetivo para proteger a margem.`,
-          suggested_roas_target: decReq(Math.max(targetRoas, minBump)),
-        }
-      } else {
-        recommendation = { action: 'manter', text: 'ACOS dentro do limite definido.' }
-      }
+        : { action: 'sem_plano', code: 'sem_plano', label: 'Sem recomendação', text: planMissing, later: false }
+      const gap = gapPct(roas, meta?.roas_target ?? null)
 
       const flagged = (flaggedByCamp.get(c.campaign) ?? []).sort((a, b) => Number(b.spend) - Number(a.spend))
       const suggestedType = suggestType(meta?.roas_target ?? null, cAcosMax)
@@ -2687,6 +2685,9 @@ export function buildCpcControl(
         budget_use_pct: dec(budgetUsePct, 0),
         spend_per_day: dec(spendPerDay),
         objective_yield_pct: dec(yieldPct, 0),
+        roas_gap_pct: dec(gap),
+        roas_gap_status: gapStatus(gap, meta?.roas_target ?? null),
+        roas_missing_revenue: gap !== null ? decReq(c.spend * meta!.roas_target! - c.rev) : null,
         spend: decReq(c.spend),
         attributed_revenue: decReq(c.rev),
         clicks: String(c.clicks),
@@ -2724,6 +2725,7 @@ export function buildCpcControl(
       return copy
     })
 
+  const goal = roasGoal([...cMap.values()].map((c) => ({ spend: c.spend, revenue: c.rev, target: campMeta.get(c.campaign)?.roas_target ?? null })))
   // Razões por tipo saem das somas do grupo.
   const byType = [...Object.entries(CAMPAIGN_TYPES), ['sem_tipo', 'Sem tipo']].flatMap(([type, label]) => {
     const group = campaignsOut.filter((c) => (c.campaign_type ?? 'sem_tipo') === type)
@@ -2849,22 +2851,22 @@ export function buildCpcControl(
       acos_max: dec(effectiveAccountAcos),
       acos_max_declared: dec(cpcConfigState.accountAcosMaxPct),
       acos_max_suggested: dec(suggestedRefAcos),
-      objective_yield_pct: null,
+      objective_yield_pct: goal.real !== null && goal.gap_pct !== null ? dec(100 + Number(goal.gap_pct), 0) : null,
+      sales_per_impression: accImp > 0 ? dec((accOrders / accImp) * 100, 3) : null,
       // Só o relatório de anúncios diz qual gasto não vendeu.
       wasted_spend: adsUse.length > 0 ? decReq(wastedTotal) : null,
       no_sale_spend_all: adsUse.length > 0 ? decReq(noSaleAll) : null,
     },
+    roas_goal: goal,
+    advice: { source: 'Plano de ajustes', data_as_of: (plan?.data_as_of as string | undefined) ?? null, available: plan?.status === 'ok' },
     by_type: byType,
     campaigns: campaignsOut,
     levers: 'No Product Ads você não define lance direto: ajuste ROAS objetivo, orçamento diário e anúncios ativos.',
     rules: {
       suggested_acos: 'Com custo e imposto: margem das vendas por Ads menos a margem a preservar. Sem custo: ACOS onde 80% da receita atribuída se concentra.',
       cpc_max: 'CPC máximo = receita por clique × ACOS máximo × venda vinda de Ads (%).',
-      suggested_roas: 'ROAS objetivo sugerido = (1 ÷ ACOS máximo) ÷ aproveitamento do objetivo.',
-      sample: 'Recomendações de alteração exigem ao menos 100 cliques e 5 vendas.',
-      scale: 'Com ACOS até 60% do limite e uso ≥ 90% do orçamento, aumente o orçamento em ~20%.',
-      steps: 'Ajustes de ROAS objetivo são feitos em degraus graduais de até 25%.',
-      incrementality: 'Venda vinda de Ads representa a fração atribuída que é incremental.',
+      suggested_roas: 'A recomendação é a do Plano de ajustes: no máximo uma mudança por campanha, medida em ciclos de 14 dias.',
+      incrementality: 'Venda vinda de Ads = parte da receita atribuída que não aconteceria sem o anúncio. Sem declaração vale 100%, a premissa mais otimista: só um teste de pausa mede a real.',
       campaign_type: 'Tipo sugerido pelo ROAS objetivo: 2× o ROAS mínimo ou mais = rentabilidade; entre o mínimo e 2× = crescimento; abaixo = visibilidade. O relatório não traz o tipo do Mercado Ads: informe o real.',
       surplus: 'Sobra após Ads (estimada) = receita atribuída × margem dos anúncios da campanha − investimento.',
       listing: 'Anúncios com 25+ cliques sem venda ou ACOS acima da meta entram na revisão.',

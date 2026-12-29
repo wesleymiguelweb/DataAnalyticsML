@@ -1,6 +1,7 @@
 import { Fragment, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight, Save } from 'lucide-react'
+import { gapText, type RoasGoal } from '../adjustments/roasGoalModel'
 import { Callout, Skeleton, StatusPill, type Tone } from '../../design-system/primitives'
 import { api } from '../../lib/api'
 import { formatDecimal, formatMoney, formatPercent } from '../../lib/format'
@@ -23,7 +24,7 @@ type Metrics = {
   sales_per_impression?: string | null
 }
 type Flagged = Metrics & { listing_id: string; title: string | null; flag: string; text: string }
-type Recommendation = { action: string; text: string; suggested_roas_target?: string; final_roas_target?: string; suggested_daily_budget?: string }
+type Recommendation = { action: string; text: string; suggested_roas_target?: string; final_roas_target?: string; suggested_daily_budget?: string; label?: string; later?: boolean }
 export type Campaign = Metrics & {
   campaign: string
   campaign_type?: string | null
@@ -33,6 +34,8 @@ export type Campaign = Metrics & {
   daily_budget: string | null
   roas_target: string | null
   acos_max: string | null
+  roas_gap_pct?: string | null
+  roas_gap_status?: RoasGoal['status']
   acos_max_declared?: string | null
   acos_max_source: 'campanha' | 'conta' | 'sugerido' | 'sugerido_campanha' | null
   acos_max_suggested?: string | null
@@ -84,6 +87,8 @@ export type CpcData = {
   incrementality_source?: string
   simulated_incrementality?: string | null
   by_type?: TypeRow[]
+  roas_goal?: RoasGoal
+  advice?: { source: string; data_as_of: string | null; available: boolean }
   ads_coverage_days: number
   suggestion?: Suggestion
   acos_max_source?: 'simulado' | 'informado' | 'sugerido' | null
@@ -95,15 +100,9 @@ export type CpcData = {
 }
 
 const ACCOUNT_KEY = '__conta__'
+/** A recomendação vem do Plano de ajustes; aqui só muda a cor do grupo. */
 const ACTION: Record<string, { label: string; tone: Tone }> = {
-  subir_roas_objetivo: { label: 'Subir ROAS objetivo', tone: 'negative' },
-  baixar_roas_objetivo: { label: 'Baixar ROAS objetivo', tone: 'positive' },
-  aumentar_orcamento: { label: 'Aumentar orçamento', tone: 'positive' },
-  manter: { label: 'Manter', tone: 'neutral' },
-  sem_margem: { label: 'Sem margem para Ads', tone: 'negative' },
-  pouco_dado: { label: 'Pouco dado', tone: 'neutral' },
-  pausada: { label: 'Pausada', tone: 'neutral' },
-  definir_acos: { label: 'Defina o ACOS máximo', tone: 'warning' },
+  ajustar: { label: 'Ajustar', tone: 'warning' }, observar: { label: 'Observar', tone: 'info' }, manter: { label: 'Manter', tone: 'positive' }, aguardar: { label: 'Aguardar', tone: 'neutral' },
 }
 const FLAG: Record<string, string> = {
   cliques_sem_venda: 'Cliques sem venda',
@@ -238,6 +237,7 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
   }
 
   const a = data.account
+  const goal = data.roas_goal
   const sug = data.suggestion
   const accountValue = targets[ACCOUNT_KEY] ?? toInput(a.acos_max_declared ?? null)
   const usingSuggested = data.acos_max_source === 'sugerido'
@@ -360,7 +360,11 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
           <span>ACOS real</span><strong>{formatPercent(a.acos, { decimals: 2 })}</strong>
           <small>máximo {a.acos_max ? formatPercent(a.acos_max, { decimals: 2 }) : '—'}{data.acos_max_source ? ` (${data.acos_max_source})` : ''}</small>
         </div>
-        <div><span>Aproveitamento do objetivo</span><strong>{formatPercent(a.objective_yield_pct, { decimals: 0 })}</strong><small>ROAS real ÷ ROAS objetivo</small></div>
+        <div title="(ROAS real ÷ ROAS objetivo − 1) × 100. O objetivo da conta é ponderado pelo gasto.">
+          <span>Desvio do ROAS objetivo</span>
+          <strong className={goal?.status === 'abaixo' ? 'mv-neg' : goal?.status === 'acima' ? 'mv-pos' : ''}>{formatPercent(goal?.gap_pct ?? null, { decimals: 1, signed: true })}</strong>
+          <small>{goal?.objective ? `real ${num(goal.real, 2)} · objetivo ${num(goal.objective, 2)}${Number(goal.missing_revenue) > 0 ? ` · faltaram ${formatMoney(goal.missing_revenue)}` : ''}` : 'sem objetivo no relatório'}</small>
+        </div>
         <div>
           <span>Cliques sem venda</span>
           <strong className="mv-neg">{formatMoney(a.wasted_spend)}</strong>
@@ -375,20 +379,19 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
               <tr>
                 <th aria-label="Detalhe" />
                 <th>Campanha</th>
+                <th>Plano de ajustes</th>
                 <th className="num">Orçamento/dia</th>
                 <th className="num">ROAS objetivo</th>
                 <th className="num">ROAS real</th>
                 <th className="num">CPC · máximo</th>
                 <th className="num">Cliques · conversão</th>
                 <th className="num">ACOS</th>
-                <th>O que fazer</th>
               </tr>
             </thead>
             <tbody>
               {data.campaigns.map((row) => {
-                const action = ACTION[row.recommendation.action] ?? { label: row.recommendation.action, tone: 'neutral' as Tone }
                 const expanded = open === row.campaign
-                const override = targets[row.campaign] ?? (row.acos_max_source === 'campanha' ? toInput(row.acos_max) : '')
+                const override = targets[row.campaign] ?? (row.acos_max_source === 'campanha' ? toInput(row.acos_max_declared ?? row.acos_max) : '')
                 return (
                   <Fragment key={row.campaign}>
                     <tr>
@@ -405,6 +408,10 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
                           {row.flagged_count ? ` · ${row.flagged_count} anúncio(s) para revisar` : ''}
                         </small>
                       </td>
+                      <td className="cpc-action">
+                        <StatusPill tone={ACTION[row.recommendation.action]?.tone ?? 'neutral'}>{ACTION[row.recommendation.action]?.label ?? 'Sem plano'}</StatusPill>
+                        <small>{row.recommendation.label}{row.recommendation.later && ', no ciclo seguinte'}</small>
+                      </td>
                       <td className="num">
                         {formatMoney(row.daily_budget)}
                         <small>{row.budget_use_pct ? `${num(row.budget_use_pct)}% usado (${formatMoney(row.spend_per_day)}/dia)` : '—'}</small>
@@ -413,7 +420,7 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
                         {num(row.roas_target, 2)}
                         {row.recommendation.suggested_roas_target && <small className="cpc-suggest">→ {num(row.recommendation.suggested_roas_target, 2)}</small>}
                       </td>
-                      <td className="num">{num(row.roas, 2)}<small>{row.objective_yield_pct ? `${num(row.objective_yield_pct)}% do objetivo` : '—'}</small></td>
+                      <td className="num">{num(row.roas, 2)}<small className={row.roas_gap_status === 'abaixo' ? 'mv-neg' : row.roas_gap_status === 'acima' ? 'mv-pos' : undefined}>{gapText(row.roas_gap_pct).replace(' do objetivo', '')}</small></td>
                       <td className="num">
                         <span className={cpcTone(row.cpc, row.cpc_max)}>{formatMoney(row.cpc)}</span>
                         <small>máx. {formatMoney(row.cpc_max)}</small>
@@ -425,15 +432,15 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
                           máx. {row.acos_max ? formatPercent(row.acos_max, { decimals: 2 }) : '—'}{row.acos_max_source?.startsWith('sugerido') ? ' · sug.' : ''}
                         </small>
                       </td>
-                      <td className="cpc-action">
-                        <StatusPill tone={action.tone}>{action.label}</StatusPill>
-                        <small>{row.recommendation.text}</small>
-                      </td>
                     </tr>
                     {expanded && (
                       <tr className="bb-detail">
                         <td />
                         <td colSpan={8}>
+                          <p className="m-0 mb-3 text-sm text-ink">
+                            <strong>{row.recommendation.label}.</strong> {row.recommendation.text}{' '}
+                            {onNavigate && row.recommendation.action !== 'sem_plano' && <button type="button" className="link-button" onClick={() => onNavigate('ads-diagnosis')}>Ver passo a passo no Plano de ajustes</button>}
+                          </p>
                           <div className="cpc-detail">
                             <div>
                               <strong>CPC por semana</strong>
@@ -495,7 +502,7 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
           </table>
         </div>
         <p className="mv-muted">
-          {data.rules.suggested_acos} {data.rules.cpc_max} {data.rules.suggested_roas} {data.rules.sample} {data.rules.scale} {data.rules.steps} {data.rules.incrementality}
+          {data.rules.suggested_acos} {data.rules.cpc_max} {data.rules.suggested_roas} {data.rules.incrementality}
           {' '}Receita atribuída inclui vendas indiretas (outro produto comprado depois do clique).
           {onNavigate && <> Quanto cada campanha pode gastar no mês fica em <button type="button" className="link-button" onClick={() => onNavigate('ads-budget')}>Limite por campanha</button>.</>}
         </p>

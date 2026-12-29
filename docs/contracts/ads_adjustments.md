@@ -22,6 +22,8 @@ Código: `server/adsTuning.ts` (`buildAdjustmentPlan`, `decide`, `measure`). Tel
 | `lost_budget_pct`, `lost_rank_pct`, `won_pct` | ponderados pelas impressões disputadas (impressões ÷ parcela obtida); nulos sem parcela |
 | `budget_use_pct` | gasto ÷ (orçamento diário × dias) |
 | `floor_roas` / `safe_roas` | 100 ÷ equilíbrio / 100 ÷ (equilíbrio − reserva para custos fixos) |
+| `goal_gap`, `levers`, `objective_check` | [`roas_goal.md`](roas_goal.md) |
+| `how` | passo a passo do ajuste; no aumento de orçamento, a receita a mais é um teto, se o ROAS se mantiver |
 | `expected_roas` | meta nova × parte da meta que a campanha entrega hoje (no máximo 1) |
 | `why` | ROAS = conversão × valor por pedido ÷ CPC; os logaritmos das partes somam a variação inteira |
 
@@ -33,6 +35,8 @@ Código: `server/adsTuning.ts` (`buildAdjustmentPlan`, `decide`, `measure`). Tel
 4. Menos de 10 pedidos em um dos ciclos: `poucos_dados`. Exceção `destravar`: objetivo receita, na meta, uso abaixo de 50% e
    50% ou mais perdido por classificação nos dois ciclos, com 5 pedidos ou mais: meta −15%, como teste.
 5. ROAS abaixo do equilíbrio nos dois ciclos: `prejuizo` (conter) ou `sem_margem` (nem a meta paga a venda: rever preço ou pausar).
+   Margem dos produtos zero ou negativa: o equilíbrio não existe e vale `sem_margem`.
+   Abaixo do ROAS que o ACOS máximo digitado exige nos dois ciclos: `acima_do_acos` (conter).
 6. Abaixo de 90% da meta nos dois ciclos: objetivo margem, conter; objetivo receita, meta −15% se o ROAS esperado paga a margem
    (senão `abaixo_sem_folga`, conter) e se o orçamento não está cheio (senão `limite_cheio`, não mexer).
 7. Abaixo em um ciclo só: `um_ciclo` (observar) ou `recuperou` (manter).
