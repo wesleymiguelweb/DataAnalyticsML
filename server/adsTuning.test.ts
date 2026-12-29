@@ -8,7 +8,7 @@ import type { CampaignSummaryRow } from './mlParsers'
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dash-ajustes-'))
 const file = path.join(dir, 'aj.json')
 process.env.ADS_ADJUSTMENTS_FILE = file
-const { buildAdjustmentPlan, cancelAdjustment, decide, fromJournal, listAdjustments, measure, saveAdjustment, saveGoal, whyRoasMoved, windowOf } = await import('./adsTuning')
+const { buildAdjustmentPlan, cancelAdjustment, decide, fromJournal, listAdjustments, measure, saveAdjustment, saveGoal, symptomOf, whyRoasMoved, windowOf } = await import('./adsTuning')
 const { MlStore } = await import('./mlStore')
 const { shiftDay } = await import('./costs')
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }))
@@ -23,7 +23,7 @@ const row = (campaign: string, day: string, v: Day = {}): CampaignSummaryRow => 
 /** 28 dias; `f` recebe o dia e o ciclo (0 = anterior, 1 = atual). */
 const campaign = (name: string, f: (cycle: number) => Day = () => ({}), from = START, days = 28) => Array.from({ length: days }, (_, i) => row(name, shiftDay(from, i), f(i < 14 ? 0 : 1)))
 type Plan = { status: string; reason?: string; headline: string; findings: string[]; totals: Record<string, string | number>; campaigns: Array<Record<string, any>>; adjustments: Array<Record<string, any>>; loose_limits: Array<Record<string, string>> }
-const plan = (rows: CampaignSummaryRow[], opts = {}) => buildAdjustmentPlan(new MlStore(null).getStateSnapshot(), rows, opts) as unknown as Plan
+const plan = (rows: CampaignSummaryRow[], opts = {}) => buildAdjustmentPlan(new MlStore({ stateFile: null }).getStateSnapshot(), rows, opts) as unknown as Plan
 const one = (rows: CampaignSummaryRow[], name = 'A') => plan(rows).campaigns.find((c) => c.campaign === name)!
 
 test('perda de impressões é ponderada pelas impressões disputadas, não média dos percentuais', () => {
@@ -189,4 +189,23 @@ test('ação aplicada no diário de Verba por marca também bloqueia a campanha'
 test('limite muito acima do gasto entra na lista, sem mexer em campanha nova', () => {
   const p = plan([...campaign('Folga', () => ({ daily_budget: 600 })), ...campaign('Nova', () => ({ daily_budget: 600 }), shiftDay(START, 14), 14)])
   assert.deepEqual(p.loose_limits.map((l) => [l.campaign, l.suggested]), [['Folga', '120.00']])
+})
+
+test('sintoma compara com a própria campanha e cala quando há poucos cliques', () => {
+  const w = (from: string, n: number, v: Day) => windowOf(Array.from({ length: n }, (_, i) => row('A', shiftDay(from, i), v)), from, shiftDay(from, n - 1))
+  const past = w('2026-10-01', 30, {})
+  const cur = (v: Day) => symptomOf(w('2026-11-01', 14, v), past).id
+  assert.equal(cur({}), 'nenhum')
+  assert.equal(cur({ orders: 0.5, revenue: 100 }), 'conversao')
+  assert.equal(cur({ spend: 60 }), 'clique')
+  assert.equal(cur({ impressions: 2000 }), 'procura')
+  assert.equal(cur({ revenue: 200 }), 'ticket')
+  assert.equal(cur({ clicks: 1, orders: 0, revenue: 0 }), 'sem_dado')
+  assert.equal(symptomOf(w('2026-11-01', 14, {}), w('2026-10-20', 10, {})).id, 'sem_dado')
+})
+test('conter não desce abaixo do orçamento que ainda compra dez pedidos por ciclo', () => {
+  // R$ 40 por pedido: 10 pedidos em 14 dias pedem R$ 29 por dia; o corte de 20% em R$ 32 daria R$ 26.
+  saveGoal({ campaign: 'Piso', goal: 'margem' })
+  const c = one(campaign('Piso', () => ({ daily_budget: 32, spend: 31, revenue: 150, orders: 0.775 })), 'Piso')
+  assert.deepEqual([c.code, c.change.kind, c.change.to], ['abaixo_margem', 'orcamento', '29.00'])
 })

@@ -12,10 +12,11 @@ const item = {
   change: { kind: 'roas', label: 'ROAS objetivo', from: '10.00', to: '8.50', change_pct: '-15.00', expected_roas: '5.10' },
   required_margin_pct: '19.61', checks: ['Só vale se a margem for maior que 19,6%.'], mismatch: null, budget: '100.00', target: '10.00', floor_roas: null, margin_estimated: false, current: cycle, previous: cycle,
   why: { change_pct: '-20.00', main: 'cpc', noisy: true, parts: [{ id: 'cpc', label: 'custo por clique', change_pct: '25.00' }] }, wave: 1,
+  symptom: { id: 'clique', label: 'Clique mais caro', text: 'CPC 40% acima.' }, fix_first: [{ listing_id: '101', title: 'Produto sintético', spend: '50.00', fails: ['Conversão'] }],
 }
 const plan = {
   status: 'ok', cycles: { current: { from: '2026-11-15', to: '2026-11-28' }, previous: { from: '2026-11-01', to: '2026-11-14' } }, data_as_of: '2026-11-28', calculated_at: '2026-11-29T10:00:00Z', source: 'Relatório de Campanhas', next_review: '2026-12-12',
-  headline: '1 campanha para ajustar agora.', findings: ['Nenhuma é limitada pelo orçamento.'], season: { change_pct: '-35.00' }, has_margin: false,
+  headline: '1 campanha para ajustar agora.', findings: ['Nenhuma é limitada pelo orçamento.'], season: { change_pct: '-35.00' }, dates: { text: 'Ciclo anterior: nenhuma data comercial. Ciclo atual: Black Friday.' }, has_margin: false,
   totals: { budget_day: '200.00', spend_day: '80.00', use_pct: '40.00', now: 1, next: 0, watching: 1 },
   campaigns: [item, { ...item, campaign: 'Campanha B', group: 'aguardar', code: 'em_observacao', title: 'Em observação', reason: 'Não mexa até 02/12/2026.', change: null, checks: [], wave: null }],
   loose_limits: [{ campaign: 'Campanha A', budget: '600.00', spend_day: '40.00', suggested: '120.00' }],
@@ -37,6 +38,15 @@ function setup(body: unknown = plan, failPost = false) {
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('Plano de ajustes', () => {
+  it('mostra o sintoma, o que corrigir primeiro, o ROAS sem vendas indiretas e o aviso de data comercial', async () => {
+    setup()
+    const card = await screen.findByRole('article', { name: /Campanha A/ })
+    expect(within(card).getByText('Clique mais caro.')).toBeTruthy()
+    expect(within(card).getByText(/reprovado em conversão/)).toBeTruthy()
+    expect(within(card).getByText(/4,00x só com vendas diretas/)).toBeTruthy()
+    expect(screen.getByText(/Ciclo atual: Black Friday/)).toBeTruthy()
+  })
+
   it('mostra de quanto para quanto, o motivo e o que conferir antes', async () => {
     const { onNavigate, user } = setup()
     const card = await screen.findByRole('article', { name: 'Campanha A: Reduzir a meta de ROAS' })

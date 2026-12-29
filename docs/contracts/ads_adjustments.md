@@ -39,10 +39,19 @@ Código: `server/adsTuning.ts` (`buildAdjustmentPlan`, `decide`, `measure`). Tel
 8. Na meta e perdendo 15% ou mais por orçamento nos dois ciclos: orçamento +25%. Sem parcela de impressões no relatório, vale uso de 90%.
 9. Na meta: objetivo margem com 20% de folga, meta +10%; objetivo receita limitado por classificação, meta −10%; senão `na_meta`.
 
-**Conter** corta 20% do orçamento se o valor novo fica abaixo do gasto médio; se não, sobe a meta 10%, porque cortar limite sem uso não freia.
+**Conter** corta 20% do orçamento, sem descer do mínimo que ainda compra 10 pedidos por ciclo (gasto por pedido × 10 ÷ 14 dias), se o valor novo fica abaixo do gasto médio; se não, sobe a meta 10%, porque cortar limite sem uso não freia.
 
 `wave`: ajustes de urgência primeiro, depois por gasto; quando a soma passa de 50% do gasto da conta, o resto vai para o ciclo seguinte.
 `loose_limits`: limite muito acima do gasto. Sugestão: o maior entre 3× a média, 1,5× o pico e R$ 20.
+
+## Contexto da decisão
+
+- `symptom`: ciclo atual contra o histórico anterior da própria campanha (28 dias ou mais, com pedido). Sem 3 pedidos esperados: `sem_dado`.
+  `conversao`: pedidos 20% abaixo do esperado e fora da oscilação da contagem; `clique`: CPC 20% acima; `procura`: taxa de clique 20%
+  abaixo; `ticket`: valor por pedido 20% abaixo. Vale a primeira que casa. Não muda a decisão: diz onde procurar a causa.
+- `fix_first`: nas recomendações que aumentam alcance, os 3 anúncios de maior gasto do grupo Arrumar de Prontos para Ads.
+- `roas_direct`: sempre visível. `checks` avisa quando a leitura mudaria sem as vendas indiretas.
+- `dates`: datas comerciais (`server/commercialDates.ts`) com 4 dias ou mais em cada ciclo; `text` só quando diferem entre anterior, atual e próximo.
 
 ## Registro e medição
 

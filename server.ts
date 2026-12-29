@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url'
 import { MAX_UPLOAD_BYTES, type Hints } from './server/mlParsers'
 import { buildAdsReadiness, buildSaleProblems, minimumRoas, saveChecklist } from './server/strategy'
 import { cancelAdjustment, fromJournal, saveAdjustment, saveGoal } from './server/adsTuning'
+import { buildAdsExports } from './server/adsExports'
+import { buildBrandAllocation, stockIndex } from './server/brandAllocation'
 import { mlStore } from './server/mlStore'
 import { planningStore } from './server/planningStore'
 import { proportionZTest, wilsonInterval } from './server/stats'
@@ -57,7 +59,7 @@ import {
   getDataFramePreview,
   getDataFrameStatusSummary,
 } from './server/mlDataframe'
-import { buildBrandBudget } from './server/brandBudget'
+import { brandKey, buildBrandBudget } from './server/brandBudget'
 import { buildBrandPlan, compareBrandPlan } from './server/brandPlan'
 import { buildProjection } from './server/projection'
 import { buildSourceReconciliation } from './server/sourceReconciliation'
@@ -1608,6 +1610,25 @@ app.get('/api/v1/management/projection', (_req: Request, res: Response) => {
   } catch (err) {
     return res.status(500).json({ detail: err instanceof Error ? err.message : 'Falha ao projetar o mês.' })
   }
+})
+app.get('/api/v1/management/brand-allocation', (req: Request, res: Response) => {
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
+  const typed = text(req.query.budget)
+  const budget = typed === undefined ? null : Number(typed.replace(',', '.'))
+  if (budget !== null && (!Number.isFinite(budget) || budget < 0)) return res.status(422).json({ detail: 'Verba inválida: use um número maior ou igual a zero.' })
+  const data = mlStore.getStateSnapshot()
+  const to = text(req.query.period_to)
+  const asOf = to ?? data.dataRange.all?.to ?? new Date().toISOString().slice(0, 10)
+  const month = text(req.query.month) ?? (data.dataRange.ads.at(-1)?.to ?? asOf).slice(0, 7)
+  const rules = planningStore.listBrandBudgetRules(month)
+  return res.json(buildBrandAllocation(data, {
+    brand: text(req.query.brand), budget, to, role: text(req.query.role), search: text(req.query.search), page: Number(req.query.page) || 1, pageSize: Number(req.query.page_size) || 25,
+    budgetOf: (brand) => { const cap = rules.find((r) => brandKey(r.brand) === brandKey(brand))?.cap_amount; return cap ? Number(cap) : null },
+    stock: stockIndex(catalogStore.getAllProducts(), data.topSalesRows, asOf),
+  }))
+})
+app.get('/api/v1/data/ads-exports', (_req: Request, res: Response) => {
+  res.json(buildAdsExports(mlStore.getStateSnapshot(), new Date().toLocaleDateString('sv-SE')))
 })
 app.get('/api/v1/management/brand-plan', (req: Request, res: Response) => {
   try {

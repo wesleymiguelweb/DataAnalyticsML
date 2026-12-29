@@ -135,3 +135,17 @@ test('TACOS usa só os dias que Ads e vendas têm em comum', async () => {
   assert.deepEqual([r.spend, r.sales, r.pct, r.days.size], [12, 200, 6, 6])
   assert.equal(tacosParts(total(store), lines, null).pct, null)
 })
+
+test('Exportações de 90 dias: vizinhas somam, em qualquer ordem; a que invade a outra não soma duas vezes', async () => {
+  const a = span(-179, -90, 1)
+  const b = span(-89, 0, 1)
+  for (const order of [[a, b], [b, a]]) {
+    const store = new MlStore({ stateFile: null })
+    for (const [i, cut] of order.entries()) assert.equal((await store.commitReport(await campaigns(cut), `${i}.xlsx`)).ok, true)
+    assert.equal(total(store).spend, 360)
+    assert.deepEqual(store.getDataRange().ads, [{ from: day(-179), to: day(0) }])
+    // Exportação repetida com 30 dias em comum, no mesmo detalhe: os dias repetidos são substituídos.
+    await store.commitReport(await campaigns(span(-29, 60, 1)), 'nova.xlsx')
+    assert.equal(total(store).spend, 480)
+  }
+})

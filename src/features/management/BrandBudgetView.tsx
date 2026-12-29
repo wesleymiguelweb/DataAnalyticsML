@@ -5,6 +5,7 @@ import { Callout, SegmentedControl, Skeleton, StatusPill, type Tone } from '../.
 import { api } from '../../lib/api'
 import { formatDate, formatMoney, formatPercent } from '../../lib/format'
 import { parseMoneyInput } from './budgetStatus'
+import { BrandAllocationPanel } from './BrandAllocationPanel'
 import { BrandMappingPanel } from './BrandMappingPanel'
 import { BrandPlanPanel } from './BrandPlanPanel'
 
@@ -150,7 +151,7 @@ function SuggestionList({ title, help, items, field }: { title: string; help: st
  */
 export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) => void }) {
   const queryClient = useQueryClient()
-  const [section, setSection] = useState<'regras' | 'plano'>('regras')
+  const [section, setSection] = useState<'anuncios' | 'regras' | 'plano'>('anuncios')
   const [month, setMonth] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [newBrand, setNewBrand] = useState('')
@@ -262,8 +263,10 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
     <div className="content ab">
       <header className="ab-head">
         <div>
-          <h2>{section === 'plano' ? 'Plano de verba por marca' : 'Verba por marca'}{monthReady ? ` — ${monthLabel(activeMonth)}` : ''}</h2>
-          {section === 'plano' ? (
+          <h2>{section === 'plano' ? 'Plano de verba por campanha' : section === 'anuncios' ? 'Onde colocar a verba' : 'Verba por marca'}{monthReady ? ` — ${monthLabel(activeMonth)}` : ''}</h2>
+          {section === 'anuncios' ? (
+            <p>A verba de cada marca repartida entre os anúncios, por venda, recorrência, estoque, custo e dependência de publicidade.</p>
+          ) : section === 'plano' ? (
             <p>
               A verba da marca no mês é distribuída nas campanhas próprias, com o porquê de cada valor, os cliques e as vendas esperados
               e o ROAS necessário. Dá para simular outro valor, salvar versões do plano e registrar as ações aplicadas no Mercado Ads.
@@ -285,15 +288,17 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
       </header>
 
       <div className="bb-section-switch">
-        <SegmentedControl<'regras' | 'plano'>
+        <SegmentedControl<'anuncios' | 'regras' | 'plano'>
           value={section}
           onChange={setSection}
           ariaLabel="Seção da verba por marca"
-          options={[{ value: 'regras', label: 'Regras' }, { value: 'plano', label: 'Plano do mês' }]}
+          options={[{ value: 'anuncios', label: 'Por anúncio' }, { value: 'plano', label: 'Por campanha' }, { value: 'regras', label: 'Verba e regras' }]}
         />
       </div>
 
-      {section === 'plano' ? (
+      {section === 'anuncios' ? (
+        <BrandAllocationPanel month={activeMonth} onEditRules={() => setSection('regras')} onNavigate={onNavigate} />
+      ) : section === 'plano' ? (
         <BrandPlanPanel month={activeMonth} brands={brands} onEditRules={() => setSection('regras')} />
       ) : query.isLoading ? (
         <Skeleton lines={8} />

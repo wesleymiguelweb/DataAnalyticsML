@@ -44,9 +44,27 @@ function Why({ item }: { item: PlanCampaign }) {
   )
 }
 
+/** Causa provável contra o próprio histórico da campanha; o servidor só aponta quando a diferença passa da oscilação normal. */
+function Symptom({ item }: { item: PlanCampaign }) {
+  if (!item.symptom || item.symptom.id === 'nenhum') return null
+  return <p className="m-0 text-sm text-ink"><strong>{item.symptom.label}.</strong> <span className="text-muted">{item.symptom.text}</span></p>
+}
+
+function FixFirst({ item }: { item: PlanCampaign }) {
+  if (item.fix_first.length === 0) return null
+  return (
+    <div>
+      <strong className="text-sm text-ink">Corrija antes de dar mais alcance</strong>
+      <ul className="m-0 mt-1 flex flex-col gap-1 pl-5 text-sm text-ink">
+        {item.fix_first.map((f) => <li key={f.listing_id}>{f.title ?? `MLB${f.listing_id}`} <span className="text-muted">({formatMoney(f.spend)} gastos{f.fails.length > 0 && `; reprovado em ${f.fails.join(', ').toLowerCase()}`})</span></li>)}
+      </ul>
+    </div>
+  )
+}
+
 function Facts({ item }: { item: PlanCampaign }) {
   const facts = [
-    { label: 'ROAS, anterior e atual', value: `${formatMultiple(item.previous.roas)} → ${formatMultiple(item.current.roas)}`, foot: `meta ${formatMultiple(item.target)}${item.floor_roas ? ` · equilíbrio ${formatMultiple(item.floor_roas)}${item.margin_estimated ? ' (estimado)' : ''}` : ''}` },
+    { label: 'ROAS, anterior e atual', value: `${formatMultiple(item.previous.roas)} → ${formatMultiple(item.current.roas)}`, foot: `meta ${formatMultiple(item.target)}${item.current.roas_direct !== null ? ` · ${formatMultiple(item.current.roas_direct)} só com vendas diretas` : ''}${item.floor_roas ? ` · equilíbrio ${formatMultiple(item.floor_roas)}${item.margin_estimated ? ' (estimado)' : ''}` : ''}` },
     { label: 'Gasto por dia', value: formatMoney(item.current.spend_day), foot: `${pct(item.current.budget_use_pct)} de ${formatMoney(item.budget)}` },
     { label: 'Impressões perdidas', value: item.current.lost_rank_pct === null ? 'sem dado' : `${pct(item.current.lost_rank_pct)} por classificação`, foot: item.current.lost_budget_pct === null ? '' : `${pct(item.current.lost_budget_pct)} por orçamento` },
     { label: 'Pedidos em 14 dias', value: String(item.current.orders ?? 'sem dado'), foot: `${item.previous.orders ?? 'sem dado'} no ciclo anterior` },
@@ -90,6 +108,8 @@ function AdjustCard({ item, plan }: { item: PlanCampaign; plan: Plan }) {
       <p className="m-0 text-sm leading-relaxed text-ink">{item.reason}</p>
       <Facts item={item} />
       <Why item={item} />
+      <Symptom item={item} />
+      <FixFirst item={item} />
       {item.mismatch && <Callout tone="warning" title="Registro e relatório não batem">{item.mismatch}</Callout>}
       {item.checks.length > 0 && (
         <div>
@@ -151,7 +171,7 @@ function Others({ campaigns }: { campaigns: PlanCampaign[] }) {
               <tr key={i.campaign} className="border-b border-line last:border-0">
                 <td className={`${TD} font-semibold`}>{i.campaign}</td>
                 <td className={TD}><StatusPill tone={GROUP[i.group].tone}>{GROUP[i.group].label}</StatusPill></td>
-                <td className={TD}><strong>{i.title}.</strong> {i.reason}{i.mismatch && <span className="block text-negative">{i.mismatch}</span>}{i.code === 'um_ciclo' && <Why item={i} />}</td>
+                <td className={TD}><strong>{i.title}.</strong> {i.reason}{i.mismatch && <span className="block text-negative">{i.mismatch}</span>}{i.code === 'um_ciclo' && <Why item={i} />}{i.group === 'observar' && <Symptom item={i} />}</td>
                 <td className={`${TD} whitespace-nowrap tabular-nums`}>{formatMultiple(i.previous.roas)} → {formatMultiple(i.current.roas)}<small className="block text-xs text-muted">meta {formatMultiple(i.target)}</small></td>
                 <td className={TD}>
                   <select aria-label={`Objetivo de ${i.campaign}`} value={i.goal} onChange={(e) => goal.mutate({ campaign: i.campaign, goal: e.target.value as Goal })} className="h-8 rounded-sm border border-line-strong bg-surface px-1 text-xs text-ink">
@@ -218,8 +238,10 @@ function Rules() {
         <li><strong>Uma mudança por campanha, 14 dias de observação.</strong> Dentro da meta é entregar 90% dela ou mais, nos dois ciclos.</li>
         <li><strong>Orçamento sobe 25%</strong> só quando a campanha perde 15% ou mais das impressões por orçamento. Gastar 90% do limite não basta: dá para gastar tudo e ainda perder quase nada por isso.</li>
         <li><strong>Meta de ROAS desce 10% ou 15%</strong> para ganhar alcance, e só se o ROAS esperado ficar acima do ponto de equilíbrio. Se a campanha já gasta o limite inteiro, baixar a meta só encarece o clique. Sem custo cadastrado, o app mostra de quanta margem a decisão precisa.</li>
-        <li><strong>Conter corta 20% do orçamento ou sobe a meta 10%.</strong> Vale o que freia: se a campanha usa 6% do limite, cortar o limite não muda nada.</li>
-        <li><strong>Menos de 10 pedidos no ciclo não gera ajuste.</strong> Poucos cliques com ACOS alto é falta de dado, não prova de conversão ruim. Cliques sem venda só viram diagnóstico quando a conversão média da conta esperaria 3 pedidos ou mais.</li>
+        <li><strong>Conter corta 20% do orçamento ou sobe a meta 10%.</strong> Vale o que freia: se a campanha usa 6% do limite, cortar o limite não muda nada. O corte para no valor que ainda compra 10 pedidos por ciclo: abaixo disso a campanha deixa de gerar dado para decidir.</li>
+        <li><strong>O sintoma compara a campanha com ela mesma.</strong> Conversão pede revisão do anúncio; clique mais caro pede meta; menos cliques por impressão pede foto, título e preço.</li>
+        <li><strong>Pausar e reativar recomeça a contagem de 14 dias</strong>, como qualquer ajuste. Registre a reativação para o app esperar.</li>
+        <li><strong>Menos de 10 pedidos no ciclo não gera ajuste.</strong> Poucos cliques com ACOS alto é falta de dado, não prova de conversão ruim: na sua conta, anúncios assim renderam a média da marca no mês seguinte. Cliques sem venda só viram diagnóstico quando a conversão média da conta esperaria 3 pedidos ou mais.</li>
         <li><strong>Só metade do gasto da conta muda por ciclo.</strong> O resto serve de comparação para separar o efeito do ajuste de Natal, janeiro ou promoção.</li>
         <li>A receita do relatório entra no dia da venda, não no do clique: os primeiros dias depois do ajuste ainda trazem vendas de cliques anteriores. Por isso o ciclo é de 14 dias, não de 7.</li>
         <li><strong>Resultado inconclusivo é comum.</strong> Com 30 pedidos por ciclo, só uma mudança de receita perto de 60% se separa do acaso; com 130, perto de 25%. Se der inconclusivo, espere mais um ciclo em vez de mexer de novo.</li>
@@ -264,6 +286,7 @@ function Content({ data, onNavigate }: { data: Plan; onNavigate?: (view: string)
           O resultado do próximo ciclo vai carregar esse movimento. Por isso o app compara com as campanhas que você não mexeu.
         </Callout>
       )}
+      {data.dates.text && <Callout tone="info" title="Há data comercial misturada na comparação">{data.dates.text}</Callout>}
       {now.length > 0 && (
         <section className="flex flex-col gap-3" aria-labelledby="plan-now">
           <h3 id="plan-now" className="m-0 text-lg font-bold text-ink">Ajustes deste ciclo</h3>

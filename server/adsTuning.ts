@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import path from 'node:path'
+import { commercialDates } from './commercialDates'
 import { adsMargins, fixedCosts, recognized, reserveOf, shiftDay, summarize, type CostData } from './costs'
 import { readJsonState, writeJsonState } from './localFile'
 import type { StoreSnapshot } from './mlAnalytics'
@@ -29,6 +30,11 @@ export const RULES = {
   target_raise: 10,
   /** Fatia do gasto da conta que pode mudar no mesmo ciclo; o resto é o grupo de comparação. */
   max_changed_spend: 50,
+  /** Pedidos por ciclo que o orçamento mínimo ainda precisa comprar: abaixo disso a campanha para de gerar dado. */
+  floor_orders: 10,
+  /** Diferença mínima contra o próprio histórico para apontar um sintoma. */
+  symptom_gap: 20,
+  history_min_days: 28,
 } as const
 /** 80% de confiança; o valor do pedido varia, então o ruído do ROAS é maior que o da contagem de pedidos. */
 const NOISE = 1.28 * 1.4
@@ -245,6 +251,29 @@ export function whyRoasMoved(prev: Window, cur: Window): { change_pct: number; p
   return { change_pct: (Math.exp(all) - 1) * 100, parts, main: main.id, noisy: Math.abs(all) < NOISE * Math.sqrt(1 / prev.orders + 1 / cur.orders) }
 }
 
+export type Symptom = { id: 'conversao' | 'clique' | 'procura' | 'ticket' | 'nenhum' | 'sem_dado'; label: string; text: string }
+/** O que mudou contra o próprio histórico. Poucos cliques não provam nada: sem 3 pedidos esperados o app não aponta causa. */
+export function symptomOf(cur: Window, past: Window): Symptom {
+  const none = (id: Symptom['id'], text: string): Symptom => ({ id, label: id === 'sem_dado' ? 'Sem dado para apontar causa' : 'Sem sintoma', text })
+  if (past.days < RULES.history_min_days || !past.orders || past.clicks <= 0 || past.spend <= 0 || past.impressions <= 0) return none('sem_dado', `São precisos ${RULES.history_min_days} dias de histórico com pedido antes deste ciclo.`)
+  const conv = past.orders / past.clicks
+  const expected = cur.clicks * conv
+  if (expected < 3) return none('sem_dado', `${cur.clicks} cliques: na conversão da própria campanha seriam ${pt(expected)} pedidos. Cedo para culpar anúncio ou tráfego.`)
+  const gap = (a: number, b: number) => (a / b - 1) * 100
+  const n = `nos ${past.days} dias anteriores`
+  const orders = cur.orders ?? 0
+  const low = gap(orders, expected)
+  // Queda de pedidos só vira sintoma quando passa da oscilação normal da contagem.
+  if (low <= -RULES.symptom_gap && expected - orders > NOISE * Math.sqrt(expected)) return { id: 'conversao', label: 'Problema de conversão', text: `${orders} pedidos onde a própria conversão daria ${pt(expected, 0)}. O clique chega e não compra: olhe preço, prazo, estoque e avaliações antes de mexer na meta.` }
+  const cpc = gap(cur.spend / Math.max(1, cur.clicks), past.spend / past.clicks)
+  if (cpc >= RULES.symptom_gap) return { id: 'clique', label: 'Clique mais caro', text: `CPC de ${brl(cur.spend / cur.clicks)}, ${pt(cpc, 0)}% acima do que foi ${n}. A conversão não piorou além do normal: costuma ser disputa maior, como em data comercial. O ajuste aqui é de meta, não de anúncio.` }
+  const ctr = cur.impressions > 0 ? gap(cur.clicks / cur.impressions, past.clicks / past.impressions) : 0
+  if (ctr <= -RULES.symptom_gap) return { id: 'procura', label: 'Menos gente clica', text: `A taxa de clique caiu ${pt(-ctr, 0)}% contra a que foi ${n}. Olhe foto principal, título e preço exibido.` }
+  const ticket = orders > 0 && past.revenue > 0 ? gap(cur.revenue / orders, past.revenue / past.orders) : 0
+  if (ticket <= -RULES.symptom_gap) return { id: 'ticket', label: 'Vendeu itens mais baratos', text: `O valor por pedido caiu ${pt(-ticket, 0)}%. O ROAS cai mesmo sem a campanha piorar: veja quais produtos venderam.` }
+  return none('nenhum', `Conversão, CPC, taxa de clique e valor por pedido perto do que foram ${n}.`)
+}
+
 type Input = {
   campaign: string; goal: Goal; cur: Window; prev: Window; budget: number | null; target: number | null; prevTarget: number | null; prevBudget: number | null
   firstDay: string | null; prevStart: string
@@ -297,9 +326,12 @@ export function decide(c: Input): Decision {
     return say('observar', 'poucos_dados', 'Poucos pedidos para decidir', `${prev.orders ?? 0} pedidos no ciclo anterior e ${cur.orders ?? 0} no atual; são precisos ${R.min_orders} em cada. Nesse volume um único pedido muda o ROAS inteiro.`)
   }
   const avg = cur.spend / cur.days
+  // Orçamento mínimo: o gasto que, no custo por pedido atual, ainda traz pedidos suficientes para medir o próximo ciclo.
+  const minimum = orders > 0 ? Math.ceil(((spend / orders) * R.floor_orders) / R.cycle_days) : null
   const contain = (code: string, why: string): Decision => {
-    const lower = budget !== null ? round(budget * (1 - R.contain_step / 100), 'orcamento') : null
-    if (budget !== null && lower !== null && lower < avg) return say('ajustar', code, 'Conter pelo orçamento', `${why} O gasto encosta no limite, então o corte de ${R.contain_step}% freia de fato.`, { kind: 'orcamento', from: budget, to: lower, expected: null })
+    const cutTo = budget !== null ? round(budget * (1 - R.contain_step / 100), 'orcamento') : null
+    const lower = cutTo !== null && minimum !== null ? Math.max(cutTo, minimum) : cutTo
+    if (budget !== null && lower !== null && lower < avg && lower < budget) return say('ajustar', code, 'Conter pelo orçamento', `${why} O gasto encosta no limite, então o corte freia de fato.${minimum !== null ? ` Não desça de ${brl(minimum)} por dia: é o que ainda compra ${R.floor_orders} pedidos por ciclo.` : ''}`, { kind: 'orcamento', from: budget, to: lower, expected: null })
     return say('ajustar', code, 'Conter pela meta de ROAS', `${why}${budget !== null ? ` Cortar ${R.contain_step}% do orçamento não faria nada: ela gasta ${brl(avg)} por dia de ${brl(budget)}.` : ''} Subir a meta é o que reduz o lance.`, change('roas', target, 1 + R.target_raise / 100, null))
   }
   const both = `${x(prev.roas ?? 0)} e ${x(cur.roas ?? 0)} nos dois ciclos`
@@ -358,6 +390,17 @@ function seasonality(data: StoreSnapshot, end: string) {
   return a > 0 && b > 0 ? { change_pct: m2((b / a - 1) * 100), window: now, following: next } : null
 }
 
+/** Datas comerciais em um ciclo e não no outro: a comparação mistura campanha e calendário. */
+export function datesNote(cycles: { current: { from: string; to: string }; previous: { from: string; to: string } }, end: string): { current: string[]; previous: string[]; next: string[]; comparable: boolean; text: string | null } {
+  const names = (a: string, b: string) => commercialDates(a, b).map((d) => d.label)
+  const current = names(cycles.current.from, cycles.current.to)
+  const previous = names(cycles.previous.from, cycles.previous.to)
+  const next = names(shiftDay(end, 1), shiftDay(end, RULES.cycle_days))
+  const list = (l: string[]) => (l.length ? l.join(' e ') : 'nenhuma data comercial')
+  const comparable = current.join() === previous.join() && current.join() === next.join()
+  return { current, previous, next, comparable, text: comparable ? null : `Ciclo anterior: ${list(previous)}. Ciclo atual: ${list(current)}. Próximo: ${list(next)}. Parte da diferença entre eles é da data, não da campanha.` }
+}
+
 export function buildAdjustmentPlan(data: StoreSnapshot & CostData, source: readonly CampaignSummaryRow[], opts: { to?: string | null; journal?: readonly Adjustment[] } = {}): Record<string, unknown> {
   const n = RULES.cycle_days
   const rows = dedupe(source.filter((r) => !opts.to || r.week_to <= opts.to))
@@ -383,7 +426,8 @@ export function buildAdjustmentPlan(data: StoreSnapshot & CostData, source: read
 
   const account = windowOf(rows, cycles.previous.from, end)
   const conversion = account.orders ? div(account.orders, account.clicks) : null
-  const readiness = new Map(((buildAdsReadiness(data, { all: true }).items ?? []) as Array<{ listing_id: string; group: string; checks: Array<{ id: string; answer: string }> }>).map((i) => [i.listing_id.replace(/\D/g, ''), i]))
+  const readiness = new Map(((buildAdsReadiness(data, { all: true }).items ?? []) as Array<{ listing_id: string; group: string; checks: Array<{ id: string; label: string; answer: string }> }>).map((i) => [i.listing_id.replace(/\D/g, ''), i]))
+  const fixList = new Map<string, Array<{ listing_id: string; title: string | null; spend: number; fails: string[] }>>()
   const listingSpend = new Map<string, { total: number; fix: number; noStock: number }>()
   for (const r of data.adsRows) {
     const e = listingSpend.get(r.campaign) ?? { total: 0, fix: 0, noStock: 0 }
@@ -392,6 +436,12 @@ export function buildAdjustmentPlan(data: StoreSnapshot & CostData, source: read
     if (item?.group === 'arrumar') e.fix += r.spend
     if (item?.checks.some((k) => k.id === 'estoque' && k.answer === 'nao')) e.noStock += r.spend
     listingSpend.set(r.campaign, e)
+    if (item?.group !== 'arrumar') continue
+    const list = fixList.get(r.campaign) ?? []
+    const known = list.find((f) => f.listing_id === item.listing_id)
+    if (known) known.spend += r.spend
+    else list.push({ listing_id: item.listing_id, title: r.title, spend: r.spend, fails: item.checks.filter((k) => k.answer === 'nao' && k.id !== 'qualidade' && k.id !== 'historico').map((k) => k.label) })
+    fixList.set(r.campaign, list)
   }
 
   const items = [...byCampaign].map(([campaign, own]) => {
@@ -432,12 +482,19 @@ export function buildAdjustmentPlan(data: StoreSnapshot & CostData, source: read
     const ceiling = budget !== null && avg > 0 ? Math.ceil(Math.max(3 * avg, 1.5 * peak, 20) / 5) * 5 : null
     const slack = ceiling !== null && budget !== null && ceiling < budget * 0.7
     const share = listingSpend.get(campaign)
+    const past = windowOf(own, own[0].week_from, shiftDay(cycles.current.from, -1))
+    const symptom = d.group === 'aguardar' ? null : symptomOf(cur, past)
+    const directRoas = (w: Window) => (w.direct === null ? null : div(w.direct, w.spend))
+    const cuts = d.change !== null && ((d.change.kind === 'orcamento' && d.change.to < d.change.from) || (d.change.kind === 'roas' && d.change.to > d.change.from))
+    const onlyDirect = directRoas(cur)
     const need = grows && d.change!.expected ? 100 / (d.change!.expected * margins.kept) : null
     const checks = [
       ...(need !== null && be === null ? [`Sem custo cadastrado: só vale se a margem antes dos Ads desta campanha for maior que ${pt(need)}%.`] : []),
       ...(grows && share && share.total > 0 && share.fix / share.total >= 0.3 ? [`${pt((share.fix / share.total) * 100, 0)}% do gasto vai para anúncios com algo a arrumar. Corrija antes: mais alcance em anúncio que não converte só aumenta o gasto.`] : []),
       ...(grows && share && share.noStock > 0 ? [`Há anúncios que você marcou sem estoque (${pt((share.noStock / share.total) * 100, 0)}% do gasto).`] : []),
       ...(grows && d.change!.kind === 'roas' && slack ? [`O limite de ${brl(budget!)} por dia não protege: ela gasta ${brl(avg)}. Baixe o limite para ${brl(ceiling!)} junto; ele não é atingido hoje, então não conta como segundo ajuste.`] : []),
+      ...(cuts && onlyDirect !== null && cur.roas !== null && cur.roas > onlyDirect * 1.2 ? [`${pt((1 - onlyDirect / cur.roas) * 100, 0)}% da receita desta campanha é indireta (outro produto vendido depois do clique). A decisão já conta com ela; se os produtos vendidos não dão margem, confira em Origem das vendas antes de cortar.`] : []),
+      ...(!cuts && onlyDirect !== null && target !== null && target > 0 && (cur.roas ?? 0) >= target * RULES.within_target && onlyDirect < target * RULES.within_target ? [`Sem as vendas indiretas o ROAS seria ${x(onlyDirect)}, abaixo da meta. Não corte por isso: contando tudo, ela entrega ${x(cur.roas!)}.`] : []),
       ...(cur.direct !== null && cur.spend > 0 && floor !== null && cur.direct / cur.spend < floor && (cur.roas ?? 0) >= floor ? [`Só empata contando as vendas indiretas: o ROAS direto é ${x(cur.direct / cur.spend)} e o equilíbrio é ${x(floor)}.`] : []),
     ]
     const reported = latest && end >= latest.effective_date && latest.to !== null ? (latest.kind === 'orcamento' ? last.daily_budget : last.roas_target) : null
@@ -447,7 +504,8 @@ export function buildAdjustmentPlan(data: StoreSnapshot & CostData, source: read
       out: {
         campaign, status: last.status, goal: goalOf(campaign), group: d.group, code: d.code, title: d.title, reason: d.reason,
         change: d.change && { kind: d.change.kind, label: KIND_LABEL[d.change.kind], from: m2(d.change.from), to: m2(d.change.to), change_pct: m2((d.change.to / d.change.from - 1) * 100), expected_roas: m2(d.change.expected) },
-        required_margin_pct: be === null ? m2(need) : null, checks, mismatch,
+        required_margin_pct: be === null ? m2(need) : null, checks, mismatch, symptom,
+        fix_first: grows ? (fixList.get(campaign) ?? []).sort((a, b) => b.spend - a.spend).slice(0, 3).map((f) => ({ ...f, spend: m2(f.spend) })) : [],
         budget: m2(budget), target: m2(target), floor_roas: m2(floor), safe_roas: safe === Infinity ? null : m2(safe), margin_estimated: margins.campaigns.get(campaign)?.estimated ?? false,
         current: show(cur, budget, target), previous: show(prev, prevBudget, prevTarget),
         why: (() => {
@@ -490,7 +548,7 @@ export function buildAdjustmentPlan(data: StoreSnapshot & CostData, source: read
       ...(configured > 0 && spentDay < configured * 0.5 ? [`Os limites somam ${brl(configured)} por dia e o gasto médio é ${brl(spentDay)}: hoje quem controla o gasto é a meta de ROAS.`] : []),
       ...(extra > 0 ? [`Os aumentos pedem ${brl(extra)} a mais por dia.${loose.length > 0 ? ` Dá para compensar baixando limites que não são usados (${loose[0].out.campaign}: ${brl(loose[0].budget!)} para ${brl(loose[0].ceiling!)}).` : ''}`] : []),
     ],
-    season: seasonality(data, end),
+    season: seasonality(data, end), dates: datesNote(cycles, end),
     totals: { budget_day: m2(configured), spend_day: m2(spentDay), use_pct: configured > 0 ? m2((spentDay / configured) * 100) : null, now, next: todo.length - now, watching: items.filter((i) => i.d.code === 'em_observacao').length },
     has_margin: items.some((i) => i.out.floor_roas !== null), reserve: { pct: m2(reserve.pct), source: reserve.source },
     campaigns: ordered.map((i) => i.out),

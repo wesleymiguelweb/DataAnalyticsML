@@ -47,7 +47,7 @@ planilhas não alimenta.
 |---|---|---|---|---|
 | Plano de ajustes (e diagnóstico do período) | `/management/ads-adjustments`, `/management/campaign-diagnosis` | ok | — | manter |
 | Teto por campanha | `/management/ads-budget` | ok | — | manter |
-| Verba por marca | `/management/brand-budget` | ok | — | manter |
+| Verba por marca (por anúncio, por campanha, regras) | `/management/brand-allocation`, `/management/brand-plan`, `/management/brand-budget` | ok | — | manter |
 | CPC e ROAS objetivo | `/management/cpc` | ok (parcial declarado) | — | manter |
 | Campanhas | `/management/ads-intelligence` | ok | — | manter |
 | Anúncios | `/management/ads-intelligence/ads` | ok | — | manter |
@@ -80,7 +80,7 @@ planilhas não alimenta.
 | Custos e impacto | `/costs/*` | ok | — | manter |
 | Resultado líquido | `/net/result` | parcial | lucro depende de imposto e custo | manter |
 | Origem das vendas | `/sales/origin` | ok | direta e indireta pedem Vendas por publicidade | manter |
-| Qualidade dos dados | `/data/quality` | ok | — | manter |
+| Qualidade dos dados | `/data/quality`, `/data/ads-exports` | ok | — | manter |
 | Configurações | `/company/profile`, `/analytics/admin-overview` | ok | — | manter |
 | Conferência de fontes | `/analytics/source-reconciliation` | ok | — | **nova nesta onda** |
 | Laboratório SQL | `/lab/catalog`, `/lab/query` | ok | — | manter |

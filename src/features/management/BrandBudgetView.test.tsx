@@ -203,6 +203,8 @@ function mockFetch(plan: unknown = planPayload()) {
       else if (method === 'DELETE') payload = { deleted: 'plan1', saved: { plan_id: 'plan1', entry_id: 'entry-3', version: 2, supersedes: 'entry-1' } }
       else if (/\/management\/brand-plan\/[^/?]+/.test(url)) payload = detailPayload()
       else payload = plan
+    } else if (url.includes('/management/brand-allocation')) {
+      payload = { status: 'unavailable', reason: 'Importe Anúncios patrocinados.' }
     } else if (url.includes('/management/brand-budget')) {
       payload = brandBudget()
     }
@@ -213,9 +215,9 @@ function mockFetch(plan: unknown = planPayload()) {
 
 async function openPlan() {
   render(wrap(<BrandBudgetView />))
-  await screen.findByRole('heading', { name: /Verba por marca — dezembro de 2026/ })
-  await userEvent.click(screen.getByRole('button', { name: 'Plano do mês' }))
-  return screen.findByRole('heading', { name: /Plano de verba por marca — dezembro de 2026/ })
+  await screen.findByRole('heading', { name: /Onde colocar a verba — dezembro de 2026/ })
+  await userEvent.click(screen.getByRole('button', { name: 'Por campanha' }))
+  return screen.findByRole('heading', { name: /Plano de verba por campanha — dezembro de 2026/ })
 }
 
 afterEach(() => {
@@ -228,12 +230,13 @@ describe('BrandBudgetView (verba por marca e plano do mês)', () => {
   it('abrir o Plano antes de as regras carregarem não mostra "undefined" no título', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (String(url).includes('/management/brand-budget')) return new Promise<Response>(() => {})
+      if (String(url).includes('/management/brand-allocation')) return new Promise<Response>(() => {})
       return new Response(JSON.stringify(planPayload()), { status: 200, headers: { 'content-type': 'application/json' } })
     }))
     render(wrap(<BrandBudgetView />))
-    await userEvent.click(screen.getByRole('button', { name: 'Plano do mês' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Por campanha' }))
     const heading = await screen.findByRole('heading', { level: 2 })
-    expect(heading.textContent).toBe('Plano de verba por marca')
+    expect(heading.textContent).toBe('Plano de verba por campanha')
     expect(heading.textContent).not.toMatch(/undefined/)
     expect(await screen.findByText('Escolha uma marca')).toBeTruthy()
   })

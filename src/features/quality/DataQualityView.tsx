@@ -4,6 +4,7 @@ import { screensUsing, type Base } from '../../app/screenGuide'
 import { EmptyState, SourceNote, StatusPill, type Tone } from '../../design-system/primitives'
 import { QueryBoundary } from '../../design-system/QueryBoundary'
 import { api } from '../../lib/api'
+import { AdsExportsPanel } from './AdsExportsPanel'
 import { formatDate, formatDateTime, formatInteger, formatPercent } from '../../lib/format'
 
 type Check = { id: string; title: string; status: 'ok' | 'warning' | 'problem' | 'unavailable'; result: string; meaning: string; view: string }
@@ -85,6 +86,8 @@ export function DataQualityView({ onNavigate }: { onNavigate?: (view: string) =>
               ))}</tbody>
             </table>
           </section>
+
+          <AdsExportsPanel />
 
           <section aria-labelledby="dq-bases" className="flex flex-col gap-2">
             <h3 id="dq-bases" className="m-0 text-lg font-bold text-ink">Base por base</h3>

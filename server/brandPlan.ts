@@ -1,6 +1,6 @@
 import { periodFits, periodWeek } from './adsPeriods'
 import type { StoreSnapshot } from './mlAnalytics'
-import { brandFromCampaign, brandKey } from './brandBudget'
+import { brandFromCampaign, brandKey, listingBrands } from './brandBudget'
 import { planningStore } from './planningStore'
 import { wilsonInterval } from './stats'
 
@@ -374,23 +374,7 @@ function monthInputs(snapshot: StoreSnapshot, month: string, brand: string): Mon
   }
 
   // Compartilhadas: gasto da marca por anúncio (não rateio por título).
-  const listingBrand = new Map<string, string | null>()
-  const brandForListing = (listingId: string | null | undefined): string | null => {
-    if (!listingId) return null
-    const key = listingId
-    let cached = listingBrand.get(key)
-    if (cached !== undefined) return cached
-    const campaigns = new Set<string>()
-    for (const row of snapshot.adsRows) if (row.ad_id === listingId) campaigns.add(row.campaign)
-    const named = new Set<string>()
-    for (const campaign of campaigns) {
-      const b = brandFromCampaign(campaign)
-      if (b) named.add(b)
-    }
-    cached = named.size === 1 ? [...named][0] : null
-    listingBrand.set(key, cached)
-    return cached
-  }
+  const brandForListing = listingBrands(snapshot)
   const sharedAcc = new Map<string, { campaign: string; spend: number; revenue: number }>()
   const monthFacts = monthFactsAll(snapshot, bounds)
   for (const fact of monthFacts) {
@@ -796,22 +780,7 @@ export function compareBrandPlan(payload: Record<string, unknown>, snapshot: Sto
 
 export function unmappedShared(snapshot: StoreSnapshot, month: string): { spend: string | null; by_campaign: Array<{ campaign: string; spend: string | null }> } {
   const bounds = monthBounds(month)
-  const listingBrand = new Map<string, string | null>()
-  const brandForListing = (listingId: string | null | undefined): string | null => {
-    if (!listingId) return null
-    let cached = listingBrand.get(listingId)
-    if (cached !== undefined) return cached
-    const campaigns = new Set<string>()
-    for (const row of snapshot.adsRows) if (row.ad_id === listingId) campaigns.add(row.campaign)
-    const named = new Set<string>()
-    for (const campaign of campaigns) {
-      const b = brandFromCampaign(campaign)
-      if (b) named.add(b)
-    }
-    cached = named.size === 1 ? [...named][0] : null
-    listingBrand.set(listingId, cached)
-    return cached
-  }
+  const brandForListing = listingBrands(snapshot)
   let total = 0
   const detail = new Map<string, number>()
   for (const fact of snapshot.adsRows) {

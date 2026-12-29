@@ -14,6 +14,8 @@ export type PlanCampaign = {
   current: Cycle; previous: Cycle
   why: { change_pct: string; main: string; noisy: boolean; parts: Array<{ id: string; label: string; change_pct: string }> } | null
   wave: number | null
+  symptom: { id: string; label: string; text: string } | null
+  fix_first: Array<{ listing_id: string; title: string | null; spend: Value; fails: string[] }>
 }
 export type AdjustmentRow = {
   id: string; campaign: string; kind: Kind; kind_label: string; from: Value; to: Value; effective_date: string; note: string | null; journal?: true
@@ -23,7 +25,7 @@ export type AdjustmentPlan = { adjustments: AdjustmentRow[] } & (
   | { status: 'unavailable'; reason: string }
   | {
     status: 'ok'; cycles: { current: { from: string; to: string }; previous: { from: string; to: string } }; data_as_of: string; calculated_at: string; source: string; next_review: string
-    headline: string; findings: string[]; season: { change_pct: string } | null; has_margin: boolean
+    headline: string; findings: string[]; season: { change_pct: string } | null; dates: { text: string | null }; has_margin: boolean
     totals: { budget_day: string; spend_day: string; use_pct: Value; now: number; next: number; watching: number }
     campaigns: PlanCampaign[]; loose_limits: Array<{ campaign: string; budget: string; spend_day: string; suggested: string }>
   })

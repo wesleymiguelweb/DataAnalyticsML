@@ -58,36 +58,30 @@ function coveredDays(spans: Array<{ from: string; to: string }>): number {
   return days.size
 }
 
-function resolveBrandForListing(
-  snapshot: StoreSnapshot,
-  listingId: string | null | undefined,
-  month: string,
-): string {
-  if (!listingId) return NO_BRAND
-  const campaigns = new Set<string>()
-  for (const row of snapshot.adsRows) {
-    if (row.ad_id === listingId && row.campaign) campaigns.add(row.campaign)
+/**
+ * Marca de cada anúncio pelo nome das campanhas. Vale primeiro a campanha em que ele mesmo está ou esteve, com ou sem
+ * impressão; só sem nenhuma, a campanha que gerou uma venda indireta dele. Duas marcas no mesmo nível: não decide.
+ */
+export function listingBrands(snapshot: Pick<StoreSnapshot, 'adsRows' | 'adsIdleRows' | 'adsSalesRows'>): (listingId: string | null | undefined) => string | null {
+  const idOf = (id: string | null | undefined) => (id ?? '').replace(/\D/g, '')
+  const own = new Map<string, Map<string, string>>()
+  const sold = new Map<string, Map<string, string>>()
+  const add = (map: typeof own, id: string | null | undefined, campaign: string | null | undefined) => {
+    const brand = brandFromCampaign(campaign ?? null)
+    const key = idOf(id)
+    if (!brand || !key) return
+    map.set(key, (map.get(key) ?? new Map<string, string>()).set(brandKey(brand), brand))
   }
-  for (const row of snapshot.adsSalesRows) {
-    if (row.sponsored_id === listingId && row.campaign_name) campaigns.add(row.campaign_name)
-    if (row.sold_id === listingId && row.campaign_name) campaigns.add(row.campaign_name)
+  for (const r of snapshot.adsRows) add(own, r.ad_id, r.campaign)
+  for (const r of snapshot.adsIdleRows) add(own, r.ad_id, r.campaign)
+  for (const r of snapshot.adsSalesRows) {
+    add(own, r.sponsored_id, r.campaign_name)
+    add(sold, r.sold_id, r.campaign_name)
   }
-
-  const skus = new Set<string>()
-  for (const line of snapshot.salesLines) {
-    if (line.listing_id === listingId && line.sku) skus.add(line.sku)
+  return (id) => {
+    const named = own.get(idOf(id)) ?? sold.get(idOf(id))
+    return named?.size === 1 ? [...named.values()][0] : null
   }
-
-  const named = new Set<string>()
-  for (const campaign of campaigns) {
-    const brand = brandFromCampaign(campaign)
-    if (brand) named.add(brand)
-  }
-  if (named.size === 1) return [...named][0]
-  // Sem nome na campanha e sem vínculo manual (não implementado no Node), fica pendente.
-  void month
-  void skus
-  return named.size > 1 ? NO_BRAND : NO_BRAND
 }
 
 type CampaignDaily = { daily: number; campaigns: string[] }
@@ -161,16 +155,8 @@ export function buildBrandBudget(
     return item
   }
 
-  const brandByListingCache = new Map<string, string>()
-  const brandFor = (listingId: string | null | undefined) => {
-    const key = listingId ?? ''
-    let resolved = brandByListingCache.get(key)
-    if (!resolved) {
-      resolved = resolveBrandForListing(snapshot, listingId, latestMonth)
-      brandByListingCache.set(key, resolved)
-    }
-    return resolved
-  }
+  const brandOf = listingBrands(snapshot)
+  const brandFor = (listingId: string | null | undefined) => brandOf(listingId) ?? NO_BRAND
 
   for (const line of monthSales) {
     const brand = brandFor(line.listing_id)
