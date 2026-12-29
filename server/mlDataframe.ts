@@ -1,3 +1,4 @@
+import { periodWeek } from './adsPeriods'
 import type {
   AdsRow,
   CampaignPlacementRow,
@@ -1084,7 +1085,7 @@ function buildPipeline(snapshot: DataFrameSnapshot): CachedPipeline {
   const usingSummary = campSumDedup.unique.length > 0
   const campCols: ColumnSchema[] = usingSummary
     ? [
-        { key: 'week_from', label: 'Semana', dtype: 'date', align: 'left' },
+        { key: 'week_from', label: 'Início do período', dtype: 'date', align: 'left' },
         { key: 'campaign', label: 'Campanha', dtype: 'text', align: 'left' },
         { key: 'impressions', label: 'Impressões', dtype: 'count', additive: true, align: 'right' },
         { key: 'clicks', label: 'Cliques', dtype: 'count', additive: true, align: 'right' },
@@ -1094,7 +1095,7 @@ function buildPipeline(snapshot: DataFrameSnapshot): CachedPipeline {
         { key: 'roas', label: 'ROAS', dtype: 'multiple', align: 'right' },
       ]
     : [
-        { key: 'week_from', label: 'Semana', dtype: 'date', align: 'left' },
+        { key: 'week_from', label: 'Início do período', dtype: 'date', align: 'left' },
         { key: 'campaign', label: 'Campanha', dtype: 'text', align: 'left' },
         { key: 'placement', label: 'Espaço', dtype: 'text', align: 'left' },
         { key: 'impressions', label: 'Impressões', dtype: 'count', additive: true, align: 'right' },
@@ -1584,7 +1585,9 @@ function buildPipeline(snapshot: DataFrameSnapshot): CachedPipeline {
   }
   if (usingSummary) {
     for (const r of campSumDedup.unique) {
-      const w = ensureWeek(weekStartMonday(r.week_from))
+      const week = periodWeek(r.week_from, r.week_to)
+      if (!week) continue
+      const w = ensureWeek(week)
       w.hasAds = true
       w.spend += r.spend
       w.rev += r.revenue
@@ -1594,7 +1597,9 @@ function buildPipeline(snapshot: DataFrameSnapshot): CachedPipeline {
     }
   } else {
     for (const r of campPlaceDedup.unique) {
-      const w = ensureWeek(weekStartMonday(r.week_from))
+      const week = periodWeek(r.week_from, r.week_to)
+      if (!week) continue
+      const w = ensureWeek(week)
       w.hasAds = true
       w.spend += r.spend
       w.rev += r.revenue

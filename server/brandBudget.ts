@@ -1,3 +1,4 @@
+import { periodFits } from './adsPeriods'
 import type { StoreSnapshot } from './mlAnalytics'
 import { planningStore } from './planningStore'
 
@@ -113,7 +114,7 @@ export function buildBrandBudget(
     (l) => l.order_date >= prevBounds.from && l.order_date <= prevBounds.to,
   )
   const monthAds = snapshot.adsRows.filter(
-    (r) => r.period_start <= bounds.to && r.period_end >= bounds.from,
+    (r) => periodFits(bounds.from, bounds.to, r.period_start, r.period_end),
   )
 
   const adsSpans = monthAds.map((r) => ({ from: r.period_start, to: r.period_end }))

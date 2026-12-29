@@ -12,6 +12,7 @@ export type ReportKind =
   | 'ml_business_evolution'
   | 'ml_top_sales'
   | 'ml_promo_recommendations'
+  | 'ml_sale_problems'
 
 export type Hints = {
   period_start?: string
@@ -125,6 +126,11 @@ export type ListingPerfRow = {
   share_pct: number | null
   conversion_sales_pct: number | null
   conversion_buyers_pct: number | null
+  /** Visitas do anúncio inteiro. `visits_unique` só vem na 1ª variação para a soma não repetir a visita. */
+  listing_visits?: number | null
+  opinions_total?: number | null
+  opinions_bad?: number | null
+  opinions_good?: number | null
 }
 
 export type BusinessRow = {
@@ -169,6 +175,31 @@ export type AdsRow = {
   direct_revenue: number | null
   indirect_revenue: number | null
   has_activity: boolean
+}
+
+/** Anúncio que está em campanha e não teve nenhuma impressão no relatório inteiro. */
+export type AdsIdleRow = {
+  batch_id: string
+  period_start: string
+  period_end: string
+  campaign: string
+  ad_id: string
+  title: string | null
+  status: string | null
+}
+
+export type SaleProblemRow = {
+  batch_id: string
+  sale_date: string
+  order_number: string
+  title: string | null
+  kind: 'cancelamento' | 'reclamacao' | 'nao_informado'
+  problem_type: string | null
+  problem_detail: string | null
+  claim_number: string | null
+  claim_date: string | null
+  affects_reputation: boolean | null
+  exclusion: string | null
 }
 
 export type CampaignSummaryRow = {
@@ -272,6 +303,8 @@ export type ParsedReport = {
   listing_sold_only?: boolean
   business_rows?: BusinessRow[]
   ads_rows?: AdsRow[]
+  ads_idle_rows?: AdsIdleRow[]
+  sale_problem_rows?: SaleProblemRow[]
   campaign_summary_rows?: CampaignSummaryRow[]
   campaign_placement_rows?: CampaignPlacementRow[]
   ads_sales_rows?: AdsSalesRow[]
@@ -371,6 +404,7 @@ const SUPPORTED_LIST = [
   'Desempenho dos produtos (Métricas → Desempenho dos produtos → Exportar)',
   'Desempenho das publicações (Métricas → Desempenho das publicações → Exportar)',
   'Evolução do negócio (Métricas → Evolução do negócio → Exportar)',
+  'Vendas com problemas (Métricas → Reputação → Exportar)',
   'Top Vendas por SKU / Seller (ERP / Ranking exportado)',
   'Recomendações de promoções por rentabilidade (Central de Promoções → Modelo)',
 ]
@@ -415,6 +449,10 @@ const REPORT_META: Record<ReportKind, { label: string; description: string }> = 
   ml_promo_recommendations: {
     label: 'Recomendações de promoções',
     description: 'Lista de anúncios elegíveis para promoções com base na rentabilidade (Central de Promoções do Mercado Livre).',
+  },
+  ml_sale_problems: {
+    label: 'Vendas com problemas',
+    description: 'Cancelamentos e reclamações por venda, com motivo, data da reclamação e efeito na reputação.',
   },
 }
 
@@ -635,6 +673,26 @@ function extractListingCode(raw: unknown): string | null {
 function lastDayOfMonth(y: number, m: number): string {
   const dt = new Date(Date.UTC(y, m, 0))
   return dt.toISOString().slice(0, 10)
+}
+
+/** O relatório mensal traz só o nome do mês. Mês depois do fim do período pertence ao ano anterior (ex.: fev/26 a jan/27). */
+function yearOfMonth(monthIndex: number, period: { from: string; to: string } | null, fallback: number): number {
+  if (!period) return fallback
+  const endYear = Number(period.to.slice(0, 4))
+  const prior = `${endYear - 1}-${String(monthIndex + 1).padStart(2, '0')}`
+  return monthIndex + 1 > Number(period.to.slice(5, 7)) && prior >= period.from.slice(0, 7) ? endYear - 1 : endYear
+}
+
+/** "27 setembro 2026 - 26 dezembro 2026" no topo dos relatórios de Mercado Ads. */
+function parseAdsHeaderPeriod(text: string): { from: string; to: string } | null {
+  const m = foldText(text).match(/(\d{1,2}) (?:de )?([a-z]+) (?:de )?(\d{4})\s*-\s*(\d{1,2}) (?:de )?([a-z]+) (?:de )?(\d{4})/)
+  if (!m) return null
+  const m1 = MONTHS_PT[m[2]] ?? MONTHS_PT[m[2].slice(0, 3)]
+  const m2 = MONTHS_PT[m[5]] ?? MONTHS_PT[m[5].slice(0, 3)]
+  if (!m1 || !m2) return null
+  const from = toIsoDate(Number(m[3]), m1, Number(m[1]))
+  const to = toIsoDate(Number(m[6]), m2, Number(m[4]))
+  return from && to && from <= to ? { from, to } : null
 }
 
 function addQuarantine(map: Map<string, number>, message: string): void {
@@ -1304,6 +1362,18 @@ function tryParseAds(sheets: SheetData[], fileName: string, fileHash: string): P
       }
 
       const active = adsRows.filter((x) => x.has_activity)
+      const activeKeys = new Set(active.map((x) => `${x.campaign}|${x.ad_id}`))
+      const idle = new Map<string, AdsIdleRow>()
+      for (const x of adsRows) {
+        const key = `${x.campaign}|${x.ad_id}`
+        if (x.has_activity || activeKeys.has(key)) continue
+        const seen = idle.get(key)
+        idle.set(key, {
+          batch_id: '', campaign: x.campaign, ad_id: x.ad_id, title: x.title, status: x.status,
+          period_start: seen && seen.period_start < x.period_start ? seen.period_start : x.period_start,
+          period_end: seen && seen.period_end > x.period_end ? seen.period_end : x.period_end,
+        })
+      }
       const periods = Array.from(periodSet).sort().map((p) => {
         const [from, to] = p.split('|')
         return { from, to }
@@ -1331,8 +1401,10 @@ function tryParseAds(sheets: SheetData[], fileName: string, fileHash: string): P
         quarantine_reasons: quarantineList(q),
         warnings: [
           'Gasto e receita atribuída vêm por anúncio e campanha no período do relatório.',
+          ...(idle.size > 0 ? [`${idle.size} anúncio(s) estão em campanha e não tiveram nenhuma impressão no período.`] : []),
         ],
         ads_rows: active,
+        ads_idle_rows: [...idle.values()],
         preview_stats: {
           campaigns: new Set(active.map((x) => x.campaign)).size,
           ads: new Set(active.map((x) => x.ad_id)).size,
@@ -1378,7 +1450,6 @@ function tryParseCampaignSummary(sheets: SheetData[], fileName: string, fileHash
         share_lost_rank: findHeaderCol(row, ['% de impressoes perdidas por classificacao']),
         share_top_search: findHeaderCol(row, ['% de impressoes ganhas nos primeiros']),
         clicks: findHeaderCol(row, ['cliques']),
-        direct_revenue: findHeaderCol(row, ['receita por v']),
         revenue: -1,
         spend: findHeaderCol(row, ['investimento']),
         orders: findHeaderCol(row, ['vendas atribuidas', 'vendas por publicidade']),
@@ -1391,8 +1462,9 @@ function tryParseCampaignSummary(sheets: SheetData[], fileName: string, fileHash
       let directRevIdx = -1
       for (let i = 0; i < row.length; i++) {
         const k = normKey(row[i])
-        if (k.startsWith('receita por v') && k.includes('diretas')) directRevIdx = i
-        else if (k.startsWith('receita por v') && k.includes('indiretas')) indirectRevIdx = i
+        // "indiretas" contém "diretas": a indireta precisa ser testada antes.
+        if (k.startsWith('receita por v') && k.includes('indiretas')) indirectRevIdx = i
+        else if (k.startsWith('receita por v') && k.includes('diretas')) directRevIdx = i
         else if (k === 'receita' || (k.startsWith('receita') && !k.includes('diretas') && !k.includes('indiretas'))) col.revenue = i
       }
       const get = (dr: unknown[], i: number) => (i >= 0 && i < dr.length ? dr[i] : null)
@@ -1606,7 +1678,7 @@ function tryParseTraffic(sheets: SheetData[], fileName: string, fileHash: string
       } else {
         const mIdx = MONTH_INDEX_LIST.indexOf(firstFold)
         if (mIdx >= 0) {
-          periodDate = toIsoDate(year, mIdx + 1, 1)
+          periodDate = toIsoDate(yearOfMonth(mIdx, period, year), mIdx + 1, 1)
         } else {
           // Skip unknown trailing rows
           continue
@@ -1739,6 +1811,9 @@ function tryParseListingPerformance(sheets: SheetData[], fileName: string, fileH
       share_pct: findHeaderCol(hr, ['% de participacao']),
       conv_sales: findHeaderCol(hr, ['conversao de visitas em vendas']),
       conv_buyers: findHeaderCol(hr, ['conversao de visitas em compradores']),
+      opinions_total: findHeaderCol(hr, ['total de opinioes']),
+      opinions_bad: findHeaderCol(hr, ['opinioes ruins']),
+      opinions_good: findHeaderCol(hr, ['opinioes boas']),
     }
     const get = (dr: unknown[], i: number) => (i >= 0 && i < dr.length ? dr[i] : null)
     const dedup = new Map<string, ListingPerfRow>()
@@ -1746,11 +1821,9 @@ function tryParseListingPerformance(sheets: SheetData[], fileName: string, fileH
     let rowsRead = 0
     let duplicateCount = 0
 
-    const maxOf = (a: number | null, b: number | null) => {
-      if (a === null) return b
-      if (b === null) return a
-      return Math.max(a, b)
-    }
+    const visitsCounted = new Set<string>()
+    let withoutMetrics = 0
+    const sumOf = (a: number | null | undefined, b: number | null) => (a === null || a === undefined ? b : b === null ? a : a + b)
 
     for (let i = headerRowIdx + 1; i < sheet.rows.length; i++) {
       const dr = sheet.rows[i]
@@ -1769,15 +1842,29 @@ function tryParseListingPerformance(sheets: SheetData[], fileName: string, fileH
       const convSales = parsePercentPoints(get(dr, col.conv_sales), isPctCell(sheet, i, col.conv_sales))
       const convBuyers = parsePercentPoints(get(dr, col.conv_buyers), isPctCell(sheet, i, col.conv_buyers))
 
+      const opinionsTotal = parseMlNumber(get(dr, col.opinions_total))
+      const opinionsBad = parseMlNumber(get(dr, col.opinions_bad))
+      const opinionsGood = parseMlNumber(get(dr, col.opinions_good))
+      if (visits === null && sales === null && gross === null) withoutMetrics++
+
       const key = `${listingId}|${variation ?? ''}`
       const existing = dedup.get(key)
       if (existing) {
         duplicateCount++
-        existing.visits_unique = maxOf(existing.visits_unique, visits)
-        existing.sales_count = maxOf(existing.sales_count, sales)
-        existing.buyers = maxOf(existing.buyers, buyers)
-        existing.units = maxOf(existing.units, units)
-        existing.gross = maxOf(existing.gross, gross)
+        // São variações diferentes que o relatório não nomeou: as vendas somam. A visita é do anúncio e já foi contada.
+        existing.sales_count = sumOf(existing.sales_count, sales)
+        existing.buyers = sumOf(existing.buyers, buyers)
+        existing.units = sumOf(existing.units, units)
+        existing.gross = sumOf(existing.gross, gross)
+        existing.share_pct = sumOf(existing.share_pct, sharePct)
+        existing.opinions_total = sumOf(existing.opinions_total, opinionsTotal)
+        existing.opinions_bad = sumOf(existing.opinions_bad, opinionsBad)
+        existing.opinions_good = sumOf(existing.opinions_good, opinionsGood)
+        const seenVisits = existing.listing_visits ?? 0
+        if (seenVisits > 0) {
+          existing.conversion_sales_pct = existing.sales_count === null ? null : round2((existing.sales_count / seenVisits) * 100)
+          existing.conversion_buyers_pct = existing.buyers === null ? null : round2((existing.buyers / seenVisits) * 100)
+        }
       } else {
         dedup.set(key, {
           batch_id: '',
@@ -1790,7 +1877,11 @@ function tryParseListingPerformance(sheets: SheetData[], fileName: string, fileH
           sku: get(dr, col.sku) ? String(get(dr, col.sku)).trim() : null,
           quality: get(dr, col.quality) ? String(get(dr, col.quality)).trim() : null,
           experience: get(dr, col.experience) ? String(get(dr, col.experience)).trim() : null,
-          visits_unique: visits,
+          visits_unique: visitsCounted.has(listingId) ? null : visits,
+          listing_visits: visits,
+          opinions_total: opinionsTotal,
+          opinions_bad: opinionsBad,
+          opinions_good: opinionsGood,
           sales_count: sales,
           buyers,
           units,
@@ -1799,6 +1890,7 @@ function tryParseListingPerformance(sheets: SheetData[], fileName: string, fileH
           conversion_sales_pct: convSales,
           conversion_buyers_pct: convBuyers,
         })
+        visitsCounted.add(listingId)
       }
     }
 
@@ -1806,7 +1898,8 @@ function tryParseListingPerformance(sheets: SheetData[], fileName: string, fileH
     const withSales = rows.filter((x) => (x.sales_count ?? 0) > 0).length
     const soldOnly = rows.length > 0 && withSales === rows.length
     const warnings: string[] = []
-    if (duplicateCount > 0) warnings.push(`${duplicateCount} linha(s) repetida(s) por anúncio e variação foram consolidadas pelo maior valor de cada métrica.`)
+    if (duplicateCount > 0) warnings.push(`${duplicateCount} linha(s) repetida(s) por anúncio e variação são variações diferentes sem nome no relatório: vendas somadas, visitas contadas uma vez por anúncio.`)
+    if (withoutMetrics > 0) warnings.push(`${withoutMetrics} anúncio(s) vieram só com o código, sem métricas: ficam como não informado, não como zero.`)
     if (soldOnly) warnings.push('Todas as linhas possuem vendas: este export parece omitir anúncios sem venda no período.')
     if (periodSource === 'file_name') warnings.push('Período lido do nome do arquivo. Confira antes de publicar.')
 
@@ -1905,7 +1998,8 @@ function tryParseBusinessEvolution(sheets: SheetData[], fileName: string, fileHa
     const mName = foldText(dr[0])
     const mIdx = MONTH_INDEX_LIST.indexOf(mName)
     if (mIdx < 0) continue
-    const monthStr = `${year}-${String(mIdx + 1).padStart(2, '0')}`
+    const monthYear = yearOfMonth(mIdx, period, year)
+    const monthStr = `${monthYear}-${String(mIdx + 1).padStart(2, '0')}`
     if (period && monthStr > period.to.slice(0, 7)) continue
     rowsRead++
 
@@ -1924,7 +2018,7 @@ function tryParseBusinessEvolution(sheets: SheetData[], fileName: string, fileHa
       batch_id: '',
       row_kind: 'month',
       period_start: period?.from ?? `${monthStr}-01`,
-      period_end: period?.to ?? lastDayOfMonth(year, mIdx + 1),
+      period_end: period?.to ?? lastDayOfMonth(monthYear, mIdx + 1),
       label: monthStr,
       visits,
       unique_buyers: uniqueBuyers,
@@ -1944,7 +2038,7 @@ function tryParseBusinessEvolution(sheets: SheetData[], fileName: string, fileHa
       sales_share_pct: null,
     })
     months++
-    lastMonthLabel = monthStr
+    if (!period || period.to >= lastDayOfMonth(monthYear, mIdx + 1)) lastMonthLabel = monthStr
     lastUniqueBuyers = uniqueBuyers
     lastRepurchase = repurchase
   }
@@ -2144,13 +2238,19 @@ function tryParseCampaignPlacements(sheets: SheetData[], fileName: string, fileH
       const periodSet = new Set<string>()
       let rowsRead = 0
       let mergedCount = 0
+      // Agrupado por semana ou mês, o relatório escreve a janela cheia (01 a 31/12) mesmo quando só mediu até 26/12.
+      const measured = parseAdsHeaderPeriod(sheet.rows.slice(0, r).flat().map((v) => String(v ?? '')).join(' '))
 
       for (let i = r + 1; i < sheet.rows.length; i++) {
         const dr = sheet.rows[i]
         if (!dr || dr.every((c) => c === null || c === undefined || String(c).trim() === '')) continue
         const campaign = String(get(dr, col.campaign) ?? '').trim()
-        const from = parseMlDate(get(dr, col.from))
-        const to = parseMlDate(get(dr, col.to))
+        let from = parseMlDate(get(dr, col.from))
+        let to = parseMlDate(get(dr, col.to))
+        if (measured && from && to && from <= measured.to && to >= measured.from) {
+          if (from < measured.from) from = measured.from
+          if (to > measured.to) to = measured.to
+        }
         if (!campaign && !from) continue
         rowsRead++
 
@@ -2451,6 +2551,97 @@ function tryParsePromoRecommendations(
   return null
 }
 
+// --- 10. Vendas com problemas (ml_sale_problems) ---
+function tryParseSaleProblems(sheets: SheetData[], fileName: string, fileHash: string): ParsedReport | null {
+  for (const sheet of sheets) {
+    const headerRowIdx = sheet.rows.slice(0, 10).findIndex((row) => {
+      const cells = row.map((v) => foldText(v))
+      return cells.includes('data da venda') && cells.includes('tipo de problema') && cells.includes('reputacao')
+    })
+    if (headerRowIdx < 0) continue
+    const header = sheet.rows[headerRowIdx].map((v) => foldText(v))
+    const at = (...names: string[]) => header.findIndex((h) => names.includes(h))
+    const col = {
+      date: at('data da venda'),
+      order: header.findIndex((h) => /da venda$/.test(h) && h !== 'data da venda'),
+      title: at('titulo do anuncio'),
+      kind: at('variavel'),
+      type: at('tipo de problema'),
+      detail: at('detalhe do problema'),
+      claim: at('numero da reclamacao'),
+      claimDate: at('data da reclamacao'),
+      reputation: at('reputacao'),
+      exclusion: at('exclusao'),
+    }
+    const text = (row: unknown[], i: number): string | null => {
+      const v = i >= 0 ? String(cellToPrimitive(row[i]) ?? '').trim() : ''
+      return !v || v.toUpperCase() === 'N/A' ? null : v
+    }
+    // "Sexta-feira 25 dez 2026 - 18:06 hs"
+    const longDate = (v: string | null) => {
+      const m = v ? foldText(v).match(/(\d{1,2}) ([a-z]{3,}) (\d{4})/) : null
+      return m ? parseMlDate(`${m[1]}-${m[2]}-${m[3]}`) : parseMlDate(v)
+    }
+    const q = new Map<string, number>()
+    const rows: SaleProblemRow[] = []
+    let rowsRead = 0
+    for (const row of sheet.rows.slice(headerRowIdx + 1)) {
+      if (!row || row.every((c) => c === null || c === undefined || String(c).trim() === '')) continue
+      rowsRead++
+      const saleDate = longDate(text(row, col.date))
+      const order = (text(row, col.order) ?? '').replace(/\D/g, '')
+      if (!saleDate || !order) {
+        addQuarantine(q, 'Data ou número da venda ilegível.')
+        continue
+      }
+      const kind = foldText(text(row, col.kind) ?? '')
+      const reputation = foldText(text(row, col.reputation) ?? '')
+      rows.push({
+        batch_id: '',
+        sale_date: saleDate,
+        order_number: order,
+        title: text(row, col.title),
+        kind: kind.startsWith('cancel') ? 'cancelamento' : kind.startsWith('reclam') ? 'reclamacao' : 'nao_informado',
+        problem_type: text(row, col.type),
+        problem_detail: text(row, col.detail),
+        claim_number: text(row, col.claim),
+        claim_date: longDate(text(row, col.claimDate)),
+        affects_reputation: reputation.startsWith('nao') ? false : reputation.startsWith('afetada') ? true : null,
+        exclusion: text(row, col.exclusion),
+      })
+    }
+    const dates = rows.map((r) => r.sale_date).sort()
+    const named = parsePeriodFromFileName(fileName)
+    const covers = named && dates.length > 0 && named.from <= dates[0] && named.to >= dates[dates.length - 1]
+    const period = covers ? named : dates.length ? { from: dates[0], to: dates[dates.length - 1] } : null
+    const orders = new Set(rows.map((r) => r.order_number)).size
+    return {
+      detected: 'ml_sale_problems',
+      label: REPORT_META.ml_sale_problems.label,
+      label_description: REPORT_META.ml_sale_problems.description,
+      file_name: fileName,
+      file_hash: fileHash,
+      sheet: sheet.name,
+      period,
+      periods: period ? [period] : [],
+      period_source: covers ? 'file_name' : 'data',
+      rows_read: rowsRead,
+      rows_valid: rows.length,
+      rows_quarantined: rowsRead - rows.length,
+      quarantine_reasons: quarantineList(q),
+      warnings: rows.length > orders ? [`${rows.length} registros em ${orders} vendas: uma venda pode ter mais de uma reclamação, e conta uma vez no valor afetado.`] : [],
+      sale_problem_rows: rows,
+      preview_stats: {
+        orders,
+        cancellations: rows.filter((r) => r.kind === 'cancelamento').length,
+        claims: rows.filter((r) => r.kind === 'reclamacao').length,
+        affects_reputation: rows.filter((r) => r.affects_reputation).length,
+      },
+    }
+  }
+  return null
+}
+
 export async function parseMlReport(
   buffer: Buffer,
   fileName: string,
@@ -2465,6 +2656,9 @@ export async function parseMlReport(
   assertSafeReportBuffer(buffer, fileName)
   const fileHash = sha256(buffer)
   const sheets = await loadSheets(buffer, fileName)
+
+  const problems = tryParseSaleProblems(sheets, fileName, fileHash)
+  if (problems) return problems
 
   const sales = tryParseSales(sheets, fileName, fileHash)
   if (sales) return sales

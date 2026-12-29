@@ -49,6 +49,21 @@ fontes:
     nome: "Desempenho das publicações"
     onde_exportar: "Métricas › Desempenho das publicações"
     descricao: "Visitas e vendas de cada anúncio num período. A soma das visitas dos anúncios passa das visitas da conta (a mesma pessoa em dois anúncios conta duas vezes)."
+  vendas_problemas:
+    kind: ml_sale_problems
+    nome: "Vendas com problemas"
+    onde_exportar: "Métricas › Reputação › Exportar vendas com problemas"
+    descricao: "Cancelamentos e reclamações por venda, com o motivo e se afetou a reputação."
+  top_vendas:
+    kind: ml_top_sales
+    nome: "Top vendas e estoque por SKU"
+    onde_exportar: "Relatórios externos / Planilha Top Vendas"
+    descricao: "Ranking de SKUs por faturamento bruto, unidades vendidas e estoque atual, capturado na data informada."
+  promocoes_sugeridas:
+    kind: ml_promo_recommendations
+    nome: "Recomendações de promoções"
+    onde_exportar: "Central de Promoções / Modelo de rentabilidade"
+    descricao: "Lista de anúncios (ID e valor sugerido ao vendedor) elegíveis para campanhas promocionais, cruzada com CMV e estoque."
   evolucao_negocio:
     kind: ml_business_evolution
     nome: "Evolução do negócio"

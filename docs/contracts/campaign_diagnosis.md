@@ -1,5 +1,7 @@
 # Diagnóstico de campanhas (`GET /api/v1/management/campaign-diagnosis`)
 
+> No app local, período, sobreposição entre arquivos e total da conta seguem [`ads_periods.md`](ads_periods.md).
+
 Tipo de análise: **diagnóstica** (associação e hipótese a testar; não afirma causalidade).
 Fonte: relatório de campanha do Mercado Ads, dataset `ml_campaign_week` (ver `ml_campaign_summary.md`).
 Código: `backend/app/analytics/campaign_diagnosis.py` (função pura), `campaign_share.py` (classificação por linha).

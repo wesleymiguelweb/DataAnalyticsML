@@ -231,6 +231,11 @@ export const minimumRoasResultSchema = z.object({
     margin_before_ads_percent: decimal.nullable(), minimum_roas: decimal.nullable(),
     break_even_acos_percent: decimal.nullable(), max_spend_per_sale: decimal.nullable(), actual_roas: decimal.nullable(),
   }),
+  target: z.object({
+    desired_profit_percent: decimal.nullable(), acos_percent: decimal.nullable(), roas: decimal.nullable(),
+    status: z.enum(['ok', 'target_above_margin', 'unavailable']), situation: z.enum(['loss', 'limit', 'profit', 'unavailable']),
+    actual_acos_percent: decimal.nullable(), result_per_sale: decimal.nullable(),
+  }).optional(),
   unavailable_components: z.array(z.string()),
   missing_labels: z.array(z.string()),
   warnings: z.array(z.string()),

@@ -65,6 +65,7 @@ export const ORIGIN_LABELS: Record<string, string> = {
   ml_listing_performance: 'Desempenho das Publicações (ML)',
   ml_promo_recommendations: 'Promoções Sugeridas (ML)',
   ml_business_evolution: 'Evolução do Negócio (ML)',
+  ml_sale_problems: 'Vendas com problemas (ML)',
   mixed: 'Origens misturadas',
   none: 'Origem não declarada',
 }
@@ -80,6 +81,7 @@ export const ORIGIN_SHORT_LABELS: Record<string, string> = {
   ml_listing_performance: 'Publicações',
   ml_promo_recommendations: 'Promoções ML',
   ml_business_evolution: 'Evolução',
+  ml_sale_problems: 'Problemas',
   mixed: 'Misturada',
   none: 'Não declarada',
 }

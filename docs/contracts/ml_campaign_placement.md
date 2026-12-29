@@ -1,5 +1,7 @@
 # Contrato do dataset `ml_campaign_placement` (Campanhas por espaço de publicidade / Mercado Ads)
 
+> No app local, período, sobreposição entre arquivos e total da conta seguem [`ads_periods.md`](ads_periods.md).
+
 Relatório **Campanhas por espaços de publicidade** (`report-placement_report_campaign-*.xlsx`). Leitor:
 `backend/app/imports/ml_campaign_report.py` (`ml_campanhas_por_espaco/v3`).
 

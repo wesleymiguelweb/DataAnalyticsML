@@ -1,3 +1,4 @@
+import { periodFits, periodWeek } from './adsPeriods'
 import type { StoreSnapshot } from './mlAnalytics'
 import { brandFromCampaign, brandKey } from './brandBudget'
 import { planningStore } from './planningStore'
@@ -252,7 +253,7 @@ type MonthInputs = {
 }
 
 function monthFactsAll(snapshot: StoreSnapshot, bounds: { from: string; to: string }) {
-  return snapshot.adsRows.filter((r) => r.period_start <= bounds.to && r.period_end >= bounds.from)
+  return snapshot.adsRows.filter((r) => periodFits(bounds.from, bounds.to, r.period_start, r.period_end))
 }
 
 function monthInputs(snapshot: StoreSnapshot, month: string, brand: string): MonthInputs {
@@ -281,7 +282,7 @@ function monthInputs(snapshot: StoreSnapshot, month: string, brand: string): Mon
     lostBudget: number; lostBudgetW: number; lostRank: number; lostRankW: number; won: number; wonW: number
   }
   const byCampaign = new Map<string, Acc>()
-  const inWindow = (from: string, to: string) => to >= bounds.from && from <= bounds.to
+  const inWindow = (from: string, to: string) => periodFits(bounds.from, bounds.to, from, to)
   for (const row of snapshot.campaignSummaryRows) {
     if (!inWindow(row.week_from, row.week_to)) continue
     let acc = byCampaign.get(row.campaign)
@@ -307,20 +308,20 @@ function monthInputs(snapshot: StoreSnapshot, month: string, brand: string): Mon
     if (row.week_to < start16 || row.week_from > bounds.to) continue
     let byWeek = placementWeeks.get(row.campaign)
     if (!byWeek) { byWeek = new Map(); placementWeeks.set(row.campaign, byWeek) }
-    const bucket = byWeek.get(row.week_from) ?? { spend: 0, revenue: 0 }
+    const bucket = byWeek.get(periodWeek(row.week_from, row.week_to) ?? row.week_from) ?? { spend: 0, revenue: 0 }
     bucket.spend += row.spend ?? 0
     bucket.revenue += row.revenue ?? 0
-    byWeek.set(row.week_from, bucket)
+    byWeek.set(periodWeek(row.week_from, row.week_to) ?? row.week_from, bucket)
   }
   const summaryWeeks = new Map<string, Map<string, { spend: number; revenue: number }>>()
   for (const row of snapshot.campaignSummaryRows) {
     if (row.week_to < start16 || row.week_from > bounds.to) continue
     let byWeek = summaryWeeks.get(row.campaign)
     if (!byWeek) { byWeek = new Map(); summaryWeeks.set(row.campaign, byWeek) }
-    const bucket = byWeek.get(row.week_from) ?? { spend: 0, revenue: 0 }
+    const bucket = byWeek.get(periodWeek(row.week_from, row.week_to) ?? row.week_from) ?? { spend: 0, revenue: 0 }
     bucket.spend += row.spend ?? 0
     bucket.revenue += row.revenue ?? 0
-    byWeek.set(row.week_from, bucket)
+    byWeek.set(periodWeek(row.week_from, row.week_to) ?? row.week_from, bucket)
   }
 
   // Sem resumo semanal publicado, as próprias vêm do relatório por anúncio (mesmo grão do mês).

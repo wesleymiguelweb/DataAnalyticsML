@@ -10,7 +10,7 @@ import { BaseProfile, type BaseProfileData } from './BaseProfile'
 import { InformedDates } from './InformedDates'
 import { appendHints, NEED_TITLE, PERIOD_SOURCE_LABEL, type Hints, type Need, type PeriodSource } from './hints'
 
-type Kind = 'ml_sales' | 'ml_ads' | 'ml_ads_sales' | 'ml_campaigns' | 'ml_campaign_summary' | 'ml_traffic' | 'ml_listing_performance' | 'ml_business_evolution' | 'ml_listing_prices' | 'ml_top_sales' | 'ml_promo_recommendations'
+type Kind = 'ml_sales' | 'ml_ads' | 'ml_ads_sales' | 'ml_campaigns' | 'ml_campaign_summary' | 'ml_traffic' | 'ml_listing_performance' | 'ml_business_evolution' | 'ml_listing_prices' | 'ml_top_sales' | 'ml_promo_recommendations' | 'ml_sale_problems'
 
 type Preview = {
   detected: Kind | null
@@ -145,6 +145,7 @@ const UNIT: Record<Kind, string> = {
   ml_listing_prices: 'anúncios e variações com preço',
   ml_top_sales: 'SKUs no Top Vendas',
   ml_promo_recommendations: 'anúncios sugeridos para promoção',
+  ml_sale_problems: 'cancelamentos e reclamações',
 }
 
 /** Nome da medida pelo glossário, com a explicação ao passar o mouse. */

@@ -1,3 +1,4 @@
+import { campaignWeeks } from './adsPeriods'
 import { DatabaseSync } from 'node:sqlite'
 import crypto from 'node:crypto'
 import { mlStore } from './mlStore.js'
@@ -694,7 +695,7 @@ export class LabSqlEngine {
     }
 
     // Ingest ads_campanha_semana
-    const camps = this.source.getRawCampaignSummaryRows()
+    const camps = campaignWeeks(this.source.getRawCampaignSummaryRows())
     if (camps.length > 0) {
       const stmt = this.db.prepare(`
         INSERT INTO ads_campanha_semana (
@@ -770,7 +771,7 @@ export class LabSqlEngine {
           p.week_from,
           p.week_to,
           spanDays(p.week_from, p.week_to),
-          spanDays(p.week_from, p.week_to) < 7 ? 1 : 0,
+          spanDays(p.week_from, p.week_to) < 7 && spanDays(p.week_from, p.week_to) > 1 ? 1 : 0,
           p.campaign,
           p.status,
           p.placement,

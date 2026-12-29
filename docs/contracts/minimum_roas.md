@@ -3,7 +3,8 @@
 Card no detalhe do anúncio da tela **Onde investir › Anúncios** (`/ads/anuncios`):
 o usuário digita preço e custos por venda e encontra o ROAS mínimo da venda
 atribuída, comparado ao ROAS real do mesmo anúncio no relatório importado.
-Código: `calculate_ad_minimum_roas` em `backend/app/analytics/product_calculator.py`,
+Código em uso no app local: `minimumRoas` em `server/strategy.ts`. Referência em Python:
+`calculate_ad_minimum_roas` em `backend/app/analytics/product_calculator.py`,
 rota em `backend/app/api/v1/management.py`, tela em
 `src/features/adsintel/MinimumRoasCard.tsx` (montado no `AdDetail` de `AdsTable.tsx`).
 
@@ -55,6 +56,19 @@ digitado, por isso não entra no catálogo como métrica apurada.
   servidor); percentuais em pontos percentuais. Veredito contra o real:
   `above_minimum` / `at_minimum` / `below_minimum` / `unavailable` —
   associação ao cenário declarado, não prova de lucro incremental.
+
+## Meta de lucro (bloco `target`)
+
+Com o lucro desejado informado, em pontos percentuais do preço:
+
+```
+ACOS alvo      = margem pré-Ads − lucro desejado     (nunca abaixo de 0)
+ROAS objetivo  = 100 ÷ ACOS alvo                     (só com ACOS alvo > 0)
+sobra por venda = preço × (margem pré-Ads − ACOS real) ÷ 100
+```
+
+Situação: ACOS real acima da margem = prejuízo; a menos de 5 pontos dela = no limite; senão, lucro. Confere com a planilha de
+ROAS da pasta de ferramentas (margem 22,16%, ROAS mínimo 4,51, ACOS alvo 12,16%, ROAS objetivo 8,23, sobra R$ 6,44).
 
 ## Falsificável
 

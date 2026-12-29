@@ -121,9 +121,11 @@ test('Real ML sample: desempenho_publicacoes.xlsx & ano.xlsx reconcile 100% and 
   assert.equal(yr.detected, 'ml_listing_performance')
   assert.equal(yr.rows_quarantined, 0)
   assert.equal(yr.rows_valid, 8120)
-  assert.equal(yr.preview_stats.visits_unique, '944169')
-  assert.equal(yr.preview_stats.sales_count, '26099')
-  assert.equal(yr.preview_stats.gross, '3100854.00')
+  // A coluna soma 944.169, mas repete a visita do anúncio em cada variação; por anúncio são 886.353.
+  assert.equal(yr.preview_stats.visits_unique, '886353')
+  // Soma da coluna do arquivo, linha a linha (variações sem nome também contam).
+  assert.equal(yr.preview_stats.sales_count, '26306')
+  assert.equal(yr.preview_stats.gross, '3109916.00')
 })
 
 test('Real ML sample: evolucao_negocio.xlsx parses all 3 sheets accurately, excludes SUBTOTAL formula, scales % rates', async () => {

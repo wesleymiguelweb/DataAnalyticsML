@@ -10,6 +10,7 @@ import {
   round2,
   str2,
   str4,
+  type AdsIdleRow,
   type AdsRow,
   type AdsSalesRow,
   type BusinessRow,
@@ -22,6 +23,7 @@ import {
   type ParsedReport,
   type PromoRecRow,
   type ReportKind,
+  type SaleProblemRow,
   type SalesLine,
   type TopSalesRow,
   type TrafficRow,
@@ -33,6 +35,7 @@ import {
   type CatalogOrigin,
   type CatalogStore,
 } from './catalogStore'
+import { tacosParts, accountAds, campaignWeeks, distinctPeriods, periodFits, periodWeek, planOverlap, type AccountAds, type Period } from './adsPeriods'
 import type { MonthlyAdjustment, PlanningStore } from './planningStore'
 import { daysOfStock, type MetricSnapshot } from './stats'
 
@@ -150,10 +153,6 @@ function rangesOverlap(aFrom: string, aTo: string, bFrom: string, bTo: string): 
   return aFrom <= bTo && bFrom <= aTo
 }
 
-function sameMonth(from: string, to: string): boolean {
-  return from.slice(0, 7) === to.slice(0, 7)
-}
-
 const shiftDate = (iso: string, delta: number): string => {
   const dt = new Date(`${iso}T12:00:00Z`)
   dt.setUTCDate(dt.getUTCDate() + delta)
@@ -218,7 +217,24 @@ type MlStorePersistedState = {
   adsSalesRows?: unknown
   topSalesRows?: unknown
   promoRecRows?: unknown
+  adsIdleRows?: unknown
+  saleProblemRows?: unknown
 }
+
+/** Relatórios que o Mercado Ads exporta por dia, semana, mês ou total: cada um guarda um único recorte por data. */
+const ADS_KINDS = ['ml_ads', 'ml_ads_sales', 'ml_campaigns', 'ml_campaign_summary'] as const
+type AdsKind = (typeof ADS_KINDS)[number]
+type AdsPeriodRow = AdsRow | AdsSalesRow | CampaignPlacementRow | CampaignSummaryRow
+
+const isAdsKind = (kind: string): kind is AdsKind => (ADS_KINDS as readonly string[]).includes(kind)
+const periodId = (p: Period) => `${p.from}|${p.to}`
+const periodOf = (row: AdsPeriodRow): Period =>
+  'week_from' in row ? { from: row.week_from, to: row.week_to } : { from: row.period_start, to: row.period_end }
+const parsedAdsRows = (parsed: ParsedReport): AdsPeriodRow[] =>
+  parsed.ads_rows ?? parsed.ads_sales_rows ?? parsed.campaign_placement_rows ?? parsed.campaign_summary_rows ?? []
+/** Fora do intervalo não vira zero: diz qual recorte existe e como exportar. */
+const coarseAdsNote = (coarse: Period[]) =>
+  coarse.length === 0 ? null : `Há relatório de Ads de ${coarse.slice(0, 2).map((p) => `${fmtBrDate(p.from)} a ${fmtBrDate(p.to)}`).join(' e ')}, agrupado de um jeito que não separa este período. Exporte o Relatório de campanha por dia para analisar qualquer intervalo.`
 
 function asRecordArray(value: unknown): Record<string, unknown>[] {
   if (!Array.isArray(value)) return []
@@ -239,6 +255,8 @@ export class MlStore {
   private adsSalesRows: AdsSalesRow[] = []
   private topSalesRows: TopSalesRow[] = []
   private promoRecRows: PromoRecRow[] = []
+  private adsIdleRows: AdsIdleRow[] = []
+  private saleProblemRows: SaleProblemRow[] = []
   private listeners = new Set<StoreListener>()
   private version = 0
   private readonly stateFile: string | null
@@ -268,11 +286,83 @@ export class MlStore {
       this.adsSalesRows = asRecordArray(parsed.adsSalesRows) as AdsSalesRow[]
       this.topSalesRows = asRecordArray(parsed.topSalesRows) as TopSalesRow[]
       this.promoRecRows = asRecordArray(parsed.promoRecRows) as PromoRecRow[]
+      this.adsIdleRows = asRecordArray(parsed.adsIdleRows) as AdsIdleRow[]
+      this.saleProblemRows = asRecordArray(parsed.saleProblemRows) as SaleProblemRow[]
       const storedVersion = Number(parsed.store_version)
       this.version = Number.isFinite(storedVersion) && storedVersion > 0 ? Math.trunc(storedVersion) : 0
+      if (Number(parsed.version ?? 0) < 3) this.repairOlderState()
     } catch (err) {
       preserveUnreadable(this.stateFile, err)
     }
+  }
+
+  /**
+   * Corrige lotes gravados por versões anteriores: receita direta/indireta trocada no Relatório de
+   * campanha, visita do anúncio repetida em cada variação e recortes do mesmo período somados.
+   */
+  private repairOlderState(): void {
+    if (this.campaignSummaryRows.some((r) => r.direct_revenue !== null) && this.campaignSummaryRows.every((r) => r.indirect_revenue === null)) {
+      for (const r of this.campaignSummaryRows) {
+        r.indirect_revenue = r.direct_revenue
+        r.direct_revenue = r.indirect_revenue === null ? null : round2(r.revenue - r.indirect_revenue)
+      }
+    }
+    const counted = new Set<string>()
+    for (const r of this.listingPerfRows) {
+      const key = `${r.batch_id}|${r.listing_id}`
+      r.listing_visits ??= r.visits_unique
+      if (counted.has(key)) r.visits_unique = null
+      counted.add(key)
+    }
+    for (const kind of ADS_KINDS) {
+      const oldestFirst = [...this.activeBatches(kind)].reverse()
+      const byBatch = new Map(oldestFirst.map((b) => [b.batch_id, this.adsPeriodRows(kind).filter((r) => r.batch_id === b.batch_id)]))
+      this.keepAdsRows(kind, () => false)
+      const kept: BatchRecord[] = []
+      for (const b of oldestFirst) {
+        const rows = byBatch.get(b.batch_id) ?? []
+        const plan = planOverlap(distinctPeriods(this.adsPeriodRows(kind), periodOf), distinctPeriods(rows, periodOf))
+        const out = new Set([...plan.drop, ...plan.conflicts.map((c) => c.stored)].map(periodId))
+        const conflicts = plan.conflicts.map((c) => c.stored)
+        this.keepAdsRows(kind, (r) => !out.has(periodId(periodOf(r))) && !conflicts.some((c) => periodOf(r).from <= c.to && periodOf(r).to >= c.from))
+        const skip = new Set(plan.skip.map(periodId))
+        this.pushAdsRows(kind, rows.filter((r) => !skip.has(periodId(periodOf(r)))))
+        kept.push(b)
+      }
+      for (const b of kept) this.syncBatchPeriods(b)
+    }
+  }
+
+  private adsPeriodRows(kind: AdsKind): AdsPeriodRow[] {
+    if (kind === 'ml_ads') return this.adsRows
+    if (kind === 'ml_ads_sales') return this.adsSalesRows
+    return kind === 'ml_campaigns' ? this.campaignPlacementRows : this.campaignSummaryRows
+  }
+
+  private keepAdsRows(kind: AdsKind, keep: (row: AdsPeriodRow) => boolean): void {
+    if (kind === 'ml_ads') this.adsRows = this.adsRows.filter(keep)
+    else if (kind === 'ml_ads_sales') this.adsSalesRows = this.adsSalesRows.filter(keep)
+    else if (kind === 'ml_campaigns') this.campaignPlacementRows = this.campaignPlacementRows.filter(keep)
+    else this.campaignSummaryRows = this.campaignSummaryRows.filter(keep)
+  }
+
+  private pushAdsRows(kind: AdsKind, rows: AdsPeriodRow[]): void {
+    const target = this.adsPeriodRows(kind)
+    for (const row of rows) target.push(row)
+  }
+
+  /** O lote passa a declarar só os períodos que ainda responde; sem nenhum, foi substituído. */
+  private syncBatchPeriods(batch: BatchRecord): void {
+    const left = distinctPeriods(this.adsPeriodRows(batch.dataset_type as AdsKind).filter((r) => r.batch_id === batch.batch_id), periodOf)
+      .sort((a, b) => a.from.localeCompare(b.from))
+    if (left.length === 0) {
+      batch.status = 'superseded'
+      this.adsIdleRows = this.adsIdleRows.filter((r) => r.batch_id !== batch.batch_id)
+      return
+    }
+    batch.periods = left
+    batch.period_start = left[0].from
+    batch.period_end = left.map((p) => p.to).sort().at(-1)!
   }
 
   private saveStateToDisk() {
@@ -280,7 +370,7 @@ export class MlStore {
     try {
       fs.mkdirSync(path.dirname(this.stateFile), { recursive: true })
       const payload = JSON.stringify({
-        version: 2,
+        version: 3,
         saved_at: new Date().toISOString(),
         store_version: this.version,
         batches: this.batches,
@@ -294,6 +384,8 @@ export class MlStore {
         adsSalesRows: this.adsSalesRows,
         topSalesRows: this.topSalesRows,
         promoRecRows: this.promoRecRows,
+        adsIdleRows: this.adsIdleRows,
+        saleProblemRows: this.saleProblemRows,
       })
       const tmp = `${this.stateFile}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`
       fs.writeFileSync(tmp, payload, 'utf-8')
@@ -368,6 +460,18 @@ export class MlStore {
     return this.promoRecRows
   }
 
+  private tacosPct(account: AccountAds, lines: readonly SalesLine[]): number | null {
+    return tacosParts(account, lines, this.getDataRange().vendas).pct
+  }
+
+  private accountAds(from?: string | null, to?: string | null): AccountAds {
+    return accountAds({ campaignSummaryRows: this.campaignSummaryRows, campaignPlacementRows: this.campaignPlacementRows, adsRows: this.adsRows }, from, to)
+  }
+
+  private adsCoverSales(account: AccountAds, lines: readonly SalesLine[]): boolean {
+    return account.facts.length > 0 && lines.every((l) => account.days.has(l.order_date))
+  }
+
   private activeBatches(kind?: ReportKind): BatchRecord[] {
     return this.batches.filter((b) => b.status === 'active' && (!kind || b.dataset_type === kind))
   }
@@ -406,19 +510,7 @@ export class MlStore {
       }
     }
 
-    if (parsed.detected === 'ml_ads' || parsed.detected === 'ml_ads_sales') {
-      const pFrom = parsed.period?.from
-      const pTo = parsed.period?.to
-      if (!pFrom || !pTo) {
-        return {
-          changes: {
-            same_file_already_published: Boolean(sameFile),
-            rule: 'Período não identificado no relatório.',
-          },
-          supersedeBatchIds: [],
-        }
-      }
-
+    if (isAdsKind(parsed.detected)) {
       if (sameFile) {
         return {
           changes: {
@@ -429,98 +521,45 @@ export class MlStore {
           supersedeBatchIds: [],
         }
       }
-
-      const incomingDays = daysBetweenInclusive(pFrom, pTo)
-      const conflicting: Array<{ from: string; to: string }> = []
-      const replaces: Array<{ from: string; to: string }> = []
-
-      for (const b of existing) {
-        if (!b.period_start || !b.period_end) continue
-        if (!rangesOverlap(pFrom, pTo, b.period_start, b.period_end)) continue
-
-        const exactSame = b.period_start === pFrom && b.period_end === pTo
-        const bDays = daysBetweenInclusive(b.period_start, b.period_end)
-        const longerSameMonth =
-          sameMonth(pFrom, pTo) &&
-          sameMonth(b.period_start, b.period_end) &&
-          pFrom.slice(0, 7) === b.period_start.slice(0, 7) &&
-          incomingDays >= bDays
-
-        if (exactSame || longerSameMonth) {
-          replaces.push({ from: b.period_start, to: b.period_end })
-          supersedeBatchIds.push(b.batch_id)
-        } else {
-          conflicting.push({ from: b.period_start, to: b.period_end })
-        }
-      }
-
-      if (conflicting.length > 0 && parsed.detected === 'ml_ads') {
-        const list = conflicting.map((c) => `${c.from} a ${c.to}`).join(', ')
+      const incoming = distinctPeriods(parsedAdsRows(parsed), periodOf)
+      const plan = planOverlap(distinctPeriods(this.adsPeriodRows(parsed.detected), periodOf), incoming)
+      const span = (periods: Period[]) => ({ from: periods.map((p) => p.from).sort()[0], to: periods.map((p) => p.to).sort().at(-1)! })
+      const text = (p: Period) => `${fmtBrDate(p.from)} a ${fmtBrDate(p.to)}`
+      const base = { same_file_already_published: false, replaces_periods: plan.drop.length ? [span(plan.drop)] : [], already_published_same_period: plan.drop.length > 0 }
+      if (plan.conflicts.length > 0) {
+        const c = plan.conflicts[0]
         return {
-          changes: {
-            conflicting_periods: conflicting,
-            replaces_periods: replaces,
-            same_file_already_published: false,
-            rule: 'Períodos de Ads não podem se sobrepor com janelas parciais diferentes para evitar dupla contagem.',
-          },
-          blocking: `O período ${pFrom} a ${pTo} se sobrepõe ao lote já publicado (${list}). Reverta o lote anterior em Dados › Lotes antes de publicar ou exporte a janela completa do mesmo mês.`,
+          changes: { ...base, conflicting_periods: plan.conflicts.map((x) => x.stored), rule: 'O mesmo gasto não pode entrar por dois recortes diferentes.' },
+          blocking: `O arquivo traz ${text(c.incoming)} e já há dados de ${text(c.stored)} em outro recorte: juntar os dois contaria os dias em comum duas vezes. Exporte o relatório por dia cobrindo os dois períodos, ou reverta o lote anterior em Dados › Lotes.`,
           supersedeBatchIds: [],
         }
       }
-
-      if (conflicting.length > 0 && parsed.detected === 'ml_ads_sales') {
-        // Allow replacing overlapping ads_sales only if exact or explicitly warned; keep conservative blocking
-        const list = conflicting.map((c) => `${c.from} a ${c.to}`).join(', ')
+      if (plan.skip.length > 0 && plan.skip.length === incoming.length) {
         return {
-          changes: {
-            conflicting_periods: conflicting,
-            replaces_periods: replaces,
-            same_file_already_published: false,
-            rule: 'Vendas por publicidade substituem o mesmo período ou janela menor do mesmo mês.',
-          },
-          blocking: `O período ${pFrom} a ${pTo} conflita parcialmente com o lote já publicado (${list}). Reverta o lote anterior em Dados › Lotes antes de publicar.`,
+          changes: { ...base, skipped_periods: plan.skip, rule: 'Vale o recorte mais detalhado: dia, depois semana, mês e total.' },
+          blocking: `Nada a publicar: ${text(span(plan.skip))} já está na base com mais detalhe. Este arquivo é o mesmo gasto agrupado em períodos maiores, e somar os dois duplicaria o valor.`,
           supersedeBatchIds: [],
         }
       }
-
       return {
         changes: {
-          already_published_same_period: replaces.length > 0,
-          same_file_already_published: false,
-          replaces_periods: replaces,
-          rule:
-            replaces.length > 0
-              ? 'Este arquivo substituirá o lote anterior do mesmo período/mês ao publicar.'
-              : 'Os dados serão adicionados ao histórico sem sobreposição.',
+          ...base,
+          skipped_periods: plan.skip,
+          rule: plan.drop.length
+            ? `Substitui ${text(span(plan.drop))}, que estava com o mesmo detalhe ou menos. Dias fora desse trecho continuam na base.`
+            : 'Os dados serão adicionados ao histórico sem sobreposição.',
         },
-        supersedeBatchIds,
+        supersedeBatchIds: [],
       }
     }
 
-    if (parsed.detected === 'ml_campaign_summary') {
-      const incomingPeriods = new Set(parsed.periods.map((p) => `${p.from}_${p.to}`))
-      const replaces: Array<{ from: string; to: string }> = []
-      for (const b of existing) {
-        if (b.period_start && b.period_end && incomingPeriods.has(`${b.period_start}_${b.period_end}`)) {
-          replaces.push({ from: b.period_start, to: b.period_end })
-          supersedeBatchIds.push(b.batch_id)
-        } else if (
-          parsed.period &&
-          b.period_start &&
-          b.period_end &&
-          rangesOverlap(parsed.period.from, parsed.period.to, b.period_start, b.period_end)
-        ) {
-          replaces.push({ from: b.period_start, to: b.period_end })
-          supersedeBatchIds.push(b.batch_id)
-        }
-      }
+    if (parsed.detected === 'ml_sale_problems') {
       return {
         changes: {
           same_file_already_published: Boolean(sameFile),
-          replaces_periods: replaces,
-          rule: 'Campanhas são atualizadas por campanha e período (chave composta).',
+          rule: 'Substitui os cancelamentos e reclamações das vendas feitas no período do arquivo; os de fora continuam.',
         },
-        supersedeBatchIds: sameFile ? [] : supersedeBatchIds,
+        supersedeBatchIds: [],
       }
     }
 
@@ -667,7 +706,7 @@ export class MlStore {
     const pTo = parsed.period?.to
     const campByName = new Map<string, number>()
     for (const row of this.campaignSummaryRows) {
-      if (pFrom && pTo && !rangesOverlap(pFrom, pTo, row.week_from, row.week_to)) continue
+      if (!periodFits(pFrom, pTo, row.week_from, row.week_to)) continue
       const k = normalizeText(row.campaign)
       campByName.set(k, (campByName.get(k) ?? 0) + row.revenue)
     }
@@ -715,6 +754,8 @@ export class MlStore {
     this.adsSalesRows = this.adsSalesRows.filter((r) => r.batch_id !== batchId)
     this.topSalesRows = this.topSalesRows.filter((r) => r.batch_id !== batchId)
     this.promoRecRows = this.promoRecRows.filter((r) => r.batch_id !== batchId)
+    this.adsIdleRows = this.adsIdleRows.filter((r) => r.batch_id !== batchId)
+    this.saleProblemRows = this.saleProblemRows.filter((r) => r.batch_id !== batchId)
   }
 
   private markSuperseded(batchId: string): void {
@@ -846,38 +887,26 @@ export class MlStore {
       }
     } else if (parsed.detected === 'ml_business_evolution' && parsed.business_rows) {
       this.businessRows = parsed.business_rows.map((row) => ({ ...row, batch_id: batchId }))
-    } else if (parsed.detected === 'ml_ads' && parsed.ads_rows) {
-      for (const row of parsed.ads_rows) {
-        this.adsRows.push({ ...row, batch_id: batchId })
+    } else if (isAdsKind(parsed.detected)) {
+      const kind = parsed.detected
+      const incoming = parsedAdsRows(parsed)
+      const plan = planOverlap(distinctPeriods(this.adsPeriodRows(kind), periodOf), distinctPeriods(incoming, periodOf))
+      const drop = new Set(plan.drop.map(periodId))
+      const skip = new Set(plan.skip.map(periodId))
+      this.keepAdsRows(kind, (r) => !drop.has(periodId(periodOf(r))))
+      this.pushAdsRows(kind, incoming.filter((r) => !skip.has(periodId(periodOf(r)))).map((r) => ({ ...r, batch_id: batchId })))
+      if (kind === 'ml_ads' && parsed.period) {
+        const { from, to } = parsed.period
+        this.adsIdleRows = this.adsIdleRows.filter((r) => r.period_end < from || r.period_start > to)
+        for (const row of parsed.ads_idle_rows ?? []) this.adsIdleRows.push({ ...row, batch_id: batchId })
       }
-    } else if (parsed.detected === 'ml_campaign_summary' && parsed.campaign_summary_rows) {
-      const incomingKeys = new Set(
-        parsed.campaign_summary_rows.map((r) => `${normalizeText(r.campaign)}|${r.week_from}|${r.week_to}`),
-      )
-      this.campaignSummaryRows = this.campaignSummaryRows.filter(
-        (r) => !incomingKeys.has(`${normalizeText(r.campaign)}|${r.week_from}|${r.week_to}`),
-      )
-      for (const row of parsed.campaign_summary_rows) {
-        this.campaignSummaryRows.push({ ...row, batch_id: batchId })
-      }
-    } else if (parsed.detected === 'ml_campaigns' && parsed.campaign_placement_rows) {
-      const incomingKeys = new Set(
-        parsed.campaign_placement_rows.map(
-          (r) => `${normalizeText(r.campaign)}|${r.week_from}|${r.week_to}|${normalizeText(r.page)}|${normalizeText(r.placement)}`,
-        ),
-      )
-      this.campaignPlacementRows = this.campaignPlacementRows.filter(
-        (r) =>
-          !incomingKeys.has(
-            `${normalizeText(r.campaign)}|${r.week_from}|${r.week_to}|${normalizeText(r.page)}|${normalizeText(r.placement)}`,
-          ),
-      )
-      for (const row of parsed.campaign_placement_rows) {
-        this.campaignPlacementRows.push({ ...row, batch_id: batchId })
-      }
-    } else if (parsed.detected === 'ml_ads_sales' && parsed.ads_sales_rows) {
-      for (const row of parsed.ads_sales_rows) {
-        this.adsSalesRows.push({ ...row, batch_id: batchId })
+      for (const b of this.activeBatches(kind)) this.syncBatchPeriods(b)
+    } else if (parsed.detected === 'ml_sale_problems' && parsed.sale_problem_rows && parsed.period) {
+      const { from, to } = parsed.period
+      this.saleProblemRows = this.saleProblemRows.filter((r) => r.sale_date < from || r.sale_date > to)
+      for (const row of parsed.sale_problem_rows) this.saleProblemRows.push({ ...row, batch_id: batchId })
+      for (const b of this.activeBatches('ml_sale_problems')) {
+        if (!this.saleProblemRows.some((r) => r.batch_id === b.batch_id)) b.status = 'superseded'
       }
     } else if (parsed.detected === 'ml_top_sales' && parsed.top_sales_rows) {
       this.topSalesRows = parsed.top_sales_rows.map((row) => ({ ...row, batch_id: batchId }))
@@ -907,6 +936,7 @@ export class MlStore {
       periods: parsed.periods,
     }
     this.batches.unshift(record)
+    if (isAdsKind(record.dataset_type) && this.adsPeriodRows(record.dataset_type).some((r) => r.batch_id === batchId)) this.syncBatchPeriods(record)
     this.version += 1
     this.saveStateToDisk()
 
@@ -1042,18 +1072,9 @@ export class MlStore {
       pushDate(l.order_date)
     }
 
-    const adsPeriodMap = new Map<string, { from: string; to: string }>()
     for (const r of this.adsRows) {
-      const k = `${r.period_start}_${r.period_end}`
-      if (!adsPeriodMap.has(k)) adsPeriodMap.set(k, { from: r.period_start, to: r.period_end })
       pushDate(r.period_start)
       pushDate(r.period_end)
-    }
-    if (adsPeriodMap.size === 0) {
-      for (const r of this.campaignPlacementRows) {
-        const k = `${r.week_from}_${r.week_to}`
-        if (!adsPeriodMap.has(k)) adsPeriodMap.set(k, { from: r.week_from, to: r.week_to })
-      }
     }
     for (const r of this.campaignSummaryRows) {
       pushDate(r.week_from)
@@ -1078,7 +1099,13 @@ export class MlStore {
     for (const r of this.topSalesRows) pushDate(r.captured_on)
     for (const r of this.promoRecRows) pushDate(r.captured_on)
 
-    const adsPeriods = [...adsPeriodMap.values()].sort((a, b) => a.from.localeCompare(b.from))
+    // Um intervalo por trecho contínuo medido, venha o relatório por dia, semana, mês ou total.
+    const adsPeriods: Array<{ from: string; to: string }> = []
+    for (const day of [...this.accountAds().days].sort()) {
+      const last = adsPeriods.at(-1)
+      if (last && shiftDate(last.to, 1) === day) last.to = day
+      else adsPeriods.push({ from: day, to: day })
+    }
 
     return {
       vendas: salesFrom && salesTo ? { from: salesFrom, to: salesTo } : null,
@@ -1102,6 +1129,8 @@ export class MlStore {
       adsSalesRows: this.adsSalesRows,
       topSalesRows: this.topSalesRows,
       promoRecRows: this.promoRecRows,
+      adsIdleRows: this.adsIdleRows,
+      saleProblemRows: this.saleProblemRows,
       dataRange: this.getDataRange(),
     }
   }
@@ -1452,17 +1481,17 @@ export class MlStore {
     const hasPrev = prevSales.length > 0
 
     // Ads aligned with current period
-    const adsInPeriod = this.adsRows.filter((r) => rangesOverlap(from, to, r.period_start, r.period_end))
-    const adsSpend = adsInPeriod.length > 0 ? adsInPeriod.reduce((s, r) => s + r.spend, 0) : null
-    const adsRev = adsInPeriod.length > 0 ? adsInPeriod.reduce((s, r) => s + r.attributed_revenue, 0) : null
+    const adsInPeriod = this.adsRows.filter((r) => periodFits(from, to, r.period_start, r.period_end))
+    const account = this.accountAds(from, to)
+    const adsSpend = account.facts.length > 0 ? account.spend : null
+    const adsRev = account.facts.length > 0 ? account.revenue : null
     const acos = adsSpend !== null && adsRev !== null && adsRev > 0 ? (adsSpend / adsRev) * 100 : null
-    const tacos = adsSpend !== null && cur.gross > 0 ? (adsSpend / cur.gross) * 100 : null
-    const adsAligned =
-      adsInPeriod.length > 0 &&
-      adsInPeriod.some((r) => r.period_start <= to && r.period_end >= from)
+    const tacos = this.tacosPct(account, curSales)
+    const adsAligned = adsSpend !== null && this.adsCoverSales(account, curSales)
 
     // Left after ads before product cost
-    const leftAfterAds = curSales.length > 0 && adsSpend !== null ? cur.mlTotal - adsSpend : curSales.length > 0 ? cur.mlTotal : null
+    // Gasto que cobre só parte dos dias (ou nenhum) não fecha a conta "depois de Ads".
+    const leftAfterAds = curSales.length > 0 && adsSpend !== null && adsAligned ? cur.mlTotal - adsSpend : null
     const leftAfterAdsPct = leftAfterAds !== null && cur.gross > 0 ? (leftAfterAds / cur.gross) * 100 : null
 
     // Weeks breakdown
@@ -1636,9 +1665,10 @@ export class MlStore {
       change_pp: isPp && hasPrev ? ppChange(currVal, prevVal) : null,
     })
 
-    const adsFrom = adsInPeriod.length ? adsInPeriod.reduce((m, r) => (r.period_start < m ? r.period_start : m), adsInPeriod[0].period_start) : null
-    const adsTo = adsInPeriod.length ? adsInPeriod.reduce((m, r) => (r.period_end > m ? r.period_end : m), adsInPeriod[0].period_end) : null
-    const daysCoveredAds = adsFrom && adsTo ? daysBetweenInclusive(adsFrom, adsTo) : 0
+    const adsDays = [...account.days].sort()
+    const adsFrom = adsDays[0] ?? null
+    const adsTo = adsDays.at(-1) ?? null
+    const daysCoveredAds = adsDays.length
 
     const curBd = curSales.length > 0 ? null : this.computeMonthBreakdown(curYm, planningStore?.getMonthlyAdjustment(curYm))
     const prevBd = prevSales.length > 0 ? null : this.computeMonthBreakdown(prevYm, planningStore?.getMonthlyAdjustment(prevYm))
@@ -1673,7 +1703,7 @@ export class MlStore {
         ? ((prevBd.cancelled_orders + prevBd.returned_orders) / prevBd.orders_all) * 100
         : null)
     const effHasPrev = hasPrev || (prevBd !== null && prevBd.source !== 'unavailable')
-    const effTacos = tacos ?? (adsSpend !== null && effNet && effNet > 0 ? (adsSpend / effNet) * 100 : null)
+    const effTacos = tacos ?? (curSales.length === 0 && adsSpend !== null && effNet && effNet > 0 ? (adsSpend / effNet) * 100 : null)
 
     const makeEffKpi = (
       currVal: number | null,
@@ -1756,7 +1786,9 @@ export class MlStore {
         tacos: tacos !== null ? str2(tacos) : null,
         aligned: adsAligned,
         coverage: adsFrom && adsTo ? { from: adsFrom, to: adsTo } : null,
-        excluded_periods: [],
+        excluded_periods: account.coarse,
+        source: account.source,
+        note: coarseAdsNote(account.coarse),
       },
       margin: {
         repasse_ml: curSales.length ? str2(cur.mlTotal) : null,
@@ -1775,7 +1807,7 @@ export class MlStore {
         enough_clicks: r.clicks >= minClicks,
       })),
       spend_without_sales_status: adsInPeriod.length > 0 ? 'evaluated' : 'unavailable',
-      spend_without_sales_reason: adsInPeriod.length > 0 ? null : 'Sem relatório de Product Ads no período.',
+      spend_without_sales_reason: adsInPeriod.length > 0 ? null : 'Nenhum relatório de anúncios patrocinados cabe inteiro neste período. Exporte por mês ou por dia para ver por anúncio.',
       spend_without_sales_total: adsInPeriod.length > 0 ? str2(spendNoSaleTotal) : null,
       spend_without_sales_count: adsInPeriod.length > 0 ? spendNoSale.length : null,
       spend_without_sales_judged_total: adsInPeriod.length > 0 ? str2(judgedNoSaleTotal) : null,
@@ -1905,11 +1937,15 @@ export class MlStore {
     const repassePct = gross > 0 ? (mlTotal / gross) * 100 : null
     const prevRepassePct = prevGross > 0 ? (prevMlTotal / prevGross) * 100 : null
 
-    const adsIn = this.adsRows.filter((r) => rangesOverlap(bounds.from, bounds.to, r.period_start, r.period_end))
-    const adsSpend = adsIn.reduce((s, r) => s + r.spend, 0)
-    const adsRev = adsIn.reduce((s, r) => s + r.attributed_revenue, 0)
+    const adsIn = this.adsRows.filter((r) => periodFits(bounds.from, bounds.to, r.period_start, r.period_end))
+    const listingSpend = adsIn.reduce((s, r) => s + r.spend, 0)
+    const listingRev = adsIn.reduce((s, r) => s + r.attributed_revenue, 0)
+    const account = this.accountAds(bounds.from, bounds.to)
+    const hasAds = account.facts.length > 0
+    const adsSpend = account.spend
+    const adsRev = account.revenue
     const acos = adsRev > 0 ? (adsSpend / adsRev) * 100 : null
-    const tacos = gross > 0 && adsIn.length > 0 ? (adsSpend / gross) * 100 : null
+    const tacos = this.tacosPct(account, curSales)
 
     // Weeks
     const wMap = new Map<string, SalesLine[]>()
@@ -1952,8 +1988,8 @@ export class MlStore {
     const points = adsSorted.map((a, idx) => {
       cumSpend += a.spend
       cumRev += a.rev
-      const sp = adsSpend > 0 ? (cumSpend / adsSpend) * 100 : 0
-      const rp = adsRev > 0 ? (cumRev / adsRev) * 100 : 0
+      const sp = listingSpend > 0 ? (cumSpend / listingSpend) * 100 : 0
+      const rp = listingRev > 0 ? (cumRev / listingRev) * 100 : 0
       if (!marker90 && rp >= 90) {
         marker90 = { spend_pct: str2(sp), revenue_pct: str2(rp), listings: idx + 1 }
       }
@@ -1967,10 +2003,10 @@ export class MlStore {
 
     // Campaigns rollup
     const campMap = new Map<string, { spend: number; rev: number }>()
-    for (const r of adsIn) {
+    for (const r of account.facts) {
       const e = campMap.get(r.campaign) ?? { spend: 0, rev: 0 }
       e.spend += r.spend
-      e.rev += r.attributed_revenue
+      e.rev += r.revenue
       campMap.set(r.campaign, e)
     }
     const campaigns = [...campMap.entries()]
@@ -2032,11 +2068,13 @@ export class MlStore {
     const openUntil = prevBounds.aligned && range.vendas && curDaysCovered === Number(range.vendas.to.slice(8, 10)) ? range.vendas.to : null
     const dataAsOf = range.vendas?.to ?? range.ads[range.ads.length - 1]?.to ?? bounds.to
 
+    // O lote importado por último pode ser o mais antigo no calendário: vale o maior período ativo.
+    const lastDay = (kind: ReportKind) => this.activeBatches(kind).map((b) => b.period_end ?? '').sort().at(-1) || null
     const sources = [
       { id: 'vendas', label: 'Vendas', to: range.vendas?.to ?? null, imported_at: this.activeBatches('ml_sales')[0]?.created_at ?? null },
       { id: 'ads', label: 'Ads por anúncio', to: range.ads[range.ads.length - 1]?.to ?? null, imported_at: this.activeBatches('ml_ads')[0]?.created_at ?? null },
-      { id: 'campanhas', label: 'Campanhas', to: this.activeBatches('ml_campaign_summary')[0]?.period_end ?? null, imported_at: this.activeBatches('ml_campaign_summary')[0]?.created_at ?? null },
-      { id: 'trafego', label: 'Visitas', to: this.activeBatches('ml_traffic')[0]?.period_end ?? null, imported_at: this.activeBatches('ml_traffic')[0]?.created_at ?? null, status: this.hasTraffic() ? 'ok' : 'unavailable' },
+      { id: 'campanhas', label: 'Campanhas', to: lastDay('ml_campaign_summary'), imported_at: this.activeBatches('ml_campaign_summary')[0]?.created_at ?? null },
+      { id: 'trafego', label: 'Visitas', to: lastDay('ml_traffic'), imported_at: this.activeBatches('ml_traffic')[0]?.created_at ?? null, status: this.hasTraffic() ? 'ok' : 'unavailable' },
     ]
 
     const bd = this.computeMonthBreakdown(targetMonth, planningStore?.getMonthlyAdjustment(targetMonth))
@@ -2046,7 +2084,7 @@ export class MlStore {
     const effOrders = curSales.length > 0 ? orders : bd.orders_valid || bd.orders_all
     const effTicket = effOrders > 0 ? (curSales.length > 0 ? ticket : effNet !== null ? effNet / effOrders : effGross / effOrders) : 0
     const tacosDenom = effNet ?? (bd.gross_ml ? Number(bd.gross_ml) : 0)
-    const effTacos = tacosDenom > 0 && adsIn.length > 0 ? (adsSpend / tacosDenom) * 100 : tacos
+    const effTacos = curSales.length === 0 && tacosDenom > 0 && hasAds ? (adsSpend / tacosDenom) * 100 : tacos
     const effPrevGross = prevSales.length > 0 ? prevGross : prevBd.gross_ml ? Number(prevBd.gross_ml) : 0
     const effHasPrev = hasPrev || (prevBd.source !== 'unavailable' && effPrevGross > 0)
 
@@ -2061,7 +2099,7 @@ export class MlStore {
     if (activeCur.length > 0) subtitleParts.push(`Ticket médio de ${fmtBrMoney(ticket)} e repasse de ${repassePct !== null ? fmtBrPct(repassePct) : '—'}.`)
     else if (bd.gross_ml && effNet !== null) subtitleParts.push(`Vendas líquidas de ${fmtBrMoney(effNet)} (${bd.cancelled_orders} canceladas, ${bd.returned_orders} devolvidas).`)
     else if (bd.gross_ml && bd.omitted_cancels_returns) subtitleParts.push('Canceladas e devolvidas não informadas pelo ML neste relatório; use "Ajustar mês" abaixo.')
-    if (adsIn.length > 0) subtitleParts.push(`Ads investiu ${fmtBrMoney(adsSpend)} (${effTacos !== null ? `TACOS ${fmtBrPct(effTacos)}` : `ACOS ${acos !== null ? fmtBrPct(acos) : '—'}`}).`)
+    if (hasAds) subtitleParts.push(`Ads investiu ${fmtBrMoney(adsSpend)} (${effTacos !== null ? `TACOS ${fmtBrPct(effTacos)}` : `ACOS ${acos !== null ? fmtBrPct(acos) : '—'}`}).`)
 
     return {
       status: 'ok',
@@ -2177,11 +2215,12 @@ export class MlStore {
           const fee100 = (fees / grossMl) * 100
           const ship100 = (shipping / grossMl) * 100
           const rep100 = (mlTotal / grossMl) * 100
-          const ads100 = adsIn.length > 0 ? (adsSpend / grossMl) * 100 : 0
+          const adsWhole = hasAds && this.adsCoverSales(account, curSales)
+          const ads100 = adsWhole ? (adsSpend / grossMl) * 100 : 0
           return {
             text: [
               `De cada R$ 100 em Vendas Brutas ML, ${fmtBrMoney((cancAmt + retAmt) * 100 / grossMl)} saem em cancelamentos e devoluções, ${fmtBrMoney(fees * 100 / grossMl)} em tarifa e ${fmtBrMoney(shipping * 100 / grossMl)} em frete, chegando ${fmtBrMoney(mlTotal * 100 / grossMl)} na sua conta.`,
-              ...(adsIn.length > 0 ? [`Product Ads consome mais ${fmtBrMoney(adsSpend * 100 / grossMl)}, restando ${fmtBrMoney(rep100 - ads100)} antes de impostos e CMV.`] : []),
+              ...(adsWhole ? [`Product Ads consome mais ${fmtBrMoney(adsSpend * 100 / grossMl)}, restando ${fmtBrMoney(rep100 - ads100)} antes de impostos e CMV.`] : []),
             ],
             steps: [
               { id: 'faturamento', label: 'Vendas Brutas ML', value: '100.00', kind: 'total' },
@@ -2189,7 +2228,7 @@ export class MlStore {
               { id: 'tarifa', label: 'Tarifas ML', value: str2(-fee100), kind: 'out' },
               { id: 'frete', label: 'Frete vendedor', value: str2(-ship100), kind: 'out' },
               { id: 'repasse', label: 'Chega na sua conta', value: str2(rep100), kind: 'total' },
-              ...(adsIn.length > 0
+              ...(adsWhole
                 ? [{ id: 'ads', label: 'Product Ads', value: str2(-ads100), kind: 'out' }]
                 : []),
               { id: 'imposto', label: 'Imposto (não informado)', value: null, kind: 'unknown' },
@@ -2200,9 +2239,12 @@ export class MlStore {
         })(),
         ads: {
           text: [
-            adsIn.length > 0
-              ? `Foram investidos ${fmtBrMoney(adsSpend)} em ${adsSorted.length} anúncio(s), gerando ${fmtBrMoney(adsRev)} em vendas atribuídas.`
-              : 'Nenhum relatório de Product Ads encontrado para este mês.',
+            hasAds
+              ? `Foram investidos ${fmtBrMoney(adsSpend)} em ${new Set(account.facts.map((r) => r.campaign)).size} campanha(s), gerando ${fmtBrMoney(adsRev)} em vendas atribuídas${account.days.size < bounds.days ? ` nos ${account.days.size} dias com relatório` : ''}. Fonte: ${account.source}.`
+              : coarseAdsNote(account.coarse) ?? 'Nenhum relatório de Product Ads encontrado para este mês.',
+            ...(hasAds && adsIn.length > 0 && listingSpend > 0 && Math.abs(adsSpend - listingSpend) / adsSpend > 0.005
+              ? [`Por anúncio, o Mercado Livre detalha ${fmtBrMoney(listingSpend)} (${fmtBrPct((listingSpend / adsSpend) * 100)} do gasto); o resto só existe no nível da campanha.`]
+              : []),
           ],
           pareto: {
             points: points.slice(0, 60),
@@ -2210,7 +2252,7 @@ export class MlStore {
             listings: adsSorted.length,
             no_sale_listings: noSaleAds.length,
             no_sale_spend: str2(noSaleSpend),
-            no_sale_spend_pct: adsSpend > 0 ? str2((noSaleSpend / adsSpend) * 100) : '0.00',
+            no_sale_spend_pct: listingSpend > 0 ? str2((noSaleSpend / listingSpend) * 100) : '0.00',
             no_sale_judged_listings: judgedAds.length,
             no_sale_judged_spend: str2(judgedAds.reduce((s, a) => s + a.spend, 0)),
             no_sale_judged_organic_listings: 0,
@@ -2287,8 +2329,8 @@ export class MlStore {
       })
     }
     if (this.hasAds()) {
-      const spend = this.adsRows.reduce((s, r) => s + r.spend, 0)
-      const rev = this.adsRows.reduce((s, r) => s + r.attributed_revenue, 0)
+      const { spend, revenue: rev } = this.accountAds()
+      const detailed = this.adsRows.reduce((s, r) => s + r.spend, 0)
       chapters.push({
         id: 'ads',
         title: 'Product Ads',
@@ -2296,6 +2338,7 @@ export class MlStore {
         text: `O investimento somado em anúncios patrocinados foi de ${fmtBrMoney(spend)}, com ${fmtBrMoney(rev)} em receita atribuída.`,
         evidence: [
           { label: 'Investimento', value: fmtBrMoney(spend) },
+          ...(detailed > 0 && Math.abs(detailed - spend) > 1 ? [{ label: 'Detalhado por anúncio', value: fmtBrMoney(detailed) }] : []),
           { label: 'Receita atribuída', value: fmtBrMoney(rev) },
           { label: 'ACOS', value: rev > 0 ? fmtBrPct((spend / rev) * 100) : '—' },
         ],
@@ -2311,7 +2354,7 @@ export class MlStore {
         text: `${camps} campanha(s) analisadas com participação de impressões e retorno por período.`,
         evidence: [
           { label: 'Campanhas', value: String(camps) },
-          { label: 'Investimento', value: fmtBrMoney(spend) },
+          { label: 'Investimento nestas campanhas', value: fmtBrMoney(spend) },
         ],
       })
     }
@@ -2612,7 +2655,7 @@ export class MlStore {
 
       const statusNorm = normalizeText(r.status)
       const statusGroup =
-        statusNorm.includes('ativ') || statusNorm === 'active'
+        statusNorm.startsWith('ativ') || statusNorm === 'active'
           ? 'ativo'
           : statusNorm.includes('paus') || statusNorm === 'paused'
             ? 'pausado'
@@ -2823,7 +2866,7 @@ export class MlStore {
       campaigns_matching: 0,
     }
     if (this.campaignSummaryRows.length > 0 && pFrom && pTo) {
-      const campIn = this.campaignSummaryRows.filter((c) => rangesOverlap(pFrom, pTo, c.week_from, c.week_to))
+      const campIn = this.campaignSummaryRows.filter((c) => periodFits(pFrom, pTo, c.week_from, c.week_to))
       if (campIn.length > 0) {
         const cSpend = campIn.reduce((s, r) => s + r.spend, 0)
         const cRev = campIn.reduce((s, r) => s + r.revenue, 0)
@@ -3042,11 +3085,11 @@ export class MlStore {
   getCampaignDiagnosis(weeksLimit = 4): Record<string, unknown> | null {
     if (this.campaignSummaryRows.length === 0) return null
 
-    const rows = this.campaignSummaryRows
-    const distinctPeriods = [...new Set(rows.map((r) => `${r.week_from}_${r.week_to}`))]
+    const rows = campaignWeeks(this.campaignSummaryRows)
+    const weekKeys = [...new Set(rows.map((r) => `${r.week_from}_${r.week_to}`))]
       .sort()
       .slice(-Math.max(1, weeksLimit))
-    const periodSet = new Set(distinctPeriods)
+    const periodSet = new Set(weekKeys)
     const used = rows.filter((r) => periodSet.has(`${r.week_from}_${r.week_to}`))
     const pFrom = used.reduce((m, r) => (r.week_from < m ? r.week_from : m), used[0].week_from)
     const pTo = used.reduce((m, r) => (r.week_to > m ? r.week_to : m), used[0].week_to)
@@ -3186,7 +3229,7 @@ export class MlStore {
     return {
       status: 'ok',
       period: { from: pFrom, to: pTo },
-      weeks_used: distinctPeriods.length,
+      weeks_used: weekKeys.length,
       days_used: daysUsed,
       weeks_excluded_partial: [],
       data_as_of: pTo,
@@ -3229,23 +3272,21 @@ export class MlStore {
 
   getWeeklyIndicators(weeksLimit = 8): Record<string, unknown> | null {
     if (this.campaignSummaryRows.length === 0) return null
-    const periodKeys = [...new Set(this.campaignSummaryRows.map((r) => `${r.week_from}_${r.week_to}`))]
+    const periodKeys = [...new Set(campaignWeeks(this.campaignSummaryRows).map((r) => `${r.week_from}_${r.week_to}`))]
       .sort()
       .slice(-Math.max(1, weeksLimit))
 
+    const salesRange = this.getDataRange().vendas
     const buckets = periodKeys.map((pk) => {
       const [from, to] = pk.split('_')
-      const rows = this.campaignSummaryRows.filter((r) => r.week_from === from && r.week_to === to)
+      const account = this.accountAds(from, to)
+      const { facts: rows, spend, revenue: rev, impressions: imp, clicks, orders } = account
       const days = daysBetweenInclusive(from, to)
-      const spend = rows.reduce((s, r) => s + r.spend, 0)
-      const rev = rows.reduce((s, r) => s + r.revenue, 0)
-      const imp = rows.reduce((s, r) => s + r.impressions, 0)
-      const clicks = rows.reduce((s, r) => s + r.clicks, 0)
-      const orders = rows.reduce((s, r) => s + (r.orders ?? 0), 0)
       const grossSales = this.salesLines
         .filter((l) => !isCancelledOrReturned(l.status_norm) && l.order_date >= from && l.order_date <= to)
         .reduce((s, l) => s + (l.line_amount ?? 0), 0)
-      const hasGross = this.salesLines.some((l) => l.order_date >= from && l.order_date <= to)
+      // Semana que passa da última venda importada não tem faturamento comparável.
+      const hasGross = salesRange !== null && from >= salesRange.from && to <= salesRange.to
       return {
         from,
         to,
@@ -3259,7 +3300,7 @@ export class MlStore {
         grossSales: hasGross ? grossSales : null,
         roas: spend > 0 ? rev / spend : null,
         acos: rev > 0 ? (spend / rev) * 100 : null,
-        tacos: hasGross && grossSales > 0 ? (spend / grossSales) * 100 : null,
+        tacos: this.tacosPct(account, this.salesLines),
         ctr: imp > 0 ? (clicks / imp) * 100 : null,
         cpc: clicks > 0 ? spend / clicks : null,
         cvr: clicks > 0 ? (orders / clicks) * 100 : null,
@@ -3278,6 +3319,7 @@ export class MlStore {
       const formatted = vals.map((v) => (v === null ? null : unit === 'count' ? String(Math.round(v)) : str2(v)))
       const changes = vals.map((v, i) => {
         if (i === 0 || v === null || vals[i - 1] === null) return null
+        if (additive && buckets[i].days !== buckets[i - 1].days) return null
         if (unit === 'percent') return ppChange(v, vals[i - 1])
         return pctChange(v, vals[i - 1]!)
       })
@@ -3290,16 +3332,16 @@ export class MlStore {
     return {
       status: 'ok',
       regular,
-      weeks: buckets.map((b) => ({
+      weeks: buckets.map((b, i) => ({
         from: b.from,
         to: b.to,
         days: b.days,
         campaigns: b.campaigns,
-        comparable_with_previous: true,
+        comparable_with_previous: i > 0 && b.days === buckets[i - 1].days,
       })),
       excluded_partial: [],
       indicators: [
-        buildInd('gross_sales', 'Faturamento bruto (Vendas BR)', 'currency', 'up', true, buckets.map((b) => b.grossSales)),
+        buildInd('gross_sales', 'Faturamento líquido (Vendas BR)', 'currency', 'up', true, buckets.map((b) => b.grossSales)),
         buildInd('spend', 'Investimento Ads', 'currency', null, true, buckets.map((b) => b.spend)),
         buildInd('attributed_revenue', 'Receita atribuída', 'currency', 'up', true, buckets.map((b) => b.rev)),
         buildInd('tacos', 'TACOS', 'percent', 'down', false, buckets.map((b) => b.tacos)),
@@ -3332,26 +3374,23 @@ export class MlStore {
         ? month
         : range.ads[range.ads.length - 1]?.to.slice(0, 7) ?? this.campaignSummaryRows[0]?.week_to.slice(0, 7) ?? '2026-11'
     const bounds = monthBounds(targetMonth)
-    const adsIn = this.adsRows.filter((r) => rangesOverlap(bounds.from, bounds.to, r.period_start, r.period_end))
+    const account = this.accountAds(bounds.from, bounds.to)
     const campSettings = new Map<string, number | null>()
     for (const r of this.campaignSummaryRows) {
       if (r.daily_budget !== null) campSettings.set(r.campaign, r.daily_budget)
     }
 
     const byCamp = new Map<string, { spend: number; rev: number }>()
-    const sourceRows = adsIn.length > 0 ? adsIn : this.campaignSummaryRows.filter((r) => rangesOverlap(bounds.from, bounds.to, r.week_from, r.week_to))
-    for (const r of sourceRows) {
+    for (const r of account.facts) {
       const e = byCamp.get(r.campaign) ?? { spend: 0, rev: 0 }
       e.spend += r.spend
-      e.rev += 'attributed_revenue' in r ? r.attributed_revenue : r.revenue
+      e.rev += r.revenue
       byCamp.set(r.campaign, e)
     }
 
     const totalSpend = [...byCamp.values()].reduce((s, v) => s + v.spend, 0)
     const totalRev = [...byCamp.values()].reduce((s, v) => s + v.rev, 0)
-    const salesInMonth = this.salesLines
-      .filter((l) => !isCancelledOrReturned(l.status_norm) && l.order_date >= bounds.from && l.order_date <= bounds.to)
-      .reduce((s, l) => s + (l.line_amount ?? 0), 0)
+    const { sales: salesInMonth, pct: tacosPct } = tacosParts(account, this.salesLines, range.vendas)
 
     const rows = [...byCamp.entries()].map(([campaign, v]) => {
       const daily = campSettings.get(campaign) ?? null
@@ -3369,13 +3408,8 @@ export class MlStore {
     })
     const budgetSum = rows.reduce((s, r) => s + (r.budget !== null ? Number(r.budget) : 0), 0)
     const hasBudget = rows.some((r) => r.budget !== null)
-    const adsTo = adsIn.length ? adsIn.reduce((m, r) => (r.period_end > m ? r.period_end : m), adsIn[0].period_end) : bounds.to
-    const daysCovered = adsIn.length
-      ? daysBetweenInclusive(
-          adsIn.reduce((m, r) => (r.period_start < m ? r.period_start : m), adsIn[0].period_start),
-          adsTo,
-        )
-      : 0
+    const adsTo = [...account.days].sort().at(-1) ?? bounds.to
+    const daysCovered = account.days.size
 
     return {
       month: targetMonth,
@@ -3394,12 +3428,12 @@ export class MlStore {
         attributed_revenue: str2(totalRev),
         acos: totalRev > 0 ? str2((totalSpend / totalRev) * 100) : null,
         sales_in_ads_days: salesInMonth > 0 ? str2(salesInMonth) : null,
-        tacos: salesInMonth > 0 ? str2((totalSpend / salesInMonth) * 100) : null,
+        tacos: tacosPct !== null ? str2(tacosPct) : null,
         previous_month_spend: null,
         status: hasBudget ? 'ok' : 'sem_orcamento',
       },
       rules: {},
-      warnings: [],
+      warnings: account.facts.length === 0 && account.coarse.length > 0 ? [coarseAdsNote(account.coarse)!] : [],
     }
   }
 
@@ -3440,6 +3474,8 @@ export class MlStore {
     const totGross = baseRows.reduce((s, r) => s + (r.gross ?? 0), 0)
     const avgConv = totVisits > 0 ? (totSales / totVisits) * 100 : null
 
+    const sellingListings = new Set(baseRows.filter((r) => (r.sales_count ?? 0) > 0).map((r) => r.listing_id))
+    const countListings = (test: (r: ListingPerfRow) => boolean) => new Set(baseRows.filter(test).map((r) => r.listing_id)).size
     const segmentsCount: Record<string, number> = {
       vendem: 0,
       trafego_sem_venda: 0,
@@ -3452,8 +3488,9 @@ export class MlStore {
 
     const enriched = baseRows.map((r, idx) => {
       const statusNorm = normalizeText(r.status)
-      const active = r.status ? statusNorm.includes('ativ') : null
-      const v = r.visits_unique
+      const active = r.status ? statusNorm === 'ativa' : null
+      // A visita é do anúncio: a mesma em todas as variações dele.
+      const v = r.listing_visits ?? r.visits_unique
       const sc = r.sales_count
       const conv = v !== null && v > 0 && sc !== null ? (sc / v) * 100 : r.conversion_sales_pct
       const convReliable = v !== null && v >= minVisits
@@ -3461,7 +3498,7 @@ export class MlStore {
 
       let segment: 'vendem' | 'trafego_sem_venda' | 'pouco_trafego' | 'sem_visita' | 'sem_dados' = 'sem_dados'
       if (v === null && sc === null) segment = 'sem_dados'
-      else if (sc !== null && sc > 0) segment = 'vendem'
+      else if (sellingListings.has(r.listing_id)) segment = 'vendem'
       else if (v !== null && v === 0) segment = 'sem_visita'
       else if (v !== null && v >= minVisits) segment = 'trafego_sem_venda'
       else segment = 'pouco_trafego'
@@ -3478,7 +3515,9 @@ export class MlStore {
         sku: r.sku,
         status: r.status,
         active,
-        visits_unique: r.visits_unique !== null ? String(Math.round(r.visits_unique)) : null,
+        visits_unique: v !== null ? String(Math.round(v)) : null,
+        opinions_total: r.opinions_total ?? null,
+        opinions_bad: r.opinions_bad ?? null,
         sales_count: r.sales_count !== null ? String(Math.round(r.sales_count)) : null,
         units: r.units !== null ? String(Math.round(r.units)) : null,
         gross: r.gross !== null ? str2(r.gross) : null,
@@ -3494,7 +3533,7 @@ export class MlStore {
         estimated_result: null,
         result_missing: ['custo', 'tarifa', 'taxa_fixa'],
         economics: null,
-        _visits: r.visits_unique ?? -1,
+        _visits: v ?? -1,
         _gross: r.gross ?? -1,
         _sales: r.sales_count ?? -1,
         _conv: conv ?? -1,
@@ -3535,9 +3574,9 @@ export class MlStore {
     const start = (page - 1) * pageSize
     const slice = filtered.slice(start, start + pageSize).map(({ _visits: _, _gross: __, _sales: ___, _conv: ____, ...r }) => r)
 
-    const withVisits = baseRows.filter((r) => (r.visits_unique ?? 0) > 0).length
-    const withSales = baseRows.filter((r) => (r.sales_count ?? 0) > 0).length
-    const visitsNoSale = baseRows.filter((r) => (r.sales_count ?? 0) === 0).reduce((s, r) => s + (r.visits_unique ?? 0), 0)
+    const withVisits = countListings((r) => (r.visits_unique ?? 0) > 0)
+    const withSales = sellingListings.size
+    const visitsNoSale = baseRows.filter((r) => !sellingListings.has(r.listing_id)).reduce((s, r) => s + (r.visits_unique ?? 0), 0)
 
     const sortedGross = [...baseRows].filter((r) => (r.gross ?? 0) > 0).sort((a, b) => (b.gross ?? 0) - (a.gross ?? 0))
     let cum = 0
@@ -3561,7 +3600,7 @@ export class MlStore {
       kpis: {
         rows: baseRows.length,
         listings: new Set(baseRows.map((r) => r.listing_id)).size,
-        listings_active: baseRows.filter((r) => normalizeText(r.status).includes('ativ')).length,
+        listings_active: countListings((r) => normalizeText(r.status) === 'ativa'),
         listings_with_visits: withVisits,
         listings_with_sales: withSales,
         visits_unique: String(Math.round(totVisits)),
@@ -3850,7 +3889,7 @@ export class MlStore {
     if (dataset === 'ads') {
       const rows = this.adsRows.filter((r) => {
         if (!r.has_activity) return false
-        if (pFrom && pTo && !rangesOverlap(pFrom, pTo, r.period_start, r.period_end)) return false
+        if (pFrom && pTo && !periodFits(pFrom, pTo, r.period_start, r.period_end)) return false
         if (busca && !normalizeText(r.title).includes(busca) && !normalizeText(r.ad_id).includes(busca) && !normalizeText(r.campaign).includes(busca)) return false
         if (adFilter && !adFilter.has(normalizeText(r.ad_id))) return false
         if (campaignFilter && !campaignFilter.has(normalizeText(r.campaign))) return false
@@ -3948,7 +3987,7 @@ export class MlStore {
     const adsByAd = new Map<string, { title: string | null; spend: number; rev: number }>()
     for (const r of this.adsRows) {
       if (!r.has_activity) continue
-      if (pFrom && pTo && !rangesOverlap(pFrom, pTo, r.period_start, r.period_end)) continue
+      if (pFrom && pTo && !periodFits(pFrom, pTo, r.period_start, r.period_end)) continue
       if (adFilter && !adFilter.has(normalizeText(r.ad_id))) continue
       const e = adsByAd.get(r.ad_id) ?? { title: r.title, spend: 0, rev: 0 }
       e.spend += r.spend
@@ -4070,64 +4109,15 @@ export class MlStore {
       to: string
       lost_budget_pct: number | null
       lost_rank_pct: number | null
+      impressions: number
     }
 
     const extractCampRows = (ymBounds: { from: string; to: string }): { source: string; rows: CampRow[] } => {
-      if (this.campaignSummaryRows.length > 0) {
-        const matched = this.campaignSummaryRows.filter((r) => rangesOverlap(ymBounds.from, ymBounds.to, r.week_from, r.week_to))
-        if (matched.length > 0) {
-          return {
-            source: 'Relatório de campanhas (Product Ads)',
-            rows: matched.map((r) => ({
-              campaign: r.campaign,
-              spend: r.spend,
-              revenue: r.revenue,
-              clicks: r.clicks,
-              orders: r.orders ?? 0,
-              from: r.week_from,
-              to: r.week_to,
-              lost_budget_pct: r.share_lost_budget,
-              lost_rank_pct: r.share_lost_rank,
-            })),
-          }
-        }
-      }
-      if (this.campaignPlacementRows.length > 0) {
-        const matched = this.campaignPlacementRows.filter((r) => rangesOverlap(ymBounds.from, ymBounds.to, r.week_from, r.week_to))
-        if (matched.length > 0) {
-          return {
-            source: 'Campanhas por espaço (Product Ads)',
-            rows: matched.map((r) => ({
-              campaign: r.campaign,
-              spend: r.spend,
-              revenue: r.revenue,
-              clicks: r.clicks,
-              orders: r.orders,
-              from: r.week_from,
-              to: r.week_to,
-              lost_budget_pct: null,
-              lost_rank_pct: null,
-            })),
-          }
-        }
-      }
-      const adsMatched = this.adsRows.filter((r) => rangesOverlap(ymBounds.from, ymBounds.to, r.period_start, r.period_end))
-      return {
-        source: adsMatched.length > 0 ? 'Product Ads por anúncio' : 'Sem relatório de Ads no mês',
-        rows: adsMatched.map((r) => ({
-          campaign: r.campaign,
-          spend: r.spend,
-          revenue: r.attributed_revenue,
-          clicks: r.clicks,
-          orders: r.total_orders,
-          from: r.period_start,
-          to: r.period_end,
-          lost_budget_pct: null,
-          lost_rank_pct: null,
-        })),
-      }
+      const { source, facts } = this.accountAds(ymBounds.from, ymBounds.to)
+      return { source, rows: facts }
     }
 
+    const curAccount = this.accountAds(bounds.from, bounds.to)
     const curData = extractCampRows(bounds)
     const prevData = extractCampRows(prevBounds)
 
@@ -4142,7 +4132,13 @@ export class MlStore {
 
     const breakdown = this.computeMonthBreakdown(activeMonth, params?.planningStore?.getMonthlyAdjustment(activeMonth))
     const denomGrossOrNet = breakdown.net_valid !== null ? Number(breakdown.net_valid) : breakdown.gross_ml !== null ? Number(breakdown.gross_ml) : null
-    const tacosPct = hasAds && denomGrossOrNet !== null && denomGrossOrNet > 0 ? (sumSpend / denomGrossOrNet) * 100 : null
+    // TACOS é da conta: gasto de uma campanha não se divide pela venda de toda a loja.
+    const monthLines = this.salesLines.filter((l) => l.order_month === activeMonth)
+    const tacosPct = filterCampaign
+      ? null
+      : monthLines.length > 0
+        ? this.tacosPct(curAccount, monthLines)
+        : hasAds && denomGrossOrNet !== null && denomGrossOrNet > 0 ? (sumSpend / denomGrossOrNet) * 100 : null
 
     const prevSpend = prevData.rows.reduce((s, r) => s + r.spend, 0)
     const prevRev = prevData.rows.reduce((s, r) => s + r.revenue, 0)
@@ -4158,9 +4154,10 @@ export class MlStore {
       e.clicks += r.clicks
       e.orders += r.orders
       if (r.lost_budget_pct !== null) {
-        e.lbSum += r.lost_budget_pct
-        e.lrSum += r.lost_rank_pct ?? 0
-        e.shareN++
+        // Participação de impressões: média ponderada, não média simples dos dias.
+        e.lbSum += r.lost_budget_pct * r.impressions
+        e.lrSum += (r.lost_rank_pct ?? 0) * r.impressions
+        e.shareN += r.impressions
       }
       barMap.set(r.campaign, e)
     }
@@ -4183,8 +4180,10 @@ export class MlStore {
     // Weekly trend blocks
     const blockMap = new Map<string, { from: string; to: string; spend: number; revenue: number }>()
     for (const r of scopedRows) {
-      const key = `${r.from}|${r.to}`
+      const key = periodWeek(r.from, r.to) ?? `${r.from}|${r.to}`
       const e = blockMap.get(key) ?? { from: r.from, to: r.to, spend: 0, revenue: 0 }
+      if (r.from < e.from) e.from = r.from
+      if (r.to > e.to) e.to = r.to
       e.spend += r.spend
       e.revenue += r.revenue
       blockMap.set(key, e)
@@ -4200,7 +4199,7 @@ export class MlStore {
       }))
 
     // Top ad level
-    const adsInMonth = this.adsRows.filter((r) => rangesOverlap(bounds.from, bounds.to, r.period_start, r.period_end))
+    const adsInMonth = this.adsRows.filter((r) => periodFits(bounds.from, bounds.to, r.period_start, r.period_end))
     const topAd = [...adsInMonth].sort((a, b) => b.spend - a.spend)[0]
     const totalAdsSpend = adsInMonth.reduce((s, r) => s + r.spend, 0)
     const levels: Array<Record<string, unknown>> = []
@@ -4369,7 +4368,7 @@ export class MlStore {
     const pFrom = params?.date_from || adsPeriod.from || salesPeriod.from || fallbackBounds.from
     const pTo = params?.date_to || adsPeriod.to || salesPeriod.to || fallbackBounds.to
 
-    const adsIn = this.adsRows.filter((r) => rangesOverlap(pFrom, pTo, r.period_start, r.period_end))
+    const adsIn = this.adsRows.filter((r) => periodFits(pFrom, pTo, r.period_start, r.period_end))
     const salesIn = this.salesLines.filter((l) => l.order_date >= pFrom && l.order_date <= pTo)
     const validSales = salesIn.filter((l) => !isCancelledOrReturned(l.status_norm))
     const cancelledSales = salesIn.filter((l) => l.status_norm === 'cancelada')
@@ -4574,12 +4573,10 @@ export class MlStore {
     const repasse = activeLines.length > 0
       ? activeLines.reduce((s, l) => s + (l.ml_total ?? ((l.line_amount ?? 0) - (l.sale_fee ?? 0) - (l.shipping_cost ?? 0))), 0)
       : null
-    const adsIn = bounds.from && bounds.to
-      ? this.adsRows.filter((r) => rangesOverlap(bounds.from!, bounds.to!, r.period_start, r.period_end))
-      : this.adsRows
-    const adsSpend = adsIn.length > 0 ? adsIn.reduce((s, r) => s + r.spend, 0) : null
+    const account = this.accountAds(bounds.from, bounds.to)
+    const adsSpend = account.facts.length > 0 ? account.spend : null
     const marginBeforeAds = repasse !== null ? str2(repasse) : null
-    const marginAfterAds = repasse !== null && adsSpend !== null ? str2(repasse - adsSpend) : marginBeforeAds
+    const marginAfterAds = repasse !== null && adsSpend !== null && this.adsCoverSales(account, activeLines) ? str2(repasse - adsSpend) : null
     const grossStr = bd?.gross_ml ?? null
 
     const approvedCosts = planningStore ? planningStore.getApprovedSkuCostsMap() : new Map()
@@ -4587,14 +4584,14 @@ export class MlStore {
 
     return {
       status: grossStr !== null || adsSpend !== null ? 'partial_actual' : 'unavailable',
-      coverage_status: activeLines.length > 0 && adsIn.length > 0 ? 'partial_actual' : 'unavailable',
+      coverage_status: activeLines.length > 0 && adsSpend !== null ? 'partial_actual' : 'unavailable',
       workspace_id: 'ws_principal',
       profile_id: 'loja_oficial',
       period: { from: bounds.from, to: bounds.to, sales_from: bounds.from, sales_to: bounds.to },
       currency_code: grossStr !== null || adsSpend !== null ? 'BRL' : null,
       data_as_of: this.getDataRange().vendas?.to ?? this.getDataRange().ads.slice(-1)[0]?.to ?? null,
       calculated_at: nowIso(),
-      ads_source: adsIn.length > 0 ? 'ml_ads' : null,
+      ads_source: adsSpend !== null ? 'ml_ads' : null,
       sales_source: activeLines.length > 0 ? 'ml_sales' : bd?.source === 'ml_business_evolution' ? 'ml_business_evolution' : null,
       account_revenue_source: bd?.source !== 'unavailable' ? bd?.source ?? null : null,
       cards: [
@@ -4678,11 +4675,9 @@ export class MlStore {
         : latestYm
           ? monthBounds(latestYm)
           : { from: null, to: null }
-    const adsIn = bounds.from && bounds.to
-      ? this.adsRows.filter((r) => rangesOverlap(bounds.from!, bounds.to!, r.period_start, r.period_end))
-      : this.adsRows
-    const adsSpend = adsIn.length > 0 ? adsIn.reduce((s, r) => s + r.spend, 0) : null
-    const adsRev = adsIn.length > 0 ? adsIn.reduce((s, r) => s + r.attributed_revenue, 0) : null
+    const account = this.accountAds(bounds.from, bounds.to)
+    const adsSpend = account.facts.length > 0 ? account.spend : null
+    const adsRev = account.facts.length > 0 ? account.revenue : null
     const acos = adsSpend !== null && adsRev !== null && adsRev > 0 ? (adsSpend / adsRev) * 100 : null
 
     const missingSkus = planningStore ? this.getMissingCostSkus(planningStore) : null
@@ -4708,7 +4703,7 @@ export class MlStore {
     const costCovPct = revTotal > 0 ? (revKnown / revTotal) * 100 : 0
 
     const flowTax = this.readTaxRate(opts?.companyProfile ?? {})
-    const flowTotal = activeLines.length > 0 ? this.operationalFlow(activeLines, flowTax, planningStore, adsSpend) : null
+    const flowTotal = activeLines.length > 0 ? this.operationalFlow(activeLines, flowTax, planningStore, this.adsCoverSales(account, activeLines) ? adsSpend : null) : null
     const flowWeeks = new Map<string, SalesLine[]>()
     for (const l of activeLines) {
       const week = weekStartMonday(l.order_date)
@@ -4716,14 +4711,14 @@ export class MlStore {
     }
     const flowPeriods = [...flowWeeks.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([week, lines]) => {
       const end = shiftDate(week, 6)
-      // Gasto só entra na semana quando há relatório de Ads exatamente dela: mês não é dividido por semana.
-      const ads = this.adsRows.filter((r) => r.period_start === week && r.period_end === end)
+      // Gasto só entra na semana quando o relatório de Ads cobre os dias dela: mês não é dividido por semana.
+      const ads = this.accountAds(week, end)
       return {
         key: week,
         label: `${week.slice(8, 10)}/${week.slice(5, 7)} a ${end.slice(8, 10)}/${end.slice(5, 7)}`,
         period_start: week,
         period_end: end,
-        ...this.operationalFlow(lines, flowTax, planningStore, ads.length ? ads.reduce((s, r) => s + r.spend, 0) : null),
+        ...this.operationalFlow(lines, flowTax, planningStore, this.adsCoverSales(ads, lines) ? ads.spend : null),
       }
     })
 
@@ -5319,12 +5314,10 @@ export class MlStore {
         imposto = round2(faturamento * (taxRatePct / 100))
       }
 
-      const adsIn = this.adsRows.filter((r) => rangesOverlap(bBounds.from, bBounds.to, r.period_start, r.period_end))
-      if (adsIn.length > 0) {
-        gastoAds = round2(adsIn.reduce((s, r) => s + r.spend, 0))
-      } else if (this.campaignSummaryRows.length > 0) {
-        const campsIn = this.campaignSummaryRows.filter((r) => rangesOverlap(bBounds.from, bBounds.to, r.week_from, r.week_to))
-        if (campsIn.length > 0) gastoAds = round2(campsIn.reduce((s, r) => s + r.spend, 0))
+      const account = this.accountAds(bBounds.from, bBounds.to)
+      if (account.facts.length > 0) {
+        gastoAds = round2(account.spend)
+        if (active.length > 0 && !this.adsCoverSales(account, active)) incomplete = true
       }
 
       let fixedTotal = 0
@@ -5348,7 +5341,7 @@ export class MlStore {
         contribAntesAds = round2(faturamento - cogs - tarifas - frete + (ajustesMl ?? 0) - imposto)
       }
       const margemContrib =
-        contribAntesAds !== null ? round2(contribAntesAds - (gastoAds ?? 0)) : null
+        contribAntesAds !== null && gastoAds !== null ? round2(contribAntesAds - gastoAds) : null
       const margemContribPct =
         margemContrib !== null && faturamento !== null && faturamento > 0 ? round2((margemContrib / faturamento) * 100) : null
       const lucroLiquido =
@@ -5632,7 +5625,7 @@ export class MlStore {
       return true
     })
     const adsScoped = this.adsRows.filter(
-      (r) => (!periodFrom || !periodTo || rangesOverlap(periodFrom, periodTo, r.period_start, r.period_end)),
+      (r) => (!periodFrom || !periodTo || periodFits(periodFrom, periodTo, r.period_start, r.period_end)),
     )
     // Sem relatório de Ads no recorte, gasto e receita de Ads são desconhecidos, não zero.
     const adsKnown = adsScoped.length > 0
@@ -6229,6 +6222,7 @@ export class MlStore {
       }
       const pLabel = `${fmtBrDate(lp.period_start)} a ${fmtBrDate(lp.period_end)}`
       b.listingPeriodLabel = pLabel
+      const listingVisits = lp.listing_visits ?? lp.visits_unique
       b.listingDetails.push({
         listing_id: lp.listing_id,
         title: lp.title ?? b.sku,
@@ -6236,16 +6230,16 @@ export class MlStore {
         status: lp.status,
         quality: lp.quality,
         experience: lp.experience,
-        visits: lp.visits_unique !== null ? Math.max(0, Math.round(lp.visits_unique)) : null,
+        visits: listingVisits !== null ? Math.max(0, Math.round(listingVisits)) : null,
         sales_count: lp.sales_count !== null ? Math.max(0, Math.round(lp.sales_count)) : null,
         buyers: lp.buyers !== null ? Math.max(0, Math.round(lp.buyers)) : null,
         units: lp.units !== null ? Math.max(0, Math.round(lp.units)) : null,
         gross: lp.gross !== null ? round2(lp.gross) : null,
-        conversion_sales_pct: lp.visits_unique && lp.visits_unique > 0 && lp.sales_count !== null
-          ? round2((lp.sales_count / lp.visits_unique) * 100)
+        conversion_sales_pct: listingVisits && listingVisits > 0 && lp.sales_count !== null
+          ? round2((lp.sales_count / listingVisits) * 100)
           : lp.conversion_sales_pct !== null ? round2(lp.conversion_sales_pct) : null,
-        conversion_buyers_pct: lp.visits_unique && lp.visits_unique > 0 && lp.buyers !== null
-          ? round2((lp.buyers / lp.visits_unique) * 100)
+        conversion_buyers_pct: listingVisits && listingVisits > 0 && lp.buyers !== null
+          ? round2((lp.buyers / listingVisits) * 100)
           : lp.conversion_buyers_pct !== null ? round2(lp.conversion_buyers_pct) : null,
         period_start: lp.period_start,
         period_end: lp.period_end,
@@ -7209,17 +7203,13 @@ export class MlStore {
 
     if (targetType === 'campanha' && targetId) {
       const needle = normalizeText(targetId)
-      const adsIn = this.adsRows.filter(
-        (r) =>
-          normalizeText(r.campaign) === needle &&
-          (!effFrom || !effTo || rangesOverlap(effFrom, effTo, r.period_start, r.period_end)),
-      )
-      if (adsIn.length === 0) return null
-      const spend = adsIn.reduce((s, r) => s + r.spend, 0)
-      const rev = adsIn.reduce((s, r) => s + r.attributed_revenue, 0)
-      const clicks = adsIn.reduce((s, r) => s + r.clicks, 0)
-      const impr = adsIn.reduce((s, r) => s + r.impressions, 0)
-      const orders = adsIn.reduce((s, r) => s + r.total_orders, 0)
+      const facts = this.accountAds(effFrom, effTo).facts.filter((r) => normalizeText(r.campaign) === needle)
+      if (facts.length === 0) return null
+      const spend = facts.reduce((s, r) => s + r.spend, 0)
+      const rev = facts.reduce((s, r) => s + r.revenue, 0)
+      const clicks = facts.reduce((s, r) => s + r.clicks, 0)
+      const impr = facts.reduce((s, r) => s + r.impressions, 0)
+      const orders = facts.reduce((s, r) => s + r.orders, 0)
       const baseMeta = { period_from: effFrom, period_to: effTo, source: 'ml_ads', captured_at: capturedAt }
       switch (metricKey) {
         case 'acos':
@@ -7234,7 +7224,7 @@ export class MlStore {
         case 'attributed_revenue':
           return { ...baseMeta, value: round2(rev), sample_size: orders }
         default:
-          return spend > 0 ? { ...baseMeta, value: round2(spend), sample_size: adsIn.length } : null
+          return spend > 0 ? { ...baseMeta, value: round2(spend), sample_size: facts.length } : null
       }
     }
 
@@ -7246,11 +7236,8 @@ export class MlStore {
     const cancelled = lines.filter((l) => isCancelledOrReturned(l.status_norm))
     const netRev = active.reduce((s, l) => s + (l.line_amount ?? 0), 0)
     const units = active.reduce((s, l) => s + (l.units ?? 1), 0)
-    const adsIn = this.adsRows.filter((r) => !effFrom || !effTo || rangesOverlap(effFrom, effTo, r.period_start, r.period_end))
-    const spend = adsIn.reduce((s, r) => s + r.spend, 0)
-    const adsRev = adsIn.reduce((s, r) => s + r.attributed_revenue, 0)
-    const clicks = adsIn.reduce((s, r) => s + r.clicks, 0)
-    const orders = adsIn.reduce((s, r) => s + r.total_orders, 0)
+    const account = this.accountAds(effFrom, effTo)
+    const { facts, spend, revenue: adsRev, clicks, orders } = account
     const baseMeta = { period_from: effFrom, period_to: effTo, source: 'ml_reports', captured_at: capturedAt }
 
     switch (metricKey) {
@@ -7261,11 +7248,11 @@ export class MlStore {
       case 'cancel_rate':
         return lines.length > 0 ? { ...baseMeta, value: round2((cancelled.length / lines.length) * 100), sample_size: lines.length, conversions: cancelled.length } : null
       case 'acos':
-        return adsRev > 0 ? { ...baseMeta, value: round2((spend / adsRev) * 100), sample_size: orders || adsIn.length } : null
+        return adsRev > 0 ? { ...baseMeta, value: round2((spend / adsRev) * 100), sample_size: orders || facts.length } : null
       case 'roas':
-        return spend > 0 ? { ...baseMeta, value: round2(adsRev / spend), sample_size: orders || adsIn.length } : null
+        return spend > 0 ? { ...baseMeta, value: round2(adsRev / spend), sample_size: orders || facts.length } : null
       case 'tacos':
-        return netRev > 0 && adsIn.length > 0 ? { ...baseMeta, value: round2((spend / netRev) * 100), sample_size: active.length } : null
+        return netRev > 0 && facts.length > 0 ? { ...baseMeta, value: round2(this.tacosPct(account, active) ?? 0), sample_size: active.length } : null
       case 'conversion_rate':
         return clicks > 0 ? { ...baseMeta, value: round2((orders / clicks) * 100), sample_size: clicks, conversions: orders } : null
       default:
@@ -7757,8 +7744,8 @@ export class MlStore {
     }
     const cogsAll = !missingCogs ? round2(cogsSum) : null
     const contribBefore = cogsAll !== null && taxAll !== null ? round2(netAll - feesAll - shipAll + adjustAll - taxAll - cogsAll) : null
-    const adsIn = this.adsRows.filter((r) => !params.periodFrom || !params.periodTo || rangesOverlap(params.periodFrom, params.periodTo, r.period_start, r.period_end))
-    const adsSpend = adsIn.length > 0 ? round2(adsIn.reduce((s, r) => s + r.spend, 0)) : null
+    const account = this.accountAds(params.periodFrom, params.periodTo)
+    const adsSpend = account.facts.length > 0 && this.adsCoverSales(account, active) ? round2(account.spend) : null
     const contribAfter = contribBefore !== null && adsSpend !== null ? round2(contribBefore - adsSpend) : null
 
     const buildGroups = (kind: 'order' | 'sku') => {
@@ -8198,11 +8185,8 @@ export class MlStore {
       return { net, orders }
     }
     const calcAdsReading = (span: { from: string; to: string }) => {
-      const rows = this.campaignSummaryRows.filter((r) => rangesOverlap(span.from, span.to, r.week_from, r.week_to))
-      const fallback = rows.length === 0 ? this.adsRows.filter((r) => rangesOverlap(span.from, span.to, r.period_start, r.period_end)) : []
-      if (rows.length === 0 && fallback.length === 0) return null
-      const spend = rows.length > 0 ? rows.reduce((s, r) => s + r.spend, 0) : fallback.reduce((s, r) => s + r.spend, 0)
-      const rev = rows.length > 0 ? rows.reduce((s, r) => s + r.revenue, 0) : fallback.reduce((s, r) => s + r.attributed_revenue, 0)
+      const { facts, spend, revenue: rev } = this.accountAds(span.from, span.to)
+      if (facts.length === 0) return null
       return {
         spend,
         rev,

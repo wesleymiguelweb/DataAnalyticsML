@@ -67,6 +67,7 @@ export function MinimumRoasCard({
   const [freightText, setFreightText] = useState('')
   const [taxText, setTaxText] = useState('')
   const [otherText, setOtherText] = useState('')
+  const [profitText, setProfitText] = useState('')
   const [result, setResult] = useState<MinimumRoasResult | null>(null)
   const [calcError, setCalcError] = useState('')
 
@@ -93,18 +94,20 @@ export function MinimumRoasCard({
       freight_cost: parseMoneyInput(freightText),
       tax_percent: parseMoneyInput(taxText),
       other_costs: parseMoneyInput(otherText),
+      desired_profit_percent: parseMoneyInput(profitText),
     }
     if (Object.values(parsed).includes('invalid')) return
     const timer = window.setTimeout(() => mutation.mutate({ ...parsed, actual_roas: actualRoas ?? null }), 250)
     return () => window.clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [priceText, costText, commissionText, freightText, taxText, otherText, actualRoas])
+  }, [priceText, costText, commissionText, freightText, taxText, otherText, profitText, actualRoas])
 
-  const hasInvalid = [priceText, costText, commissionText, freightText, taxText, otherText]
+  const hasInvalid = [priceText, costText, commissionText, freightText, taxText, otherText, profitText]
     .some((text) => parseMoneyInput(text) === 'invalid')
   const currency = result?.currency_code ?? 'BRL'
   const r = result?.results
   const verdict = result?.verdict_vs_actual ?? 'unavailable'
+  const target = result?.target
 
   return (
     <section aria-label="ROAS mínimo deste anúncio" className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4">
@@ -129,6 +132,7 @@ export function MinimumRoasCard({
         <Field label="Frete/envio por venda (R$)" value={freightText} onChange={setFreightText} placeholder="Informe o frete" />
         <Field label="Imposto (%)" value={taxText} onChange={setTaxText} placeholder="Ex.: 10" />
         <Field label="Outros custos por venda (R$)" value={otherText} onChange={setOtherText} placeholder="0,00 se não houver" />
+        <Field label="Lucro desejado (%), opcional" value={profitText} onChange={setProfitText} placeholder="Ex.: 10" />
       </div>
       {initialSalePrice != null && (
         <p className="m-0 text-xs text-muted">
@@ -171,6 +175,23 @@ export function MinimumRoasCard({
             <Fact label="ACOS máximo" value={formatPercent(r?.break_even_acos_percent, { decimals: 2 })} />
             <Fact label="Gasto máximo por venda" value={formatMoney(r?.max_spend_per_sale, currency)} />
           </dl>
+
+          {target && (target.status !== 'unavailable' || target.result_per_sale !== null) && (
+            <dl className="m-0 grid grid-cols-2 gap-2 md:grid-cols-4">
+              {target.status !== 'unavailable' && (
+                <>
+                  <Fact label="ACOS alvo" value={formatPercent(target.acos_percent, { decimals: 2 })} />
+                  <Fact label="ROAS objetivo" value={target.status === 'target_above_margin' ? 'Meta maior que a margem' : formatMultiple(target.roas)} />
+                </>
+              )}
+              {target.result_per_sale !== null && (
+                <>
+                  <Fact label="Sobra por venda depois dos Ads" value={formatMoney(target.result_per_sale, currency)} />
+                  <Fact label="Situação" value={{ loss: 'Prejuízo', limit: 'No limite', profit: 'Lucro', unavailable: '—' }[target.situation]} />
+                </>
+              )}
+            </dl>
+          )}
 
           {verdict === 'below_minimum' && (
             <p className="m-0 text-sm font-semibold text-negative">

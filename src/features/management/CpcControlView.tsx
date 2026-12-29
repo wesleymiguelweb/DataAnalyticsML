@@ -318,7 +318,7 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
             <div><dt>ACOS real</dt><dd>{formatPercent(sug.acos_real, { decimals: 2 })}</dd><small>investimento ÷ receita atribuída</small></div>
             <div><dt>ACOS máximo sugerido</dt><dd>{sug.acos_max ? formatPercent(sug.acos_max, { decimals: 2 }) : '—'}</dd>
               <small>{sug.acos_break_even ? `equilíbrio ${formatPercent(sug.acos_break_even, { decimals: 2 })} − margem a preservar ${formatPercent(sug.reserve_pct, { decimals: 1 })}` : sug.reference ? '90% da receita atribuída fica abaixo' : '—'}</small></div>
-            <div><dt>TACOS real</dt><dd>{formatPercent(sug.tacos_real, { decimals: 2 })}</dd><small>investimento ÷ faturamento bruto</small></div>
+            <div><dt>TACOS real</dt><dd>{formatPercent(sug.tacos_real, { decimals: 2 })}</dd><small>investimento ÷ faturamento líquido dos mesmos dias</small></div>
             <div><dt>TACOS máximo sugerido</dt><dd>{sug.tacos_max ? formatPercent(sug.tacos_max, { decimals: 2 }) : '—'}</dd>
               <small>{sug.basis === 'margem' ? 'margem de toda a venda − margem a preservar' : 'ACOS de referência × participação de Ads'}</small></div>
             <div><dt>Custo do produto</dt><dd>{formatPercent(sug.cost_coverage_ads_pct, { decimals: 0 })}</dd><small>da receita atribuída tem custo cadastrado</small></div>

@@ -1,3 +1,4 @@
+import { tacosParts, accountAds, accountAdsByMonth, periodFits, periodMonth, periodWeek } from './adsPeriods'
 import { preserveUnreadable, reportSaveFailure } from './localFile'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -14,6 +15,7 @@ export type StoreSnapshot = ReturnType<typeof mlStore.getStateSnapshot>
 const MONTHS_SHORT = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 
 const nowIso = () => new Date().toISOString()
+const brl = (n: number | null) => (n ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
 function dec(n: number | null | undefined, places = 2): string | null {
   if (n === null || n === undefined || !Number.isFinite(n)) return null
@@ -72,10 +74,6 @@ function daysBetweenInclusive(from: string, to: string): number {
   const b = new Date(`${to.slice(0, 10)}T00:00:00Z`).getTime()
   if (Number.isNaN(a) || Number.isNaN(b) || b < a) return 0
   return Math.floor((b - a) / 86400000) + 1
-}
-
-function rangesOverlap(aFrom: string, aTo: string, bFrom: string, bTo: string): boolean {
-  return aFrom <= bTo && bFrom <= aTo
 }
 
 function isCanceledOrReturned(status: SalesLine['status_norm']): boolean {
@@ -348,35 +346,7 @@ function pickCampaignSpendRows(
   from?: string | null,
   to?: string | null,
 ): Array<{ campaign: string; week_from: string; week_to: string; impressions: number; clicks: number; spend: number; revenue: number; orders: number }> {
-  const source =
-    snapshot.campaignSummaryRows.length > 0
-      ? snapshot.campaignSummaryRows.map((r) => ({
-          campaign: r.campaign,
-          week_from: r.week_from,
-          week_to: r.week_to,
-          impressions: r.impressions,
-          clicks: r.clicks,
-          spend: r.spend,
-          revenue: r.revenue,
-          orders: Math.round(r.orders ?? 0),
-        }))
-      : snapshot.campaignPlacementRows.map((r) => ({
-          campaign: r.campaign,
-          week_from: r.week_from,
-          week_to: r.week_to,
-          impressions: r.impressions,
-          clicks: r.clicks,
-          spend: r.spend,
-          revenue: r.revenue,
-          orders: r.orders,
-        }))
-
-  if (!from && !to) return source
-  return source.filter((r) => {
-    if (from && r.week_to < from) return false
-    if (to && r.week_from > to) return false
-    return true
-  })
+  return accountAds(snapshot, from, to).facts.map((r) => ({ ...r, week_from: r.from, week_to: r.to }))
 }
 
 // --- 1. Cockpit (GET /api/v1/analytics/cockpit) ---
@@ -397,9 +367,7 @@ export function buildCockpit(
     return true
   })
   const adsAll = snapshot.adsRows.filter((r) => {
-    if (params.date_from && r.period_end < params.date_from) return false
-    if (params.date_to && r.period_start > params.date_to) return false
-    return true
+    return periodFits(params.date_from, params.date_to, r.period_start, r.period_end)
   })
   const campRows = pickCampaignSpendRows(snapshot, params.date_from, params.date_to)
 
@@ -418,13 +386,20 @@ export function buildCockpit(
   const hasCamp = campRows.length > 0
   const hasSales = salesAll.length > 0
 
-  const paidImpressions = hasAds ? adsAll.reduce((s, r) => s + r.impressions, 0) : hasCamp ? campRows.reduce((s, r) => s + r.impressions, 0) : null
-  const paidClicks = hasAds ? adsAll.reduce((s, r) => s + r.clicks, 0) : hasCamp ? campRows.reduce((s, r) => s + r.clicks, 0) : null
-  const paidSpend = hasAds ? adsAll.reduce((s, r) => s + r.spend, 0) : hasCamp ? campRows.reduce((s, r) => s + r.spend, 0) : null
-  const paidRev = hasAds ? adsAll.reduce((s, r) => s + r.attributed_revenue, 0) : hasCamp ? campRows.reduce((s, r) => s + r.revenue, 0) : null
-  const paidOrders = hasAds ? adsAll.reduce((s, r) => s + r.total_orders, 0) : hasCamp ? campRows.reduce((s, r) => s + r.orders, 0) : null
-  const directRevSum = adsAll.some((r) => r.direct_revenue !== null) ? adsAll.reduce((s, r) => s + (r.direct_revenue ?? 0), 0) : null
-  const indirectRevSum = adsAll.some((r) => r.indirect_revenue !== null) ? adsAll.reduce((s, r) => s + (r.indirect_revenue ?? 0), 0) : null
+  // Totais da conta: mesma fonte das outras telas. O relatório por anúncio detalha só parte do gasto.
+  const sumCamp = (pick: (r: (typeof campRows)[number]) => number) => (hasCamp ? campRows.reduce((s, r) => s + pick(r), 0) : null)
+  const paidImpressions = sumCamp((r) => r.impressions)
+  const paidClicks = sumCamp((r) => r.clicks)
+  const paidSpend = sumCamp((r) => r.spend)
+  const paidRev = sumCamp((r) => r.revenue)
+  const paidOrders = sumCamp((r) => r.orders)
+  const split = snapshot.campaignSummaryRows.filter((r) => periodFits(params.date_from, params.date_to, r.week_from, r.week_to))
+  const splitSum = (key: 'direct_revenue' | 'indirect_revenue') => {
+    const rows: ReadonlyArray<Record<typeof key, number | null>> = split.length > 0 ? split : adsAll
+    return rows.some((r) => r[key] !== null) ? rows.reduce((s, r) => s + (r[key] ?? 0), 0) : null
+  }
+  const directRevSum = splitSum('direct_revenue')
+  const indirectRevSum = splitSum('indirect_revenue')
   const unallocRev =
     paidRev !== null && directRevSum !== null && indirectRevSum !== null
       ? Math.max(0, round2(paidRev - directRevSum - indirectRevSum))
@@ -443,11 +418,16 @@ export function buildCockpit(
   const cpc = paidClicks && paidSpend !== null && paidClicks > 0 ? paidSpend / paidClicks : null
   const acos = paidRev && paidSpend !== null && paidRev > 0 ? (paidSpend / paidRev) * 100 : null
   const roas = paidSpend && paidRev !== null && paidSpend > 0 ? paidRev / paidSpend : null
-  const tacos = netSalesRev > 0 && paidSpend !== null ? (paidSpend / netSalesRev) * 100 : null
+  // Gasto e venda precisam ser dos mesmos dias: fora dos dias medidos por Ads a venda não entra na conta.
+  const common = tacosParts(accountAds(snapshot, params.date_from, params.date_to), salesAll, snapshot.dataRange.vendas)
+  const adsDays = common.days
+  const salesInAds = common.sales
+  const revInSales = campRows.filter((r) => snapshot.dataRange.vendas && periodFits(snapshot.dataRange.vendas.from, snapshot.dataRange.vendas.to, r.week_from, r.week_to)).reduce((s, r) => s + r.revenue, 0)
+  const tacos = common.pct
   const acosMaxRef = cpcConfigState.accountAcosMaxPct ?? 15
 
-  const organicRev = hasSales && paidRev !== null ? Math.max(0, netSalesRev - paidRev) : null
-  const paidShare = hasSales && paidRev !== null && netSalesRev > 0 ? Math.min(100, (paidRev / netSalesRev) * 100) : null
+  const organicRev = salesInAds > 0 && paidRev !== null ? Math.max(0, salesInAds - revInSales) : null
+  const paidShare = salesInAds > 0 && paidRev !== null ? Math.min(100, (revInSales / salesInAds) * 100) : null
   const organicShare = paidShare !== null ? Math.max(0, 100 - paidShare) : null
 
   // Build series by month or week
@@ -464,6 +444,10 @@ export function buildCockpit(
     direct_orders: number
     indirect_orders: number
     sales_rev: number
+    sales_in_ads: number
+    /** Gasto e receita de Ads só dos dias que a base de vendas cobre (denominador e numerador iguais). */
+    spend_in_sales: number
+    rev_in_sales: number
     sales_orders: number
     has_sales: boolean
     has_ads: boolean
@@ -485,6 +469,9 @@ export function buildCockpit(
         direct_orders: 0,
         indirect_orders: 0,
         sales_rev: 0,
+        sales_in_ads: 0,
+        spend_in_sales: 0,
+        rev_in_sales: 0,
         sales_orders: 0,
         has_sales: false,
         has_ads: false,
@@ -502,6 +489,7 @@ export function buildCockpit(
         ? ensureBucket(key, key, addDays(key, 6), shortDate(key))
         : ensureBucket(key, monthBounds(key).from, monthBounds(key).to, monthLabel(key))
     b.sales_rev += l.line_amount ?? 0
+    if (adsDays.has(l.order_date)) b.sales_in_ads += l.line_amount ?? 0
     b.has_sales = true
     const s = salesOrderTracker.get(key) ?? new Set<string>()
     s.add(l.order_number)
@@ -514,13 +502,18 @@ export function buildCockpit(
 
   if (campRows.length > 0) {
     for (const r of campRows) {
-      const key = granularity === 'week' ? weekStartMonday(r.week_from) : r.week_from.slice(0, 7)
+      const key = granularity === 'week' ? periodWeek(r.week_from, r.week_to) : periodMonth(r.week_from, r.week_to)
+      if (!key) continue
       const b =
         granularity === 'week'
           ? ensureBucket(key, key, addDays(key, 6), shortDate(key))
           : ensureBucket(key, monthBounds(key).from, monthBounds(key).to, monthLabel(key))
       b.impressions += r.impressions
       b.clicks += r.clicks
+      if (snapshot.dataRange.vendas && periodFits(snapshot.dataRange.vendas.from, snapshot.dataRange.vendas.to, r.week_from, r.week_to)) {
+        b.spend_in_sales += r.spend
+        b.rev_in_sales += r.revenue
+      }
       b.spend += r.spend
       b.rev += r.revenue
       b.orders += r.orders
@@ -552,12 +545,12 @@ export function buildCockpit(
     const bCpc = b.clicks > 0 ? b.spend / b.clicks : null
     const bAcos = b.rev > 0 ? (b.spend / b.rev) * 100 : null
     const bRoas = b.spend > 0 ? b.rev / b.spend : null
-    const bTacos = b.has_sales && b.sales_rev > 0 && b.has_ads ? (b.spend / b.sales_rev) * 100 : null
-    const bOrg = b.has_sales && b.has_ads ? Math.max(0, b.sales_rev - b.rev) : b.has_sales ? b.sales_rev : null
-    const bOrgPct = b.has_sales && b.sales_rev > 0 && bOrg !== null ? (bOrg / b.sales_rev) * 100 : null
+    const bTacos = b.sales_in_ads > 0 && b.has_ads ? (b.spend_in_sales / b.sales_in_ads) * 100 : null
+    const bOrg = b.sales_in_ads > 0 && b.has_ads ? Math.max(0, b.sales_in_ads - b.rev_in_sales) : null
+    const bOrgPct = bOrg !== null ? (bOrg / b.sales_in_ads) * 100 : null
     const prevAcos = prev && prev.rev > 0 ? (prev.spend / prev.rev) * 100 : null
-    const prevTacos = prev && prev.has_sales && prev.sales_rev > 0 && prev.has_ads ? (prev.spend / prev.sales_rev) * 100 : null
-    const prevOrg = prev && prev.has_sales && prev.has_ads ? Math.max(0, prev.sales_rev - prev.rev) : null
+    const prevTacos = prev && prev.sales_in_ads > 0 && prev.has_ads ? (prev.spend_in_sales / prev.sales_in_ads) * 100 : null
+    const prevOrg = prev && prev.sales_in_ads > 0 && prev.has_ads ? Math.max(0, prev.sales_in_ads - prev.rev_in_sales) : null
     return {
       key: b.key,
       label: b.label,
@@ -807,8 +800,8 @@ export function buildCockpit(
   if (acos !== null) {
     highlights.push({
       severity: acos <= acosMaxRef ? 'positive' : 'warning',
-      title: `ACOS em ${acos.toFixed(2)}%`,
-      observation: `Investimento de R$ ${paidSpend?.toFixed(2) ?? '0.00'} para R$ ${paidRev?.toFixed(2) ?? '0.00'} em receita atribuída.`,
+      title: `ACOS em ${acos.toFixed(2).replace('.', ',')}%`,
+      observation: `Investimento de ${brl(paidSpend)} para ${brl(paidRev)} em receita atribuída.`,
       decision_support: acos <= acosMaxRef ? 'Dentro da referência atual.' : 'Revise anúncios acima do ACOS máximo e campanhas com perda por classificação.',
     })
   }
@@ -816,7 +809,7 @@ export function buildCockpit(
   if (zeroSaleSpend > 0) {
     highlights.push({
       severity: 'warning',
-      title: `R$ ${zeroSaleSpend.toFixed(2)} em cliques sem venda`,
+      title: `${brl(zeroSaleSpend)} em cliques sem venda`,
       observation: 'Anúncios com 25+ cliques e nenhuma venda atribuída no período.',
       decision_support: 'Abra Publicidade › Anúncios e filtre por "Sem venda" para pausar ou ajustar.',
     })
@@ -870,6 +863,13 @@ export function buildCockpit(
       ? Math.max(0, Math.min(100, Math.round(100 - Math.max(0, acos - 5) * 2.5 - (zeroSaleSpend > 0 ? 10 : 0))))
       : null
 
+  // Período em aberto comparado a período inteiro: totais ainda vão crescer, só as razões comparam.
+  const lastSale = snapshot.dataRange.vendas?.to
+  const lastAds = snapshot.dataRange.ads.at(-1)?.to
+  const brDay = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`
+  const cut = curB ? [lastSale && lastSale < curB.period_end ? `vendas até ${brDay(lastSale)}` : '', lastAds && lastAds < curB.period_end ? `Ads até ${brDay(lastAds)}` : ''].filter(Boolean) : []
+  const openPeriod = curB && cut.length > 0 ? `${curB.label} está em aberto (${cut.join(', ')}): os valores em R$ ainda vão crescer; compare pelas razões, como ACOS.` : ''
+
   return {
     status: hasAds || hasSales || hasCamp ? 'ok' : 'empty',
     coverage_status: hasAds && hasSales ? 'partial' : hasAds || hasSales || hasCamp ? 'partial' : 'unavailable',
@@ -908,7 +908,7 @@ export function buildCockpit(
       currency_code: 'BRL',
       rows: compRows,
       unavailable_components: compRows.length === 0 ? ['previous_period'] : [],
-      note: compRows.length > 0 ? 'Comparação entre os dois últimos períodos disponíveis.' : 'Publique ao menos dois períodos para comparar.',
+      note: compRows.length > 0 ? `Comparação entre os dois últimos períodos disponíveis.${openPeriod ? ` ${openPeriod}` : ''}` : 'Publique ao menos dois períodos para comparar.',
     },
     revenue_split: {
       status: hasSales && hasAds ? 'partial' : 'unavailable',
@@ -1091,24 +1091,13 @@ export function buildBusinessIntelligence(snapshot: StoreSnapshot): Record<strin
   }
 
   // Monthly ads spend from campaign rows or adsRows
-  const adsByMonth = new Map<string, { spend: number; rev: number }>()
-  const campRows = pickCampaignSpendRows(snapshot)
-  if (campRows.length > 0) {
-    for (const r of campRows) {
-      const m = r.week_from.slice(0, 7)
-      const cur = adsByMonth.get(m) ?? { spend: 0, rev: 0 }
-      cur.spend += r.spend
-      cur.rev += r.revenue
-      adsByMonth.set(m, cur)
-    }
-  } else {
-    for (const r of snapshot.adsRows) {
-      const m = r.period_start.slice(0, 7)
-      const cur = adsByMonth.get(m) ?? { spend: 0, rev: 0 }
-      cur.spend += r.spend
-      cur.rev += r.attributed_revenue
-      adsByMonth.set(m, cur)
-    }
+  const adsByMonth = new Map<string, { spend: number; rev: number; days: number; whole: boolean }>()
+  for (const [month, ads] of accountAdsByMonth(snapshot)) {
+    if (ads.facts.length === 0) continue
+    const lastAds = snapshot.dataRange.ads.at(-1)?.to ?? ''
+    const end = monthBounds(month).to
+    const expected = Number((lastAds.startsWith(month) && lastAds < end ? lastAds : end).slice(8, 10))
+    adsByMonth.set(month, { spend: ads.spend, rev: ads.revenue, days: ads.days.size, whole: ads.days.size >= expected })
   }
 
   const allMonthKeys = [
@@ -1155,8 +1144,9 @@ export function buildBusinessIntelligence(snapshot: StoreSnapshot): Record<strin
     const units = biz?.units ?? (sLines.length > 0 ? sLines.reduce((s, l) => s + l.units, 0) : null)
     const ticket = biz?.avg_ticket ?? (ordersCount && gross !== null && ordersCount > 0 ? gross / ordersCount : null)
     const ads = adsByMonth.get(ym)
-    const mediaMargin = gross !== null && ads ? gross - ads.spend : null
-    const tacosGross = gross && gross > 0 && ads ? (ads.spend / gross) * 100 : null
+    // Ads de 4 dias contra venda de 30 daria um TACOS falso: sem o mês inteiro, fica indisponível.
+    const mediaMargin = gross !== null && ads?.whole ? gross - ads.spend : null
+    const tacosGross = gross && gross > 0 && ads?.whole ? (ads.spend / gross) * 100 : null
 
     const prevKey = idx > 0 ? allMonthKeys[idx - 1] : null
     const prevBiz = prevKey ? bizByMonth.get(prevKey) : undefined
@@ -1191,17 +1181,17 @@ export function buildBusinessIntelligence(snapshot: StoreSnapshot): Record<strin
       ads_status: ads ? 'ok' : 'unavailable',
       ads_spend: ads ? decReq(ads.spend) : null,
       ads_revenue: ads ? decReq(ads.rev) : null,
-      ads_note: ads ? null : 'Sem relatório de Ads para este mês.',
+      ads_note: !ads ? 'Sem relatório de Ads para este mês.' : ads.whole ? null : `Ads cobre só ${ads.days} dia(s) do mês.`,
       media_margin: dec(mediaMargin),
       tacos_gross: dec(tacosGross),
-      closed_with_ads: Boolean(complete && ads),
+      closed_with_ads: Boolean(complete && ads?.whole),
       change_pct: pctChangeDec(gross, prevGross),
       change_from: prevKey,
       comparable: Boolean(complete && prevKey && prevGross !== null && activeSales.length >= 0),
     }
   })
 
-  const closedWithAds = monthsOut.filter((m) => m.ads_spend !== null && m.gross !== null)
+  const closedWithAds = monthsOut.filter((m) => m.complete && m.media_margin !== null)
   const totalGrossRes = closedWithAds.reduce((s, m) => s + Number(m.gross ?? 0), 0)
   const totalAdsSpend = closedWithAds.reduce((s, m) => s + Number(m.ads_spend ?? 0), 0)
   const mediaMarginTot = totalGrossRes - totalAdsSpend
@@ -1281,8 +1271,9 @@ export function buildBusinessIntelligence(snapshot: StoreSnapshot): Record<strin
   // Campaign heatmap by month
   const heatCampMap = new Map<string, Map<string, number>>()
   const heatMonthSet = new Set<string>()
-  for (const r of campRows) {
-    const m = r.week_from.slice(0, 7)
+  for (const r of pickCampaignSpendRows(snapshot)) {
+    const m = periodMonth(r.week_from, r.week_to)
+    if (!m) continue
     heatMonthSet.add(m)
     const mmap = heatCampMap.get(r.campaign) ?? new Map<string, number>()
     mmap.set(m, (mmap.get(m) ?? 0) + r.spend)
@@ -1525,6 +1516,8 @@ export function buildIndicatorReview(snapshot: StoreSnapshot, weeksLimit = 4): R
 
   const weekMap = new Map<string, { start: string; end: string; spend: number; rev: number; clicks: number; imp: number; orders: number }>()
   for (const r of campRows) {
+    // Mês ou total não é dividido por semana.
+    if (addDays(r.week_from, 6) < r.week_to) continue
     const ws = weekStartMonday(r.week_from)
     const cur = weekMap.get(ws) ?? { start: ws, end: addDays(ws, 6), spend: 0, rev: 0, clicks: 0, imp: 0, orders: 0 }
     cur.spend += r.spend
@@ -1560,12 +1553,14 @@ export function buildIndicatorReview(snapshot: StoreSnapshot, weeksLimit = 4): R
     }
   })
 
-  const totalSpend = snapshot.adsRows.length > 0 ? snapshot.adsRows.reduce((s, r) => s + r.spend, 0) : campRows.reduce((s, r) => s + r.spend, 0)
-  const totalRev = snapshot.adsRows.length > 0 ? snapshot.adsRows.reduce((s, r) => s + r.attributed_revenue, 0) : campRows.reduce((s, r) => s + r.revenue, 0)
-  const totalOrders = snapshot.adsRows.length > 0 ? snapshot.adsRows.reduce((s, r) => s + r.total_orders, 0) : campRows.reduce((s, r) => s + r.orders, 0)
+  const totalSpend = campRows.reduce((s, r) => s + r.spend, 0)
+  const totalRev = campRows.reduce((s, r) => s + r.revenue, 0)
+  const totalOrders = campRows.reduce((s, r) => s + r.orders, 0)
   const totalAcos = totalRev > 0 ? (totalSpend / totalRev) * 100 : null
   const totalRoas = totalSpend > 0 ? totalRev / totalSpend : null
-  const netSalesRev = snapshot.salesLines.filter((l) => !isCanceledOrReturned(l.status_norm)).reduce((s, l) => s + (l.line_amount ?? 0), 0)
+  // Orgânico = vendas dos dias medidos pelo relatório de Ads menos a receita atribuída.
+  const adsDays = accountAds(snapshot).days
+  const netSalesRev = snapshot.salesLines.filter((l) => adsDays.has(l.order_date) && !isCanceledOrReturned(l.status_norm)).reduce((s, l) => s + (l.line_amount ?? 0), 0)
   const organicRev = netSalesRev > 0 ? Math.max(0, netSalesRev - totalRev) : null
 
   // Group campaigns
@@ -1859,9 +1854,7 @@ export function runQuickAnalysis(snapshot: StoreSnapshot, body: Record<string, u
     return true
   })
   const ads = snapshot.adsRows.filter((r) => {
-    if (dateFrom && r.period_end < dateFrom) return false
-    if (dateTo && r.period_start > dateTo) return false
-    return true
+    return periodFits(dateFrom, dateTo, r.period_start, r.period_end)
   })
 
   type Acc = { entity_id: string; label: string; net_sales: number; gross_sales: number; orders: Set<string>; spend: number; rev: number; clicks: number; adsOrders: number }
@@ -2350,15 +2343,10 @@ export function buildCpcControl(
         new Date().toISOString().slice(0, 7)
   const bounds = monthBounds(latestMonth)
   const campMeta = getCampaignMetaMap(snapshot)
-  const campRowsAll = pickCampaignSpendRows(snapshot)
-  const campRowsMonth = campRowsAll.filter((r) => rangesOverlap(bounds.from, bounds.to, r.week_from, r.week_to))
-  const campRowsUse = campRowsMonth.length > 0 ? campRowsMonth : campRowsAll
-  const adsMonth = snapshot.adsRows.filter((r) => rangesOverlap(bounds.from, bounds.to, r.period_start, r.period_end))
-  const adsUse = adsMonth.length > 0 ? adsMonth : snapshot.adsRows
+  const campRowsUse = pickCampaignSpendRows(snapshot, bounds.from, bounds.to)
+  const adsUse = snapshot.adsRows.filter((r) => periodFits(bounds.from, bounds.to, r.period_start, r.period_end))
 
-  const salesMonth = snapshot.salesLines.filter((l) => l.order_date >= bounds.from && l.order_date <= bounds.to && !isCanceledOrReturned(l.status_norm))
   const grossSalesMonth = snapshot.salesLines.filter((l) => l.order_date >= bounds.from && l.order_date <= bounds.to).reduce((s, l) => s + (l.line_amount ?? 0), 0)
-  const netSalesMonth = salesMonth.reduce((s, l) => s + (l.line_amount ?? 0), 0)
 
   const hasData = campRowsUse.length > 0 || adsUse.length > 0
   const simAcos = params.acos_max ? Number(params.acos_max.replace(',', '.')) : null
@@ -2426,7 +2414,7 @@ export function buildCpcControl(
       w.spend += r.spend
       w.rev += r.revenue
       w.clicks += r.clicks
-      w.days = Math.min(7, Math.max(w.days, d))
+      w.days = Math.min(7, w.days + d)
       c.weekly.set(wk, w)
       cMap.set(r.campaign, c)
     }
@@ -2621,8 +2609,10 @@ export function buildCpcControl(
   const accCpcMax = accRpc !== null && effectiveAccountAcos !== null ? accRpc * (effectiveAccountAcos / 100) * (incPct / 100) : null
   const accAcos = accRev > 0 ? (accSpend / accRev) * 100 : null
   const accRoas = accSpend > 0 ? accRev / accSpend : null
-  const tacosReal = grossSalesMonth > 0 && accSpend > 0 ? (accSpend / grossSalesMonth) * 100 : netSalesMonth > 0 && accSpend > 0 ? (accSpend / netSalesMonth) * 100 : null
-  const attrShare = netSalesMonth > 0 && accRev > 0 ? Math.min(100, (accRev / netSalesMonth) * 100) : null
+  // Base única do app: vendas válidas dos dias em que há Ads e venda na base.
+  const common = tacosParts(accountAds(snapshot, monthBounds(latestMonth).from, monthBounds(latestMonth).to), snapshot.salesLines, snapshot.dataRange.vendas)
+  const tacosReal = common.pct
+  const attrShare = accAcos !== null && accAcos > 0 && tacosReal !== null ? Math.min(100, (tacosReal / accAcos) * 100) : null
   const tacosMaxSug = suggestedRefAcos !== null && attrShare !== null ? suggestedRefAcos * (attrShare / 100) : null
 
   return {

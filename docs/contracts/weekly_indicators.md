@@ -1,5 +1,7 @@
 # Contrato: Indicadores por semana
 
+> No app local, período, sobreposição entre arquivos e total da conta seguem [`ads_periods.md`](ads_periods.md).
+
 Tela "Como estou › Indicadores semanais". Rota `GET /api/v1/management/weekly-indicators?weeks=N` (2 a 26, padrão 8).
 Código: `backend/app/analytics/weekly_indicators.py` (cálculo puro), `weekly_indicators_service.py` (leitura dos dados publicados).
 
@@ -25,7 +27,8 @@ Código: `backend/app/analytics/weekly_indicators.py` (cálculo puro), `weekly_i
 | `cpc` | gasto ÷ cliques | descer |
 | `cvr` | pedidos atribuídos ÷ cliques × 100 | subir |
 
-`tacos` usa receita **bruta**; o `tacos` do catálogo usa receita líquida. A tela rotula a razão como "Gasto ÷ faturamento bruto (TACOS)" e diz isso em "Como ler".
+No app local, `gross_sales` é o faturamento líquido de canceladas e devolvidas e `tacos` usa essa mesma base, igual às outras
+telas. Semana que passa da última venda importada fica sem faturamento e o TACOS usa só os dias em comum.
 
 ## Regras
 

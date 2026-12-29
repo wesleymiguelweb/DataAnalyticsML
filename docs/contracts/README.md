@@ -13,10 +13,13 @@ Esta pasta registra, por dataset e por análise, grão, chave, aliases, nulos, r
 - `ml_traffic.md` — Métricas do desempenho dos seus produtos (visitas, intenção e vendas brutas da conta, por dia ou mês).
 - `ml_listing_performance.md` — Desempenho das publicações (visitas e vendas por anúncio, num período).
 - `ml_business_evolution.md` — Evolução do negócio (compradores novos × recorrentes, visitas e vendas por mês).
+- `ml_sale_problems.md` — Vendas com problemas (Reputação): motivos, reputação, taxa completa e valor parcial.
 - `ml_listing_prices.md` — Planilha de preços dos anúncios (Modificar em massa › Preços): retrato por data de captura, preço em outros canais.
 
 ## Análises e telas
 
+- `ads_periods.md` — Períodos de Ads no app local: recorte que fica guardado, total da conta em fonte única e TACOS nos dias em comum.
+- `ads_readiness.md` — Prontos para Ads: checklist por anúncio, grupos e quanto do gasto está em cada um.
 - `ads_intelligence.md` — Anúncios de Ads: achados, evidência por anúncio (binomial com correção de múltiplos testes), regra de parada, decomposição do ROAS, perfis e termos dos títulos.
 - `campaign_diagnosis.md` — Diagnóstico de campanhas: retorno contra o ROAS objetivo e a causa da perda de impressões.
 - `brand_plan.md` — Plano de verba por marca: verba mensal distribuída nas campanhas próprias (prova por histórico semanal, capacidade por impressões perdidas), planos salvos versionados e diário de ações.

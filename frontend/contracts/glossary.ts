@@ -55,17 +55,11 @@ export const FONTES = {
     "kind": "ml_listing_performance",
     "onde_exportar": "Métricas › Desempenho das publicações"
   },
-  "evolucao_negocio": {
-    "nome": "Evolução do negócio",
-    "descricao": "Compradores novos e recorrentes, visitas e vendas por mês, com faixas de preço e tipos de comprador.",
-    "kind": "ml_business_evolution",
-    "onde_exportar": "Métricas › Evolução do negócio"
-  },
-  "precos": {
-    "nome": "Planilha de preços",
-    "descricao": "Preço, promoção, atacado e preço em outros canais de cada anúncio, no dia em que a planilha foi baixada. Só leitura: o app não muda preço.",
-    "kind": "ml_listing_prices",
-    "onde_exportar": "Anúncios › Modificar em massa › Preços"
+  "vendas_problemas": {
+    "nome": "Vendas com problemas",
+    "descricao": "Cancelamentos e reclamações por venda, com o motivo e se afetou a reputação.",
+    "kind": "ml_sale_problems",
+    "onde_exportar": "Métricas › Reputação › Exportar vendas com problemas"
   },
   "top_vendas": {
     "nome": "Top vendas e estoque por SKU",
@@ -78,6 +72,18 @@ export const FONTES = {
     "descricao": "Lista de anúncios (ID e valor sugerido ao vendedor) elegíveis para campanhas promocionais, cruzada com CMV e estoque.",
     "kind": "ml_promo_recommendations",
     "onde_exportar": "Central de Promoções / Modelo de rentabilidade"
+  },
+  "evolucao_negocio": {
+    "nome": "Evolução do negócio",
+    "descricao": "Compradores novos e recorrentes, visitas e vendas por mês, com faixas de preço e tipos de comprador.",
+    "kind": "ml_business_evolution",
+    "onde_exportar": "Métricas › Evolução do negócio"
+  },
+  "precos": {
+    "nome": "Planilha de preços",
+    "descricao": "Preço, promoção, atacado e preço em outros canais de cada anúncio, no dia em que a planilha foi baixada. Só leitura: o app não muda preço.",
+    "kind": "ml_listing_prices",
+    "onde_exportar": "Anúncios › Modificar em massa › Preços"
   }
 } as const satisfies Record<string, GlossaryTerm>
 
@@ -325,10 +331,11 @@ export const FONTE_POR_KIND = {
   "ml_ads_sales": "vendas_publicidade",
   "ml_traffic": "desempenho_produtos",
   "ml_listing_performance": "desempenho_publicacoes",
-  "ml_business_evolution": "evolucao_negocio",
-  "ml_listing_prices": "precos",
+  "ml_sale_problems": "vendas_problemas",
   "ml_top_sales": "top_vendas",
-  "ml_promo_recommendations": "promocoes_sugeridas"
+  "ml_promo_recommendations": "promocoes_sugeridas",
+  "ml_business_evolution": "evolucao_negocio",
+  "ml_listing_prices": "precos"
 } as const
 
 export type MedidaId = keyof typeof MEDIDAS

@@ -1,5 +1,7 @@
 # Contrato do dataset `ml_ads_sales` (Vendas por publicidade / Mercado Ads)
 
+> No app local, período, sobreposição entre arquivos e total da conta seguem [`ads_periods.md`](ads_periods.md).
+
 Relatório **Vendas por publicidade** (Mercado Ads › Relatórios › Vendas por publicidade, `report-sales_report-*.xlsx`).
 Leitor: `backend/app/imports/ml_ads_sales_report.py` (`ml_vendas_publicidade/v1`). Publicação e conferência:
 `backend/app/imports/ml_reports_service.py`.

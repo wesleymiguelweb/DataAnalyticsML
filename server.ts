@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MAX_UPLOAD_BYTES, type Hints } from './server/mlParsers'
+import { buildAdsReadiness, buildSaleProblems, minimumRoas, saveChecklist } from './server/strategy'
 import { mlStore } from './server/mlStore'
 import { planningStore } from './server/planningStore'
 import { proportionZTest, wilsonInterval } from './server/stats'
@@ -703,6 +704,31 @@ app.put('/api/v1/management/ads-assumptions', (req: Request, res: Response) => {
     res.json(saveAdsAssumptions(body))
   } catch (err) {
     res.status(422).json({ detail: err instanceof Error ? err.message : 'Premissa inválida.' })
+  }
+})
+app.post('/api/v1/management/ads-minimum-roas', (req: Request, res: Response) => {
+  try {
+    res.json(minimumRoas((req.body ?? {}) as Record<string, unknown>))
+  } catch (err) {
+    res.status(422).json({ detail: err instanceof Error ? err.message : 'Valores inválidos.' })
+  }
+})
+app.get('/api/v1/management/sale-problems', (req: Request, res: Response) => {
+  const text = (v: unknown) => (typeof v === 'string' && v ? v : null)
+  res.json(buildSaleProblems(mlStore.getStateSnapshot(), text(req.query.period_from), text(req.query.period_to)))
+})
+app.get('/api/v1/management/ads-readiness', (req: Request, res: Response) => {
+  const text = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
+  res.json(buildAdsReadiness(mlStore.getStateSnapshot(), {
+    from: text(req.query.period_from), to: text(req.query.period_to), group: text(req.query.group), search: text(req.query.search),
+    page: Number(req.query.page) || 1, pageSize: Number(req.query.page_size) || 25,
+  }))
+})
+app.put('/api/v1/management/ads-readiness/:listingId', (req: Request, res: Response) => {
+  try {
+    res.json(saveChecklist(String(req.params.listingId), (req.body ?? {}) as Record<string, unknown>))
+  } catch (err) {
+    res.status(422).json({ detail: err instanceof Error ? err.message : 'Resposta inválida.' })
   }
 })
 app.get('/api/v1/management/ads-intelligence', (req: Request, res: Response) => {

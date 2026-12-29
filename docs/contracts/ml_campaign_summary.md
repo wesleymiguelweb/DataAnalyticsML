@@ -1,5 +1,7 @@
 # Contrato do dataset `ml_campaign_week` (Relatório de campanha / Mercado Ads)
 
+> No app local, período, sobreposição entre arquivos e total da conta seguem [`ads_periods.md`](ads_periods.md).
+
 Relatório **Relatório de campanha** (Mercado Ads › Campanhas). Conferido contra a exportação real de 08/10 a 07/12/2026
 (110 linhas de dados = 11 campanhas × 10 períodos; abas `Glossário`, `Relatório de campanha` e uma `Planilha1` que
 repete a tabela). Leitor: `backend/app/imports/ml_campaign_summary_report.py`.

@@ -41,6 +41,7 @@ export const navAreas: NavArea[] = [
     { view: 'ads-cpc', label: 'CPC e ROAS objetivo', path: '/ads/cpc' },
     { view: 'ads-campaigns', label: 'Campanhas', path: '/ads/campanhas' },
     { view: 'ads-listings', label: 'Anúncios', path: '/ads/anuncios' },
+    { view: 'ads-ready', label: 'Prontos para Ads', path: '/ads/prontos' },
     { view: 'cockpit', label: 'Funil de Ads', path: '/ads/funil' },
   ] },
   { id: 'result', label: 'Financeiro', icon: BarChart3, tabs: [

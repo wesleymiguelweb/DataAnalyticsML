@@ -1,3 +1,4 @@
+import { periodMonth } from './adsPeriods'
 import type { StoreSnapshot } from './mlAnalytics'
 
 /**
@@ -66,16 +67,16 @@ export function buildSourceReconciliation(snap: StoreSnapshot): Record<string, u
 
   // 2. Ads: até quatro exportações do mesmo mês, nunca somadas entre si
   const bySource: Record<string, Map<string, Record<string, number>>> = Object.fromEntries(SOURCES.map((s) => [s.id, new Map()]))
-  const add = (source: string, month: string, values: Record<string, number | null>) => {
-    if (!isMonth(month)) return
+  const add = (source: string, month: string | null, values: Record<string, number | null>) => {
+    if (!month || !isMonth(month)) return
     const acc = bySource[source].get(month) ?? {}
     for (const [k, v] of Object.entries(values)) if (v !== null) acc[k] = (acc[k] ?? 0) + v
     bySource[source].set(month, acc)
   }
-  for (const r of snap.campaignSummaryRows) add('campaigns', r.week_from.slice(0, 7), { spend: r.spend, revenue: r.revenue, orders: r.orders, clicks: r.clicks, impressions: r.impressions })
-  for (const r of snap.campaignPlacementRows) add('placements', r.week_from.slice(0, 7), { spend: r.spend, revenue: r.revenue, orders: r.orders, clicks: r.clicks, impressions: r.impressions })
-  for (const r of snap.adsRows) add('ads', r.period_start.slice(0, 7), { spend: r.spend, revenue: r.attributed_revenue, orders: r.total_orders, clicks: r.clicks, impressions: r.impressions })
-  for (const r of snap.adsSalesRows) add('ads_sales', r.period_start.slice(0, 7), { revenue: r.revenue, orders: r.orders })
+  for (const r of snap.campaignSummaryRows) add('campaigns', periodMonth(r.week_from, r.week_to), { spend: r.spend, revenue: r.revenue, orders: r.orders, clicks: r.clicks, impressions: r.impressions })
+  for (const r of snap.campaignPlacementRows) add('placements', periodMonth(r.week_from, r.week_to), { spend: r.spend, revenue: r.revenue, orders: r.orders, clicks: r.clicks, impressions: r.impressions })
+  for (const r of snap.adsRows) add('ads', periodMonth(r.period_start, r.period_end), { spend: r.spend, revenue: r.attributed_revenue, orders: r.total_orders, clicks: r.clicks, impressions: r.impressions })
+  for (const r of snap.adsSalesRows) add('ads_sales', periodMonth(r.period_start, r.period_end), { revenue: r.revenue, orders: r.orders })
   const adsMonths = [...new Set(Object.values(bySource).flatMap((m) => [...m.keys()]))].sort()
   const adsRows = FIELDS.flatMap((field) => adsMonths.map((month) => {
     const values: Record<string, string> = {}

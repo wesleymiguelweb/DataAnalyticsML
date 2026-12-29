@@ -107,7 +107,7 @@ export function CampaignsView({ onNavigate }: { onNavigate?: (view: string) => v
   const a = data.account
   const sug = data.suggestion
   const byType = data.by_type ?? []
-  const active = byType.reduce((total, t) => total + t.active, 0)
+  const active = byType.length > 0 ? byType.reduce((total, t) => total + t.active, 0) : data.campaigns.filter((row) => row.status === 'Ativa').length
   const brandOptions = Array.from(new Set(data.campaigns.map((row) => row.brand).filter((b): b is string => Boolean(b)))).sort()
 
   const openEditor = (row: Campaign) => {
@@ -146,7 +146,8 @@ export function CampaignsView({ onNavigate }: { onNavigate?: (view: string) => v
         </article>
         <article className="cmp-card cmp-card--types">
           <h3>Campanhas ativas <span>{active}</span></h3>
-          <table>
+          {byType.length === 0 && <small>de {data.campaigns.length} com gasto no mês; o relatório não traz o tipo.</small>}
+          {byType.length > 0 && <table>
             <thead><tr><th>Tipo</th><th className="num">Ativas</th><th className="num">Vendas</th><th className="num" title="% da receita atribuída">% fat.</th></tr></thead>
             <tbody>
               {byType.map((t) => {
@@ -162,7 +163,7 @@ export function CampaignsView({ onNavigate }: { onNavigate?: (view: string) => v
                 )
               })}
             </tbody>
-          </table>
+          </table>}
         </article>
         <article className="cmp-card">
           <h3>Retorno sobre Ads (ROAS)</h3>

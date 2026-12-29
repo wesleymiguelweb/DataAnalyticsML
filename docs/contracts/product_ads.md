@@ -1,5 +1,7 @@
 # Contrato do dataset `product_ads` (Product Ads / Mercado Livre)
 
+> No app local, período, sobreposição entre arquivos e total da conta seguem [`ads_periods.md`](ads_periods.md).
+
 **Grão:** uma linha por dia de anúncio (`ad_daily`). Quando a origem traz
 agrupamento por campanha ou grupo, o grão declarado é `campaign_daily` ou
 `ad_group_daily`. Linhas de total/controle são de reconciliação e **nunca**
