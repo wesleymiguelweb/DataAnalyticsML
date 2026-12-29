@@ -1089,6 +1089,11 @@ export interface AccountTrendAds {
   /** "upper": vendas brutas do mês incompletas, o valor é o máximo. */
   bound: "upper" | null;
   note: string | null;
+  orders?: number | null;
+  cost_per_order?: DecimalString | null;
+  new_buyers?: number | null;
+  /** Gasto em Ads ÷ todos os compradores novos: piso, não o CAC dos anúncios. */
+  cost_per_new_buyer?: DecimalString | null;
 }
 
 export interface AccountTrendMonth {
@@ -1125,6 +1130,8 @@ export interface AccountTrendDecomposition {
   status: "ok" | "unavailable";
   reason?: string;
   method?: string;
+  /** "dia": um dos meses está em aberto e os valores são a média por dia. */
+  basis?: "mes" | "dia";
   base_gross?: DecimalString;
   target_gross?: DecimalString;
   change?: DecimalString;

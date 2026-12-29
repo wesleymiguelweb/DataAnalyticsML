@@ -289,6 +289,18 @@ export const MEDIDAS = {
     "descricao": "Receita de Ads ÷ vendas brutas da conta: quanto das vendas o Mercado Ads atribui a anúncios.",
     "unidade": "percent"
   },
+  "custo_por_pedido_ads": {
+    "nome": "Custo por pedido de Ads",
+    "descricao": "Gasto em Ads ÷ pedidos que o Mercado Ads atribui aos anúncios. Inclui comprador que já era cliente.",
+    "unidade": "money",
+    "metric_id": "cost_per_attributed_order"
+  },
+  "midia_por_comprador_novo": {
+    "nome": "Mídia por comprador novo",
+    "descricao": "Gasto em Ads ÷ todos os compradores novos da loja no mês. É o mínimo que um comprador novo custou: conta também quem compraria sem Ads. O Mercado Livre não informa quantos vieram dos anúncios.",
+    "unidade": "money",
+    "metric_id": "media_cost_per_new_buyer"
+  },
   "preco": {
     "nome": "Preço",
     "descricao": "Preço que o comprador paga: o de promoção, quando há promoção.",

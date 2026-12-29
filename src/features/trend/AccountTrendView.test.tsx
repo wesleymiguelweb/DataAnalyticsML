@@ -39,8 +39,8 @@ describe('AccountTrendView', () => {
     const effects = within(section).getByRole('list', { name: 'Efeitos, do maior para o menor' })
     expect(within(effects).getAllByRole('listitem').length).toBeGreaterThanOrEqual(5)
     // Ads de novembro: vendas brutas incompletas, TACOS é o máximo
-    expect(screen.getByText('vendas do mês incompletas')).toBeInTheDocument()
-    // no cartão de Ads (e na frase da leitura): o valor é o máximo, nunca exibido como TACOS exato
+    expect(screen.getByText(/Vendas brutas do mês incompletas/)).toBeInTheDocument()
+    // na tabela de Ads (e na frase da leitura): o valor é o máximo, nunca exibido como TACOS exato
     expect(screen.getByText('no máximo 2,00%')).toBeInTheDocument()
     // novembro incompleto e quebra da intenção aparecem como qualidade dos dados, com o porquê
     expect(screen.getByText('nov/26 está incompleto')).toBeInTheDocument()
@@ -61,7 +61,7 @@ describe('AccountTrendView', () => {
     apiMock.mockResolvedValue(TREND)
     render(wrap(<AccountTrendView onNavigate={vi.fn()} />))
     fireEvent.click(await screen.findByRole('button', { name: 'Ver tabela mês a mês' }))
-    const table = screen.getByRole('table')
+    const table = screen.getByRole('table', { name: 'Evolução da conta mês a mês' })
     const nov = within(table).getByRole('row', { name: /nov\/26/ })
     expect(nov).toHaveTextContent('Incompleto')
     expect(nov).toHaveTextContent('mês incompleto')
@@ -72,7 +72,7 @@ describe('AccountTrendView', () => {
     apiMock.mockResolvedValue(TREND)
     render(wrap(<AccountTrendView onNavigate={vi.fn()} />))
     fireEvent.click(await screen.findByRole('button', { name: 'Ver tabela mês a mês' }))
-    const table = screen.getByRole('table')
+    const table = screen.getByRole('table', { name: 'Evolução da conta mês a mês' })
     const jun = within(table).getByRole('row', { name: /jun\/26/ })
     // jun/26: 300 vendas em 10.000 visitas = 3,00%, IC de Wilson 95% entre 2,68% e 3,35%
     expect(jun).toHaveTextContent('3,00%')
@@ -87,7 +87,7 @@ describe('AccountTrendView', () => {
     render(wrap(<AccountTrendView onNavigate={vi.fn()} />))
     expect(await screen.findByText(/O maior mês foi jul\/26/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Ver tabela mês a mês' }))
-    const table = screen.getByRole('table')
+    const table = screen.getByRole('table', { name: 'Evolução da conta mês a mês' })
     expect(within(table).getByRole('row', { name: /jun\/26/ })).toHaveTextContent('evolução do negócio')
     expect(screen.queryByText('Não foi possível montar a evolução da conta')).not.toBeInTheDocument()
   })

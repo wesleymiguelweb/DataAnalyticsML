@@ -450,12 +450,15 @@ export function buildCockpit(
       ? Math.max(0, round2(paidRev - directRevSum - indirectRevSum))
       : null
 
-  const activeSales = salesAll.filter((l) => !isCanceledOrReturned(l.status_norm))
-  const cancelledOrders = new Set(salesAll.filter((l) => l.status_norm === 'cancelada').map((l) => l.order_number)).size
-  const returnedOrders = new Set(salesAll.filter((l) => l.status_norm === 'devolvida').map((l) => l.order_number)).size
-  const allOrders = new Set(salesAll.map((l) => l.order_number)).size
+  // Totais da conta no mesmo período declarado na tela; os meses anteriores aos Ads seguem só na série.
+  const salesIn = salesAll.filter((l) => (!periodFrom || l.order_date >= periodFrom) && (!periodTo || l.order_date <= periodTo))
+  const activeAll = salesAll.filter((l) => !isCanceledOrReturned(l.status_norm))
+  const activeSales = salesIn.filter((l) => !isCanceledOrReturned(l.status_norm))
+  const cancelledOrders = new Set(salesIn.filter((l) => l.status_norm === 'cancelada').map((l) => l.order_number)).size
+  const returnedOrders = new Set(salesIn.filter((l) => l.status_norm === 'devolvida').map((l) => l.order_number)).size
+  const allOrders = new Set(salesIn.map((l) => l.order_number)).size
   const recognizedOrders = new Set(activeSales.map((l) => l.order_number)).size
-  const grossMl = salesAll.reduce((s, l) => s + (l.line_amount ?? 0), 0)
+  const grossMl = salesIn.reduce((s, l) => s + (l.line_amount ?? 0), 0)
   const netSalesRev = activeSales.reduce((s, l) => s + (l.line_amount ?? 0), 0)
 
   const ctr = paidImpressions && paidClicks !== null && paidImpressions > 0 ? (paidClicks / paidImpressions) * 100 : null
@@ -535,7 +538,7 @@ export function buildCockpit(
   }
 
   const salesOrderTracker = new Map<string, Set<string>>()
-  for (const l of activeSales) {
+  for (const l of activeAll) {
     const key = granularity === 'week' ? weekStartMonday(l.order_date) : l.order_month
     const b =
       granularity === 'week'
@@ -654,7 +657,7 @@ export function buildCockpit(
             metric_id: 'spend',
             label: 'Investimento Ads',
             unit: 'currency' as const,
-            direction: 'cost' as const,
+            direction: 'volume' as const,
             delta_unit: 'percent' as const,
             previous: decReq(prevB.spend),
             current: decReq(curB.spend),
@@ -881,7 +884,7 @@ export function buildCockpit(
   if (gap) warnings.push(`Lucro depois dos Ads indisponível. ${gap}`)
   else if (salesSum.status === 'estimated') warnings.push('Parte do lucro usa o custo padrão em % do preço: é estimativa.')
   const profitSeries = orderedBuckets.map((b) => {
-    const lines = activeSales.filter((l) => l.order_date >= b.period_start && l.order_date <= b.period_end)
+    const lines = activeAll.filter((l) => l.order_date >= b.period_start && l.order_date <= b.period_end)
     const value = lines.length > 0 && lines.every((l) => adsDays.has(l.order_date)) ? summarize(lines, snapshot.costs).contribution : null
     return { label: b.label, value: value !== null ? value - b.spend_in_sales : null }
   })

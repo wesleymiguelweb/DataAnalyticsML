@@ -1,12 +1,16 @@
 import crypto from 'node:crypto'
 import path from 'node:path'
+import { adsEvents, sumByCampaign } from './adsFunnel'
+import { accountAds } from './adsPeriods'
 import { commercialDates } from './commercialDates'
 import { adsMargins, fixedCosts, recognized, reserveOf, shiftDay, summarize, type CostData } from './costs'
 import { readJsonState, writeJsonState } from './localFile'
 import type { StoreSnapshot } from './mlAnalytics'
 import type { CampaignSummaryRow } from './mlParsers'
 import { START_TARGET, goalVersusMargin, lowestTarget, roasGoal, roasLevers, startTarget } from './roasGoal'
+import { NOISE, roasBridge, whyRoasMoved, type RoasBridge } from './roasWhy'
 import { buildAdsReadiness } from './strategy'
+export { whyRoasMoved }
 
 /**
  * Plano de ajustes de campanha (docs/contracts/ads_adjustments.md): compara dois ciclos de 14 dias, recomenda no máximo UMA
@@ -41,8 +45,6 @@ export const RULES = {
   /** Por quanto tempo uma redução reprovada impede repetir o mesmo nível. */
   failed_days: 90,
 } as const
-/** 80% de confiança; o valor do pedido varia, então o ruído do ROAS é maior que o da contagem de pedidos. */
-const NOISE = 1.28 * 1.4
 
 export type Goal = 'receita' | 'margem'
 export type Kind = 'orcamento' | 'roas' | 'pausar' | 'reativar'
@@ -241,19 +243,6 @@ export function measure(adj: Adjustment, ctx: Ctx): Measure {
   }
   const gain = (revenueDelta * be) / 100 - spendDelta
   return { ...base, verdict: gain > 0 ? 'valeu' : 'nao_valeu', message: `${moved} Efeito no lucro: ${brl(gain)}.` }
-}
-
-/** ROAS = conversão × valor por pedido ÷ CPC. Em logaritmo as três partes somam a variação inteira. */
-export function whyRoasMoved(prev: Window, cur: Window): { change_pct: number; parts: Array<{ id: string; label: string; change_pct: number; weight: number }>; main: string; noisy: boolean } | null {
-  if (!prev.orders || !cur.orders || prev.revenue <= 0 || cur.revenue <= 0 || prev.clicks <= 0 || cur.clicks <= 0 || prev.spend <= 0 || cur.spend <= 0) return null
-  const parts = [
-    { id: 'conversao', label: 'conversão', r: cur.orders / cur.clicks / (prev.orders / prev.clicks), s: 1 },
-    { id: 'ticket', label: 'valor por pedido', r: cur.revenue / cur.orders / (prev.revenue / prev.orders), s: 1 },
-    { id: 'cpc', label: 'custo por clique', r: cur.spend / cur.clicks / (prev.spend / prev.clicks), s: -1 },
-  ].map((p) => ({ id: p.id, label: p.label, change_pct: (p.r - 1) * 100, weight: p.s * Math.log(p.r) }))
-  const all = parts.reduce((t, p) => t + p.weight, 0)
-  const main = [...parts].sort((a, b) => (all < 0 ? a.weight - b.weight : b.weight - a.weight))[0]
-  return { change_pct: (Math.exp(all) - 1) * 100, parts, main: main.id, noisy: Math.abs(all) < NOISE * Math.sqrt(1 / prev.orders + 1 / cur.orders) }
 }
 
 export type Symptom = { id: 'conversao' | 'clique' | 'procura' | 'ticket' | 'nenhum' | 'sem_dado'; label: string; text: string }
@@ -604,6 +593,8 @@ export function buildAdjustmentPlan(data: StoreSnapshot & CostData, source: read
     ],
     /** Campanhas do ciclo atual e do anterior, cada uma com a meta vigente em cada ciclo. */
     roas_goal: { current: roasGoal(items.map((i) => ({ spend: i.cur.spend, revenue: i.cur.revenue, target: i.target }))), previous: roasGoal(items.map((i) => ({ spend: i.prev.spend, revenue: i.prev.revenue, target: i.prevTarget }))) },
+    account_why: bridgeOut(roasBridge(sumByCampaign(accountAds(data, cycles.previous.from, cycles.previous.to).facts), sumByCampaign(accountAds(data, cycles.current.from, cycles.current.to).facts))),
+    events: adsEvents(data, cycles, adjustments, (a) => `${KIND_LABEL[a.kind]}${a.to === null ? '' : `: ${a.from === null ? '' : `${fmt(a.kind, a.from)} para `}${fmt(a.kind, a.to)}`}.`),
     new_sales_pct: m2(limits.newSalesPct),
     season: seasonality(data, end), dates: datesNote(cycles, end),
     totals: { budget_day: m2(configured), spend_day: m2(spentDay), use_pct: configured > 0 ? m2((spentDay / configured) * 100) : null, now, next: todo.length - now, watching: items.filter((i) => i.d.code === 'em_observacao').length },
@@ -620,6 +611,26 @@ export function buildAdjustmentPlan(data: StoreSnapshot & CostData, source: read
         },
       }
     }),
+  }
+}
+
+/** Texto e degraus da cascata prontos: a tela só desenha. */
+function bridgeOut(b: RoasBridge | null) {
+  if (!b) return { status: 'unavailable' as const, reason: 'Falta gasto ou receita de Ads em um dos dois ciclos.' }
+  const word = { conversao: ['conversão menor', 'conversão maior'], ticket: ['pedidos de valor menor', 'pedidos de valor maior'], cpc: ['clique mais caro', 'clique mais barato'], peso: ['mais gasto em campanhas de retorno menor', 'mais gasto em campanhas de retorno maior'], sem_pedido: ['campanhas com ciclo sem pedido', 'campanhas com ciclo sem pedido'] }
+  const falling = b.current < b.previous
+  const main = [...b.parts].sort((p, q) => (falling ? p.points - q.points : q.points - p.points))[0]
+  let at = b.previous
+  const steps = b.parts.map((p) => { const from = at; at += p.points; return { id: p.id as string, label: p.label, kind: p.points >= 0 ? 'up' : 'down', value: m2(p.points)!, start: m2(from)!, end: m2(at)! } })
+  return {
+    status: 'ok' as const, previous: m2(b.previous)!, current: m2(b.current)!, change_pct: m2(b.change_pct)!, noisy: b.noisy,
+    text: `O ROAS da conta foi de ${x(b.previous)} para ${x(b.current)}. ${b.noisy ? 'A diferença cabe na oscilação normal para este número de pedidos: não conclua nada dela.' : `O que mais pesou: ${word[main.id][main.points < 0 ? 0 : 1]} (${main.points > 0 ? '+' : ''}${pt(main.points, 2)} no ROAS).`}`,
+    steps: [{ id: 'previous', label: 'Ciclo anterior', kind: 'total', value: m2(b.previous)!, start: '0.00', end: m2(b.previous)! }, ...steps, { id: 'current', label: 'Ciclo atual', kind: 'total', value: m2(b.current)!, start: '0.00', end: m2(b.current)! }],
+    campaigns: b.campaigns.slice(0, 6).filter((c) => Math.abs(c.points) >= 0.05).map((c) => ({
+      campaign: c.campaign, points: m2(c.points)!,
+      reason: c.main !== 'peso' ? word[c.main][c.points < 0 ? 0 : 1] : `${c.share.current > c.share.previous ? 'ficou com mais do gasto' : 'ficou com menos do gasto'} e rende ${(c.roas.current ?? c.roas.previous ?? 0) > (b.previous + b.current) / 2 ? 'mais' : 'menos'} que a conta`, roas_previous: m2(c.roas.previous), roas_current: m2(c.roas.current),
+      share_previous_pct: m2(c.share.previous * 100)!, share_current_pct: m2(c.share.current * 100)!,
+    })),
   }
 }
 

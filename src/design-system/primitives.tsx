@@ -134,6 +134,7 @@ export function StatusPill({
 const STATE_LABELS: Record<string, { label: string; tone: Tone }> = {
   complete_actual: { label: 'Completo', tone: 'positive' },
   partial_actual: { label: 'Cobertura parcial', tone: 'warning' },
+  partial: { label: 'Cobertura parcial', tone: 'warning' },
   manual_completed: { label: 'Completado manualmente', tone: 'info' },
   estimated: { label: 'Estimado', tone: 'violet' },
   unavailable: { label: 'Indisponível', tone: 'neutral' },

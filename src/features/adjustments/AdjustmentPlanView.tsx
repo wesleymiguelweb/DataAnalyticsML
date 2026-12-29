@@ -9,6 +9,7 @@ import { PALETTES } from '../../lib/chartTheme'
 import { formatDate, formatDateTime, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
 import { useThemeMode } from '../../lib/theme'
 import { CampaignDiagnosisView } from '../management/CampaignDiagnosisView'
+import { AccountWhy } from './AccountWhy'
 import { AdjustmentForm } from './AdjustmentForm'
 import { GoalGapDetail, RoasGoalPanel } from './RoasGoalPanel'
 import { showSetting, type AdjustmentPlan, type AdjustmentRow, type Goal, type PlanCampaign } from './adjustmentModel'
@@ -319,6 +320,7 @@ function Content({ data, onNavigate }: { data: Plan; onNavigate?: (view: string)
           {now.map((i) => <AdjustCard key={i.campaign} item={i} plan={data} />)}
         </section>
       )}
+      {data.account_why && <AccountWhy why={data.account_why} events={data.events ?? []} />}
       <Limits campaigns={data.campaigns} />
       {next.length > 0 && (
         <details className="flex flex-col gap-3">

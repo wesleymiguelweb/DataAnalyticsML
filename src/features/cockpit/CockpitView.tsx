@@ -10,15 +10,16 @@ import {
   decimalSign,
   formatInteger,
   formatMoney,
+  formatMultiple,
   formatPercent,
   type DecimalString,
 } from '../../lib/format'
+import { CampaignFunnel } from './CampaignFunnel'
 import { PeriodComparison } from './PeriodComparison'
 import {
   Callout,
   DataStateBadge,
   EmptyState,
-  MetricCard,
   SectionHeading,
   Skeleton,
   SourceNote,
@@ -112,6 +113,10 @@ function Delta({ value, points = false }: { value: DecimalString | null | undefi
   const sign = decimalSign(value)
   const tone = sign === 1 ? 'positive' : sign === -1 ? 'negative' : 'none'
   return <span className={`cockpit-delta cockpit-delta--${tone}`}>{formatPercent(value)}{points ? ' p.p.' : ''}</span>
+}
+
+const REVENUE_SOURCE: Record<string, string> = {
+  manual_approved: 'declarada e aprovada', ml_sales: 'vendas válidas da planilha', published_sales: 'vendas brutas da planilha',
 }
 
 export function CockpitView({ onNavigate }: Props) {
@@ -437,22 +442,6 @@ export function CockpitView({ onNavigate }: Props) {
 
   const kpis = data.kpis
   const tree = data.campaign_tree
-  const allAds = tree.campaigns.flatMap((campaign) =>
-    campaign.ad_groups.flatMap((group) => group.ads.map((ad) => ({ ...ad, campaign_id: campaign.campaign_id }))),
-  )
-  const recommendations = tree.allocation_recommendations.length
-    ? tree.allocation_recommendations
-    : allAds
-        .filter((ad) => ad.decision.action === 'decrease' || ad.decision.action === 'increase')
-        .map((ad) => ({
-          ad_id: ad.ad_id,
-          campaign_id: ad.campaign_id,
-          action: ad.decision.action,
-          label: ad.decision.label,
-          reason: ad.decision.reason,
-          suggested_shift: null,
-        }))
-
   const adTerm = adSearch.trim().toLowerCase()
   const matchesAd = (ad: { ad_id: string; listing_title: string | null }) =>
     !adTerm || `${ad.ad_id} ${ad.listing_title ?? ''}`.toLowerCase().includes(adTerm)
@@ -499,6 +488,8 @@ export function CockpitView({ onNavigate }: Props) {
         </Callout>
       )}
 
+      <CampaignFunnel onNavigate={onNavigate} />
+
       <Reveal delay={0}>
       <section className="cockpit-highlights" aria-label="Leia isto primeiro">
         <div className="cockpit-highlights__head">
@@ -520,45 +511,31 @@ export function CockpitView({ onNavigate }: Props) {
       <PeriodComparison comparison={data.period_comparison} currency={currency} />
 
       <Reveal delay={60}>
-      <section className="cockpit-kpis">
-        <MetricCard label="Receita via Ads" value={money(kpis.attributed_revenue as DecimalString | null)} hint="Receita atribuída; não é lucro" tone="violet" />
-        <MetricCard label="Investido" value={money(kpis.spend as DecimalString | null)} hint="Gasto efetivo confirmado" />
-        <MetricCard label="ACOS" value={pct(kpis.acos_percent as DecimalString | null)} hint="Gasto ÷ receita atribuída" tone={decimalSign(kpis.acos_percent as DecimalString | null) === 1 ? 'warning' : 'neutral'} />
-        <MetricCard label="TACOS" value={pct(kpis.tacos_percent as DecimalString | null)} hint="Gasto ÷ receita total do perfil" />
-        <MetricCard label="Vendas via Ads" value={formatInteger(kpis.attributed_orders as number | null)} hint="Contagem conforme a origem" />
-        <MetricCard label="Vendas indiretas" value={formatInteger(kpis.indirect_orders as number | null)} hint="Atribuição indireta declarada" />
-        <MetricCard label="Receita da conta" value={money(kpis.account_revenue as DecimalString | null)} hint={data.account_revenue_source === 'manual_approved'
-          ? 'Declarada e aprovada'
-          : data.account_revenue_source === 'ml_sales' ? 'Vendas válidas da planilha'
-          : data.account_revenue_source === 'published_sales'
-            ? 'Vendas brutas da planilha (todas as vendas)'
-            : 'Vendas importadas não cobrem o período inteiro'} />
-        <MetricCard label="Receita orgânica" value={money(kpis.organic_revenue as DecimalString | null)} hint="Vendas válidas sem marca de publicidade" tone="positive" />
-        <MetricCard label="Participação orgânica" value={pct(kpis.organic_share_percent as DecimalString | null)} hint="Orgânica ÷ vendas válidas" />
-        <MetricCard label="ROAS" value={kpis.roas == null ? '—' : `${kpis.roas}x`} hint="Receita atribuída ÷ gasto" />
-        <MetricCard label="CTR" value={pct(kpis.ctr_percent as DecimalString | null)} hint="Cliques ÷ impressões" />
-        <MetricCard label="CVR" value={pct(kpis.cvr_percent as DecimalString | null)} hint="Vendas atribuídas ÷ cliques" />
-      </section>
-      </Reveal>
-
-      <Reveal delay={120}>
-      <section className="cockpit-spark-grid" aria-label="Tendência dos principais números">
-        <article className="cockpit-spark-card">
-          <div><h3>Investido em Ads</h3><strong>{money(kpis.spend as DecimalString | null)}</strong></div>
-          <Sparkline values={asChartValues(allSeries.map((row) => row.spend))} color={C.s3} />
-        </article>
-        <article className="cockpit-spark-card">
-          <div><h3>Vendas por Ads</h3><strong>{money(kpis.attributed_revenue as DecimalString | null)}</strong></div>
-          <Sparkline values={asChartValues(allSeries.map((row) => row.attributed_revenue))} color={C.s1} />
-        </article>
-        <article className="cockpit-spark-card">
-          <div><h3>Unidades vendidas</h3><strong>{formatInteger(kpis.attributed_orders as number | null)}</strong></div>
-          <Sparkline values={allSeries.map((row) => row.attributed_orders ?? null)} color={C.s1} />
-        </article>
-        <article className="cockpit-spark-card">
-          <div><h3>Lucro depois da mídia</h3><strong>{money(data.profit.last)}</strong></div>
-          <Sparkline values={asChartValues(data.profit.series.map((row) => row.lucro_liquido))} color={C.s2} />
-        </article>
+      <section className="cockpit-panel" aria-label="Números do período">
+        <div className="cockpit-spark-grid">
+          {[
+            { label: 'Gasto em Ads', value: money(kpis.spend as DecimalString | null), series: asChartValues(allSeries.map((row) => row.spend)), color: C.s3 },
+            { label: 'Receita de Ads', value: money(kpis.attributed_revenue as DecimalString | null), series: asChartValues(allSeries.map((row) => row.attributed_revenue)), color: C.s1 },
+            { label: 'Pedidos de Ads', value: formatInteger(kpis.attributed_orders as number | null), series: allSeries.map((row) => row.attributed_orders ?? null), color: C.s1 },
+            { label: 'Lucro depois dos Ads', value: data.profit.last == null ? 'falta custo' : money(data.profit.last), series: asChartValues(data.profit.series.map((row) => row.lucro_liquido)), color: C.s2 },
+          ].map((item) => (
+            <article key={item.label} className="cockpit-lead">
+              <div><h3>{item.label}</h3><strong>{item.value}</strong></div>
+              {item.series.some((v) => v != null) && <Sparkline values={item.series} color={item.color} />}
+            </article>
+          ))}
+        </div>
+        <dl className="cockpit-facts">
+          {([
+            ['ROAS', formatMultiple(kpis.roas as DecimalString | null), 'receita de Ads ÷ gasto'],
+            ['ACOS', pct(kpis.acos_percent as DecimalString | null), 'gasto ÷ receita de Ads'],
+            ['TACOS', pct(kpis.tacos_percent as DecimalString | null), 'gasto ÷ receita da conta'],
+            ['CTR', pct(kpis.ctr_percent as DecimalString | null), 'cliques ÷ impressões'],
+            ['Conversão', pct(kpis.cvr_percent as DecimalString | null), 'pedidos de Ads ÷ cliques'],
+            ['Receita da conta', money(kpis.account_revenue as DecimalString | null), REVENUE_SOURCE[data.account_revenue_source ?? ''] ?? 'vendas importadas não cobrem o período inteiro'],
+            ['Receita orgânica', money(kpis.organic_revenue as DecimalString | null), 'vendas válidas sem marca de publicidade'],
+          ] as const).map(([label, value, hint]) => <div key={label}><dt>{label}</dt><dd>{value}</dd><small>{hint}</small></div>)}
+        </dl>
       </section>
       </Reveal>
 
@@ -651,7 +628,7 @@ export function CockpitView({ onNavigate }: Props) {
               </tr>
             </thead>
             <tbody>
-              {allSeries.map((row: CockpitSeriesRow) => (
+              {allSeries.filter((row) => row.spend != null).map((row: CockpitSeriesRow) => (
                 <tr key={row.key}>
                   <td><strong>{row.label}</strong><small>{row.period_start} a {row.period_end}</small></td>
                   <td>{formatInteger(row.impressions)}</td>
@@ -717,32 +694,6 @@ export function CockpitView({ onNavigate }: Props) {
           )}
         </article>
 
-        <article className="cockpit-panel">
-          <div className="cockpit-panel__head">
-            <div><h3>O que fazer com a verba</h3><p>Mover gastos de anúncios em prejuízo para os rentáveis</p></div>
-            <span>{recommendations.length} sugestões</span>
-          </div>
-          {recommendations.length === 0 ? (
-            <EmptyState
-              title="Sem recomendação segura"
-              description="Quando não há custo por anúncio, o sistema não sugere mover verba: não há base para afirmar rentabilidade."
-            />
-          ) : (
-            <div className="cockpit-recommendations">
-              {recommendations.slice(0, 8).map((item, index) => (
-                <div key={`${item.ad_id}-${index}`} className={`cockpit-recommendation cockpit-recommendation--${item.action}`}>
-                  <StatusPill tone={item.action === 'decrease' ? 'negative' : 'positive'}>{item.label}</StatusPill>
-                  <strong>{item.ad_id}</strong>
-                  <p>{item.reason}</p>
-                  {item.suggested_shift && <small>Realocar até {money(item.suggested_shift)}</small>}
-                </div>
-              ))}
-            </div>
-          )}
-          <p className="cockpit-footnote">
-            Sugestões não alteram campanhas reais. Aplicação é manual e exige confirmação.
-          </p>
-        </article>
       </section>
 
       <section className="cockpit-panel cockpit-tree">

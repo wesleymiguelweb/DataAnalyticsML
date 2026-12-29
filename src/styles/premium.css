@@ -45,7 +45,7 @@
 
 /* Sub-cartão: item aninhado dentro de um cartão (sem sombra, fundo levemente recuado). */
 :where(
-    .calc-stat, .cmp-type, .cockpit-spark-card, .decision-card, .decision-panel__result, .sku-mini,
+    .calc-stat, .cmp-type, .decision-card, .decision-panel__result, .sku-mini,
     .today-action, .weekly-journal__entry, .weekly-journal__form, .cpc-sug, .query-preset
   ) {
   @apply rounded-md border border-line bg-surface-subtle shadow-none;

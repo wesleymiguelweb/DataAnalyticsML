@@ -611,6 +611,24 @@ metrics:
       decimals: 2
       show_currency: true
 
+  media_cost_per_new_buyer:
+    name_pt: "Mídia por comprador novo"
+    description: "Gasto de Ads dividido por todos os compradores novos da loja no mês (relatório Evolução do negócio). É piso, não CAC de Ads: o denominador inclui quem compraria sem anúncio. Não existe por campanha."
+    unit: "currency_per_buyer"
+    aggregation: "ratio_of_sums"
+    source_facts: ["fact_ads_campaign_daily", "fact_business_evolution_monthly"]
+    valid_grains: ["profile_month"]
+    calculation:
+      method: "ratio_of_sums"
+      numerator: "ads_spend"
+      denominator_field: "new_buyers"
+      zero_denominator: "unavailable"
+    null_policy: "unavailable_if_new_buyers_missing_or_ads_days_incomplete"
+    coverage_policy: "require_ads_covering_every_day_with_sales_in_month"
+    display:
+      decimals: 2
+      show_currency: true
+
   inventory_coverage_days:
     name_pt: "Cobertura de estoque em dias"
     description: "Estoque vendável do último snapshot válido dividido pela média diária de unidades vendidas na janela selecionada."

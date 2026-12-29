@@ -39,6 +39,7 @@ import {
   type CatalogStore,
 } from './catalogStore'
 import { CostBook, adsMargins, costGap, digits as costDigits, summarize, type Summary } from './costs'
+import { buildAccountTrend } from './accountTrend'
 import { tacosParts, accountAds, campaignWeeks, distinctPeriods, periodFits, periodWeek, planOverlap, type AccountAds, type Period } from './adsPeriods'
 import { buildAdjustmentPlan, type AcosLimits, type Adjustment } from './adsTuning'
 import { acosLimits } from './mlAnalytics'
@@ -175,18 +176,6 @@ function weekStartMonday(isoDate: string): string {
   const shift = dow === 0 ? -6 : 1 - dow
   dt.setUTCDate(dt.getUTCDate() + shift)
   return dt.toISOString().slice(0, 10)
-}
-
-function wilsonCiPct(successes: number, trials: number): [string | null, string | null] {
-  if (trials <= 0) return [null, null]
-  const z = 1.96
-  const p = Math.max(0, Math.min(1, successes / trials))
-  const denom = 1 + (z * z) / trials
-  const center = (p + (z * z) / (2 * trials)) / denom
-  const half = (z * Math.sqrt((p * (1 - p) + (z * z) / (4 * trials)) / trials)) / denom
-  const low = Math.max(0, (center - half) * 100)
-  const high = Math.min(100, (center + half) * 100)
-  return [str2(low), str2(high)]
 }
 
 function pctChange(curr: number, prev: number): string | null {
@@ -2537,193 +2526,11 @@ export class MlStore {
     }))
   }
 
-  getAccountTrend(): Record<string, unknown> | null {
-    const traffic = this.trafficRows.length > 0 ? this.trafficRows : this.salesAsTraffic()
-    if (traffic.length === 0) return null
+  getAccountTrend(opts: { base?: string | null; target?: string | null } = {}): Record<string, unknown> | null {
     const fromSales = this.trafficRows.length === 0
-
-    // Group by month YYYY-MM; prefer monthly row if present, else sum daily rows
-    const byMonth = new Map<string, { grain: 'day' | 'month'; rows: TrafficRow[] }>()
-    for (const r of traffic) {
-      const ym = r.period_date.slice(0, 7)
-      const existing = byMonth.get(ym)
-      if (!existing) {
-        byMonth.set(ym, { grain: r.grain, rows: [r] })
-      } else if (r.grain === 'month' && existing.grain === 'day') {
-        byMonth.set(ym, { grain: 'month', rows: [r] })
-      } else if (existing.grain === r.grain) {
-        existing.rows.push(r)
-      }
-    }
-
-    const sortedMonths = [...byMonth.entries()].sort(([a], [b]) => a.localeCompare(b))
-    const rawMonths = sortedMonths.map(([ym, group]) => {
-      const rows = group.rows
-      const sumOpt = (fn: (r: TrafficRow) => number | null): number | null => {
-        const vals = rows.map(fn).filter((v): v is number => v !== null)
-        return vals.length > 0 ? vals.reduce((a, b) => a + b, 0) : null
-      }
-      const visitsUnique = sumOpt((r) => r.visits_unique)
-      const visitsTotal = sumOpt((r) => r.visits_total)
-      const salesCount = sumOpt((r) => r.sales_count)
-      const buyers = sumOpt((r) => r.buyers)
-      const units = sumOpt((r) => r.units)
-      const gross = sumOpt((r) => r.gross)
-      const intentVisitors = sumOpt((r) => r.intent_visitors)
-      const intentCount = sumOpt((r) => r.intent_count)
-      const dInM = daysInMonth(ym)
-      const dCovered = group.grain === 'month' ? (rows[0].partial ? Math.max(1, dInM - 1) : dInM) : new Set(rows.map((r) => r.period_date)).size
-      const partial = group.grain === 'month' ? rows[0].partial : dCovered < dInM
-      const conv = visitsUnique && visitsUnique > 0 && salesCount !== null ? (salesCount / visitsUnique) * 100 : null
-      const [ciLow, ciHigh] = visitsUnique && salesCount !== null ? wilsonCiPct(salesCount, visitsUnique) : [null, null]
-      const ticket = salesCount && salesCount > 0 && gross !== null ? gross / salesCount : null
-      const ups = salesCount && salesCount > 0 && units !== null ? units / salesCount : null
-      const ppu = units && units > 0 && gross !== null ? gross / units : null
-      const intentPct = visitsUnique && visitsUnique > 0 && intentVisitors !== null ? (intentVisitors / visitsUnique) * 100 : null
-      const intentPerBuyer = buyers && buyers > 0 && intentCount !== null ? intentCount / buyers : null
-
-      return {
-        month: ym,
-        label: monthShortLabel(ym),
-        source: group.grain === 'month' ? 'mes' : 'dia',
-        status: partial ? 'partial' : 'complete',
-        partial_reason: partial ? 'Mês em andamento ou cobertura incompleta de dias.' : null,
-        days_in_month: dInM,
-        days_covered: dCovered,
-        visits_unique: visitsUnique !== null ? String(Math.round(visitsUnique)) : null,
-        visits_total: visitsTotal !== null ? String(Math.round(visitsTotal)) : null,
-        sales_count: salesCount !== null ? String(Math.round(salesCount)) : null,
-        buyers: buyers !== null ? String(Math.round(buyers)) : null,
-        units: units !== null ? String(Math.round(units)) : null,
-        gross: gross !== null ? str2(gross) : null,
-        conversion_pct: conv !== null ? str2(conv) : null,
-        conversion_ci_low_pct: ciLow,
-        conversion_ci_high_pct: ciHigh,
-        ticket: ticket !== null ? str2(ticket) : null,
-        units_per_sale: ups !== null ? ups.toFixed(3) : null,
-        price_per_unit: ppu !== null ? str2(ppu) : null,
-        intent_pct: intentPct !== null ? str2(intentPct) : null,
-        intent_per_buyer: intentPerBuyer !== null ? str2(intentPerBuyer) : null,
-        intent_status: intentPct !== null ? 'ok' : 'unavailable',
-        ads: null,
-        _raw: { visitsUnique, salesCount, units, gross, conv, ticket, ppu, ups },
-      }
-    })
-
-    const base = rawMonths[0]
-    const idxStr = (val: number | null, baseVal: number | null): string | null =>
-      val !== null && baseVal !== null && baseVal > 0 ? ((val / baseVal) * 100).toFixed(1) : null
-
-    const months = rawMonths.map(({ _raw, ...rest }) => ({
-      ...rest,
-      index: {
-        visits: idxStr(_raw.visitsUnique, base?._raw.visitsUnique ?? null),
-        conversion: idxStr(_raw.conv, base?._raw.conv ?? null),
-        ticket: idxStr(_raw.ticket, base?._raw.ticket ?? null),
-        price_per_unit: idxStr(_raw.ppu, base?._raw.ppu ?? null),
-        gross: idxStr(_raw.gross, base?._raw.gross ?? null),
-      },
-    }))
-
-    const completeMonths = rawMonths.filter((m) => m.status === 'complete')
-    const partialMonths = rawMonths.filter((m) => m.status === 'partial').map((m) => m.month)
-    const totGross = rawMonths.reduce((s, m) => s + (m._raw.gross ?? 0), 0)
-    const totSales = rawMonths.reduce((s, m) => s + (m._raw.salesCount ?? 0), 0)
-    const totUnits = rawMonths.reduce((s, m) => s + (m._raw.units ?? 0), 0)
-    const totVisits = rawMonths.reduce((s, m) => s + (m._raw.visitsUnique ?? 0), 0)
-
-    const buildComparison = (a: (typeof rawMonths)[number], b: (typeof rawMonths)[number]) => {
-      const chg = (x: number | null, y: number | null) => ({
-        base: x !== null ? str2(x) : null,
-        target: y !== null ? str2(y) : null,
-        diff: x !== null && y !== null ? str2(y - x) : null,
-        pct: x !== null && y !== null ? pctChange(y, x) : null,
-        bound: null,
-      })
-      const gDiff = a._raw.gross !== null && b._raw.gross !== null ? b._raw.gross - a._raw.gross : null
-      return {
-        base: a.month,
-        target: b.month,
-        base_label: a.label,
-        target_label: b.label,
-        status: a.month === b.month ? 'unavailable' : 'ok',
-        bound: null,
-        reasons: [],
-        changes: {
-          gross: chg(a._raw.gross, b._raw.gross),
-          sales_count: chg(a._raw.salesCount, b._raw.salesCount),
-          units: chg(a._raw.units, b._raw.units),
-          visits_unique: chg(a._raw.visitsUnique, b._raw.visitsUnique),
-          conversion_pct: chg(a._raw.conv, b._raw.conv),
-          ticket: chg(a._raw.ticket, b._raw.ticket),
-          price_per_unit: chg(a._raw.ppu, b._raw.ppu),
-          units_per_sale: chg(a._raw.ups, b._raw.ups),
-        },
-        decomposition: {
-          status: gDiff !== null ? 'ok' : 'unavailable',
-          method: 'simples',
-          base_gross: a._raw.gross !== null ? str2(a._raw.gross) : null,
-          target_gross: b._raw.gross !== null ? str2(b._raw.gross) : null,
-          change: gDiff !== null ? str2(gDiff) : null,
-          factors: [],
-          rounding: '0.00',
-          steps: [],
-        },
-      }
-    }
-
-    const lastComp = completeMonths.length >= 2 ? completeMonths[completeMonths.length - 1] : rawMonths[rawMonths.length - 1]
-    const prevComp = completeMonths.length >= 2 ? completeMonths[completeMonths.length - 2] : rawMonths[0]
-    const peak = rawMonths.reduce((p, m) => ((m._raw.gross ?? 0) > (p._raw.gross ?? 0) ? m : p), rawMonths[0])
-
-    return {
-      status: 'ok',
-      currency: 'BRL',
-      currency_code: 'BRL',
-      calculated_at: nowIso(),
-      data_as_of: (fromSales ? this.getDataRange().vendas?.to : this.activeBatches('ml_traffic').map((b) => b.period_end ?? '').sort().at(-1)) || traffic.map((r) => r.period_date).sort().at(-1),
-      source: {
-        label: fromSales ? 'Planilha de vendas (Mercado Livre)' : 'Relatório Métricas do desempenho dos seus produtos (Mercado Livre)',
-        note: fromSales
-          ? 'Vendas brutas, incluindo canceladas e devolvidas. Visitas e conversão dependem do relatório de desempenho dos produtos.'
-          : 'Dado agregado do Mercado Livre importado: vendas brutas incluem canceladas e devolvidas.',
-      },
-      coverage: {
-        from: rawMonths[0].month,
-        to: rawMonths[rawMonths.length - 1].month,
-        months: rawMonths.length,
-        complete: completeMonths.length,
-        partial: partialMonths,
-      },
-      totals: {
-        gross: rawMonths.some((m) => m._raw.gross !== null) ? str2(totGross) : null,
-        sales_count: String(Math.round(totSales)),
-        units: String(Math.round(totUnits)),
-        includes_partial: partialMonths.length > 0,
-        conversion_pct: totVisits > 0 ? str2((totSales / totVisits) * 100) : null,
-        ticket: totSales > 0 && rawMonths.some((m) => m._raw.gross !== null) ? str2(totGross / totSales) : null,
-        complete_months: completeMonths.length,
-      },
-      comparison: buildComparison(prevComp, lastComp),
-      from_peak: buildComparison(peak, lastComp),
-      intent: { break_from: null, below_buyers: [] },
-      insights: [
-        {
-          id: 'coverage',
-          tone: 'neutral',
-          text: `${rawMonths.length} mês(es) importado(s) ${fromSales ? 'da planilha de vendas' : 'do relatório Desempenho dos produtos'} (${completeMonths.length} completo(s)).`,
-        },
-      ],
-      rules: {
-        decomposition: 'Efeitos calculados sobre os meses completos comparados.',
-        partial: 'Meses em andamento são marcados como parciais.',
-        intent: 'Intenção de compra usa visitantes únicos como base.',
-        tacos_gross: 'TACOS usa receita total do período.',
-        ads_share: 'Participação de Ads exige relatório no mesmo mês.',
-        conversion_ci: 'Intervalo de confiança de 95% (Wilson).',
-      },
-      months,
-    }
+    const traffic = fromSales ? this.salesAsTraffic() : this.trafficRows
+    const dataAsOf = (fromSales ? this.getDataRange().vendas?.to : this.activeBatches('ml_traffic').map((b) => b.period_end ?? '').sort().at(-1)) || (traffic.map((r) => r.period_date).sort().at(-1) ?? '')
+    return buildAccountTrend({ traffic, fromSales, dataAsOf, business: this.businessRows, ads: { campaignSummaryRows: this.campaignSummaryRows, campaignPlacementRows: this.campaignPlacementRows, adsRows: this.adsRows } }, opts)
   }
 
   // --- Ads Intelligence (from ml_ads) ---

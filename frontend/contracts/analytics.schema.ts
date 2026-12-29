@@ -1056,6 +1056,10 @@ const accountTrendAds = z.object({
   ads_share_pct: decimalString.nullable(),
   bound: z.enum(["upper"]).nullable(),
   note: z.string().nullable(),
+  orders: z.number().int().nullable().optional(),
+  cost_per_order: decimalString.nullable().optional(),
+  new_buyers: z.number().int().nullable().optional(),
+  cost_per_new_buyer: decimalString.nullable().optional(),
 });
 
 const accountTrendMonth = z.object({
@@ -1093,6 +1097,8 @@ const accountTrendMonth = z.object({
 
 const accountTrendDecomposition = z.object({
   status: z.enum(["ok", "unavailable"]),
+  /** "dia" quando um dos meses está em aberto: valores em média por dia. */
+  basis: z.enum(["mes", "dia"]).optional(),
   reason: z.string().optional(),
   method: z.string().optional(),
   base_gross: decimalString.optional(),

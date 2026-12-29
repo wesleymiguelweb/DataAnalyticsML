@@ -21,6 +21,12 @@ export type PlanCampaign = {
   symptom: { id: string; label: string; text: string } | null
   fix_first: Array<{ listing_id: string; title: string | null; spend: Value; fails: string[] }>
 }
+export type AccountWhyData = { status: 'unavailable'; reason: string } | {
+  status: 'ok'; previous: string; current: string; change_pct: string; noisy: boolean; text: string
+  steps: Array<{ id: string; label: string; kind: string; value: string; start: string; end: string }>
+  campaigns: Array<{ campaign: string; points: string; reason: string; roas_previous: Value; roas_current: Value; share_previous_pct: string; share_current_pct: string }>
+}
+export type AdsEvent = { id: string; kind: 'ajuste' | 'data' | 'campanha' | 'preco' | 'titulo' | 'anuncios'; from: string; to: Value; precision: 'dia' | 'ciclo' | 'mes'; label: string; text: string; campaign: Value; items: string[]; more: number }
 export type AdjustmentRow = {
   id: string; campaign: string; kind: Kind; kind_label: string; from: Value; to: Value; effective_date: string; note: string | null; journal?: true
   measure: { verdict: string; message: string; ready_on: string; marginal_roas: Value } | null
@@ -31,6 +37,7 @@ export type AdjustmentPlan = { adjustments: AdjustmentRow[] } & (
     status: 'ok'; cycles: { current: { from: string; to: string }; previous: { from: string; to: string } }; data_as_of: string; calculated_at: string; source: string; next_review: string
     headline: string; findings: string[]; season: { change_pct: string } | null; dates: { text: string | null }; has_margin: boolean
     roas_goal?: { current: RoasGoal; previous: RoasGoal }
+    account_why?: AccountWhyData; events?: AdsEvent[]
     totals: { budget_day: string; spend_day: string; use_pct: Value; now: number; next: number; watching: number }
     campaigns: PlanCampaign[]; loose_limits: Array<{ campaign: string; budget: string; spend_day: string; suggested: string }>
   })

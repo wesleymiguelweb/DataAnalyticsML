@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MAX_UPLOAD_BYTES, type Hints } from './server/mlParsers'
+import { buildAdsFunnel } from './server/adsFunnel'
 import { buildAdsReadiness, buildSaleProblems, minimumRoas, saveChecklist } from './server/strategy'
 import { cancelAdjustment, fromJournal, saveAdjustment, saveGoal } from './server/adsTuning'
 import { buildAdsExports } from './server/adsExports'
@@ -873,6 +874,10 @@ app.put('/api/v1/management/ads-readiness/:listingId', (req: Request, res: Respo
     res.status(422).json({ detail: err instanceof Error ? err.message : 'Resposta inválida.' })
   }
 })
+app.get('/api/v1/management/ads-funnel', (req: Request, res: Response) => {
+  const { from, to } = costPeriod(req)
+  res.json(buildAdsFunnel(mlStore.getStateSnapshot(), from, to))
+})
 app.get('/api/v1/management/ads-adjustments', (req: Request, res: Response) => {
   res.json(mlStore.getAdjustmentPlan(typeof req.query.period_to === 'string' && req.query.period_to ? req.query.period_to : null, fromJournal(planningStore.listBrandActions())))
 })
@@ -921,8 +926,9 @@ app.get('/api/v1/management/ads-intelligence/ads', (req: Request, res: Response)
     },
   )
 })
-app.get('/api/v1/analytics/account-trend', (_req: Request, res: Response) => {
-  const live = mlStore.getAccountTrend()
+app.get('/api/v1/analytics/account-trend', (req: Request, res: Response) => {
+  const month = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}$/.test(v) ? v : null)
+  const live = mlStore.getAccountTrend({ base: month(req.query.base), target: month(req.query.target) })
   res.json(live ?? {
     status: 'unavailable',
     reason: 'Importe o relatório Desempenho dos produtos, por mês (Métricas › Desempenho dos produtos › Exportar). A planilha de vendas não traz visitas nem conversão.',

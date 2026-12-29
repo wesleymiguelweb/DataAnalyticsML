@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Chart } from '../../design-system/Chart'
 import { ArrowDownRight, ArrowUpRight, CircleAlert, Info, Table2, TrendingUp } from 'lucide-react'
 import { accountTrendSchema } from '../../../frontend/contracts/analytics.schema'
-import type { AccountTrendChange, AccountTrendComparison, AccountTrendMonth, AccountTrendPayload } from '../../../frontend/contracts/analytics'
+import type { AccountTrendAds, AccountTrendChange, AccountTrendComparison, AccountTrendMonth, AccountTrendPayload } from '../../../frontend/contracts/analytics'
 import { Button } from '../../design-system/Button'
 import { cx } from '../../design-system/cx'
 import { Callout, EmptyState, Skeleton, StatusPill, Term } from '../../design-system/primitives'
@@ -64,12 +64,21 @@ function Delta({ change, points = false }: { change: AccountTrendChange | null |
   )
 }
 
+/** Mês com Ads parcial só mostra o que tem numerador e denominador nos mesmos dias. */
+const ADS_COLUMNS: Array<{ about: { nome: string; descricao: string }; value: (ads: AccountTrendAds) => string | null }> = [
+  { about: MEDIDAS.gasto_ads, value: (a) => (a.spend ? money(a.spend) : null) },
+  { about: MEDIDAS.tacos_bruto, value: (a) => (a.tacos_gross ? `${a.bound ? BOUND_LEAD[a.bound] : ''}${pct(a.tacos_gross)}` : null) },
+  { about: MEDIDAS.peso_ads, value: (a) => (a.ads_share_pct ? `${a.bound ? BOUND_LEAD[a.bound] : ''}${pct(a.ads_share_pct, 1)}` : null) },
+  { about: MEDIDAS.custo_por_pedido_ads, value: (a) => (a.cost_per_order ? money(a.cost_per_order) : null) },
+  { about: MEDIDAS.midia_por_comprador_novo, value: (a) => (a.cost_per_new_buyer ? money(a.cost_per_new_buyer) : null) },
+]
+
 function ChangeCard({ label, about, value, change, points, hint, partial, delay = 0 }: { label: string; about?: string; value: string; change: AccountTrendChange | null | undefined; points?: boolean; hint: string; partial?: boolean; delay?: number }) {
   return (
     <Reveal delay={delay} className="h-full">
       <article className={cx(CARD, 'flex h-full flex-col gap-1 px-4 py-3', partial && 'border-dashed')}>
-        <span className="text-xs font-semibold tracking-wide text-muted uppercase"><Term name={label} description={about} /></span>
-        <strong className="text-xl font-bold text-ink tabular-nums">{value}</strong>
+        <span className="text-sm text-muted"><Term name={label} description={about} /></span>
+        <strong className="text-2xl font-bold whitespace-nowrap text-ink tabular-nums">{value}</strong>
         <Delta change={change} points={points} />
         <small className="text-xs leading-normal text-faint">{hint}</small>
       </article>
@@ -260,7 +269,7 @@ export function AccountTrendView({ onNavigate }: Props) {
         },
       },
       grid: { left: 8, right: 12, top: 28, bottom: 8, containLabel: true },
-      xAxis: { type: 'category', data: steps.map((s) => s.label), axisLabel: { ...axisText, interval: 0, width: 92, overflow: 'break' }, axisTick: { show: false } },
+      xAxis: { type: 'category', data: steps.map((s) => s.label), axisLabel: { ...axisText, fontSize: 11, interval: 0, width: 70, overflow: 'break' }, axisTick: { show: false } },
       yAxis: { type: 'value', axisLabel: { ...axisText, formatter: axisMoney }, splitLine: { lineStyle: { color: P.grid } } },
       series: [
         { type: 'bar', stack: 'w', silent: true, itemStyle: { color: 'transparent' }, data: lows },
@@ -413,7 +422,7 @@ export function AccountTrendView({ onNavigate }: Props) {
               {cmp.reasons.join(' ')}
             </Callout>
           )}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
             <ChangeCard delay={0} label={MEDIDAS.vendas_brutas.nome} about={MEDIDAS.vendas_brutas.descricao} value={money(changes.gross.target)} change={changes.gross} hint={`${cmp.base_label}: ${money(changes.gross.base)}`} partial={targetMonth?.status === 'partial'} />
             <ChangeCard delay={60} label={MEDIDAS.vendas_ml.nome} about={MEDIDAS.vendas_ml.descricao} value={count(changes.sales_count.target)} change={changes.sales_count} hint="cada produto de um pacote conta uma venda" />
             <ChangeCard delay={120} label={MEDIDAS.visitas.nome} about={MEDIDAS.visitas.descricao} value={count(changes.visits_unique.target)} change={changes.visits_unique} hint={`${cmp.base_label}: ${count(changes.visits_unique.base)}`} />
@@ -437,28 +446,19 @@ export function AccountTrendView({ onNavigate }: Props) {
         {adsMonths.length === 0 ? (
           <p className="m-0 text-sm text-muted">Nenhum relatório de Ads importado cobre um destes meses. Exporte o Product Ads de cada mês fechado (do dia 1º ao último dia).</p>
         ) : (
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {adsMonths.map((m) => {
-              const ads = m.ads!
-              const lead = ads.bound ? BOUND_LEAD[ads.bound] : ''
-              return (
-                <article key={m.month} className={cx('flex flex-col gap-1.5 rounded-lg border border-line-subtle p-4', ads.status !== 'complete' && 'border-dashed')}>
-                  <div className="flex items-center justify-between gap-2">
-                    <strong className="text-sm text-ink">{m.label}</strong>
-                    <StatusPill tone={ads.status === 'complete' ? (ads.bound ? 'warning' : 'positive') : 'warning'}>
-                      {ads.status === 'complete' ? (ads.bound ? 'vendas do mês incompletas' : 'mês inteiro') : ads.status === 'incomplete' ? `Ads de ${ads.days_covered} dias` : 'cruza a virada do mês'}
-                    </StatusPill>
-                  </div>
-                  <dl className="m-0 grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
-                    <dt className="text-muted"><Term name={MEDIDAS.gasto_ads.nome} description={MEDIDAS.gasto_ads.descricao} /></dt><dd className="m-0 text-right font-semibold text-ink tabular-nums">{money(ads.spend)}</dd>
-                    <dt className="text-muted"><Term name={MEDIDAS.acos.nome} description={MEDIDAS.acos.descricao} /></dt><dd className="m-0 text-right tabular-nums">{pct(ads.acos)}</dd>
-                    <dt className="text-muted"><Term name={MEDIDAS.tacos_bruto.nome} description={MEDIDAS.tacos_bruto.descricao} /></dt><dd className="m-0 text-right font-semibold text-ink tabular-nums">{ads.tacos_gross ? `${lead}${pct(ads.tacos_gross)}` : 'indisponível'}</dd>
-                    <dt className="text-muted"><Term name={MEDIDAS.peso_ads.nome} description={MEDIDAS.peso_ads.descricao} /></dt><dd className="m-0 text-right tabular-nums">{ads.ads_share_pct ? `${lead}${pct(ads.ads_share_pct, 1)}` : 'indisponível'}</dd>
-                  </dl>
-                  {ads.note && <p className="m-0 text-xs leading-normal text-faint">{ads.note}</p>}
-                </article>
-              )
-            })}
+          <div className="overflow-x-auto">
+            <table className="ds-table w-full">
+              <caption className="sr-only">Ads e vendas brutas da conta, mês a mês</caption>
+              <thead><tr><th>Mês</th>{ADS_COLUMNS.map((c) => <th key={c.about.nome} className="text-right"><Term name={c.about.nome} description={c.about.descricao} /></th>)}</tr></thead>
+              <tbody>
+                {adsMonths.map((m) => (
+                  <tr key={m.month}>
+                    <td><strong>{m.label}</strong>{m.ads!.note && <small className="block max-w-[260px] font-normal whitespace-normal text-muted">{m.ads!.note}</small>}</td>
+                    {ADS_COLUMNS.map((c) => <td key={c.about.nome} className="text-right tabular-nums">{c.value(m.ads!) ?? <span className="text-faint">sem dado</span>}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
         <p className="m-0 text-xs text-faint">Ads importados para {adsMonths.length} de {months.length} meses.</p>
@@ -495,13 +495,13 @@ function Decomposition({ cmp, chart, rule }: { cmp: AccountTrendComparison; char
   if (dec.status !== 'ok' || !dec.factors || !chart) {
     return (
       <Panel title="Por que mudou">
-        <p className="m-0 text-sm text-muted">{dec.reason ?? 'Decomposição indisponível para estes meses.'} Escolha dois meses completos para ver de onde veio a variação.</p>
+        <p className="m-0 text-sm text-muted">{dec.reason ?? 'Decomposição indisponível para estes meses.'}</p>
       </Panel>
     )
   }
   const factors = [...dec.factors].sort((a, b) => Math.abs(Number(b.effect)) - Math.abs(Number(a.effect)))
   return (
-    <Panel title={`Por que mudou: de ${money(dec.base_gross)} para ${money(dec.target_gross)}`} lead={rule}>
+    <Panel title={`Por que mudou: de ${money(dec.base_gross)} para ${money(dec.target_gross)}${dec.basis === 'dia' ? ' por dia' : ''}`} lead={dec.basis === 'dia' ? `${rule} Um dos meses está em aberto: os valores são a média por dia.` : rule}>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <Chart label="Cascata da variação do faturamento entre os dois meses, por fator" option={chart} style={{ height: 300 }} notMerge />
         <ol className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Efeitos, do maior para o menor">
