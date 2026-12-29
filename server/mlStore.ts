@@ -479,7 +479,7 @@ export class MlStore {
    * Campanha × período. Sem o relatório de campanhas, o de espaços traz gasto, receita e ROAS objetivo da mesma campanha;
    * o que só existe no primeiro (parcela de impressões, direta e indireta) fica nulo.
    */
-  private campaignRows(): CampaignSummaryRow[] {
+  campaignRows(): CampaignSummaryRow[] {
     if (this.campaignSummaryRows.length > 0 || this.campaignPlacementRows.length === 0) return this.campaignSummaryRows
     const byKey = new Map<string, CampaignSummaryRow>()
     for (const r of this.campaignPlacementRows) {

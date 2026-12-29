@@ -61,7 +61,8 @@ import {
   getDataFrameStatusSummary,
 } from './server/mlDataframe'
 import { buildBrandBudget } from './server/brandBudget'
-import { brandKey } from './server/brands'
+import { brandCaps } from './server/brandCap'
+import { buildGoalBudget, type GoalBudgetInput, type Plan } from './server/goalBudget'
 import { registerAdsSettings } from './server/adsSettingsApi'
 import { adsSettings, alignType } from './server/adsSettings'
 import { duringRequest, subscribeState } from './server/stateEvents'
@@ -69,7 +70,7 @@ import { buildBrandPlan, compareBrandPlan } from './server/brandPlan'
 import { buildProjection } from './server/projection'
 import { buildSourceReconciliation } from './server/sourceReconciliation'
 import { calculateProductScenario } from './server/productCalculator'
-import { SettingsStore, settingsFile } from './server/settingsStore'
+import { settingsStore as sharedSettings, type SettingsStore } from './server/settingsStore'
 import { lastSaveFailure, saveFailureCount } from './server/localFile'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -232,7 +233,7 @@ function computeAnalysis(a: AnalysisInput) {
 
 const nowIso = () => new Date().toISOString()
 
-const settingsStore = new SettingsStore<AnalysisInput>(settingsFile)
+const settingsStore = sharedSettings as unknown as SettingsStore<AnalysisInput>
 
 mlStore.useAdsSettings(() => adsSettings.view())
 mlStore.useCosts(() => planningStore.costBook(settingsStore.companyProfile))
@@ -1570,6 +1571,8 @@ app.get('/api/v1/management/brand-budget/history', (req: Request, res: Response)
     brand,
     versions: planningStore.listBrandRuleHistory(month, brand).map((r) => ({
       cap_amount: r.cap_amount,
+      cap_mode: r.cap_mode ?? 'fixed',
+      cap_pct: r.cap_pct ?? null,
       floor_pct: r.floor_pct,
       floor_base: r.floor_base,
       target_revenue: r.target_revenue,
@@ -1598,6 +1601,10 @@ app.put('/api/v1/management/brand-budget', (req: Request, res: Response) => {
       if (!name || name.toLowerCase() === 'sem marca') {
         return res.status(422).json({ detail: 'Informe a marca dos anúncios antes de dar regra a "Sem marca".' })
       }
+      if (item.cap_mode === 'goal_pct') {
+        const pct = Number(String(item.cap_pct ?? '').replace(',', '.'))
+        if (!Number.isFinite(pct) || pct <= 0 || pct > 100) return res.status(422).json({ detail: `${name}: informe a verba em % da meta, entre 0 e 100.` })
+      }
       const floorPctRaw = item.floor_pct
       const floorBase = typeof item.floor_base === 'string' ? item.floor_base : null
       if (floorPctRaw !== null && floorPctRaw !== undefined && floorPctRaw !== '') {
@@ -1624,14 +1631,31 @@ app.put('/api/v1/management/revenue-goal', (req: Request, res: Response) => {
     res.status(422).json({ detail: err instanceof Error ? err.message : 'Meta inválida.' })
   }
 })
+const projectMonth = () => buildProjection(mlStore.getStateSnapshot(), {
+  revenueGoal: (month) => settingsStore.getRevenueGoal(month),
+  minMarginPct: settingsStore.getMinMargin(),
+}) as unknown as GoalBudgetInput['projection']
 app.get('/api/v1/management/projection', (_req: Request, res: Response) => {
   try {
-    return res.json(buildProjection(mlStore.getStateSnapshot(), {
-      revenueGoal: (month) => settingsStore.getRevenueGoal(month),
-      minMarginPct: settingsStore.getMinMargin(),
-    }))
+    return res.json(projectMonth())
   } catch (err) {
     return res.status(500).json({ detail: err instanceof Error ? err.message : 'Falha ao projetar o mês.' })
+  }
+})
+app.get('/api/v1/management/goal-budget', (req: Request, res: Response) => {
+  const month = typeof req.query.month === 'string' && req.query.month ? req.query.month : null
+  if (month !== null && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return res.status(422).json({ detail: 'Mês inválido: use AAAA-MM.' })
+  try {
+    const data = mlStore.getStateSnapshot()
+    const projection = projectMonth()
+    const chosen = month ?? projection.month
+    return res.json(buildGoalBudget({
+      data, projection, month: chosen, goal: settingsStore.getRevenueGoal(chosen), rows: mlStore.campaignRows(), capOf: brandCaps(chosen),
+      plan: mlStore.getAdjustmentPlan(null, fromJournal(planningStore.listBrandActions())) as unknown as Plan,
+      budget: buildBrandBudget(data, { month: chosen }) as unknown as GoalBudgetInput['budget'],
+    }))
+  } catch (err) {
+    return res.status(500).json({ detail: err instanceof Error ? err.message : 'Falha ao calcular a verba.' })
   }
 })
 app.get('/api/v1/management/brand-allocation', (req: Request, res: Response) => {
@@ -1643,10 +1667,10 @@ app.get('/api/v1/management/brand-allocation', (req: Request, res: Response) => 
   const to = text(req.query.period_to)
   const asOf = to ?? data.dataRange.all?.to ?? new Date().toISOString().slice(0, 10)
   const month = text(req.query.month) ?? (data.dataRange.ads.at(-1)?.to ?? asOf).slice(0, 7)
-  const rules = planningStore.listBrandBudgetRules(month)
+  const capFor = brandCaps(month)
   return res.json(buildBrandAllocation(data, {
     brand: text(req.query.brand), budget, to, role: text(req.query.role), search: text(req.query.search), page: Number(req.query.page) || 1, pageSize: Number(req.query.page_size) || 25,
-    budgetOf: (brand) => { const cap = rules.find((r) => brandKey(r.brand) === brandKey(brand))?.cap_amount; return cap ? Number(cap) : null },
+    budgetOf: (brand) => capFor(brand).amount,
     stock: stockIndex(catalogStore.getAllProducts(), data.topSalesRows, asOf),
   }))
 })

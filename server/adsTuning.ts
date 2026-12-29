@@ -138,7 +138,7 @@ const span = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)
 const div = (a: number, b: number) => (b > 0 ? a / b : null)
 
 /** Um dia de campanha conta uma vez: se dois arquivos cobrem o mesmo dia, vale a linha mais curta (mais detalhada). */
-function dedupe(rows: readonly CampaignSummaryRow[]): CampaignSummaryRow[] {
+export function dedupe(rows: readonly CampaignSummaryRow[]): CampaignSummaryRow[] {
   const taken = new Set<string>()
   const out: CampaignSummaryRow[] = []
   for (const r of [...rows].sort((a, b) => span(a.week_from, a.week_to) - span(b.week_from, b.week_to) || a.week_from.localeCompare(b.week_from))) {
@@ -536,7 +536,7 @@ export function buildAdjustmentPlan(data: StoreSnapshot & CostData, source: read
         goal_gap: { current: roasGoal([{ spend: cur.spend, revenue: cur.revenue, target }]), previous: roasGoal([{ spend: prev.spend, revenue: prev.revenue, target: prevTarget }]) },
         how, levers: roasLevers({ ...cur, target }), objective_check: goalVersusMargin(target, floor, safe), acos_limit_roas: m2(limit),
         fix_first: grows ? (fixList.get(campaign) ?? []).sort((a, b) => b.spend - a.spend).slice(0, 3).map((f) => ({ ...f, spend: m2(f.spend) })) : [],
-        budget: m2(budget), target: m2(target), floor_roas: m2(floor), safe_roas: m2(safe), margin_estimated: margins.campaigns.get(campaign)?.estimated ?? false,
+        budget: m2(budget), target: m2(target), floor_roas: m2(floor), safe_roas: m2(safe), safe_impossible: safe === Infinity, margin_estimated: margins.campaigns.get(campaign)?.estimated ?? false,
         current: show(cur, budget, target), previous: show(prev, prevBudget, prevTarget),
         why: (() => {
           const w = whyRoasMoved(prev, cur)

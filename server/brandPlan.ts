@@ -1,5 +1,6 @@
 import { periodFits, periodWeek } from './adsPeriods'
 import type { StoreSnapshot } from './mlAnalytics'
+import { brandCaps } from './brandCap'
 import { brandKey, brandResolver } from './brands'
 import { planningStore } from './planningStore'
 import { wilsonInterval } from './stats'
@@ -469,9 +470,7 @@ export function buildBrandPlan(
   const done = Math.min(Math.max(inputs.daysDone, 0), dayCount)
   const remaining = Math.max(dayCount - done, 0)
 
-  const rules = planningStore.listBrandBudgetRules(month)
-  const rule = rules.find((r) => brandKey(r.brand) === brandKey(brand))
-  const savedBudget = rule?.cap_amount ? numParam(rule.cap_amount) : null
+  const savedBudget = brandCaps(month)(brand).amount
   const budgetOverride = numParam(params.budgetOverride)
   const budget = budgetOverride ?? savedBudget
   const budgetSource = budgetOverride !== null ? 'informado' : savedBudget !== null ? 'regra da marca' : 'sem verba'

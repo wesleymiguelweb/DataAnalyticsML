@@ -412,7 +412,7 @@ export function buildProjection(snapshot: StoreSnapshot, goals?: ProjectionGoals
     data_notes: gaps.length ? [`Intervalo observado com lacunas: ${gaps[0]} a ${gaps.at(-1)}.`] : [],
     data_as_of: asOf,
     calculated_at: calculatedAt,
-    source: 'imported_reports',
+    source: 'Relatório de vendas importado',
     how_to_read: [
       'A projeção é a realização do mês mais a média por dia da semana das últimas 8 semanas para os dias restantes.',
       'A faixa é o erro médio medido no teste com meses anteriores, não um intervalo de confiança.',

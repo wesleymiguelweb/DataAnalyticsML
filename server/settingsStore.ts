@@ -138,3 +138,6 @@ export class SettingsStore<Analysis extends { id: string } = { id: string }> {
 }
 
 export const settingsFile = process.env.SETTINGS_STATE_FILE ?? path.resolve(process.cwd(), 'data/settings-state.json')
+
+/** Uma só instância: a meta e a margem lidas pelos cálculos são as mesmas que as telas gravam. */
+export const settingsStore = new SettingsStore(settingsFile)

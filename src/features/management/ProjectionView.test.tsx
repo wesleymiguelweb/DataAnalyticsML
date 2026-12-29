@@ -65,7 +65,8 @@ const OK = {
 function mockApi(body: unknown, calls: Array<{ url: string; method: string; body?: string }> = []) {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, method: init?.method ?? 'GET', body: typeof init?.body === 'string' ? init.body : undefined })
-    return new Response(JSON.stringify(init?.method === 'PUT' ? { saved: 1 } : body), { status: 200, headers: { 'content-type': 'application/json' } })
+    const budget = { status: 'unavailable', month: '2026-12', goal: null, reason: 'Importe o relatório de Campanhas do Mercado Ads.' }
+    return new Response(JSON.stringify(init?.method === 'PUT' ? { saved: 1 } : url.includes('goal-budget') ? budget : body), { status: 200, headers: { 'content-type': 'application/json' } })
   }))
   return calls
 }
@@ -235,10 +236,11 @@ describe('ProjectionView', () => {
     expect(await screen.findByText(/nenhuma campanha-período esgotou o orçamento do dia em 91 dias \(13,0 semanas\)/i)).toBeTruthy()
   })
 
-  it('sem relatório de campanha o cenário pede a planilha de campanha', async () => {
+  it('sem relatório de campanha some o cenário e a verba diz o que importar', async () => {
     mockApi({ ...OK, ads_scenario: { ...SCENARIO, status: 'empty', campaigns: [], weeks_used: 0, period: null } })
     render(wrap(<ProjectionView />))
-    expect(await screen.findByText(/Importe o relatório de campanha/)).toBeTruthy()
+    expect(await screen.findByText(/Importe o relatório de Campanhas/)).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Cenário de Ads' })).toBeNull()
   })
 
   it('lista os avisos e a origem dos dados', async () => {

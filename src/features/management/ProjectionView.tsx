@@ -5,6 +5,7 @@ import { EmptyState, SourceNote, StatusPill } from '../../design-system/primitiv
 import { QueryBoundary } from '../../design-system/QueryBoundary'
 import { api } from '../../lib/api'
 import { formatDate, formatDateTime, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
+import { GoalBudgetPanel } from './GoalBudgetPanel'
 import { parseMoneyInput } from './budgetStatus'
 
 import { C, dvpPalette, formatRichTooltip } from '../../lib/chartTheme'
@@ -118,7 +119,7 @@ export function ProjectionView({ onNavigate }: { onNavigate?: (view: string) => 
       <header className="ab-head">
         <div>
           <h2>Projeção e meta</h2>
-          <p>Como o mês deve fechar, quanto cada semana precisa render para a meta e quanto mais verba de Ads poderia render.</p>
+          <p>Como o mês deve fechar, quanto cada semana precisa render para a meta e quanta verba de Ads isso pede.</p>
         </div>
       </header>
       <QueryBoundary query={query} lines={8}>
@@ -143,7 +144,8 @@ function Content({ data, onNavigate }: { data: Projection; onNavigate?: (view: s
       <MonthEnd data={data} />
       {data.backtest && data.projection && <BacktestBlock data={data} backtest={data.backtest} method={data.projection.method} />}
       <GoalBlock data={data} onNavigate={onNavigate} />
-      <ScenarioBlock scenario={data.ads_scenario} onNavigate={onNavigate} />
+      <GoalBudgetPanel month={data.month} onNavigate={onNavigate} />
+      {data.ads_scenario.status !== 'empty' && <ScenarioBlock scenario={data.ads_scenario} onNavigate={onNavigate} />}
 
       {data.caveats.length > 0 && (
         <section className="mv-card pj-panel" aria-label="Limites desta projeção">
@@ -325,6 +327,7 @@ function GoalBlock({ data, onNavigate }: { data: Projection; onNavigate?: (view:
       setMarginDraft(null)
       setSaved('Salvo. O histórico anterior fica guardado.')
       await queryClient.invalidateQueries({ queryKey: ['projection'] }, { cancelRefetch: false })
+      await queryClient.invalidateQueries({ queryKey: ['goal-budget'] }, { cancelRefetch: false })
     },
     onError: (err: Error) => setError(err.message),
   })
@@ -399,7 +402,7 @@ function GoalBlock({ data, onNavigate }: { data: Projection; onNavigate?: (view:
       )}
 
       <div className="pj-margin" role="group" aria-label="Margem de contribuição">
-        <p className="pj-sub">Margem de contribuição mínima de {goal.min_contribution_margin_pct ?? '—'}%.</p>
+        <p className="pj-sub">{goal.min_contribution_margin_pct ? `Margem de contribuição mínima de ${goal.min_contribution_margin_pct}%.` : 'Sem margem mínima definida.'}</p>
         <p className="pj-sub"><StatusPill tone="neutral">Indisponível</StatusPill> {goal.contribution.reason}</p>
         <div className="pj-form">
           <label className="ab-month">
@@ -434,13 +437,6 @@ function ScenarioBlock({ scenario, onNavigate }: { scenario: Scenario; onNavigat
     <section className="mv-card pj-panel" aria-label="Cenário de Ads">
       <h3>Cenário de Ads: e se a verba não limitasse?</h3>
       <p className="pj-sub"><StatusPill tone="warning">Melhor cenário estimado</StatusPill> Hipótese para decidir onde testar, não é previsão nem lucro.</p>
-
-      {scenario.status === 'empty' && (
-        <p className="pj-sub">
-          Importe o relatório de campanha (Mercado Ads › Campanhas) para ver este cenário.{' '}
-          {onNavigate && <button type="button" className="link-button" onClick={() => onNavigate('import')}>Importar planilha</button>}
-        </p>
-      )}
 
       {scenario.status === 'sem_limite_por_orcamento' && (
         <p className="pj-sub">

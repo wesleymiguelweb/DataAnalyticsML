@@ -132,6 +132,9 @@ export type SkuUploadResult = {
 
 export type BrandBudgetRule = {
   brand: string
+  /** Ausente nas regras antigas: valor fixo. */
+  cap_mode?: 'fixed' | 'goal_pct'
+  cap_pct?: string | null
   cap_amount: string | null
   floor_pct: string | null
   floor_base: string | null
@@ -1300,10 +1303,14 @@ export class PlanningStore {
 
   // --- Brand budget rules, plans & actions (append-only, local diary) ---
 
+  /** A regra em vigor de cada marca: a salva por último entre as que valem no mês. */
   listBrandBudgetRules(month: string): BrandBudgetRule[] {
-    return this.brandBudgetRules.filter(
-      (r) => !r.deleted && r.valid_from <= month && (!r.valid_to || month <= r.valid_to),
-    )
+    const seen = new Set<string>()
+    return this.brandBudgetRules.filter((r) => {
+      if (r.deleted || r.valid_from > month || (r.valid_to && month > r.valid_to) || seen.has(r.brand.toLowerCase())) return false
+      seen.add(r.brand.toLowerCase())
+      return true
+    })
   }
 
   saveBrandBudgetRules(input: {
@@ -1320,7 +1327,9 @@ export class PlanningStore {
         Math.max(0, ...this.brandBudgetRules.filter((r) => r.brand.toLowerCase() === brand.toLowerCase()).map((r) => r.version)) + 1
       this.brandBudgetRules.unshift({
         brand,
-        cap_amount: normalizeCostString(item.cap_amount),
+        cap_mode: item.cap_mode === 'goal_pct' ? 'goal_pct' : 'fixed',
+        cap_pct: item.cap_mode === 'goal_pct' ? normalizeCostString(item.cap_pct) : null,
+        cap_amount: item.cap_mode === 'goal_pct' ? null : normalizeCostString(item.cap_amount),
         floor_pct: normalizeCostString(item.floor_pct),
         floor_base: typeof item.floor_base === 'string' ? item.floor_base : null,
         target_revenue: normalizeCostString(item.target_revenue),

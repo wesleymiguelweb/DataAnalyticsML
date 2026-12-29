@@ -1,7 +1,9 @@
 import { periodFits } from './adsPeriods'
 import { NO_BRAND, brandKey, brandResolver } from './brands'
 import type { StoreSnapshot } from './mlAnalytics'
+import { capOf } from './brandCap'
 import { planningStore } from './planningStore'
+import { settingsStore } from './settingsStore'
 
 function decReq(n: number, places = 2): string {
   return Number(n).toFixed(places)
@@ -196,9 +198,11 @@ export function buildBrandBudget(
   const moneyText = (value: string) =>
     `R$ ${value.replace(/\B(?=(\d{3})+(?!\d))/g, '.').replace('.', ',')}`
 
+  const monthGoal = settingsStore.getRevenueGoal(latestMonth)
   const rows = [...brands.entries()].map(([brand, acc]) => {
     const rule = brand === NO_BRAND ? undefined : rules.get(brandKey(brand))
-    const cap = numOrNull(rule?.cap_amount)
+    const defined = capOf(rule, monthGoal)
+    const cap = defined.amount
     const floorPct = numOrNull(rule?.floor_pct)
     const baseKind = typeof rule?.floor_base === 'string' ? String(rule.floor_base) : 'mes_anterior'
     const target = numOrNull(rule?.target_revenue)
@@ -279,6 +283,9 @@ export function buildBrandBudget(
       brand,
       rule: {
         cap_amount: dec(cap),
+        cap_mode: defined.mode,
+        cap_pct: dec(defined.pct),
+        cap_reason: defined.reason,
         floor_pct: dec(floorPct),
         floor_base: floorPct !== null ? baseKind : null,
         target_revenue: dec(target),
@@ -341,7 +348,7 @@ export function buildBrandBudget(
   }
   if (!adsDays) warnings.push('Nenhum relatório de Ads publicado dentro do mês: gasto, projeção e situação ficam vazios.')
   else if (adsDays < bounds.days) {
-    warnings.push(`Gasto até ${adsTo ?? '?'} (${adsDays} de ${bounds.days} dias); a situação usa a projeção do gasto até o fim do mês (estimativa).`)
+    warnings.push(`Gasto até ${adsTo ? adsTo.split('-').reverse().join('/') : '?'} (${adsDays} de ${bounds.days} dias); a situação usa a projeção do gasto até o fim do mês (estimativa).`)
   }
   if (unmapped && totalRevenue > 0 && Number(unmapped.revenue_month ?? 0) > 0) {
     const share = pct(Number(unmapped.revenue_month), totalRevenue) ?? 0

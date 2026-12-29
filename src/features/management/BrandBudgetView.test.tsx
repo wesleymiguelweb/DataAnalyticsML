@@ -205,6 +205,8 @@ function mockFetch(plan: unknown = planPayload()) {
       else payload = plan
     } else if (url.includes('/management/brand-allocation')) {
       payload = { status: 'unavailable', reason: 'Importe Anúncios patrocinados.' }
+    } else if (url.includes('/management/goal-budget')) {
+      payload = { status: 'unavailable', month: '2026-12', goal: null, reason: 'Sem relatório.' }
     } else if (url.includes('/management/brand-budget')) {
       payload = brandBudget()
     }

@@ -978,6 +978,12 @@
 .bb-min { width: 104px; }
 .bb-table th, .bb-table td { padding-left: 8px; padding-right: 8px; }
 .bb-floor select { max-width: 124px; }
+.bb-table > thead > tr > th:first-child, .bb-table > tbody > tr > td:first-child { width: 36px; min-width: 0; max-width: 36px; }
+.bb-cap { display: grid; gap: 4px; justify-items: end; }
+.bb-cap select { height: 32px; border: 1px solid var(--ds-n-200); border-radius: var(--ds-radius-xs); font-size: 12px; padding: 0 4px; background: var(--ds-n-0); color: inherit; }
+.bb-cap .ab-input { width: 104px; }
+.bb-cap small { white-space: nowrap; }
+.gb-note { white-space: normal; min-width: 280px; }
 .bb-table td > .ab-input { width: 100px; }
 .bb-table td:last-child { white-space: normal; min-width: 104px; }
 .bb-table .mv-table, .bb-table { min-width: 0; }

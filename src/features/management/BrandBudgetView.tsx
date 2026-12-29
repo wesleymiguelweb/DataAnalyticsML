@@ -8,11 +8,14 @@ import { parseMoneyInput } from './budgetStatus'
 import { BrandAllocationPanel } from './BrandAllocationPanel'
 import { BrandMappingPanel } from './BrandMappingPanel'
 import { BrandPlanPanel } from './BrandPlanPanel'
+import { GoalBudgetPanel } from './GoalBudgetPanel'
+import { goalBudgetKey, goalBudgetUrl, type GoalBudget } from './goalBudgetModel'
 
 type Suggestion = { listing_id: string; title: string | null; spend: string | null; revenue: string | null; attributed_revenue: string | null; own_roas: string | null }
+type CapRule = { cap_amount: string | null; cap_mode?: 'fixed' | 'goal_pct'; cap_pct?: string | null; cap_reason?: string | null }
 type BrandRow = {
   brand: string
-  rule: { cap_amount: string | null; floor_pct: string | null; floor_base: string | null; target_revenue: string | null; floor_amount: string | null; valid_from?: string | null; valid_to?: string | null; updated_at: string | null; author: string | null }
+  rule: CapRule & { floor_pct: string | null; floor_base: string | null; target_revenue: string | null; floor_amount: string | null; valid_from?: string | null; valid_to?: string | null; updated_at: string | null; author: string | null }
   revenue_month: string | null
   revenue_previous_month: string | null
   revenue_ads_days: string | null
@@ -42,7 +45,7 @@ type Pace = {
   budget_allows_over_cap: boolean
   text: string | null
 }
-type Version = { cap_amount: string | null; floor_pct: string | null; floor_base: string | null; target_revenue: string | null; floor_amount: string | null; valid_from: string | null; valid_to: string | null; author: string | null; created_at: string | null }
+type Version = CapRule & { floor_pct: string | null; floor_base: string | null; target_revenue: string | null; floor_amount: string | null; valid_from: string | null; valid_to: string | null; author: string | null; created_at: string | null }
 type BrandBudget = {
   month: string
   simulated?: boolean
@@ -56,7 +59,7 @@ type BrandBudget = {
   rules_help: Record<string, string>
   warnings: string[]
 }
-type Draft = { cap_amount: string; floor_pct: string; floor_base: string; target_revenue: string; floor_fixed: string }
+type Draft = { cap_mode: 'fixed' | 'goal_pct'; cap_pct: string; cap_amount: string; floor_pct: string; floor_base: string; target_revenue: string; floor_fixed: string }
 
 const STATUS: Record<string, { label: string; tone: Tone }> = {
   dentro_da_regra: { label: 'Dentro da regra', tone: 'positive' },
@@ -85,7 +88,9 @@ function toInput(value: string | null): string {
 
 function fromRow(row: BrandRow): Draft {
   return {
-    cap_amount: toInput(row.rule.cap_amount),
+    cap_mode: row.rule.cap_mode ?? 'fixed',
+    cap_pct: toInput(row.rule.cap_pct ?? null),
+    cap_amount: row.rule.cap_mode === 'goal_pct' ? '' : toInput(row.rule.cap_amount),
     floor_pct: toInput(row.rule.floor_pct),
     floor_base: row.rule.floor_base ?? 'mes_anterior',
     target_revenue: toInput(row.rule.target_revenue),
@@ -115,10 +120,38 @@ function dailyRange(pace: Pace): string {
 
 function ruleText(v: Version): string {
   const parts: string[] = []
-  if (v.cap_amount) parts.push(`limite ${formatMoney(v.cap_amount)}`)
+  if (v.cap_mode === 'goal_pct') parts.push(`limite de ${formatPercent(v.cap_pct ?? null, { decimals: 2 })} da meta do mês`)
+  else if (v.cap_amount) parts.push(`limite ${formatMoney(v.cap_amount)}`)
   if (v.floor_pct) parts.push(`piso ${v.floor_pct.replace('.', ',')}% ${BASES.find((b) => b.value === v.floor_base)?.label ?? ''}${v.floor_base === 'meta' && v.target_revenue ? ` (${formatMoney(v.target_revenue)})` : ''}`)
   if (v.floor_amount) parts.push(`mínimo ${formatMoney(v.floor_amount)}`)
   return parts.length ? parts.join(' · ') : 'sem limite e sem piso'
+}
+
+/** Verba da marca: valor fixo em R$, que só avisa a diferença, ou % da meta, que acompanha a meta sozinha. */
+function CapEditor({ brand, draft, amount, reason, edited, suggested, onChange }: {
+  brand: string; draft: Draft; amount: string | null; reason: string | null; edited: boolean
+  suggested: { suggested: string | null; suggested_goal_pct: string | null } | undefined; onChange: (patch: Partial<Draft>) => void
+}) {
+  const byGoal = draft.cap_mode === 'goal_pct'
+  const hint = byGoal ? suggested?.suggested_goal_pct : suggested?.suggested
+  return (
+    <div className="bb-cap">
+      <select value={draft.cap_mode} aria-label={`Tipo da verba de ${brand}`} onChange={(event) => onChange({ cap_mode: event.target.value as Draft['cap_mode'] })}>
+        <option value="fixed">R$ fixo</option>
+        <option value="goal_pct">% da meta</option>
+      </select>
+      {byGoal
+        ? <input className="ab-input" inputMode="decimal" placeholder="Ex.: 2,5" aria-label={`Verba de ${brand} em % da meta`} value={draft.cap_pct} onChange={(event) => onChange({ cap_pct: event.target.value })} />
+        : <input className="ab-input" inputMode="decimal" placeholder="sem limite" aria-label={`Limite de ${brand}`} value={draft.cap_amount} onChange={(event) => onChange({ cap_amount: event.target.value })} />}
+      {byGoal && !edited && <small>{amount ? `= ${formatMoney(amount)}` : reason}</small>}
+      {hint && (
+        <small>
+          sugerida {byGoal ? formatPercent(hint, { decimals: 2 }) : formatMoney(hint)}{' '}
+          <button type="button" className="link-button" aria-label={`Usar a verba sugerida em ${brand}`} onClick={() => onChange(byGoal ? { cap_pct: toInput(hint) } : { cap_amount: toInput(hint) })}>usar</button>
+        </small>
+      )}
+    </div>
+  )
 }
 
 function SuggestionList({ title, help, items, field }: { title: string; help: string; items: Suggestion[]; field: 'roas' | 'revenue' | 'spend' }) {
@@ -170,6 +203,13 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
   const data = simulation ?? query.data
   const activeMonth = month ?? query.data?.month ?? ''
 
+  const goalBudget = useQuery({
+    queryKey: goalBudgetKey(activeMonth),
+    enabled: Boolean(activeMonth) && section === 'regras',
+    queryFn: () => api<GoalBudget>(goalBudgetUrl(activeMonth)),
+  })
+  const suggestedOf = (brand: string) => goalBudget.data?.brands?.find((b) => b.brand === brand)
+
   const history = useQuery({
     queryKey: ['brand-rule-history', activeMonth, open],
     enabled: Boolean(open && activeMonth),
@@ -199,6 +239,7 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
       setSimulation(null)
       setSaved(`Regras salvas para ${result.saved} marca(s), valendo de ${monthLabel(activeMonth)} ${noEnd || !validTo ? 'em diante, sem fim' : `até ${monthLabel(validTo)}`}. As versões anteriores ficam no histórico.`)
       await queryClient.invalidateQueries({ queryKey: ['brand-budget'] }, { cancelRefetch: false })
+      await queryClient.invalidateQueries({ queryKey: ['goal-budget'] }, { cancelRefetch: false })
       await queryClient.invalidateQueries({ queryKey: ['management-summary'] }, { cancelRefetch: false })
     },
     onError: (err: Error) => setError(err.message),
@@ -222,10 +263,16 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
     setSaved('')
     const items = []
     for (const [brand, draft] of Object.entries(drafts)) {
-      const cap = parseMoneyInput(draft.cap_amount)
+      const byGoal = draft.cap_mode === 'goal_pct'
+      const cap = byGoal ? null : parseMoneyInput(draft.cap_amount)
+      const capPct = byGoal ? parseMoneyInput(draft.cap_pct) : null
       const floor = parseMoneyInput(draft.floor_pct)
       const target = parseMoneyInput(draft.target_revenue)
       const fixed = parseMoneyInput(draft.floor_fixed)
+      if (capPct === 'invalid' || (byGoal && !capPct)) {
+        setError(`${brand}: informe o percentual da meta, por exemplo 2,5.`)
+        return null
+      }
       if (cap === 'invalid' || floor === 'invalid' || target === 'invalid' || fixed === 'invalid') {
         setError(`Valor inválido em ${brand}. Use números como 3.000,00 (limite e piso em R$) e 3 ou 2,5 (piso em %).`)
         return null
@@ -234,7 +281,7 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
         setError(`${brand}: piso sobre a meta precisa da meta de faturamento.`)
         return null
       }
-      items.push({ brand, cap_amount: cap, floor_pct: floor, floor_base: floor ? draft.floor_base : null, target_revenue: target, floor_amount: fixed })
+      items.push({ brand, cap_mode: draft.cap_mode, cap_pct: capPct, cap_amount: cap, floor_pct: floor, floor_base: floor ? draft.floor_base : null, target_revenue: target, floor_amount: fixed })
     }
     return items
   }
@@ -249,7 +296,7 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
   const addBrand = () => {
     const name = newBrand.trim()
     if (!name || name.toLowerCase() === NO_BRAND.toLowerCase()) return
-    setDrafts((current) => ({ ...current, [name]: { cap_amount: '', floor_pct: '', floor_base: 'mes_anterior', target_revenue: '', floor_fixed: '' } }))
+    setDrafts((current) => ({ ...current, [name]: { cap_mode: 'fixed', cap_pct: '', cap_amount: '', floor_pct: '', floor_base: 'mes_anterior', target_revenue: '', floor_fixed: '' } }))
     setNewBrand('')
   }
 
@@ -274,7 +321,7 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
             </p>
           ) : (
             <p>
-              Para cada marca, use o <b>limite mensal</b> (o máximo aprovado em R$ para o mês), o <b>piso</b> (% do faturamento da marca e/ou mínimo em R$ que tem de ser investido) ou os dois.
+              Para cada marca, use a <b>verba do mês</b> (um valor fixo em R$ ou um percentual da meta, que recalcula quando a meta muda), o <b>piso</b> (% do faturamento da marca e/ou mínimo em R$ que tem de ser investido) ou os dois.
               Cada regra vale a partir de um mês, até outro ou <b>sem fim</b>: nos meses seguintes continua valendo até você mudar.
               Cada alteração vira uma versão nova, e <b>Simular</b> mostra o efeito antes de salvar.
               Gasto dos relatórios de Ads {data?.ads_coverage.to ? <>até {formatDate(data.ads_coverage.to)} ({data.ads_coverage.days} de {data.days_in_month} dias)</> : 'ainda não publicado neste mês'}.
@@ -306,6 +353,7 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
         <Callout tone="negative" title="Não foi possível ler a verba por marca">{(query.error as Error | null)?.message ?? 'Erro.'}</Callout>
       ) : (
         <>
+      {monthReady && <GoalBudgetPanel month={activeMonth} editGoal />}
       {data.warnings.map((warning) => <Callout key={warning} tone="info" title="Leia antes">{warning}</Callout>)}
       {unmapped && (
         <div className="bb-mapping-cta">
@@ -361,7 +409,7 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
                 <th aria-label="Detalhe" />
                 <th>Marca</th>
                 <th className="num">Faturamento do mês</th>
-                <th className="num">Limite mensal (R$)</th>
+                <th className="num">Verba do mês</th>
                 <th>Piso (% do faturamento · mínimo R$)</th>
                 <th className="num">Piso efetivo</th>
                 <th className="num">Gasto</th>
@@ -395,8 +443,8 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
                       <td className="num">{formatMoney(row.revenue_month, 'BRL', '—')}<small>mês anterior {formatMoney(row.revenue_previous_month, 'BRL', '—')}</small></td>
                       <td className="num">
                         {isUnmapped ? '—' : (
-                          <input className="ab-input" inputMode="decimal" placeholder="sem limite" aria-label={`Limite de ${row.brand}`}
-                            value={draft.cap_amount} onChange={(event) => edit(row, { cap_amount: event.target.value })} />
+                          <CapEditor brand={row.brand} draft={draft} amount={row.rule.cap_amount} reason={row.rule.cap_reason ?? null} edited={Boolean(drafts[row.brand])}
+                            suggested={suggestedOf(row.brand)} onChange={(patch) => edit(row, patch)} />
                         )}
                       </td>
                       <td>
