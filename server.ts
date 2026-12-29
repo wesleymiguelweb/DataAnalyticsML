@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MAX_UPLOAD_BYTES, type Hints } from './server/mlParsers'
+import { buildActionQueue, cancelRule, decideAction, saveRule, undoAction, type QueueInput } from './server/actionQueue'
 import { buildAdsForecast } from './server/adsForecast'
 import { buildAdsFunnel } from './server/adsFunnel'
 import { buildStockRisk, buildStopped, currentStock, knownSkus, leadDays, manualStock, saveLead, saveStock, saveStockText } from './server/stock'
@@ -1429,17 +1430,44 @@ app.delete('/api/v1/growth/actions/:id', (req: Request, res: Response) => {
   res.json({ deleted: true, action_id: String(req.params.id) })
 })
 
-app.get('/api/v1/growth/opportunities', (req: Request, res: Response) => {
-  const periodFrom = typeof req.query.period_from === 'string' ? req.query.period_from : null
-  const periodTo = typeof req.query.period_to === 'string' ? req.query.period_to : null
-  res.json(
-    mlStore.getGrowthOpportunities({
-      planningStore,
-      companyProfile: settingsStore.companyProfile,
-      periodFrom,
-      periodTo,
-    }),
-  )
+/** Verba por marca é a parte cara da fila: refaz só quando os dados, a configuração ou o estoque mudam. */
+let allocationCache: { key: string; rows: Array<Record<string, unknown>> } | null = null
+function queueInput(): QueueInput {
+  const data = mlStore.getStateSnapshot()
+  const asOf = lastSale()
+  const stock = stockNow(asOf)
+  const key = JSON.stringify([data.version, asOf, data.brands, data.campaignInfo, [...stock].map(([k, v]) => [k, v.stock])])
+  if (allocationCache?.key !== key) {
+    const capFor = brandCaps((data.dataRange.ads.at(-1)?.to ?? asOf).slice(0, 7))
+    const of = (brand?: string) => buildBrandAllocation(data, { brand, budget: null, budgetOf: (b) => capFor(b).amount, stock })
+    const first = of()
+    const others = ((first.brands ?? []) as Array<{ brand: string }>).map((b) => b.brand).filter((b) => b !== first.brand)
+    allocationCache = { key, rows: [first, ...others.map(of)] }
+  }
+  return {
+    data, asOf, today: today(), stock, lead: leadDays(), stopped: buildStopped(data, asOf, stock) as unknown as QueueInput['stopped'], problems: buildSaleProblems(data, null, null) as unknown as QueueInput['problems'],
+    plan: mlStore.getAdjustmentPlan(null, fromJournal(planningStore.listBrandActions())) as unknown as QueueInput['plan'], allocations: allocationCache.rows as unknown as QueueInput['allocations'],
+  }
+}
+const queueWrite = (run: (body: Record<string, unknown>) => unknown) => (req: Request, res: Response) => {
+  try {
+    res.json(run((req.body ?? {}) as Record<string, unknown>))
+  } catch (err) {
+    res.status(422).json({ detail: err instanceof Error ? err.message : 'Não foi possível gravar.' })
+  }
+}
+app.get('/api/v1/growth/queue', (req: Request, res: Response) => {
+  res.json(buildActionQueue(queueInput(), { kind: typeof req.query.kind === 'string' ? req.query.kind : undefined, page: Number(req.query.page) || 1, pageSize: Number(req.query.page_size) || 10 }))
+})
+app.post('/api/v1/growth/queue/decisions', queueWrite((body) => decideAction(queueInput(), body)))
+app.delete('/api/v1/growth/queue/decisions/:id', (req: Request, res: Response) => {
+  if (!undoAction(String(req.params.id))) return res.status(404).json({ detail: 'Registro não encontrado.' })
+  return res.json({ canceled: String(req.params.id) })
+})
+app.post('/api/v1/growth/rules', queueWrite((body) => saveRule(body, new Set(mlStore.getStateSnapshot().campaignSummaryRows.map((r) => r.campaign)))))
+app.delete('/api/v1/growth/rules/:id', (req: Request, res: Response) => {
+  if (!cancelRule(String(req.params.id))) return res.status(404).json({ detail: 'Regra não encontrada.' })
+  return res.json({ canceled: String(req.params.id) })
 })
 
 app.get('/api/v1/growth/budget-overview', (req: Request, res: Response) => {

@@ -254,6 +254,11 @@ medidas:
     unidade: money
     metric_id: media_cost_per_new_buyer
     descricao: "Gasto em Ads ÷ todos os compradores novos da loja no mês. É o mínimo que um comprador novo custou: conta também quem compraria sem Ads. O Mercado Livre não informa quantos vieram dos anúncios."
+  custo_de_esperar:
+    nome: "Custo de esperar 14 dias"
+    unidade: money
+    metric_id: waiting_cost_14d
+    descricao: "Quanto a conta deixa de ganhar, ou perde, se a ação ficar para daqui a 14 dias. É o que ordena a fila de ações. Cada valor é uma estimativa separada: não some."
   preco:
     nome: "Preço"
     unidade: money

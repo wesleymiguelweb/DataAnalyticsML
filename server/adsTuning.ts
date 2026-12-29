@@ -529,11 +529,15 @@ export function buildAdjustmentPlan(data: StoreSnapshot & CostData, source: read
       ...(cur.direct !== null && cur.spend > 0 && floor !== null && cur.direct / cur.spend < floor && (cur.roas ?? 0) >= floor ? [`Só empata contando as vendas indiretas: o ROAS direto é ${x(cur.direct / cur.spend)} e o equilíbrio é ${x(floor)}.`] : []),
     ]
     // Teto do efeito: vale se o dinheiro a mais render o mesmo ROAS, o que raramente acontece por inteiro.
-    const extraSpend = d.change?.kind === 'orcamento' && grows && budget ? (d.change.to - d.change.from) * Math.min(1, avg / budget) * n : null
+    // E não passa das impressões que se perdem por orçamento: acima disso não há onde gastar.
+    const reach = cur.lostBudget !== null && cur.won ? cur.lostBudget / cur.won : null
+    const wanted = d.change?.kind === 'orcamento' && grows && budget ? (d.change.to - d.change.from) * Math.min(1, avg / budget) * n : null
+    const extraSpend = wanted === null || reach === null ? wanted : Math.min(wanted, cur.spend * reach)
+    const extraRevenue = extraSpend !== null && d.change?.expected ? extraSpend * d.change.expected : null
     const how = d.change === null ? [] : [
       d.change.kind === 'roas'
         ? `No Mercado Ads, abra a campanha e troque o ROAS objetivo de ${x(d.change.from)} para ${x(d.change.to)}.${d.change.expected ? ` Espere ROAS perto de ${x(d.change.expected)}, com mais alcance; sem histórico de mudança de meta, o app não estima quanto a venda cresce.` : ''}`
-        : `No Mercado Ads, troque o orçamento diário de ${brl(d.change.from)} para ${brl(d.change.to)}.${extraSpend !== null && d.change.expected ? ` Se o ROAS se mantiver, são até ${brl(extraSpend * d.change.expected)} de receita atribuída a mais em ${n} dias, com ${brl(extraSpend)} a mais de gasto.` : ''}`,
+        : `No Mercado Ads, troque o orçamento diário de ${brl(d.change.from)} para ${brl(d.change.to)}.${extraRevenue === 0 ? ' Ela não perde impressões por orçamento: o ganho deve ser pequeno.' : extraRevenue !== null ? ` Se o ROAS se mantiver, são até ${brl(extraRevenue)} de receita atribuída a mais em ${n} dias, com ${brl(extraSpend!)} a mais de gasto.${extraSpend! < wanted! ? ` O teto vem dos ${pt(cur.lostBudget!)}% de impressões que ela perde por orçamento.` : ''}` : ''}`,
       `Registre aqui no mesmo dia e não mude mais nada nela por ${n} dias.`,
       `Exporte Campanhas por dia depois disso: o app compara com as campanhas que ficaram iguais e diz se valeu.`,
     ]
@@ -543,7 +547,7 @@ export function buildAdjustmentPlan(data: StoreSnapshot & CostData, source: read
       d, cur, prev, budget, slack, ceiling, avg, target, prevTarget,
       out: {
         campaign, status: last.status, goal: goalOf(campaign), group: d.group, code: d.code, title: d.title, reason: d.reason,
-        change: d.change && { kind: d.change.kind, label: KIND_LABEL[d.change.kind], from: m2(d.change.from), to: m2(d.change.to), change_pct: m2((d.change.to / d.change.from - 1) * 100), expected_roas: m2(d.change.expected) },
+        change: d.change && { kind: d.change.kind, label: KIND_LABEL[d.change.kind], from: m2(d.change.from), to: m2(d.change.to), change_pct: m2((d.change.to / d.change.from - 1) * 100), expected_roas: m2(d.change.expected), extra_spend: m2(extraSpend), extra_revenue: m2(extraRevenue) },
         required_margin_pct: be === null ? m2(need) : null, checks, mismatch, symptom,
         goal_gap: { current: roasGoal([{ spend: cur.spend, revenue: cur.revenue, target }]), previous: roasGoal([{ spend: prev.spend, revenue: prev.revenue, target: prevTarget }]) },
         how, levers: roasLevers({ ...cur, target }), objective_check: goalVersusMargin(target, floor, safe), acos_limit_roas: m2(limit),

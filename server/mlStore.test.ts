@@ -406,17 +406,6 @@ test('SKU portfolio crosses Vendas, Top Vendas, Publicações, Ads, and Promoç�
   assert.equal(skuB.unit_cogs, null)
   assert.equal(skuB.total_cogs, null)
 
-  // Opportunities Radar
-  const opps = store.getGrowthOpportunities({
-    planningStore: planning,
-    companyProfile: { tax_rate_percent: 6 },
-    periodFrom: '2026-11-01',
-    periodTo: '2026-11-30',
-  }) as Record<string, any>
-  assert.ok(opps.total >= 2)
-  assert.ok(opps.items.some((o: any) => o.scenario === 'stock_risk' && o.target_id === 'SKU-A'))
-  assert.ok(opps.items.some((o: any) => o.scenario === 'missing_cogs'))
-
   // Growth Action lifecycle + Budget overview
   const beforeSnap = store.captureEntityMetricSnapshot({
     targetType: 'sku',

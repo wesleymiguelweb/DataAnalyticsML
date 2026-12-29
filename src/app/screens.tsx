@@ -76,6 +76,6 @@ export const screens: Record<string, ScreenLoader> = {
   indicators: () => import('../features/management/WeeklyIndicatorsView').then((m) => nav(m.WeeklyIndicatorsView)),
   analysis: () => import('../features/analysis/AnalysisWorkbench').then((m) => adapt(m.AnalysisWorkbench, { initialType: 'descriptive' }, false)),
   'premium-panel': () => import('../features/premium/PremiumPanelView').then((m) => navPadded(m.PremiumPanelView)),
-  growth: () => import('../features/growth/GrowthActionsView').then((m) => nav(m.GrowthActionsView)),
+  growth: () => import('../features/growth/ActionQueueView').then((m) => navPadded(m.ActionQueueView)),
   budget: () => import('../features/budget/BudgetScreen').then((m) => plain(m.BudgetScreen)),
 }

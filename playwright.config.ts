@@ -51,6 +51,7 @@ export default defineConfig({
           CPC_CONFIG_FILE: stateFile('cpc-config.json'),
           GROWTH_ACTIONS_FILE: stateFile('growth-actions.json'),
           STOCK_FILE: stateFile('stock.json'),
+          ACTION_QUEUE_FILE: stateFile('action-queue.json'),
           ADS_ADJUSTMENTS_FILE: stateFile('ads-adjustments.json'),
         },
       },

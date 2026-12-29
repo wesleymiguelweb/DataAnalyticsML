@@ -125,33 +125,6 @@ export type GrowthSummary = {
   }
 }
 
-export type GrowthOpportunity = {
-  opportunity_id: string
-  scenario: string
-  scenario_label: string
-  priority: GrowthPriority
-  lever: GrowthLever
-  target_type: 'sku' | 'campanha' | 'conta'
-  target_id: string
-  target_label: string
-  what: string
-  why: string
-  when: string
-  how: string
-  estimated_impact: string | null
-  impact_value: number
-  data_origins: string[]
-  action_draft: GrowthActionDraft
-}
-
-export type GrowthOpportunitiesResponse = {
-  period: { from: string | null; to: string | null; label: string }
-  total: number
-  by_scenario: Record<string, number>
-  items: GrowthOpportunity[]
-  calculated_at: string
-}
-
 export type GrowthBudgetOverview = {
   available: boolean
   month: string

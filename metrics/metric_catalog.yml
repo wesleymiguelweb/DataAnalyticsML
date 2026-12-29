@@ -629,6 +629,22 @@ metrics:
       decimals: 2
       show_currency: true
 
+  waiting_cost_14d:
+    name_pt: "Custo de esperar 14 dias"
+    description: "Resultado que a conta deixa de ganhar, ou perde, se a ação ficar para daqui a 14 dias. Com custo e imposto em pelo menos metade da venda, usa a margem de contribuição; sem isso, o repasse do Mercado Livre. É estimativa de cada ação e não se soma."
+    unit: "currency"
+    aggregation: "non_additive"
+    source_facts: ["fact_sales_order_item", "fact_ads_campaign_daily", "fact_inventory_snapshot"]
+    valid_grains: ["action_as_of_date"]
+    calculation:
+      method: "application_calculated"
+      required_components: ["net_revenue", "contribution_margin_or_payout_rate", "ads_spend"]
+    null_policy: "unavailable_with_reason"
+    coverage_policy: "declare_basis_margin_or_payout"
+    display:
+      decimals: 2
+      show_currency: true
+
   inventory_coverage_days:
     name_pt: "Cobertura de estoque em dias"
     description: "Estoque vendável do último snapshot válido dividido pela média diária de unidades vendidas na janela selecionada."

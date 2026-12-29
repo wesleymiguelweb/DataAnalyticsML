@@ -1,23 +1,18 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  AlertTriangle,
-  ArrowRight,
-  BarChart2,
   Columns3,
   Download,
   Eye,
   Pencil,
   Plus,
-  RefreshCw,
   Search,
   Table2,
   Trash2,
   TrendingUp,
 } from 'lucide-react'
 import { api } from '../../lib/api'
-import { formatInteger, formatMoney } from '../../lib/format'
-import { originShortLabel } from '../skus/signals'
+import { formatMoney } from '../../lib/format'
 import { usePeriod } from '../period/usePeriod'
 import { Callout, EmptyState, Skeleton, StatusPill } from '../../design-system/primitives'
 import { CreateGrowthActionModal } from './CreateGrowthActionModal'
@@ -34,30 +29,16 @@ import {
   type GrowthActionDraft,
   type GrowthBudgetOverview,
   type GrowthLever,
-  type GrowthOpportunitiesResponse,
   type GrowthPriority,
   type GrowthStatus,
   type GrowthSummary,
 } from './types'
 
-type Props = { onNavigate?: (view: string) => void }
-
-const SCENARIO_FILTERS: Array<{ id: string; label: string }> = [
-  { id: 'all', label: 'Todos' },
-  { id: 'missing_cogs', label: 'Completar CMV' },
-  { id: 'cut_ads', label: 'Conter Ads' },
-  { id: 'fix_margin', label: 'Corrigir margem' },
-  { id: 'stock_risk', label: 'Risco de estoque' },
-  { id: 'fix_conversion', label: 'Baixa conversão' },
-  { id: 'scale', label: 'Escalar' },
-  { id: 'promo_ready', label: 'Promoção' },
-]
-
-export function GrowthActionsView({ onNavigate }: Props) {
+/** Hipóteses criadas pela pessoa, com antes e depois. A fila de cima vem dos dados; aqui entra o que só ela sabe. */
+export function ManualActions() {
   const period = usePeriod()
   const qc = useQueryClient()
   const [layout, setLayout] = useState<'board' | 'table'>('board')
-  const [scenarioFilter, setScenarioFilter] = useState('all')
 
   // Action filters & search
   const [search, setSearch] = useState('')
@@ -92,17 +73,6 @@ export function GrowthActionsView({ onNavigate }: Props) {
     },
   })
 
-  const oppQuery = useQuery({
-    queryKey: ['growth-opportunities', period.from, period.to],
-    queryFn: () => {
-      const qs = new URLSearchParams()
-      if (period.from) qs.set('period_from', period.from)
-      if (period.to) qs.set('period_to', period.to)
-      const q = qs.toString()
-      return api<GrowthOpportunitiesResponse>(`/api/v1/growth/opportunities${q ? `?${q}` : ''}`)
-    },
-  })
-
   const budgetQuery = useQuery({
     queryKey: ['growth-budget', month],
     queryFn: () => api<GrowthBudgetOverview>(`/api/v1/growth/budget-overview${month ? `?month=${encodeURIComponent(month)}` : ''}`),
@@ -133,16 +103,10 @@ export function GrowthActionsView({ onNavigate }: Props) {
   const itemsData = actionsQuery.data?.items
   const actions = useMemo(() => itemsData ?? [], [itemsData])
   const summary = actionsQuery.data?.summary
-  const budget = budgetQuery.data
   const selectedAction = useMemo(
     () => (selectedId ? actions.find((a) => a.action_id === selectedId) ?? null : null),
     [actions, selectedId],
   )
-  const opportunities = useMemo(() => {
-    const all = oppQuery.data?.items ?? []
-    return scenarioFilter === 'all' ? all : all.filter((o) => o.scenario === scenarioFilter)
-  }, [oppQuery.data, scenarioFilter])
-
   const openCreate = (nextDraft?: GrowthActionDraft | null) => {
     setSavedWarning(null)
     setMeasuring(null)
@@ -193,46 +157,15 @@ export function GrowthActionsView({ onNavigate }: Props) {
     search.trim() || statusFilter !== 'all' || leverFilter !== 'all' || priorityFilter !== 'all' || outcomeFilter !== 'all' || showDiscarded,
   )
 
+  /** Sem nenhuma ação, filtros e quadro só ocupariam a tela. */
+  const blank = !actionsQuery.isLoading && !hasActiveFilters && (summary?.total ?? 0) === 0
+
   const visibleColumns: GrowthStatus[] =
     showDiscarded || statusFilter === 'descartada' ? [...STATUS_ORDER, 'descartada'] : STATUS_ORDER
 
-  const budgetPct = budget?.pct_used != null ? Math.min(100, Math.max(0, budget.pct_used)) : 0
-  const reservedPct =
-    budget?.monthly_budget && budget.monthly_budget > 0
-      ? Math.min(100 - budgetPct, (budget.reserved_in_actions / budget.monthly_budget) * 100)
-      : 0
 
   return (
-    <div className="content flex flex-col gap-5">
-      {/* Header */}
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <span className="text-xs font-bold tracking-wider text-faint uppercase">Execução e retorno</span>
-          <h1 className="m-0 mt-0.5 text-2xl font-bold tracking-tight text-ink">Central de Ações de Growth</h1>
-          <p className="m-0 mt-1 max-w-2xl text-sm text-muted">
-            Registre hipóteses, acompanhe orçamento alocado vs. gasto realizado, meça métrica principal + até 3 métricas de apoio (Antes × Depois) e mantenha histórico com aprendizados salvos no servidor.
-          </p>
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className="secondary-button whitespace-nowrap"
-            onClick={handleExportCsv}
-            disabled={actions.length === 0}
-          >
-            <Download size={14} /> Exportar CSV
-          </button>
-          {onNavigate && (
-            <button type="button" className="secondary-button whitespace-nowrap" onClick={() => onNavigate('analysis')}>
-              <BarChart2 size={14} /> Comparador A/B
-            </button>
-          )}
-          <button type="button" className="primary-button whitespace-nowrap" onClick={() => openCreate(null)}>
-            <Plus size={15} /> Nova ação
-          </button>
-        </div>
-      </header>
-
+    <div className="flex flex-col gap-4">
       {savedWarning && (
         <Callout tone="warning" title="Alerta de orçamento ao salvar">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -244,125 +177,21 @@ export function GrowthActionsView({ onNavigate }: Props) {
         </Callout>
       )}
 
-      {/* Real Budget vs Projection Strip */}
-      <section aria-label="Orçamento real versus projeção" className="rounded-xl border border-line bg-surface p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="m-0 text-base font-bold text-ink">Orçamento de Ads vs. Alocado em Ações</h2>
-            <p className="m-0 mt-0.5 text-xs text-muted">
-              {budget?.month ? `Competência ${budget.month}` : 'Competência atual'}
-              {budget?.days_covered ? ` · ${budget.days_covered} de ${budget.days_in_month} dias cobertos` : ''}
-            </p>
-          </div>
-          {onNavigate && (
-            <button type="button" className="link-button whitespace-nowrap text-xs font-semibold" onClick={() => onNavigate('ads-budget')}>
-              Gerenciar limites por campanha →
-            </button>
-          )}
-        </div>
-
-        {budgetQuery.isLoading ? (
-          <div className="mt-3"><Skeleton lines={2} /></div>
-        ) : budgetQuery.isError ? (
-          <p className="m-0 mt-3 text-sm text-negative">
-            Falha ao ler orçamento. <button type="button" className="link-button" onClick={() => void budgetQuery.refetch()}>Tentar de novo</button>
-          </p>
-        ) : budget ? (
-          <>
-            <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
-              <div>
-                <span className="block text-[11px] font-semibold text-muted">Limite mensal</span>
-                <strong className="text-base font-bold tabular-nums text-ink">
-                  {budget.monthly_budget != null ? formatMoney(String(budget.monthly_budget), 'BRL') : 'Não definido'}
-                </strong>
-              </div>
-              <div>
-                <span className="block text-[11px] font-semibold text-muted">Gasto efetivo (Ads)</span>
-                <strong className="text-base font-bold tabular-nums text-ink">
-                  {budget.spend_actual != null ? formatMoney(String(budget.spend_actual), 'BRL') : '—'}
-                </strong>
-              </div>
-              <div>
-                <span className="block text-[11px] font-semibold text-muted">Alocado em ações</span>
-                <strong className="text-base font-bold tabular-nums text-info">
-                  {formatMoney(String(budget.reserved_in_actions), 'BRL')}
-                </strong>
-              </div>
-              <div>
-                <span className="block text-[11px] font-semibold text-muted">Gasto nas ações</span>
-                <strong className={`text-base font-bold tabular-nums ${(summary?.over_budget_count ?? 0) > 0 ? 'text-negative' : 'text-ink'}`}>
-                  {formatMoney(String(budget.spent_in_actions ?? summary?.total_budget_spent ?? 0), 'BRL')}
-                </strong>
-              </div>
-              <div>
-                <span className="block text-[11px] font-semibold text-muted">Saldo livre</span>
-                <strong className={`text-base font-bold tabular-nums ${
-                  budget.free_balance != null && budget.free_balance < 0 ? 'text-negative' : 'text-positive'
-                }`}>
-                  {budget.free_balance != null ? formatMoney(String(budget.free_balance), 'BRL') : '—'}
-                </strong>
-              </div>
-              <div>
-                <span className="block text-[11px] font-semibold text-muted">Projeção do mês</span>
-                <strong className={`text-base font-bold tabular-nums ${
-                  budget.projected_overage != null && budget.projected_overage > 0 ? 'text-negative' : 'text-ink'
-                }`}>
-                  {budget.projected_spend != null ? formatMoney(String(budget.projected_spend), 'BRL') : '—'}
-                </strong>
-              </div>
-            </div>
-
-            {budget.monthly_budget != null && budget.monthly_budget > 0 && (
-              <div className="mt-3">
-                <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-surface-subtle" role="progressbar" aria-valuenow={budgetPct} aria-valuemin={0} aria-valuemax={100}>
-                  <span
-                    className={budget.status === 'estourado' ? 'bg-negative' : budget.status === 'atencao' ? 'bg-warning' : 'bg-positive'}
-                    style={{ width: `${budgetPct}%` }}
-                  />
-                  {reservedPct > 0 && (
-                    <span className="bg-info" style={{ width: `${reservedPct}%` }} />
-                  )}
-                </div>
-                <div className="mt-1.5 flex flex-wrap gap-3 text-[11px] text-muted tabular-nums">
-                  <span>Executado: {budget.pct_used?.toFixed(1) ?? '0'}%</span>
-                  {budget.reserved_in_actions > 0 && <span>· Alocado em ações: {formatMoney(String(budget.reserved_in_actions), 'BRL')}</span>}
-                  {(summary?.over_budget_count ?? 0) > 0 && (
-                    <span className="font-semibold text-negative">
-                      · {summary?.over_budget_count} ação(ões) acima da verba alocada
-                    </span>
-                  )}
-                  {budget.projection_pct != null && <span>· Projeção: {budget.projection_pct.toFixed(1)}%</span>}
-                </div>
-              </div>
-            )}
-
-            {budget.alerts.length > 0 && (
-              <div className="mt-3 flex flex-col gap-2">
-                {budget.alerts.map((al) => (
-                  <Callout
-                    key={al.title}
-                    tone={al.tone === 'critical' ? 'negative' : al.tone}
-                    title={al.title}
-                  >
-                    <p className="m-0 text-xs">{al.detail}</p>
-                  </Callout>
-                ))}
-              </div>
-            )}
-          </>
-        ) : null}
-      </section>
-
       {/* Growth Actions Board / Table */}
       <section aria-label="Painel de ações" className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="m-0 text-base font-bold text-ink">Painel de ações, hipóteses e medições</h2>
-            <p className="m-0 mt-0.5 text-xs text-muted tabular-nums">
-              {summary?.total ?? 0} ação(ões) · {summary?.measured.wins ?? 0} melhora(s) · {summary?.measured.worsened ?? 0} queda(s) · {summary?.measured.inconclusive ?? 0} inconclusiva(s) · {summary?.by_status.descartada ?? 0} descartada(s)
+            <h3 className="m-0 text-base font-bold text-ink">Ações criadas por você</h3>
+            <p className="m-0 mt-0.5 max-w-2xl text-sm text-muted tabular-nums">
+              {blank
+                ? 'Para o que os dados não mostram: uma foto nova, um kit, uma negociação com fornecedor. O app guarda o antes e o depois.'
+                : `${summary?.total ?? 0} ${summary?.total === 1 ? 'ação' : 'ações'}: ${summary?.measured.wins ?? 0} com melhora, ${summary?.measured.worsened ?? 0} com queda e ${summary?.measured.inconclusive ?? 0} sem conclusão.`}
             </p>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button type="button" className="secondary-button whitespace-nowrap" onClick={() => openCreate(null)}><Plus size={14} /> Nova ação</button>
+            {!blank && <>
+            <button type="button" className="secondary-button whitespace-nowrap" onClick={handleExportCsv} disabled={actions.length === 0}><Download size={14} /> Exportar CSV</button>
             <button
               type="button"
               onClick={() => setLayout('board')}
@@ -381,11 +210,12 @@ export function GrowthActionsView({ onNavigate }: Props) {
             >
               <Table2 size={13} /> Tabela
             </button>
+            </>}
           </div>
         </div>
 
         {/* Search & Filters Toolbar */}
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-bg p-2.5">
+        {!blank && <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-bg p-2.5">
           <label className="relative min-w-[200px] flex-1">
             <Search size={13} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-faint" />
             <input
@@ -455,9 +285,9 @@ export function GrowthActionsView({ onNavigate }: Props) {
               Limpar
             </button>
           )}
-        </div>
+        </div>}
 
-        {actionsQuery.isLoading ? (
+        {blank ? null : actionsQuery.isLoading ? (
           <Skeleton lines={4} />
         ) : actions.length === 0 ? (
           <EmptyState
@@ -466,7 +296,7 @@ export function GrowthActionsView({ onNavigate }: Props) {
             description={
               hasActiveFilters
                 ? 'Ajuste a busca ou limpe os filtros para ver todas as ações registradas.'
-                : 'Converta uma oportunidade abaixo ou clique em Nova ação para registrar sua hipótese, orçamento alocado e métricas Antes × Depois.'
+                : 'Registre aqui o que os dados não mostram: uma foto nova, um kit, uma negociação com fornecedor. O app guarda o antes e o depois.'
             }
             action={
               hasActiveFilters ? (
@@ -703,103 +533,6 @@ export function GrowthActionsView({ onNavigate }: Props) {
         )}
       </section>
 
-      {/* Opportunity Radar */}
-      <section aria-label="Radar de oportunidades" className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="m-0 text-base font-bold text-ink">Radar de oportunidades</h2>
-            <p className="m-0 mt-0.5 text-xs text-muted">
-              Cenários detectados em {oppQuery.data?.period.label ?? 'dados importados'} · o quê, por quê, quando e como executar.
-            </p>
-          </div>
-          <span className="text-xs font-semibold tabular-nums text-muted">
-            Mostrando {Math.min(8, opportunities.length)} de {formatInteger(oppQuery.data?.total ?? 0)} oportunidade(s)
-          </span>
-        </div>
-
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar oportunidades por cenário">
-          {SCENARIO_FILTERS.map((f) => {
-            const count = f.id === 'all' ? (oppQuery.data?.total ?? 0) : (oppQuery.data?.by_scenario[f.id] ?? 0)
-            if (f.id !== 'all' && count === 0) return null
-            const active = scenarioFilter === f.id
-            return (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setScenarioFilter(f.id)}
-                className={`whitespace-nowrap rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors ${
-                  active ? 'border-ink bg-ink text-surface' : 'border-line bg-bg text-text hover:bg-surface-2'
-                }`}
-              >
-                {f.label} <span className="opacity-75 tabular-nums">{count}</span>
-              </button>
-            )
-          })}
-        </div>
-
-        {oppQuery.isLoading ? (
-          <Skeleton lines={3} />
-        ) : oppQuery.isError ? (
-          <div className="flex items-center gap-2 text-sm text-negative">
-            <AlertTriangle size={15} /> Não foi possível carregar as oportunidades.
-            <button type="button" className="link-button" onClick={() => void oppQuery.refetch()}>
-              <RefreshCw size={13} /> Tentar de novo
-            </button>
-          </div>
-        ) : opportunities.length === 0 ? (
-          <EmptyState
-            icon={<TrendingUp size={20} />}
-            title="Nenhuma oportunidade neste recorte"
-            description="Importe Vendas BR, Top Vendas, Desempenho das Publicações e Ads para identificar ganhos prioritários por SKU."
-            action={onNavigate ? (
-              <button type="button" className="secondary-button" onClick={() => onNavigate('import')}>
-                Importar planilhas
-              </button>
-            ) : undefined}
-          />
-        ) : (
-          <div className="grid gap-3 md:grid-cols-2">
-            {opportunities.slice(0, 8).map((opp) => (
-              <article key={opp.opportunity_id} className="flex flex-col gap-2 rounded-lg border border-line bg-bg p-3.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <span className="text-[11px] font-bold tracking-wide text-faint uppercase">
-                      {opp.scenario_label} · {LEVER_LABELS[opp.lever]}
-                    </span>
-                    <h3 className="m-0 mt-0.5 truncate text-sm font-bold text-ink" title={opp.target_label}>
-                      {opp.target_id !== 'CONTA' ? `${opp.target_id} — ` : ''}{opp.target_label}
-                    </h3>
-                  </div>
-                  <StatusPill tone={opp.priority === 'alta' ? 'negative' : opp.priority === 'media' ? 'warning' : 'info'}>
-                    {PRIORITY_LABELS[opp.priority]}
-                  </StatusPill>
-                </div>
-
-                <p className="m-0 text-xs font-medium text-text">{opp.what}</p>
-                <dl className="m-0 grid grid-cols-1 gap-1 text-[11px] text-muted">
-                  <div><strong className="text-text">Quando:</strong> {opp.when}</div>
-                  <div><strong className="text-text">Como:</strong> {opp.how}</div>
-                  {opp.estimated_impact && (
-                    <div><strong className="text-positive">Impacto estimado:</strong> {opp.estimated_impact}</div>
-                  )}
-                </dl>
-
-                <div className="mt-auto flex items-center justify-between gap-2 border-t border-line pt-2.5">
-                  <span className="text-[11px] text-faint">{opp.data_origins.map(originShortLabel).join(' · ')}</span>
-                  <button
-                    type="button"
-                    className="secondary-button whitespace-nowrap !px-2.5 !py-1 !text-xs"
-                    onClick={() => openCreate(opp.action_draft)}
-                  >
-                    Transformar em ação <ArrowRight size={12} />
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
-
       <GrowthActionDrawer
         action={selectedAction}
         onClose={() => setSelectedId(null)}
@@ -815,7 +548,7 @@ export function GrowthActionsView({ onNavigate }: Props) {
         draft={draft}
         editAction={editing}
         measureAction={measuring}
-        budget={budget}
+        budget={budgetQuery.data}
         onSaved={(saved) => {
           if (saved.budget_warning) setSavedWarning(saved.budget_warning)
         }}

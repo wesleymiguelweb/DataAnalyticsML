@@ -176,7 +176,6 @@ export function CreateGrowthActionModal({
   const invalidate = () => {
     void qc.invalidateQueries({ queryKey: ['growth-actions'] }, { cancelRefetch: false })
     void qc.invalidateQueries({ queryKey: ['growth-budget'] }, { cancelRefetch: false })
-    void qc.invalidateQueries({ queryKey: ['growth-opportunities'] }, { cancelRefetch: false })
   }
 
   const buildSecondaryPayload = (existingAction?: GrowthAction | null) => {

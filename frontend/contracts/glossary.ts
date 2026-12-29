@@ -301,6 +301,12 @@ export const MEDIDAS = {
     "unidade": "money",
     "metric_id": "media_cost_per_new_buyer"
   },
+  "custo_de_esperar": {
+    "nome": "Custo de esperar 14 dias",
+    "descricao": "Quanto a conta deixa de ganhar, ou perde, se a ação ficar para daqui a 14 dias. É o que ordena a fila de ações. Cada valor é uma estimativa separada: não some.",
+    "unidade": "money",
+    "metric_id": "waiting_cost_14d"
+  },
   "preco": {
     "nome": "Preço",
     "descricao": "Preço que o comprador paga: o de promoção, quando há promoção.",

@@ -25,6 +25,7 @@ Código: `server/adsTuning.ts` (`buildAdjustmentPlan`, `decide`, `measure`). Tel
 | `goal_gap`, `levers`, `objective_check` | [`roas_goal.md`](roas_goal.md) |
 | `how` | passo a passo do ajuste; no aumento de orçamento, a receita a mais é um teto, se o ROAS se mantiver |
 | `expected_roas` | meta nova × parte da meta que a campanha entrega hoje (no máximo 1) |
+| `extra_spend`, `extra_revenue` | só em aumento de orçamento: gasto e receita a mais em 14 dias, limitados à parcela de impressões perdida por orçamento |
 | `why` | ROAS = conversão × valor por pedido ÷ CPC; os logaritmos das partes somam a variação inteira |
 
 ## Decisão (primeira regra que casa)
