@@ -16,6 +16,7 @@ import { subscribeEvents } from '../lib/events'
 import { toggleThemeMode, useThemeMode } from '../lib/theme'
 import { areaOf, navAreas, pathOf, viewOfPath } from './navigation'
 import { SampleModeBanner } from './SampleModeBanner'
+import { ScreenGuideBar } from './ScreenGuideBar'
 import { useViewNavigation } from './useViewNavigation'
 
 /** Áreas/abas em que o banner de lacunas de dados não faz sentido (já são telas de cadastro). */
@@ -245,6 +246,7 @@ export function AppShell() {
             ))}
           </nav>
         )}
+        {activeView && <ScreenGuideBar view={activeView} onNavigate={navigateView} />}
         {activeView !== 'import' && <SampleModeBanner onNavigate={navigateView} />}
         {((activeArea.id === 'result' || activeArea.id === 'ads') && !NO_GAPS_BANNER.has(activeView ?? '')) && (
           <DataGapsBanner area={activeArea.id} onNavigate={navigateView} />

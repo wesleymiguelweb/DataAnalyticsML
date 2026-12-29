@@ -75,9 +75,17 @@ Abra **Vendas › Funil por anúncio** e leia o bloco **Resultado do período**:
 
 Esse arquivo vai para `nao-usados` com a explicação, sem erro. (O relatório **Vendas por publicidade** do Mercado Ads já é lido: veja a tabela acima. A divisão “com Ads / sem Ads” do Funil por anúncio continua vindo da coluna **Venda por publicidade** do relatório de Vendas, não dele.)
 
+## O que cada planilha acrescenta
+
+Só **Vendas** é indispensável. Cada tela mostra no topo a pergunta que responde e, se faltar uma planilha, qual detalhe ela
+traria. Exemplo: sem **Vendas com problemas**, só o motivo dos cancelamentos fica em branco. Confira tudo em
+**Dados › Qualidade dos dados**.
+
+Quem importou Vendas antes desta versão deve importar de novo para ler loja, estado do comprador e tipo de comprador.
+
 ## Privacidade
 
-Nome, documento, endereço e rastreio do comprador que vêm no relatório de Vendas **não são lidos nem guardados**. A pasta `data\entrada` guarda os arquivos originais no seu computador e fica fora do Git.
+Nome, documento, endereço e rastreio do comprador que vêm no relatório de Vendas **não são lidos nem guardados**; ficam só o estado (UF) e se é empresa ou pessoa física. A pasta `data\entrada` guarda os arquivos originais no seu computador e fica fora do Git.
 
 ## Rotina sugerida
 

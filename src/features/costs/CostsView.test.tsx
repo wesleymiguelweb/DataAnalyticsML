@@ -14,6 +14,7 @@ const IMPACT = {
   ],
   ladder_scope: 'covered',
   indicators: [{ id: 'profit', label: 'Lucro da operação', value: null, unit: 'currency', status: 'unavailable', needs: ['imposto sobre a venda'], view: 'cockpit', help: '' }],
+  extras: [], options: { basis: { percent: '% da venda', shipment: 'R$ por envio' }, origin: { organica: 'Orgânica' }, delivery: { flex: 'Flex' } },
   sensitivity: [], how_to_read: ['Texto de leitura.'],
 }
 const PRODUCTS = {

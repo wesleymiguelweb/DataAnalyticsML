@@ -72,7 +72,7 @@ type Projection = {
   as_of: string
   days_elapsed: number
   days_remaining: number
-  actual_to_date: string
+  actual_to_date: string | null
   actual_days: Array<{ date: string; value: string }>
   projection: { central: string; method: Method; error_band_pct: string; low: string; high: string } | null
   remaining_days: Array<{ date: string; projected: string }>

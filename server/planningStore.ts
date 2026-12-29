@@ -3,7 +3,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import ExcelJS from 'exceljs'
-import { CostBook, HISTORY_START, PROFILE, RATE_FIELDS, readCostValue, type RateField } from './costs'
+import { CostBook, HISTORY_START, PROFILE, RATE_FIELDS, readCostValue, type RateField, readExtraCost, type ExtraCostRule } from './costs'
 import { compareMetricSnapshot, type MetricSnapshot, type SnapshotComparison } from './stats'
 
 export type MonthlyAdjustment = {
@@ -73,6 +73,8 @@ export type ManualEntry = {
   approved_by: string | null
   approved_at: string | null
   created_at: string
+  /** Só em `extra_cost`: nome, forma de cobrança e onde se aplica. */
+  extra?: ExtraCostRule
 }
 
 export type PlanningTarget = {
@@ -970,6 +972,23 @@ export class PlanningStore {
       entity_type: 'profile', entity_id: PROFILE, field_code: field, value: amount, valid_from: validFrom,
       unit: meta.unit === 'percent' ? 'percentage_points' : 'currency_per_unit', entry_kind: field === 'default_unit_cost_percent' ? 'supplement' : 'correction', justification: 'Custos e impacto',
     }, true)
+  }
+
+  /** Taxa ou custo criado pelo usuário. Mudar valor ou alcance cria outra versão; a anterior fica no histórico. */
+  saveExtraCost(id: string | null, body: Record<string, unknown>, validFrom: string): ManualEntry {
+    const current = id ? this.costBook().extraCosts().find((e) => e.id === id) : null
+    if (id && !current) throw new Error('Esta taxa não existe mais.')
+    const rule = readExtraCost({ ...current, ...body })
+    const amount = readCostValue(body.value ?? current?.value, rule.name, rule.basis === 'percent' ? 100 : 1_000_000)
+    const entity = id ?? `extra-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`
+    if (validFrom === HISTORY_START) this.supersede('extra_cost', entity)
+    const entry = this.createManualEntry({
+      entity_type: 'profile', entity_id: entity, field_code: 'extra_cost', value: amount, valid_from: validFrom,
+      unit: rule.basis === 'percent' ? 'percentage_points' : 'currency_per_unit', entry_kind: id ? 'correction' : 'supplement', justification: rule.name,
+    }, true, false)
+    entry.extra = rule
+    this.savePlanningStateToDisk()
+    return entry
   }
 
   /** Apaga o valor em uso; o registro continua no histórico. */

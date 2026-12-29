@@ -48,6 +48,7 @@ function PeriodBreakdown({ row, money }: { row: Row; money: (v: DecimalString | 
     { label: 'Frete', value: row.frete, sign: -1 },
     ...(row.ajustes_ml != null ? [{ label: 'Outros ajustes do Mercado Livre (bônus e descontos)', value: row.ajustes_ml, sign: 1 as const }] : []),
     { label: 'Imposto da empresa', value: row.imposto_empresa, sign: -1 },
+    ...(row.outros_custos != null ? [{ label: 'Outros custos por venda', value: row.outros_custos, sign: -1 as const }] : []),
     { label: 'Contribuição antes de Ads', value: row.contribuicao_antes_ads, sign: 0 },
     { label: 'Gasto em Ads', value: row.gasto_ads, sign: -1 },
     { label: 'Custo fixo', value: row.custo_fixo, sign: -1 },
@@ -270,7 +271,7 @@ export function PeriodDreView({ onNavigate }: Props) {
           <table className="w-full min-w-[960px] border-collapse text-sm">
             <thead>
               <tr className="text-xs text-muted">
-                {['Período', 'Receita', 'CMV', 'Tarifas', 'Frete', 'Outros ajustes', 'Imposto', 'Contribuição', 'Ads', 'Custo fixo', 'Lucro', 'MC %', 'Vendas'].map((head, index) => (
+                {['Período', 'Receita', 'CMV', 'Tarifas', 'Frete', 'Outros ajustes', 'Imposto', ...(data.series.some((row) => row.outros_custos != null) ? ['Outros custos'] : []), 'Contribuição', 'Ads', 'Custo fixo', 'Lucro', 'MC %', 'Vendas'].map((head, index) => (
                   <th key={head} scope="col" className={cx('border-b border-line px-2 py-2 font-semibold', index ? 'text-right' : 'text-left')}>{head}</th>
                 ))}
               </tr>
@@ -285,7 +286,7 @@ export function PeriodDreView({ onNavigate }: Props) {
                     </button>
                     <small className="block text-xs text-faint">{formatDate(row.period_start)} a {formatDate(row.period_end)}</small>
                   </td>
-                  {[row.faturamento, row.cogs, row.tarifas, row.frete, row.ajustes_ml ?? null, row.imposto_empresa, row.margem_contribuicao, row.gasto_ads, row.custo_fixo].map((value, index) => (
+                  {[row.faturamento, row.cogs, row.tarifas, row.frete, row.ajustes_ml ?? null, row.imposto_empresa, ...(data.series.some((r) => r.outros_custos != null) ? [row.outros_custos ?? null] : []), row.margem_contribuicao, row.gasto_ads, row.custo_fixo].map((value, index) => (
                     <td key={index} className="px-2 py-2 text-right tabular-nums">{money(value)}</td>
                   ))}
                   <td className={cx('px-2 py-2 text-right font-semibold tabular-nums', row.lucro_liquido == null ? 'text-faint' : decimalSign(row.lucro_liquido) === -1 ? 'text-negative' : 'text-positive')}>

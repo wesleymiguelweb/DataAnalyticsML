@@ -16,7 +16,36 @@ export const RATE_FIELDS = {
 } as const
 export type RateField = keyof typeof RATE_FIELDS
 
-type Priced = Pick<SalesLine, 'sku' | 'listing_id' | 'order_date' | 'units' | 'line_amount'>
+/** `percent`: % da venda (imposto ou taxa); `unit`: R$ por unidade; `shipment`: R$ por envio, dividido entre os itens do pacote. */
+export const EXTRA_BASIS = { percent: '% da venda', unit: 'R$ por unidade', shipment: 'R$ por envio' } as const
+export const DELIVERY = { flex: 'Flex', full: 'Full', coleta: 'Coleta', correios: 'Correios e agência' } as const
+export const ORIGIN = { publicidade: 'Por publicidade', organica: 'Orgânica' } as const
+export type Delivery = keyof typeof DELIVERY
+export type Origin = keyof typeof ORIGIN
+export type ExtraCostRule = { name: string; basis: keyof typeof EXTRA_BASIS; origin: Origin | null; delivery: Delivery | null }
+export type ExtraCost = ExtraCostRule & { id: string; value: string; valid_from: string }
+
+export function deliveryOf(l: Pick<SalesLine, 'logistic_label'>): Delivery | null {
+  const text = (l.logistic_label ?? '').toLowerCase()
+  return /\bflex\b/.test(text) ? 'flex' : /\bfull/.test(text) ? 'full' : /cole[ct]/.test(text) ? 'coleta' : /corre[io]|ponto|punto|ag[eê]ncia/.test(text) ? 'correios' : null
+}
+/** O Mercado Livre marca cada venda na coluna "Venda por publicidade"; sem a coluna, a origem é desconhecida. */
+export const originOf = (l: Pick<SalesLine, 'ad_sale'>): Origin | null => (l.ad_sale === true ? 'publicidade' : l.ad_sale === false ? 'organica' : null)
+
+export function readExtraCost(body: Record<string, unknown>): ExtraCostRule {
+  const name = String(body.name ?? '').trim().slice(0, 60)
+  if (!name) throw new Error('Dê um nome para a taxa ou custo.')
+  const pick = <T extends object>(options: T, raw: unknown, what: string): keyof T | null => {
+    if (raw === null || raw === undefined || raw === '') return null
+    if (typeof raw !== 'string' || !Object.hasOwn(options, raw)) throw new Error(`${what} não reconhecida.`)
+    return raw as keyof T
+  }
+  const basis = pick(EXTRA_BASIS, body.basis, 'Forma de cobrança')
+  if (!basis) throw new Error('Escolha como a taxa é cobrada.')
+  return { name, basis, origin: pick(ORIGIN, body.origin, 'Origem da venda'), delivery: pick(DELIVERY, body.delivery, 'Forma de entrega') }
+}
+
+type Priced = Pick<SalesLine, 'sku' | 'listing_id' | 'order_date' | 'units' | 'line_amount'> & Partial<Pick<SalesLine, 'ad_sale' | 'logistic_label' | 'shipment_items'>>
 type Line = Priced & Pick<SalesLine, 'sale_fee' | 'shipping_cost' | 'bonus_amount' | 'refund_amount' | 'undetailed_deduction'>
 export type FixedCost = (month: string) => number | null
 export type CostOrigin = 'sku' | 'anuncio' | 'padrao'
@@ -33,6 +62,7 @@ const num = (v: unknown): number | null => {
 /** Custos aprovados, indexados por campo e entidade. Vale a última vigência que começou até a data da venda. */
 export class CostBook {
   private index = new Map<string, ManualEntry[]>()
+  private extraIds: string[] = []
   private company: Record<string, unknown>
   private generalCosts: FixedCost
 
@@ -44,7 +74,30 @@ export class CostBook {
       const key = `${e.field_code}|${keyOf(e.entity_id)}`
       this.index.set(key, [...(this.index.get(key) ?? []), e])
     }
+    this.extraIds = [...new Set(entries.filter((e) => e.status === 'approved' && e.field_code === 'extra_cost').map((e) => e.entity_id))]
     for (const list of this.index.values()) list.sort((a, b) => b.valid_from.localeCompare(a.valid_from) || b.created_at.localeCompare(a.created_at))
+  }
+
+  /** Taxas e custos criados pelo usuário, na versão vigente no dia. */
+  extraCosts(date?: string | null): ExtraCost[] {
+    return this.extraIds.flatMap((id) => {
+      const e = this.entry('extra_cost', id, date)
+      return e?.extra ? [{ ...e.extra, id, value: e.value, valid_from: e.valid_from }] : []
+    })
+  }
+
+  /** O que as taxas criadas tiram desta venda: `rate` (% da venda) e `amount` (R$ por unidade ou envio). */
+  extra(line: Priced): { rate: number; amount: number } {
+    const out = { rate: 0, amount: 0 }
+    if (this.extraIds.length === 0) return out
+    const delivery = deliveryOf({ logistic_label: line.logistic_label ?? null })
+    for (const x of this.extraCosts(line.order_date)) {
+      if ((x.origin && x.origin !== originOf({ ad_sale: line.ad_sale ?? null })) || (x.delivery && x.delivery !== delivery)) continue
+      const value = Number(x.value)
+      if (x.basis === 'percent') out.rate += ((line.line_amount ?? 0) * value) / 100
+      else out.amount += x.basis === 'unit' ? value * line.units : value / (line.shipment_items ?? 1)
+    }
+    return out
   }
 
   entry(field: string, entity: string, date?: string | null): ManualEntry | null {
@@ -96,9 +149,10 @@ export class CostBook {
     return { value: (unit.value + (this.packaging(line.order_date, line.sku) ?? 0)) * line.units, estimated: unit.origin === 'padrao' }
   }
 
-  tax(line: Pick<Priced, 'order_date' | 'line_amount'>): number | null {
+  /** Imposto mais as taxas em % da venda criadas pelo usuário. */
+  tax(line: Priced): number | null {
     const rate = this.taxPct(line.order_date)
-    return rate === null ? null : ((line.line_amount ?? 0) * rate) / 100
+    return rate === null ? null : ((line.line_amount ?? 0) * rate) / 100 + this.extra(line).rate
   }
 }
 
@@ -112,6 +166,8 @@ export type Economics = {
   payout: number
   tax: number | null
   goods: number | null
+  /** Custos em R$ por unidade ou por envio criados pelo usuário (ex.: entregador do Flex). */
+  extras: number
   contribution: number | null
 }
 export type Summary = Economics & {
@@ -122,9 +178,9 @@ export type Summary = Economics & {
   status: 'complete' | 'estimated' | 'partial' | 'unavailable'
 }
 
-const zero = (): Economics => ({ revenue: 0, units: 0, fees: 0, shipping: 0, adjustments: 0, payout: 0, tax: 0, goods: 0, contribution: null })
+const zero = (): Economics => ({ revenue: 0, units: 0, fees: 0, shipping: 0, adjustments: 0, payout: 0, tax: 0, goods: 0, extras: 0, contribution: null })
 const plus = (a: number | null, b: number | null) => (a === null || b === null ? null : a + b)
-const close = (e: Economics): Economics => ({ ...e, contribution: e.tax !== null && e.goods !== null ? e.payout - e.tax - e.goods : null })
+const close = (e: Economics): Economics => ({ ...e, contribution: e.tax !== null && e.goods !== null ? e.payout - e.tax - e.goods - e.extras : null })
 
 export function summarize(lines: readonly Line[], book: CostBook): Summary {
   const all = zero()
@@ -135,6 +191,7 @@ export function summarize(lines: readonly Line[], book: CostBook): Summary {
     const known = book.goods(l)
     const goods = known ?? (l.line_amount === null ? { value: 0, estimated: false } : null)
     const tax = book.tax(l)
+    const extras = book.extra(l).amount
     const adjustments = (l.bonus_amount ?? 0) - Math.abs(l.refund_amount ?? 0) - (l.undetailed_deduction ?? 0)
     for (const acc of known ? [all, covered] : [all]) {
       acc.revenue += l.line_amount ?? 0
@@ -142,6 +199,7 @@ export function summarize(lines: readonly Line[], book: CostBook): Summary {
       acc.fees += l.sale_fee ?? 0
       acc.shipping += l.shipping_cost ?? 0
       acc.adjustments += adjustments
+      acc.extras += extras
       acc.payout += (l.line_amount ?? 0) - (l.sale_fee ?? 0) - (l.shipping_cost ?? 0) + adjustments
       acc.tax = plus(acc.tax, tax)
       acc.goods = plus(acc.goods, goods?.value ?? null)
@@ -155,6 +213,13 @@ export function summarize(lines: readonly Line[], book: CostBook): Summary {
 }
 
 export const recognized = (l: Pick<SalesLine, 'status_norm'>) => l.status_norm !== 'cancelada' && l.status_norm !== 'devolvida'
+
+/** Vendas pelo Flex sem custo de entrega informado: o entregador é pago por fora do Mercado Livre. */
+export function flexGap(lines: readonly SalesLine[], book: CostBook): { sales: number; revenue: number } | null {
+  if (book.extraCosts().some((x) => (x.basis !== 'percent' && x.delivery === 'flex') || (x.basis === 'shipment' && x.delivery === null))) return null
+  const flex = lines.filter((l) => deliveryOf(l) === 'flex')
+  return flex.length > 0 ? { sales: flex.length, revenue: flex.reduce((s, l) => s + (l.line_amount ?? 0), 0) } : null
+}
 
 /** O que falta para o lucro destas vendas existir; nulo quando não falta nada. */
 export function costGap(sum: Summary): string | null {
@@ -176,8 +241,10 @@ export type AdsMargin = { breakEven: number | null; coveragePct: number | null; 
 export type AdsMargins = {
   account: AdsMargin
   campaigns: Map<string, AdsMargin>
-  /** Margem antes dos Ads por número do anúncio (%). */
-  listings: Map<string, { pct: number; estimated: boolean }>
+  /** Por número do anúncio: `pct` = margem antes dos Ads sobre a venda válida; `breakEven` = ACOS de equilíbrio. */
+  listings: Map<string, { pct: number; breakEven: number; estimated: boolean }>
+  /** Parte da receita declarada pelos Ads que não foi cancelada nem devolvida (0 a 1). */
+  kept: number
   salesWindow: { from: string; to: string } | null
 }
 
@@ -194,8 +261,15 @@ export function adsMargins(
   const end = range ? (to && to < range.to ? to : range.to) : null
   const start = end && range ? [shiftDay(end, 1 - WINDOW_DAYS), from ?? range.from].sort()[0] : null
   const groups = new Map<string, SalesLine[]>()
+  // Os Ads declaram a venda antes de cancelamentos: a margem só existe na parte que ficou.
+  let marked = 0
+  let markedValid = 0
   if (end && start) {
     for (const l of data.salesLines) {
+      if (l.ad_sale === true && l.order_date >= start && l.order_date <= end) {
+        marked += l.line_amount ?? 0
+        if (recognized(l)) markedValid += l.line_amount ?? 0
+      }
       if (!recognized(l) || l.order_date < start || l.order_date > end || !l.listing_id) continue
       const id = digits(l.listing_id)
       const list = groups.get(id)
@@ -203,10 +277,12 @@ export function adsMargins(
       else groups.set(id, [l])
     }
   }
+  const kept = marked > 0 ? markedValid / marked : 1
   const listings: AdsMargins['listings'] = new Map()
   for (const [id, lines] of groups) {
     const s = summarize(lines, data.costs)
-    if (s.covered.contribution !== null && s.covered.revenue > 0) listings.set(id, { pct: (s.covered.contribution / s.covered.revenue) * 100, estimated: (s.estimatedPct ?? 0) > 0 })
+    const pct = s.covered.contribution !== null && s.covered.revenue > 0 ? (s.covered.contribution / s.covered.revenue) * 100 : null
+    if (pct !== null) listings.set(id, { pct, breakEven: pct * kept, estimated: (s.estimatedPct ?? 0) > 0 })
   }
   type Acc = { weighted: number; covered: number; whole: number; estimated: boolean }
   const fresh = (): Acc => ({ weighted: 0, covered: 0, whole: 0, estimated: false })
@@ -227,9 +303,9 @@ export function adsMargins(
   }
   const done = (a: Acc): AdsMargin => {
     const coveragePct = a.whole > 0 ? (a.covered / a.whole) * 100 : null
-    return { breakEven: coveragePct !== null && coveragePct >= MIN_ADS_COVERAGE ? a.weighted / a.covered : null, coveragePct, attributed: a.whole, estimated: a.estimated }
+    return { breakEven: coveragePct !== null && coveragePct >= MIN_ADS_COVERAGE ? (a.weighted / a.covered) * kept : null, coveragePct, attributed: a.whole, estimated: a.estimated }
   }
-  return { account: done(total), campaigns: new Map([...byCampaign].map(([k, v]) => [k, done(v)])), listings, salesWindow: start && end ? { from: start, to: end } : null }
+  return { account: done(total), campaigns: new Map([...byCampaign].map(([k, v]) => [k, done(v)])), listings, kept, salesWindow: start && end ? { from: start, to: end } : null }
 }
 
 /** Margem a preservar em cada venda por Ads: a mínima declarada ou, sem ela, o peso dos custos gerais. */
@@ -283,7 +359,7 @@ const int = (n: number) => n.toLocaleString('pt-BR')
 const plural = (n: number, one: string, many: string) => `${int(n)} ${n === 1 ? one : many}`
 
 /** Sem período escolhido, vale o trecho em que há venda e Ads: fora dele o gasto não se compara com a venda. */
-function periodOf(data: CostData, opts: Options) {
+export function periodOf(data: CostData, opts: Options) {
   const sales = data.dataRange.vendas
   if (!sales) return null
   if (opts.from || opts.to) return { from: opts.from ?? sales.from, to: opts.to ?? sales.to, basis: 'escolhido' as const }
@@ -291,12 +367,12 @@ function periodOf(data: CostData, opts: Options) {
   return days.length > 0 ? { from: days[0], to: days.at(-1)!, basis: 'vendas_e_ads' as const } : { ...sales, basis: 'vendas' as const }
 }
 
-function adsFor(account: AccountAds, lines: readonly SalesLine[]): number | null {
+export function adsFor(account: AccountAds, lines: readonly SalesLine[]): number | null {
   return account.facts.length > 0 && lines.length > 0 && lines.every((l) => account.days.has(l.order_date)) ? account.spend : null
 }
 
 type Product = { key: string; kind: 'sku' | 'anuncio'; title: string | null; listings: Set<string>; lines: SalesLine[] }
-function productsOf(lines: readonly SalesLine[]): Product[] {
+export function productsOf(lines: readonly SalesLine[]): Product[] {
   const map = new Map<string, Product>()
   for (const l of lines) {
     const sku = l.sku?.trim()
@@ -309,6 +385,19 @@ function productsOf(lines: readonly SalesLine[]): Product[] {
     map.set(key, p)
   }
   return [...map.values()]
+}
+
+/** Campos que a pessoa preenche porque nenhuma planilha traz, com o valor em uso no dia. */
+export function costFields(book: CostBook, day: string) {
+  return {
+    rates: (Object.keys(RATE_FIELDS) as RateField[]).map((field) => {
+      const e = book.entry(field, PROFILE, day)
+      const value = field === 'effective_tax_rate_percent' ? book.taxPct(day) : field === 'packaging_cost_per_unit' ? book.packaging(day) : e ? Number(e.value) : null
+      return { field, label: RATE_FIELDS[field].label, unit: RATE_FIELDS[field].unit, value: m2(value), valid_from: e?.valid_from ?? null }
+    }),
+    extras: book.extraCosts(day),
+    options: { basis: EXTRA_BASIS, origin: ORIGIN, delivery: DELIVERY },
+  }
 }
 
 /** O resultado que muda quando um custo muda: usado na tela e no "antes e depois" de cada gravação. */
@@ -354,6 +443,7 @@ export function buildCostImpact(data: CostData, opts: Options): Record<string, u
   const taxKnown = sum.tax !== null
   const packaging = data.costs.packaging(period.to)
   const needFixed = c.general.typical === null ? 'custos gerais do mês' : `custos gerais de ${c.general.missing.map((m) => `${m.slice(5)}/${m.slice(0, 4)}`).join(', ')}`
+  const flex = flexGap(c.lines, data.costs)
   const products = productsOf(c.lines).map((p) => ({ p, s: summarize(p.lines, data.costs) })).sort((a, b) => b.s.revenue - a.s.revenue)
   const missing = products.filter((x) => x.s.goods === null)
   const reach = (list: typeof products, share: number) => {
@@ -389,8 +479,9 @@ export function buildCostImpact(data: CostData, opts: Options): Record<string, u
     step('frete', 'Frete pago por você', -scope.shipping, 'out'),
     step('ajustes', 'Bônus, reembolsos parciais e descontos', scope.adjustments, 'out'),
     step('repasse', 'Repasse do Mercado Livre', scope.payout, 'total'),
-    step('imposto', 'Imposto', scope.tax !== null && taxKnown ? -scope.tax : null, 'out', `Informe ${needTax}.`),
+    step('imposto', data.costs.extraCosts(period.to).some((x) => x.basis === 'percent') ? 'Imposto e taxas informadas' : 'Imposto', scope.tax !== null && taxKnown ? -scope.tax : null, 'out', `Informe ${needTax}.`),
     step('custo', packaging === null ? 'Custo do produto' : 'Custo do produto e embalagem', goodsKnown ? -scope.goods! : null, 'out', 'Informe o custo dos produtos.'),
+    ...(scope.extras !== 0 ? [step('outros', 'Outros custos por venda', -scope.extras, 'out')] : []),
     step('antes_ads', 'Lucro antes dos Ads', goodsKnown ? scope.contribution : null, 'total', 'Falta custo do produto ou imposto.'),
     step('ads', 'Ads', !partial && ads !== null ? -ads : null, 'out', partial ? 'O gasto da conta não se divide entre produtos com e sem custo.' : `Falta ${adsReason}.`),
     step('depois_ads', 'Lucro depois dos Ads', afterAds, 'total', whole ? `Falta ${adsReason}.` : 'Falta custo do produto ou imposto.'),
@@ -446,13 +537,9 @@ export function buildCostImpact(data: CostData, opts: Options): Record<string, u
       : `Os Ads estão com ACOS de ${pt(acos)}% e o equilíbrio é ${pt(be)}%: a venda por Ads ainda deixa margem.`] : []),
     ...(sum.status === 'estimated' ? [`${pt(sum.estimatedPct ?? 0)}% das vendas usam o custo padrão. O resultado é estimativa até você informar o custo de cada produto.`] : []),
     ...(unpriced > 0 ? [`${plural(unpriced, 'item veio', 'itens vieram')} sem valor na planilha de vendas: a receita ${unpriced === 1 ? 'dele' : 'deles'} não está na conta.`] : []),
+    ...(flex ? [`${plural(flex.sales, 'venda foi entregue', 'vendas foram entregues')} pelo Flex (${brl(flex.revenue)}). Quem paga o entregador é você, e a planilha não traz esse custo: informe em Outras taxas e custos.`] : []),
     ...(packaging === null ? ['Embalagem não informada: ela não está descontada em nenhum resultado.'] : []),
   ]
-  const rates = (Object.keys(RATE_FIELDS) as RateField[]).map((field) => {
-    const e = data.costs.entry(field, PROFILE, period.to)
-    const value = field === 'effective_tax_rate_percent' ? data.costs.taxPct(period.to) : field === 'packaging_cost_per_unit' ? packaging : e ? Number(e.value) : null
-    return { field, label: RATE_FIELDS[field].label, unit: RATE_FIELDS[field].unit, value: m2(value), valid_from: e?.valid_from ?? null }
-  })
   return {
     status: sum.status, period, data_as_of: data.dataRange.vendas?.to ?? null, calculated_at: new Date().toISOString(), currency_code: 'BRL',
     history_from: data.dataRange.vendas?.from ?? null,
@@ -461,7 +548,7 @@ export function buildCostImpact(data: CostData, opts: Options): Record<string, u
       revenue_pct: m2(sum.coveragePct), estimated_pct: m2(sum.estimatedPct), revenue_total: m2(sum.revenue), revenue_known: m2(sum.covered.revenue),
       products_total: products.length, products_known: products.length - missing.length, products_to_50: to50, products_to_80: to80, ads_revenue_pct: m2(margins.account.coveragePct),
     },
-    rates, ladder, ladder_scope: partial ? 'covered' : 'total', indicators, sensitivity,
+    ...costFields(data.costs, period.to), ladder, ladder_scope: partial ? 'covered' : 'total', indicators, sensitivity,
     reserve: { pct: m2(reserve.pct), source: reserve.source },
     losing: { products: losing.length, amount: m2(lossSum) },
     how_to_read: [

@@ -45,16 +45,16 @@ export type ManagementSummary = {
     gross_ml: string | null
     net_valid: string | null
     net_pct?: string | null
-    cancelled_orders: number
+    cancelled_orders: number | null
     cancelled_amount: string | null
     cancelled_pct?: string | null
-    returned_orders: number
+    returned_orders: number | null
     returned_amount: string | null
     returned_pct?: string | null
-    orders_all: number
-    orders_valid: number
-    units_all: number
-    units_valid: number
+    orders_all: number | null
+    orders_valid: number | null
+    units_all: number | null
+    units_valid: number | null
     price_per_unit: string | null
     omitted_cancels_returns?: boolean
     adjusted?: boolean

@@ -1,5 +1,6 @@
 import { tacosParts, accountAds, accountAdsByMonth, periodFits, periodMonth, periodWeek } from './adsPeriods'
 import { preserveUnreadable, reportSaveFailure } from './localFile'
+import { splitByOrigin } from './salesOrigin'
 import { MIN_ADS_COVERAGE, adsMargins, costGap, digits, fixedCosts, recognized, reserveOf, summarize, type AdsMargins } from './costs'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -435,8 +436,6 @@ export function buildCockpit(
   // Gasto e venda precisam ser dos mesmos dias: fora dos dias medidos por Ads a venda não entra na conta.
   const common = tacosParts(accountAds(snapshot, params.date_from, params.date_to), salesAll, snapshot.dataRange.vendas)
   const adsDays = common.days
-  const salesInAds = common.sales
-  const revInSales = campRows.filter((r) => snapshot.dataRange.vendas && periodFits(snapshot.dataRange.vendas.from, snapshot.dataRange.vendas.to, r.week_from, r.week_to)).reduce((s, r) => s + r.revenue, 0)
   const tacos = common.pct
   const margins = adsMargins(snapshot, params.date_from, params.date_to)
   const limit = acosLimit(snapshot, margins, periodFrom, periodTo)
@@ -444,9 +443,11 @@ export function buildCockpit(
   const salesSum = summarize(activeSales, snapshot.costs)
   const gap = activeSales.length > 0 ? costGap(salesSum) : null
 
-  const organicRev = salesInAds > 0 && paidRev !== null ? Math.max(0, salesInAds - revInSales) : null
-  const paidShare = salesInAds > 0 && paidRev !== null ? Math.min(100, (revInSales / salesInAds) * 100) : null
-  const organicShare = paidShare !== null ? Math.max(0, 100 - paidShare) : null
+  // Origem marcada venda a venda na planilha; nos dias com Ads quando há relatório, para comparar com o gasto.
+  const origin = splitByOrigin(adsDays.size > 0 ? activeSales.filter((l) => adsDays.has(l.order_date)) : activeSales)
+  const organicRev = origin.known ? origin.organic : null
+  const paidShare = origin.adsPct
+  const organicShare = origin.organicPct
 
   // Build series by month or week
   type Bucket = {
@@ -463,9 +464,11 @@ export function buildCockpit(
     indirect_orders: number
     sales_rev: number
     sales_in_ads: number
-    /** Gasto e receita de Ads só dos dias que a base de vendas cobre (denominador e numerador iguais). */
+    /** Gasto de Ads só dos dias que a base de vendas cobre (denominador e numerador iguais). */
     spend_in_sales: number
-    rev_in_sales: number
+    /** Vendas válidas do período que a planilha marca como publicidade, nos mesmos dias de sales_in_ads. */
+    ad_sales: number
+    origin_known: boolean
     sales_orders: number
     has_sales: boolean
     has_ads: boolean
@@ -489,7 +492,8 @@ export function buildCockpit(
         sales_rev: 0,
         sales_in_ads: 0,
         spend_in_sales: 0,
-        rev_in_sales: 0,
+        ad_sales: 0,
+        origin_known: true,
         sales_orders: 0,
         has_sales: false,
         has_ads: false,
@@ -507,7 +511,11 @@ export function buildCockpit(
         ? ensureBucket(key, key, addDays(key, 6), shortDate(key))
         : ensureBucket(key, monthBounds(key).from, monthBounds(key).to, monthLabel(key))
     b.sales_rev += l.line_amount ?? 0
-    if (adsDays.has(l.order_date)) b.sales_in_ads += l.line_amount ?? 0
+    if (adsDays.size === 0 || adsDays.has(l.order_date)) {
+      b.sales_in_ads += l.line_amount ?? 0
+      if (l.ad_sale === null) b.origin_known = false
+      if (l.ad_sale === true) b.ad_sales += l.line_amount ?? 0
+    }
     b.has_sales = true
     const s = salesOrderTracker.get(key) ?? new Set<string>()
     s.add(l.order_number)
@@ -530,7 +538,6 @@ export function buildCockpit(
       b.clicks += r.clicks
       if (snapshot.dataRange.vendas && periodFits(snapshot.dataRange.vendas.from, snapshot.dataRange.vendas.to, r.week_from, r.week_to)) {
         b.spend_in_sales += r.spend
-        b.rev_in_sales += r.revenue
       }
       b.spend += r.spend
       b.rev += r.revenue
@@ -564,11 +571,11 @@ export function buildCockpit(
     const bAcos = b.rev > 0 ? (b.spend / b.rev) * 100 : null
     const bRoas = b.spend > 0 ? b.rev / b.spend : null
     const bTacos = b.sales_in_ads > 0 && b.has_ads ? (b.spend_in_sales / b.sales_in_ads) * 100 : null
-    const bOrg = b.sales_in_ads > 0 && b.has_ads ? Math.max(0, b.sales_in_ads - b.rev_in_sales) : null
+    const bOrg = b.sales_in_ads > 0 && b.origin_known ? b.sales_in_ads - b.ad_sales : null
     const bOrgPct = bOrg !== null ? (bOrg / b.sales_in_ads) * 100 : null
     const prevAcos = prev && prev.rev > 0 ? (prev.spend / prev.rev) * 100 : null
     const prevTacos = prev && prev.sales_in_ads > 0 && prev.has_ads ? (prev.spend_in_sales / prev.sales_in_ads) * 100 : null
-    const prevOrg = prev && prev.sales_in_ads > 0 && prev.has_ads ? Math.max(0, prev.sales_in_ads - prev.rev_in_sales) : null
+    const prevOrg = prev && prev.sales_in_ads > 0 && prev.origin_known ? prev.sales_in_ads - prev.ad_sales : null
     return {
       key: b.key,
       label: b.label,
@@ -698,7 +705,7 @@ export function buildCockpit(
         const adAcos = ad.rev > 0 ? (ad.spend / ad.rev) * 100 : null
         const adRoas = ad.spend > 0 ? ad.rev / ad.spend : null
         const adCvr = ad.clicks > 0 ? (ad.orders / ad.clicks) * 100 : null
-        const adMargin = margins.listings.get(digits(ad.ad_id))?.pct ?? null
+        const adMargin = margins.listings.get(digits(ad.ad_id))?.breakEven ?? null
         const recRev = salesByListing.get(ad.ad_id) ?? null
         const dep = recRev && recRev > 0 ? Math.min(100, (ad.rev / recRev) * 100) : null
         const decision = decisionForAd(ad.spend, ad.rev, ad.clicks, ad.orders, acosMaxRef)
@@ -886,8 +893,9 @@ export function buildCockpit(
       reason: coveredMargin === null ? gap ?? 'Sem vendas no período.' : `Custo do produto em ${(salesSum.coveragePct ?? 0).toFixed(0)}% das vendas.`,
     },
   ]
+  // A nota desconta gasto sem venda, que só o relatório de anúncios mostra: sem ele a nota subiria por falta de dado.
   const healthScore =
-    acos !== null
+    acos !== null && adsAll.length > 0
       ? Math.max(0, Math.min(100, Math.round(100 - Math.max(0, acos - 5) * 2.5 - (zeroSaleSpend > 0 ? 10 : 0))))
       : null
 
@@ -939,17 +947,17 @@ export function buildCockpit(
       note: compRows.length > 0 ? `Comparação entre os dois últimos períodos disponíveis.${openPeriod ? ` ${openPeriod}` : ''}` : 'Publique ao menos dois períodos para comparar.',
     },
     revenue_split: {
-      status: hasSales && hasAds ? 'partial' : 'unavailable',
-      paid_revenue: dec(paidRev),
+      status: origin.known ? 'partial' : 'unavailable',
+      paid_revenue: origin.known ? dec(origin.ads) : null,
       organic_revenue: dec(organicRev),
       paid_share_percent: dec(paidShare),
       organic_share_percent: dec(organicShare),
-      basis: hasSales && hasAds ? 'receita atribuída de Ads vs faturamento líquido da loja' : null,
-      note: 'Receita atribuída inclui vendas indiretas e pode sobrepor períodos de atribuição.',
+      basis: origin.known ? 'coluna Venda por publicidade, só vendas válidas' : null,
+      note: 'Cada venda válida entra uma vez, pela marcação da planilha de vendas.',
     },
     health: {
       score: healthScore !== null ? decReq(healthScore, 0) : null,
-      label: healthScore === null ? 'Sem dados' : healthScore >= 75 ? 'Saudável' : healthScore >= 50 ? 'Atenção' : 'Crítico',
+      label: healthScore === null ? (acos !== null ? 'Falta o relatório de anúncios' : 'Sem dados') : healthScore >= 75 ? 'Saudável' : healthScore >= 50 ? 'Atenção' : 'Crítico',
       status: healthScore !== null ? 'partial' : 'unavailable',
       dimensions: healthDimensions,
       unavailable_components: gap ? ['cogs'] : [],
@@ -1585,10 +1593,11 @@ export function buildIndicatorReview(snapshot: StoreSnapshot, weeksLimit = 4): R
   const totalOrders = campRows.reduce((s, r) => s + r.orders, 0)
   const totalAcos = totalRev > 0 ? (totalSpend / totalRev) * 100 : null
   const totalRoas = totalSpend > 0 ? totalRev / totalSpend : null
-  // Orgânico = vendas dos dias medidos pelo relatório de Ads menos a receita atribuída.
+  // Orgânico: vendas válidas sem a marca de publicidade, nos dias medidos pelos Ads (ou em todos, sem relatório de Ads).
   const adsDays = accountAds(snapshot).days
   const netSalesRev = snapshot.salesLines.filter((l) => adsDays.has(l.order_date) && !isCanceledOrReturned(l.status_norm)).reduce((s, l) => s + (l.line_amount ?? 0), 0)
-  const organicRev = netSalesRev > 0 ? Math.max(0, netSalesRev - totalRev) : null
+  const adsOrigin = splitByOrigin(adsDays.size > 0 ? snapshot.salesLines.filter((l) => adsDays.has(l.order_date)) : snapshot.salesLines)
+  const organicRev = adsOrigin.known ? adsOrigin.organic : null
   const adsDaySum = summarize(snapshot.salesLines.filter((l) => adsDays.has(l.order_date) && recognized(l)), snapshot.costs)
   const gap = adsDaySum.units > 0 ? costGap(adsDaySum) : 'Importe as vendas dos dias com Ads.'
   const adsContribution = margins.account.breakEven !== null ? (totalRev * margins.account.breakEven) / 100 - totalSpend : null
@@ -1639,7 +1648,7 @@ export function buildIndicatorReview(snapshot: StoreSnapshot, weeksLimit = 4): R
           acos_percent: ad.attributed_revenue > 0 ? decReq((ad.spend / ad.attributed_revenue) * 100) : null,
           roas: ad.spend > 0 ? decReq(ad.attributed_revenue / ad.spend) : null,
           cvr_percent: ad.clicks > 0 ? decReq((ad.total_orders / ad.clicks) * 100) : null,
-          contribution_after_ads: ((m) => (m ? decReq((ad.attributed_revenue * m.pct) / 100 - ad.spend) : null))(margins.listings.get(digits(ad.ad_id))),
+          contribution_after_ads: ((m) => (m ? decReq((ad.attributed_revenue * m.breakEven) / 100 - ad.spend) : null))(margins.listings.get(digits(ad.ad_id))),
           spend_share_percent: c.spend > 0 ? decReq((ad.spend / c.spend) * 100) : null,
           revenue_share_percent: c.rev > 0 ? decReq((ad.attributed_revenue / c.rev) * 100) : null,
           contribution_share_percent: null,
@@ -1840,7 +1849,7 @@ export function buildIndicatorReview(snapshot: StoreSnapshot, weeksLimit = 4): R
         note: gap ?? (fixedCost === null ? 'Cadastre os custos gerais do mês para ver o resultado operacional.' : 'Depois dos Ads e dos custos gerais dos mesmos dias.'),
       },
       organic_revenue: dec(organicRev),
-      organic_share_percent: netSalesRev > 0 && organicRev !== null ? decReq((organicRev / netSalesRev) * 100) : null,
+      organic_share_percent: dec(adsOrigin.organicPct),
       account_revenue_source: netSalesRev > 0 ? 'ml_sales' : null,
     },
     ad_highlights: {
@@ -2790,8 +2799,9 @@ export function buildCpcControl(
       acos_max_declared: dec(cpcConfigState.accountAcosMaxPct),
       acos_max_suggested: dec(suggestedRefAcos),
       objective_yield_pct: null,
-      wasted_spend: hasData ? decReq(wastedTotal) : null,
-      no_sale_spend_all: hasData ? decReq(noSaleAll) : null,
+      // Só o relatório de anúncios diz qual gasto não vendeu.
+      wasted_spend: adsUse.length > 0 ? decReq(wastedTotal) : null,
+      no_sale_spend_all: adsUse.length > 0 ? decReq(noSaleAll) : null,
     },
     campaigns: campaignsOut,
     levers: 'No Product Ads você não define lance direto: ajuste ROAS objetivo, orçamento diário e anúncios ativos.',

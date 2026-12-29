@@ -52,7 +52,8 @@
   font-size: var(--ds-text-xs);
 }
 
-.cashflow-table th {
+.cashflow-table th,
+.cashflow-table:not(.cashflow-table--compact) td {
   white-space: nowrap;
 }
 

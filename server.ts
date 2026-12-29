@@ -10,6 +10,9 @@ import { planningStore } from './server/planningStore'
 import { proportionZTest, wilsonInterval } from './server/stats'
 import { labSqlEngine } from './server/labSql'
 import { HISTORY_START, PROFILE, RATE_FIELDS, buildCostImpact, buildCostProducts, costHeadline, isCostKey, readCostValue, type RateField } from './server/costs'
+import { buildDataQuality } from './server/dataQuality'
+import { buildNetResult, readNetFilters } from './server/netResult'
+import { buildIndirectFlows, buildOriginProducts, buildSalesOrigin } from './server/salesOrigin'
 import {
   inspectHistoricalFile,
   processHistoricalFile,
@@ -743,6 +746,34 @@ app.put('/api/v1/costs/rates/:field', (req: Request, res: Response) => {
       if (field === 'packaging_cost_per_unit') settingsStore.updateCompanyProfile({ packaging_cost: null })
     } else planningStore.saveRate(field as RateField, value, validFrom)
   })
+})
+app.post('/api/v1/costs/extras', (req: Request, res: Response) => {
+  changeCost(req, res, (validFrom) => { planningStore.saveExtraCost(null, (req.body ?? {}) as Record<string, unknown>, validFrom) })
+})
+app.put('/api/v1/costs/extras/:id', (req: Request, res: Response) => {
+  changeCost(req, res, (validFrom) => { planningStore.saveExtraCost(String(req.params.id), (req.body ?? {}) as Record<string, unknown>, validFrom) })
+})
+app.delete('/api/v1/costs/extras/:id', (req: Request, res: Response) => {
+  changeCost(req, res, () => planningStore.clearCost('extra_cost', String(req.params.id)))
+})
+app.get('/api/v1/net/result', (req: Request, res: Response) => {
+  try {
+    res.json(buildNetResult(mlStore.getStateSnapshot(), { ...costPeriod(req), by: typeof req.query.by === 'string' ? req.query.by : undefined, filters: readNetFilters(req.query.f) }))
+  } catch (err) {
+    res.status(422).json({ detail: err instanceof Error ? err.message : 'Recorte inválido.' })
+  }
+})
+app.get('/api/v1/sales/origin', (req: Request, res: Response) => {
+  res.json({ ...buildSalesOrigin(mlStore.getStateSnapshot(), costPeriod(req)), flows: buildIndirectFlows(mlStore.getStateSnapshot(), costPeriod(req)) })
+})
+app.get('/api/v1/sales/origin/products', (req: Request, res: Response) => {
+  const text = (v: unknown) => (typeof v === 'string' ? v : '')
+  res.json(buildOriginProducts(mlStore.getStateSnapshot(), {
+    ...costPeriod(req), search: text(req.query.search), show: text(req.query.show), page: Number(req.query.page) || 1, pageSize: Number(req.query.page_size) || 25,
+  }))
+})
+app.get('/api/v1/data/quality', (_req: Request, res: Response) => {
+  res.json(buildDataQuality(mlStore.getStateSnapshot()))
 })
 app.get('/api/v1/management/costs/missing-skus', (_req: Request, res: Response) => {
   res.json(mlStore.getMissingCostSkus(planningStore))

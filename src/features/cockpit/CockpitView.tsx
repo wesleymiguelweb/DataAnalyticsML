@@ -142,7 +142,7 @@ export function CockpitView({ onNavigate }: Props) {
             subtitle: `${row.period_start} a ${row.period_end}`,
             rows: [
               { label: 'Receita via Ads', value: formatMoney(row.attributed_revenue, currency), dotColor: pal.revenue, tone: 'info' },
-              { label: 'Receita orgânica (residual)', value: formatMoney(row.organic_revenue, currency), dotColor: pal.profit, tone: 'positive' },
+              { label: 'Receita orgânica', value: formatMoney(row.organic_revenue, currency), dotColor: pal.profit, tone: 'positive' },
               { label: 'Investido em Ads', value: formatMoney(row.spend, currency), dotColor: pal.media, tone: 'warning' },
             ],
           })
@@ -166,7 +166,7 @@ export function CockpitView({ onNavigate }: Props) {
           barMaxWidth: 36,
         },
         {
-          name: 'Receita orgânica (residual)',
+          name: 'Receita orgânica',
           type: 'bar',
           stack: 'receita',
           data: series.map((row) => row.organic_revenue),
@@ -544,11 +544,12 @@ export function CockpitView({ onNavigate }: Props) {
         <MetricCard label="Vendas indiretas" value={formatInteger(kpis.indirect_orders as number | null)} hint="Atribuição indireta declarada" />
         <MetricCard label="Receita da conta" value={money(kpis.account_revenue as DecimalString | null)} hint={data.account_revenue_source === 'manual_approved'
           ? 'Declarada e aprovada'
+          : data.account_revenue_source === 'ml_sales' ? 'Vendas válidas da planilha'
           : data.account_revenue_source === 'published_sales'
             ? 'Vendas brutas da planilha (todas as vendas)'
             : 'Vendas importadas não cobrem o período inteiro'} />
-        <MetricCard label="Receita orgânica" value={money(kpis.organic_revenue as DecimalString | null)} hint="Residual: conta − Ads" tone="positive" />
-        <MetricCard label="Participação orgânica" value={pct(kpis.organic_share_percent as DecimalString | null)} hint="Orgânica ÷ receita da conta" />
+        <MetricCard label="Receita orgânica" value={money(kpis.organic_revenue as DecimalString | null)} hint="Vendas válidas sem marca de publicidade" tone="positive" />
+        <MetricCard label="Participação orgânica" value={pct(kpis.organic_share_percent as DecimalString | null)} hint="Orgânica ÷ vendas válidas" />
         <MetricCard label="ROAS" value={kpis.roas == null ? '—' : `${kpis.roas}x`} hint="Receita atribuída ÷ gasto" />
         <MetricCard label="CTR" value={pct(kpis.ctr_percent as DecimalString | null)} hint="Cliques ÷ impressões" />
         <MetricCard label="CVR" value={pct(kpis.cvr_percent as DecimalString | null)} hint="Vendas atribuídas ÷ cliques" />
@@ -580,7 +581,7 @@ export function CockpitView({ onNavigate }: Props) {
       <section className="cockpit-charts">
         <article className="cockpit-panel">
           <h3>Receita via Ads × orgânica</h3>
-          <p>Soma por {granularity === 'week' ? 'semana' : 'mês'} · R$ · orgânica é residual, não origem classificada</p>
+          <p>Soma por {granularity === 'week' ? 'semana' : 'mês'} · R$ · Ads é o declarado nos relatórios; orgânica vem da marca de cada venda</p>
           {charts && <Chart label="Receita via Ads e orgânica por mês, em reais" option={charts.revenue} style={{ height: 250 }} />}
         </article>
         <article className="cockpit-panel">
@@ -605,19 +606,19 @@ export function CockpitView({ onNavigate }: Props) {
       <section className="cockpit-insights">
         <article className="cockpit-panel">
           <div className="cockpit-panel__head">
-            <div><h3>Divisão de vendas</h3><p>Product Ads × orgânico · receita do mesmo período e moeda</p></div>
+            <div><h3>Divisão de vendas</h3><p>Vendas válidas, pela marca da planilha</p></div>
           </div>
           {charts?.hasSplit ? (
             <>
               <Chart label="Divisão da receita entre Ads e orgânico" option={charts.split} style={{ height: 230 }} />
               <p className="cockpit-footnote">
-                Ads {pct(data.revenue_split.paid_share_percent)} · orgânico {pct(data.revenue_split.organic_share_percent)} · base {data.revenue_split.basis === 'manual_approved' ? 'declarada e aprovada' : 'não declarada'}
+                Ads {pct(data.revenue_split.paid_share_percent)} · orgânico {pct(data.revenue_split.organic_share_percent)} · {data.revenue_split.note}
               </p>
             </>
           ) : (
             <EmptyState
               title="Divisão indisponível"
-              description="Informe a receita total da conta em Planejamento para separar Ads do orgânico. O residual não é estimado."
+              description="Importe a planilha de vendas com a coluna Venda por publicidade: é ela que separa as duas origens."
             />
           )}
         </article>

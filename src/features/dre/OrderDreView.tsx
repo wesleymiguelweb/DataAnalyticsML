@@ -78,12 +78,15 @@ export function OrderDreView({ onNavigate }: Props) {
   }
 
   const m = data.metrics
+  const hasOther = m.other_costs != null
   const waterfall = [
     { label: 'Receita reconhecida', value: m.net_revenue, tone: 'neutral' },
     { label: 'Tarifas do canal', value: m.sale_fee, tone: 'negative' },
     { label: 'Frete do vendedor', value: m.shipping_cost, tone: 'negative' },
-    { label: 'Imposto do canal', value: m.tax_amount, tone: 'negative' },
-    { label: 'CMV', value: m.cogs, tone: 'negative' },
+    ...(m.ml_adjustments != null && Number(m.ml_adjustments) !== 0 ? [{ label: 'Bônus, reembolsos parciais e descontos', value: m.ml_adjustments, tone: 'neutral' }] : []),
+    { label: 'Imposto', value: m.tax_amount, tone: 'negative' },
+    { label: 'Custo do produto e embalagem', value: m.cogs, tone: 'negative' },
+    ...(m.other_costs != null ? [{ label: 'Outros custos por venda', value: m.other_costs, tone: 'negative' }] : []),
     { label: 'Contribuição antes de Ads', value: m.contribution_before_ads, tone: 'positive' },
   ]
 
@@ -205,6 +208,7 @@ export function OrderDreView({ onNavigate }: Props) {
                 <th>Tarifa</th>
                 <th>Frete</th>
                 <th>Imposto</th>
+                {hasOther && <th>Outros custos</th>}
                 <th>COGS</th>
                 <th>Contribuição</th>
                 <th>Margem</th>
@@ -219,6 +223,7 @@ export function OrderDreView({ onNavigate }: Props) {
                   <td>{money(row.sale_fee)}</td>
                   <td>{money(row.shipping_cost)}</td>
                   <td>{money(row.tax_amount)}</td>
+                  {hasOther && <td>{money(row.other_costs)}</td>}
                   <td>{money(row.cogs)}</td>
                   <td>{money(row.contribution_before_ads)}</td>
                   <td>{formatPercent(row.contribution_margin_before_ads, { decimals: 2 })}</td>
@@ -244,6 +249,7 @@ export function OrderDreView({ onNavigate }: Props) {
                 <th>Tarifa</th>
                 <th>Frete</th>
                 <th>Imposto</th>
+                {hasOther && <th>Outros custos</th>}
                 <th>COGS</th>
                 <th>Contribuição</th>
                 <th>Margem</th>
@@ -258,6 +264,7 @@ export function OrderDreView({ onNavigate }: Props) {
                   <td>{money(row.sale_fee)}</td>
                   <td>{money(row.shipping_cost)}</td>
                   <td>{money(row.tax_amount)}</td>
+                  {hasOther && <td>{money(row.other_costs)}</td>}
                   <td>{money(row.cogs)}</td>
                   <td>{money(row.contribution_before_ads)}</td>
                   <td>{formatPercent(row.contribution_margin_before_ads, { decimals: 2 })}</td>

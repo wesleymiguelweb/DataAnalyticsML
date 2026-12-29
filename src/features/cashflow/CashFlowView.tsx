@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '../../lib/api'
 import { adminOverviewSchema } from '../../../frontend/contracts/analytics.schema'
 import type { AdminOverviewPayload } from '../../../frontend/contracts/analytics'
-import { formatMoney, formatPercent } from '../../lib/format'
+import { formatDate, formatMoney, formatPercent } from '../../lib/format'
 import {
   Callout,
   DataStateBadge,
@@ -117,7 +117,7 @@ export function CashFlowView({ onNavigate }: Props) {
       <SectionHeading
         eyebrow="Fluxo de Caixa"
         title="Do faturamento ao caixa"
-        description={`${data.period.from ?? 'sem data'} a ${data.period.to ?? 'sem data'} · ${currency} · vendas publicadas e gasto de Ads. Nenhum valor ausente vira zero.`}
+        description={`${formatDate(data.period.from)} a ${formatDate(data.period.to)} · ${currency} · vendas publicadas e gasto de Ads. Nenhum valor ausente vira zero.`}
         actions={<StatusPill tone="warning">Caixa realizado indisponível</StatusPill>}
       />
 
@@ -139,7 +139,7 @@ export function CashFlowView({ onNavigate }: Props) {
         <MetricCard
           label="Saídas conhecidas"
           value={<span className={data.bottom_line.known_costs == null ? 'is-unavailable' : ''}>{money(data.bottom_line.known_costs)}</span>}
-          hint="CMV + tarifa + frete + imposto do canal."
+          hint="Custo do produto, tarifa, frete, imposto e outros custos por venda."
           badge={<DataStateBadge state={flow.status} />}
         />
         <MetricCard
@@ -157,7 +157,7 @@ export function CashFlowView({ onNavigate }: Props) {
         <MetricCard
           label="Resultado depois da mídia"
           value={<span className={data.bottom_line.result_after_ads == null ? 'is-unavailable' : ''}>{money(data.bottom_line.result_after_ads)}</span>}
-          hint="Antes de imposto efetivo da empresa e custo fixo. Não é lucro líquido."
+          hint="Antes dos custos gerais. Não é o lucro da operação."
           badge={<DataStateBadge state={data.bottom_line.status} />}
         />
       </div>
@@ -186,6 +186,7 @@ export function CashFlowView({ onNavigate }: Props) {
                   <th>Tarifas</th>
                   <th>Frete</th>
                   <th>Imposto</th>
+                  <th>Ajustes e outros custos</th>
                   <th>Resultado antes</th>
                   <th>Ads</th>
                   <th>Resultado depois</th>
@@ -201,6 +202,7 @@ export function CashFlowView({ onNavigate }: Props) {
                     <td>{money(row.fees)}</td>
                     <td>{money(row.shipping)}</td>
                     <td>{money(row.tax)}</td>
+                    <td>{money(row.other_net)}</td>
                     <td>{money(row.contribution_before_ads)}</td>
                     <td>{money(row.ads_spend)}</td>
                     <td>{money(row.result_after_ads)}</td>
@@ -224,7 +226,7 @@ export function CashFlowView({ onNavigate }: Props) {
           </div>
           <div className="cashflow-coverage">
             <strong>{pct(coverage.coverage_percent)}</strong>
-            <span>da receita com custo conhecido</span>
+            <span>da receita com custo do produto cadastrado</span>
           </div>
           <div className="cashflow-progress"><span style={{ width: `${Math.max(0, Math.min(100, Number(coverage.coverage_percent ?? 0)))}%` }} /></div>
           <div className="cashflow-coverage__line">

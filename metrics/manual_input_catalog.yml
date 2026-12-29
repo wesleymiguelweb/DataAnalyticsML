@@ -160,3 +160,17 @@ fields:
     default_entry_kind: "supplement"
     result_status: "estimated"
     affects: ["contribution_before_ads", "break_even_acos"]
+
+  extra_cost:
+    label_pt: "Taxa ou custo por venda criado pela pessoa"
+    entity_types: ["profile"]
+    data_type: "decimal"
+    unit: "percent_or_currency"
+    required: ["name", "basis", "valid_from", "reason"]
+    options:
+      basis: ["percent", "unit", "shipment"]
+      origin: ["publicidade", "organica"]
+      delivery: ["flex", "full", "coleta", "correios"]
+    validation: ["value >= 0", "percent_basis_max_100"]
+    default_entry_kind: "supplement"
+    affects: ["contribution_before_ads", "break_even_acos", "operating_result"]

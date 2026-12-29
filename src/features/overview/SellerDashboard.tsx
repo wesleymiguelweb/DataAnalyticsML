@@ -46,7 +46,7 @@ type DashboardLevel = {
 }
 type SalesStatusRow = {
   status_group: string; label: string; recognized: boolean
-  orders: string | null; items: number; gross_revenue: string | null; avg_ticket: string | null; share_pct: string | null
+  orders: string | null; items: number | null; gross_revenue: string | null; avg_ticket: string | null; share_pct: string | null
 }
 type Bar = {
   campaign: string; brand: string | null; kind: string
@@ -524,7 +524,7 @@ export function SellerDashboard() {
                           </span>
                         </td>
                         <td className="num">{formatDecimal(row.orders, 0) ?? '—'}</td>
-                        <td className="num">{formatDecimal(String(row.items ?? 0), 0) ?? '—'}</td>
+                        <td className="num">{row.items === null ? '—' : formatDecimal(String(row.items), 0) ?? '—'}</td>
                         <td className="num">{formatMoney(row.gross_revenue, 'BRL', '—')}</td>
                         <td className="num">{formatMoney(row.avg_ticket, 'BRL', '—')}</td>
                         <td className="num">{formatPercent(row.share_pct, { decimals: 1 })}</td>

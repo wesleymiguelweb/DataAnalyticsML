@@ -3,6 +3,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import {
+  type ReportColumns,
   normalizeListingTier,
   normalizeLogisticType,
   parseMlReport,
@@ -62,6 +63,7 @@ export type BatchRecord = {
   periods: Array<{ from: string; to: string }>
   /** Colunas lidas: comparadas com as do próximo arquivo do mesmo tipo. */
   columns_read?: string[]
+  columns?: ReportColumns
 }
 
 export type StoreEvent = {
@@ -465,6 +467,33 @@ export class MlStore {
 
   private tacosPct(account: AccountAds, lines: readonly SalesLine[]): number | null {
     return tacosParts(account, lines, this.getDataRange().vendas).pct
+  }
+
+  /**
+   * Campanha × período. Sem o relatório de campanhas, o de espaços traz gasto, receita e ROAS objetivo da mesma campanha;
+   * o que só existe no primeiro (parcela de impressões, direta e indireta) fica nulo.
+   */
+  private campaignRows(): CampaignSummaryRow[] {
+    if (this.campaignSummaryRows.length > 0 || this.campaignPlacementRows.length === 0) return this.campaignSummaryRows
+    const byKey = new Map<string, CampaignSummaryRow>()
+    for (const r of this.campaignPlacementRows) {
+      const key = `${r.campaign}|${r.week_from}|${r.week_to}`
+      const row = byKey.get(key)
+      if (row) {
+        row.impressions += r.impressions
+        row.clicks += r.clicks
+        row.spend += r.spend
+        row.revenue += r.revenue
+        row.orders = (row.orders ?? 0) + r.orders
+      } else {
+        byKey.set(key, {
+          batch_id: r.batch_id, campaign: r.campaign, status: r.status, daily_budget: r.daily_budget, roas_target: r.roas_target, week_from: r.week_from, week_to: r.week_to,
+          impressions: r.impressions, clicks: r.clicks, spend: r.spend, revenue: r.revenue, orders: r.orders, direct_orders: null, indirect_orders: null, direct_revenue: null, indirect_revenue: null,
+          units: null, share_won: null, share_lost_budget: null, share_lost_rank: null, share_top_search: null, shares_note: 'Parcela de impressões só existe no relatório de campanhas.',
+        })
+      }
+    }
+    return [...byKey.values()]
   }
 
   private accountAds(from?: string | null, to?: string | null): AccountAds {
@@ -933,6 +962,7 @@ export class MlStore {
       file_name: parsed.file_name,
       file_hash: parsed.file_hash,
       columns_read: parsed.columns?.read,
+      columns: parsed.columns,
       sheet: parsed.sheet,
       period_start: parsed.period?.from ?? null,
       period_end: parsed.period?.to ?? null,
@@ -1025,7 +1055,8 @@ export class MlStore {
       rolled_back_at: b.rolled_back_at,
       rollback_reason: b.rollback_reason,
     }))
-    return { items, total, page: safePage, page_size: safeSize, total_pages: totalPages }
+    const activeTypes = [...new Set(this.batches.filter((b) => b.status === 'active').map((b) => b.dataset_type))]
+    return { items, active_types: activeTypes, total, page: safePage, page_size: safeSize, total_pages: totalPages }
   }
 
   hasAnyLive(): boolean {
@@ -1169,16 +1200,16 @@ export class MlStore {
     gross_ml: string | null
     net_valid: string | null
     net_pct: string | null
-    cancelled_orders: number
+    cancelled_orders: number | null
     cancelled_amount: string | null
     cancelled_pct: string | null
-    returned_orders: number
+    returned_orders: number | null
     returned_amount: string | null
     returned_pct: string | null
-    orders_all: number
-    orders_valid: number
-    units_all: number
-    units_valid: number
+    orders_all: number | null
+    orders_valid: number | null
+    units_all: number | null
+    units_valid: number | null
     price_per_unit: string | null
     omitted_cancels_returns: boolean
     adjusted: boolean
@@ -1295,16 +1326,17 @@ export class MlStore {
         gross_ml: str2(grossMl),
         net_valid: netValid !== null ? str2(netValid) : null,
         net_pct: netValid !== null && grossMl > 0 ? str2((netValid / grossMl) * 100) : null,
-        cancelled_orders: cancelledOrders,
+        // Zerado pelo Mercado Livre é desconhecido, não zero.
+        cancelled_orders: omitted ? null : cancelledOrders,
         cancelled_amount: cancelledAmt !== null ? str2(cancelledAmt) : null,
         cancelled_pct: cancelledAmt !== null && grossMl > 0 ? str2((cancelledAmt / grossMl) * 100) : null,
-        returned_orders: returnedOrders,
+        returned_orders: omitted ? null : returnedOrders,
         returned_amount: returnedAmt !== null ? str2(returnedAmt) : null,
         returned_pct: returnedAmt !== null && grossMl > 0 ? str2((returnedAmt / grossMl) * 100) : null,
         orders_all: ordersAll,
-        orders_valid: ordersValid,
+        orders_valid: omitted ? null : ordersValid,
         units_all: unitsAll,
-        units_valid: unitsValid,
+        units_valid: omitted ? null : unitsValid,
         price_per_unit: ppu !== null ? str2(ppu) : null,
         omitted_cancels_returns: omitted,
         adjusted: Boolean(adjustment),
@@ -1321,8 +1353,8 @@ export class MlStore {
 
     if (adjustment && adjustment.gross_ml !== null) {
       const grossMl = round2(adjustment.gross_ml)
-      const cancelledOrders = Math.round(adjustment.cancelled_orders ?? 0)
-      const returnedOrders = Math.round(adjustment.returned_orders ?? 0)
+      const cancelledOrders = adjustment.cancelled_orders !== null ? Math.round(adjustment.cancelled_orders) : null
+      const returnedOrders = adjustment.returned_orders !== null ? Math.round(adjustment.returned_orders) : null
       const cancelledAmt = adjustment.cancelled_amount !== null ? round2(adjustment.cancelled_amount) : null
       const returnedAmt = adjustment.returned_amount !== null ? round2(adjustment.returned_amount) : null
       const netValid =
@@ -1342,10 +1374,10 @@ export class MlStore {
         returned_orders: returnedOrders,
         returned_amount: returnedAmt !== null ? str2(returnedAmt) : null,
         returned_pct: returnedAmt !== null && grossMl > 0 ? str2((returnedAmt / grossMl) * 100) : null,
-        orders_all: 0,
-        orders_valid: 0,
-        units_all: 0,
-        units_valid: 0,
+        orders_all: null,
+        orders_valid: null,
+        units_all: null,
+        units_valid: null,
         price_per_unit: null,
         omitted_cancels_returns: false,
         adjusted: true,
@@ -1361,16 +1393,16 @@ export class MlStore {
       gross_ml: null,
       net_valid: null,
       net_pct: null,
-      cancelled_orders: 0,
+      cancelled_orders: null,
       cancelled_amount: null,
       cancelled_pct: null,
-      returned_orders: 0,
+      returned_orders: null,
       returned_amount: null,
       returned_pct: null,
-      orders_all: 0,
-      orders_valid: 0,
-      units_all: 0,
-      units_valid: 0,
+      orders_all: null,
+      orders_valid: null,
+      units_all: null,
+      units_valid: null,
       price_per_unit: null,
       omitted_cancels_returns: false,
       adjusted: false,
@@ -1423,9 +1455,10 @@ export class MlStore {
       from = bounds.from
       to = bounds.to
     } else if (range.ads.length > 0) {
-      const latestAds = range.ads[range.ads.length - 1]
-      from = latestAds.from
-      to = latestAds.to
+      // Mês do último dia de Ads: o relatório pode cobrir vários meses, e a tela compara mês com mês.
+      const bounds = monthBounds(range.ads[range.ads.length - 1].to.slice(0, 7))
+      from = bounds.from
+      to = bounds.to
     } else {
       const bizMonths = this.businessRows.filter((r) => r.row_kind === 'month' && /^\d{4}-\d{2}$/.test(r.label)).map((r) => r.label).sort()
       const ym = bizMonths[bizMonths.length - 1] ?? this.campaignSummaryRows[0]?.week_to.slice(0, 7) ?? new Date().toISOString().slice(0, 7)
@@ -1719,12 +1752,12 @@ export class MlStore {
     const effPrevTicket = prev.ticket ?? (effPrevNet && effPrevOrders && effPrevOrders > 0 ? effPrevNet / effPrevOrders : null)
     const effCancelRate =
       cur.cancelRate ??
-      (curBd && !curBd.omitted_cancels_returns && curBd.orders_all > 0
+      (curBd && curBd.orders_all && curBd.cancelled_orders !== null && curBd.returned_orders !== null
         ? ((curBd.cancelled_orders + curBd.returned_orders) / curBd.orders_all) * 100
         : null)
     const effPrevCancelRate =
       prev.cancelRate ??
-      (prevBd && !prevBd.omitted_cancels_returns && prevBd.orders_all > 0
+      (prevBd && prevBd.orders_all && prevBd.cancelled_orders !== null && prevBd.returned_orders !== null
         ? ((prevBd.cancelled_orders + prevBd.returned_orders) / prevBd.orders_all) * 100
         : null)
     const effHasPrev = hasPrev || (prevBd !== null && prevBd.source !== 'unavailable')
@@ -2116,10 +2149,15 @@ export class MlStore {
     const prevBd = this.computeMonthBreakdown(prevYm, planningStore?.getMonthlyAdjustment(prevYm))
     const effGross = curSales.length > 0 ? gross : bd.gross_ml ? Number(bd.gross_ml) : 0
     const effNet = curSales.length > 0 ? gross : bd.net_valid ? Number(bd.net_valid) : null
-    const effOrders = curSales.length > 0 ? orders : bd.orders_valid || bd.orders_all
+    const effOrders = curSales.length > 0 ? orders : bd.orders_valid || bd.orders_all || 0
     const effTicket = effOrders > 0 ? (curSales.length > 0 ? ticket : effNet !== null ? effNet / effOrders : effGross / effOrders) : 0
+    // Sem planilha de vendas, o mês só vai até o último dia dos outros relatórios.
+    const reportDays = dataAsOf < bounds.to ? Math.max(0, daysBetweenInclusive(bounds.from, dataAsOf)) : bounds.days
+    const trafficDays = this.trafficRows.some((r) => r.grain === 'month' && r.period_date.startsWith(targetMonth))
+      ? daysBetweenInclusive(bounds.from, [bounds.to, lastDay('ml_traffic') ?? bounds.to].sort()[0])
+      : new Set(this.trafficRows.filter((r) => r.period_date.startsWith(targetMonth)).map((r) => r.period_date)).size
     const tacosDenom = effNet ?? (bd.gross_ml ? Number(bd.gross_ml) : 0)
-    const effTacos = curSales.length === 0 && tacosDenom > 0 && hasAds ? (adsSpend / tacosDenom) * 100 : tacos
+    const effTacos = curSales.length === 0 && effNet !== null && tacosDenom > 0 && hasAds ? (adsSpend / tacosDenom) * 100 : tacos
     const effPrevGross = prevSales.length > 0 ? prevGross : prevBd.gross_ml ? Number(prevBd.gross_ml) : 0
     const effHasPrev = hasPrev || (prevBd.source !== 'unavailable' && effPrevGross > 0)
 
@@ -2148,7 +2186,7 @@ export class MlStore {
       comparison: {
         basis: 'soma',
         current_days: bounds.days,
-        current_days_covered: curSales.length > 0 ? curDaysCovered : bounds.days,
+        current_days_covered: curSales.length > 0 ? curDaysCovered : reportDays,
         previous_days: prevBounds.days,
         previous_days_covered: prevDaysCovered,
         available: effHasPrev,
@@ -2159,7 +2197,7 @@ export class MlStore {
         open_until: openUntil,
         complete: curSales.length > 0 ? openUntil !== null || curDaysCovered >= Math.max(1, bounds.days - 2) : bd.source === 'ml_business_evolution',
         days: bounds.days,
-        days_covered: curSales.length > 0 ? curDaysCovered : bd.source === 'ml_business_evolution' ? bounds.days : 0,
+        days_covered: curSales.length > 0 ? curDaysCovered : bd.source === 'ml_business_evolution' ? reportDays : 0,
         head_missing: false,
         tail_missing: curSales.length > 0 ? curDaysCovered < bounds.days : bd.source !== 'ml_business_evolution',
         holes: false,
@@ -2225,7 +2263,7 @@ export class MlStore {
               status: this.hasTraffic() ? 'ok' : 'unavailable',
               source: this.hasTraffic() ? 'ml_traffic' : null,
               days_total: bounds.days,
-              days_covered: this.trafficRows.filter((r) => r.period_date.startsWith(targetMonth)).length,
+              days_covered: Math.max(0, trafficDays),
               note: this.hasTraffic() ? 'Dados carregados do relatório de desempenho dos produtos.' : 'Importe o relatório de desempenho dos produtos para ver visitas.',
             },
             previous: { status: 'unavailable', source: null, days_total: prevBounds.days, days_covered: 0, note: '' },
@@ -2253,7 +2291,7 @@ export class MlStore {
           const adsWhole = hasAds && this.adsCoverSales(account, curSales)
           const ads100 = adsWhole ? (adsSpend / grossMl) * 100 : 0
           const tax100 = costSum.tax !== null ? (costSum.tax / grossMl) * 100 : null
-          const goods100 = costSum.goods !== null ? (costSum.goods / grossMl) * 100 : null
+          const goods100 = costSum.goods !== null ? ((costSum.goods + costSum.extras) / grossMl) * 100 : null
           const closed = tax100 !== null && goods100 !== null
           return {
             text: [
@@ -2271,7 +2309,7 @@ export class MlStore {
                 ? [{ id: 'ads', label: 'Product Ads', value: str2(-ads100), kind: 'out' }]
                 : []),
               { id: 'imposto', label: tax100 !== null ? 'Imposto' : 'Imposto (não informado)', value: tax100 !== null ? str2(-tax100) : null, kind: tax100 !== null ? 'out' : 'unknown' },
-              { id: 'cmv', label: goods100 !== null ? 'Produto e embalagem' : 'Custo do produto (falta informar)', value: goods100 !== null ? str2(-goods100) : null, kind: goods100 !== null ? 'out' : 'unknown' },
+              { id: 'cmv', label: goods100 !== null ? (costSum.extras > 0 ? 'Produto, embalagem e outros custos' : 'Produto e embalagem') : 'Custo do produto (falta informar)', value: goods100 !== null ? str2(-goods100) : null, kind: goods100 !== null ? 'out' : 'unknown' },
               { id: 'sobra', label: closed ? (adsWhole ? 'Lucro depois dos Ads' : 'Lucro antes dos Ads') : 'Antes do que falta informar', value: str2(rep100 - ads100 - (tax100 ?? 0) - (goods100 ?? 0)), kind: 'total' },
             ],
           }
@@ -2290,10 +2328,10 @@ export class MlStore {
             marker_90: marker90,
             listings: adsSorted.length,
             no_sale_listings: noSaleAds.length,
-            no_sale_spend: str2(noSaleSpend),
-            no_sale_spend_pct: listingSpend > 0 ? str2((noSaleSpend / listingSpend) * 100) : '0.00',
+            no_sale_spend: adsSorted.length > 0 ? str2(noSaleSpend) : null,
+            no_sale_spend_pct: listingSpend > 0 ? str2((noSaleSpend / listingSpend) * 100) : null,
             no_sale_judged_listings: judgedAds.length,
-            no_sale_judged_spend: str2(judgedAds.reduce((s, a) => s + a.spend, 0)),
+            no_sale_judged_spend: adsSorted.length === 0 ? null : str2(judgedAds.reduce((s, a) => s + a.spend, 0)),
             no_sale_judged_organic_listings: 0,
             min_clicks: '25',
             ads_conversion_pct: totalClicks > 0 ? str2((totalOrders / totalClicks) * 100) : null,
@@ -2429,12 +2467,26 @@ export class MlStore {
 
   // --- Account Trend (from ml_traffic) ---
 
+  /** Vendas por mês no formato do relatório da conta: sem ele, só visitas e conversão deixam de existir. */
+  private salesAsTraffic(): TrafficRow[] {
+    const last = this.getDataRange().vendas?.to ?? ''
+    const months = new Map<string, SalesLine[]>()
+    for (const l of this.salesLines) months.set(l.order_month, [...(months.get(l.order_month) ?? []), l])
+    return [...months].sort(([a], [b]) => a.localeCompare(b)).map(([ym, lines]) => ({
+      batch_id: lines[0].batch_id, grain: 'month', period_date: `${ym}-01`, visits_unique: null, visits_total: null, likes: null, intent_visitors: null, intent_units: null, intent_count: null, intent_value: null,
+      sales_count: new Set(lines.map((l) => l.order_number)).size, buyers: null, units: lines.reduce((s, l) => s + l.units, 0), gross: lines.reduce((s, l) => s + (l.line_amount ?? 0), 0),
+      partial: ym === last.slice(0, 7) && Number(last.slice(8)) < daysInMonth(ym),
+    }))
+  }
+
   getAccountTrend(): Record<string, unknown> | null {
-    if (this.trafficRows.length === 0) return null
+    const traffic = this.trafficRows.length > 0 ? this.trafficRows : this.salesAsTraffic()
+    if (traffic.length === 0) return null
+    const fromSales = this.trafficRows.length === 0
 
     // Group by month YYYY-MM; prefer monthly row if present, else sum daily rows
     const byMonth = new Map<string, { grain: 'day' | 'month'; rows: TrafficRow[] }>()
-    for (const r of this.trafficRows) {
+    for (const r of traffic) {
       const ym = r.period_date.slice(0, 7)
       const existing = byMonth.get(ym)
       if (!existing) {
@@ -2571,10 +2623,12 @@ export class MlStore {
       currency: 'BRL',
       currency_code: 'BRL',
       calculated_at: nowIso(),
-      data_as_of: this.trafficRows.reduce((max, r) => (r.period_date > max ? r.period_date : max), this.trafficRows[0].period_date),
+      data_as_of: (fromSales ? this.getDataRange().vendas?.to : this.activeBatches('ml_traffic').map((b) => b.period_end ?? '').sort().at(-1)) || traffic.map((r) => r.period_date).sort().at(-1),
       source: {
-        label: 'Relatório Métricas do desempenho dos seus produtos (Mercado Livre)',
-        note: 'Dado agregado do Mercado Livre importado: vendas brutas incluem canceladas e devolvidas.',
+        label: fromSales ? 'Planilha de vendas (Mercado Livre)' : 'Relatório Métricas do desempenho dos seus produtos (Mercado Livre)',
+        note: fromSales
+          ? 'Vendas brutas, incluindo canceladas e devolvidas. Visitas e conversão dependem do relatório de desempenho dos produtos.'
+          : 'Dado agregado do Mercado Livre importado: vendas brutas incluem canceladas e devolvidas.',
       },
       coverage: {
         from: rawMonths[0].month,
@@ -2599,7 +2653,7 @@ export class MlStore {
         {
           id: 'coverage',
           tone: 'neutral',
-          text: `${rawMonths.length} mês(es) importado(s) do relatório Desempenho dos produtos (${completeMonths.length} completo(s)).`,
+          text: `${rawMonths.length} mês(es) importado(s) ${fromSales ? 'da planilha de vendas' : 'do relatório Desempenho dos produtos'} (${completeMonths.length} completo(s)).`,
         },
       ],
       rules: {
@@ -3122,9 +3176,10 @@ export class MlStore {
   // --- Campaign Diagnosis (from ml_campaign_summary) ---
 
   getCampaignDiagnosis(weeksLimit = 4): Record<string, unknown> | null {
-    if (this.campaignSummaryRows.length === 0) return null
+    const source = this.campaignRows()
+    if (source.length === 0) return null
 
-    const rows = campaignWeeks(this.campaignSummaryRows)
+    const rows = campaignWeeks(source)
     const weekKeys = [...new Set(rows.map((r) => `${r.week_from}_${r.week_to}`))]
       .sort()
       .slice(-Math.max(1, weeksLimit))
@@ -3317,8 +3372,9 @@ export class MlStore {
   // --- Weekly Indicators (from ml_campaign_summary + ml_sales) ---
 
   getWeeklyIndicators(weeksLimit = 8): Record<string, unknown> | null {
-    if (this.campaignSummaryRows.length === 0) return null
-    const periodKeys = [...new Set(campaignWeeks(this.campaignSummaryRows).map((r) => `${r.week_from}_${r.week_to}`))]
+    const source = this.campaignRows()
+    if (source.length === 0) return null
+    const periodKeys = [...new Set(campaignWeeks(source).map((r) => `${r.week_from}_${r.week_to}`))]
       .sort()
       .slice(-Math.max(1, weeksLimit))
 
@@ -3704,6 +3760,12 @@ export class MlStore {
           { id: 'anuncio', label: 'Anúncio', time: false },
           { id: 'sku', label: 'SKU', time: false },
           { id: 'venda_por_ads', label: 'Venda por publicidade', time: false },
+          { id: 'entrega', label: 'Forma de entrega', time: false },
+          { id: 'uf', label: 'Estado do comprador', time: false },
+          { id: 'loja', label: 'Loja oficial', time: false },
+          { id: 'tipo_anuncio', label: 'Tipo de anúncio', time: false },
+          { id: 'comprador', label: 'Tipo de comprador', time: false },
+          { id: 'nota_fiscal', label: 'Situação da nota fiscal', time: false },
         ],
         metrics: [
           { id: 'faturamento_bruto', label: 'Faturamento bruto', unit: 'money', help: 'Soma de todos os itens vendidos, inclusive cancelados e devolvidos. Bate com o Mercado Livre.' },
@@ -3807,6 +3869,10 @@ export class MlStore {
     ].join('\n')}\n`
   }
 
+  private salesInRange(from: string | null, to: string | null): boolean {
+    return this.salesLines.some((l) => (!from || l.order_date >= from) && (!to || l.order_date <= to))
+  }
+
   runFreeQuery(body: Record<string, unknown>): Record<string, unknown> {
     const dataset = String(body.dataset || 'vendas') as 'vendas' | 'ads' | 'vendas_x_ads'
     const catalog = this.getQueryCatalog() as Record<string, { dimensions: Array<{ id: string; label: string }>; metrics: Array<{ id: string; label: string; unit: string; help: string | null }> }>
@@ -3858,6 +3924,12 @@ export class MlStore {
           if (id === 'anuncio') return l.listing_id ?? 'sem-id'
           if (id === 'sku') return l.sku ?? 'sem-sku'
           if (id === 'venda_por_ads') return l.ad_sale === true ? 'sim' : l.ad_sale === false ? 'nao' : 'nd'
+          if (id === 'entrega') return l.logistic_label ?? 'Não informado'
+          if (id === 'uf') return l.uf ?? 'Não informado'
+          if (id === 'loja') return l.store ?? 'Não informado'
+          if (id === 'tipo_anuncio') return l.listing_type ?? 'Não informado'
+          if (id === 'comprador') return l.buyer_type === 'empresa' ? 'Empresa' : l.buyer_type === 'pessoa' ? 'Pessoa física' : 'Não informado'
+          if (id === 'nota_fiscal') return l.invoice_status ?? 'Não informado'
           return 'todos'
         })
 
@@ -3919,7 +3991,8 @@ export class MlStore {
         return (Number(a.values[sortBy] ?? -Infinity) - Number(b.values[sortBy] ?? -Infinity)) * sortDir
       })
 
-      const totalsAll = calcSalesBucket(lines)
+      // Sem venda importada no período o total é desconhecido, não zero.
+      const totalsAll = lines.length > 0 || this.salesInRange(pFrom, pTo) ? calcSalesBucket(lines) : {}
       const totals = Object.fromEntries(metIds.map((m) => [m, totalsAll[m] ?? null]))
       const totalsCoverage = Object.fromEntries(metIds.map((m) => [m, { status: totals[m] === null ? 'unavailable' : 'ok', known_lines: lines.length, lines: lines.length }]))
       const start = (page - 1) * pageSize
@@ -4005,7 +4078,7 @@ export class MlStore {
         return (Number(a.values[sortBy] ?? -Infinity) - Number(b.values[sortBy] ?? -Infinity)) * sortDir
       })
 
-      const totalsAll = calcAdsBucket(rows)
+      const totalsAll = rows.length > 0 || this.adsRows.some((r) => periodFits(pFrom, pTo, r.period_start, r.period_end)) ? calcAdsBucket(rows) : {}
       const totals = Object.fromEntries(metIds.map((m) => [m, totalsAll[m] ?? null]))
       const totalsCoverage = Object.fromEntries(metIds.map((m) => [m, { status: totals[m] === null ? 'unavailable' : 'ok', known_lines: rows.length, lines: rows.length }]))
       const start = (page - 1) * pageSize
@@ -4030,13 +4103,17 @@ export class MlStore {
       }
     }
 
-    // vendas_x_ads joined by listing_id
+    // vendas_x_ads joined by listing_id. Gasto e venda só se comparam nos mesmos dias.
+    const adsPeriods = distinctPeriods(this.adsRows.filter((r) => periodFits(pFrom, pTo, r.period_start, r.period_end)), (r) => ({ from: r.period_start, to: r.period_end }))
+    const measured = (day: string) => adsPeriods.length === 0 || adsPeriods.some((p) => day >= p.from && day <= p.to)
+    let unmatchedSales = 0
     const salesByAd = new Map<string, { title: string | null; gross: number; payout: number }>()
     for (const l of this.salesLines) {
       if (isCancelledOrReturned(l.status_norm) || !l.listing_id) continue
       if (pFrom && l.order_date < pFrom) continue
       if (pTo && l.order_date > pTo) continue
       if (adFilter && !adFilter.has(normalizeText(l.listing_id))) continue
+      if (!measured(l.order_date)) { unmatchedSales += 1; continue }
       const e = salesByAd.get(l.listing_id) ?? { title: l.title, gross: 0, payout: 0 }
       e.gross += l.line_amount ?? 0
       e.payout += l.ml_total ?? ((l.line_amount ?? 0) - (l.sale_fee ?? 0) - (l.shipping_cost ?? 0))
@@ -4102,7 +4179,7 @@ export class MlStore {
       lines_used: { vendas: this.salesLines.length, ads: this.adsRows.length },
       alignment: null,
       ads_excluded_periods: [],
-      warnings: hasAds ? [] : ['Sem relatório de Product Ads neste período: gasto, receita de Ads e razões ficam indisponíveis, não zerados.'],
+      warnings: hasAds ? (unmatchedSales > 0 ? [`${unmatchedSales.toLocaleString('pt-BR')} vendas de dias sem relatório de Ads ficaram fora: gasto e venda só se comparam nos mesmos dias.`] : []) : ['Sem relatório de Product Ads neste período: gasto, receita de Ads e razões ficam indisponíveis, não zerados.'],
       calculated_at: nowIso(),
     }
   }
@@ -4189,7 +4266,8 @@ export class MlStore {
     const hasAds = scopedRows.length > 0
 
     const breakdown = this.computeMonthBreakdown(activeMonth, params?.planningStore?.getMonthlyAdjustment(activeMonth))
-    const denomGrossOrNet = breakdown.net_valid !== null ? Number(breakdown.net_valid) : breakdown.gross_ml !== null ? Number(breakdown.gross_ml) : null
+    // Venda bruta inclui canceladas: como divisor, o TACOS sairia menor sem ninguém ver.
+    const denomGrossOrNet = breakdown.net_valid !== null ? Number(breakdown.net_valid) : null
     // TACOS é da conta: gasto de uma campanha não se divide pela venda de toda a loja.
     const monthLines = this.salesLines.filter((l) => l.order_month === activeMonth)
     const tacosPct = filterCampaign
@@ -4201,7 +4279,7 @@ export class MlStore {
     const prevSpend = prevData.rows.reduce((s, r) => s + r.spend, 0)
     const prevRev = prevData.rows.reduce((s, r) => s + r.revenue, 0)
     const prevBreakdown = this.computeMonthBreakdown(prevYm, params?.planningStore?.getMonthlyAdjustment(prevYm))
-    const prevDenom = prevBreakdown.net_valid !== null ? Number(prevBreakdown.net_valid) : prevBreakdown.gross_ml !== null ? Number(prevBreakdown.gross_ml) : null
+    const prevDenom = prevBreakdown.net_valid !== null ? Number(prevBreakdown.net_valid) : null
 
     // Bars grouped by campaign
     const barMap = new Map<string, { spend: number; revenue: number; clicks: number; orders: number; lbSum: number; lrSum: number; shareN: number }>()
@@ -4335,17 +4413,17 @@ export class MlStore {
     } else if (breakdown.source === 'ml_business_evolution' && breakdown.gross_ml !== null) {
       const ordersAll = breakdown.orders_all || 0
       const grossMlNum = Number(breakdown.gross_ml)
-      const mkBiz = (group: string, label: string, recognized: boolean, ord: number, valStr: string | null) => {
+      const mkBiz = (group: string, label: string, recognized: boolean, ord: number | null, valStr: string | null) => {
         const v = valStr !== null ? Number(valStr) : 0
         return {
           status_group: group,
           label,
           recognized,
-          orders: String(ord),
+          orders: ord !== null ? String(ord) : null,
           items: ord,
           gross_revenue: valStr,
-          avg_ticket: ord > 0 && valStr !== null ? str2(v / ord) : null,
-          share_pct: ordersAll > 0 ? str2((ord / ordersAll) * 100) : null,
+          avg_ticket: ord && valStr !== null ? str2(v / ord) : null,
+          share_pct: ordersAll > 0 && ord !== null ? str2((ord / ordersAll) * 100) : null,
           revenue_share_pct: grossMlNum > 0 && valStr !== null ? str2((v / grossMlNum) * 100) : null,
         }
       }
@@ -4707,7 +4785,8 @@ export class MlStore {
       fees: str2(sum.fees),
       shipping: str2(sum.shipping),
       tax: orNull(sum.tax),
-      outflow: str2(sum.fees + sum.shipping + (sum.tax ?? 0) + (sum.goods ?? 0)),
+      other_net: str2(sum.adjustments - sum.extras),
+      outflow: str2(sum.fees + sum.shipping + (sum.tax ?? 0) + (sum.goods ?? 0) + sum.extras),
       contribution_before_ads: orNull(before),
       ads_spend: orNull(adsSpend),
       result_after_ads: orNull(before !== null && adsSpend !== null ? before - adsSpend : null),
@@ -4748,7 +4827,9 @@ export class MlStore {
       revTotal += amt
       if (l.sku) {
         skuSet.add(l.sku.toUpperCase())
-        if (book.unitCost(l) !== null) {
+        // Custo padrão é estimativa: não conta como custo cadastrado.
+        const cost = book.unitCost(l)
+        if (cost !== null && cost.origin !== 'padrao') {
           knownSkus.add(l.sku.toUpperCase())
           revKnown += amt
         }
@@ -4756,6 +4837,16 @@ export class MlStore {
     }
     const costCovPct = revTotal > 0 ? (revKnown / revTotal) * 100 : 0
     const mediaLimit = adsMargins(this.getStateSnapshot(), bounds.from, bounds.to).account.breakEven
+
+    // Período escolhido usa as vendas dele; o resumo do mês só vale quando a janela é o próprio mês.
+    const chosen = Boolean(opts?.periodFrom && opts?.periodTo)
+    const wholeMonth = !chosen || (latestYm !== null && bounds.from === monthBounds(latestYm).from && bounds.to === monthBounds(latestYm).to)
+    const inBounds = bounds.from && bounds.to ? this.salesLines.filter((l) => l.order_date >= bounds.from! && l.order_date <= bounds.to!) : []
+    const top = !wholeMonth
+      ? inBounds.length > 0
+        ? { gross: str2(inBounds.reduce((sum, l) => sum + (l.line_amount ?? 0), 0)), net: str2(revTotal), orders: new Set(activeLines.map((l) => l.order_number)).size as number | null }
+        : { gross: null, net: null, orders: null }
+      : { gross: bd?.gross_ml ?? null, net: bd?.net_valid ?? null, orders: bd?.orders_valid ?? null }
 
     const flowTotal = activeLines.length > 0 ? this.operationalFlow(activeLines, book, this.adsCoverSales(account, activeLines) ? adsSpend : null) : null
     const flowWeeks = new Map<string, SalesLine[]>()
@@ -4785,7 +4876,7 @@ export class MlStore {
         detail: this.salesLines.length > 0 ? `${this.salesLines.length} linha(s) válidas` : 'Importe Vendas BR para margem por pedido.',
         missing_reason: this.salesLines.length > 0 ? null : 'Sem planilha de Vendas BR publicada.',
         source: 'ml_sales',
-        revenue_exposed: bd?.net_valid ?? null,
+        revenue_exposed: top.net,
         action: this.salesLines.length > 0 ? null : { label: 'Importar vendas', view: 'import' },
       },
       {
@@ -4838,10 +4929,14 @@ export class MlStore {
       ads_source: this.adsRows.length > 0 ? 'ml_ads' : null,
       headline: {
         status: this.hasAnyLive() ? 'ok' : 'empty',
-        title: bd?.gross_ml
+        title: !wholeMonth && top.gross
+          ? `Vendas brutas do período: R$ ${Number(top.gross).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+          : bd?.gross_ml
           ? `Vendas Brutas ML de ${bd.label}: R$ ${Number(bd.gross_ml).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
           : 'Importe as planilhas do Mercado Livre para iniciar a leitura gerencial',
-        detail: bd?.net_valid
+        detail: !wholeMonth && top.net
+          ? `Líquido válido: R$ ${Number(top.net).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}, sem canceladas e devolvidas.`
+          : bd?.net_valid
           ? `Líquido válido: R$ ${Number(bd.net_valid).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} · Canceladas: ${bd.cancelled_orders} · Devolvidas: ${bd.returned_orders}.`
           : bd?.omitted_cancels_returns
             ? 'Cancelamentos e devoluções vieram omitidos pelo ML neste mês; informe em "Ajustar mês".'
@@ -4850,9 +4945,9 @@ export class MlStore {
       decision_count: { critical: 0, high: 0, medium: 0, info: 0, open_total: 0, done: 0, ignored: 0, total: 0 },
       decisions: [],
       bottom_line: {
-        status: bd?.net_valid ? 'partial_actual' : 'unavailable',
-        gross_revenue: bd?.gross_ml ?? null,
-        net_revenue: bd?.net_valid ?? null,
+        status: top.net ? 'partial_actual' : 'unavailable',
+        gross_revenue: top.gross,
+        net_revenue: top.net,
         known_costs: flowTotal?.outflow ?? null,
         contribution_before_ads: flowTotal?.contribution_before_ads ?? null,
         ads_spend: adsSpend !== null ? str2(adsSpend) : null,
@@ -4874,12 +4969,12 @@ export class MlStore {
       cost_coverage: {
         status: skuSet.size > 0 && knownSkus.size === skuSet.size ? 'complete_actual' : knownSkus.size > 0 ? 'partial_actual' : 'unavailable',
         coverage_percent: str2(costCovPct),
-        revenue_total: bd?.net_valid ?? (revTotal > 0 ? str2(revTotal) : null),
-        revenue_with_known_cost: str2(revKnown),
-        revenue_without_known_cost: str2(Math.max(0, revTotal - revKnown)),
-        skus_total: skuSet.size,
-        skus_with_known_cost: knownSkus.size,
-        skus_without_known_cost: missingSkus?.total ?? Math.max(0, skuSet.size - knownSkus.size),
+        revenue_total: activeLines.length > 0 ? str2(revTotal) : top.net,
+        revenue_with_known_cost: activeLines.length > 0 ? str2(revKnown) : null,
+        revenue_without_known_cost: activeLines.length > 0 ? str2(Math.max(0, revTotal - revKnown)) : null,
+        skus_total: activeLines.length > 0 ? skuSet.size : null,
+        skus_with_known_cost: activeLines.length > 0 ? knownSkus.size : null,
+        skus_without_known_cost: activeLines.length > 0 ? skuSet.size - knownSkus.size : null,
         gaps: (missingSkus?.items.slice(0, 5) ?? []).map((item) => ({
           sku: item.sku,
           label: item.product_name ?? item.sku,
@@ -4899,19 +4994,20 @@ export class MlStore {
         note: 'Fluxo comercial exibido por competência da venda.',
       },
       operational_flow: {
-        status: bd?.net_valid ? 'partial_actual' : 'unavailable',
+        status: top.net ? 'partial_actual' : 'unavailable',
         periods: flowPeriods,
         totals: {
-          inflow: flowTotal?.inflow ?? bd?.net_valid ?? null,
+          inflow: flowTotal?.inflow ?? top.net,
           cogs: flowTotal?.cogs ?? null,
           fees: flowTotal?.fees ?? null,
           shipping: flowTotal?.shipping ?? null,
           tax: flowTotal?.tax ?? null,
+          other_net: flowTotal?.other_net ?? null,
           outflow: flowTotal?.outflow ?? null,
           contribution_before_ads: flowTotal?.contribution_before_ads ?? null,
           ads_spend: adsSpend !== null ? str2(adsSpend) : null,
           result_after_ads: flowTotal?.result_after_ads ?? null,
-          orders_count: bd?.orders_valid ?? 0,
+          orders_count: top.orders,
         },
         missing: flowTotal?.missing ?? ['cogs'],
         note: 'Semana de segunda a domingo, pela data da venda. Saídas somam só os componentes com dado.',
@@ -5292,6 +5388,7 @@ export class MlStore {
       let ajustesMl: number | null = null
       let cogs: number | null = null
       let imposto: number | null = null
+      let outros = 0
       let contribAntesAds: number | null = null
       let gastoAds: number | null = null
       let custoFixo: number | null = null
@@ -5313,6 +5410,7 @@ export class MlStore {
         else unavailableComponents.add('cogs')
         if ((sum.estimatedPct ?? 0) > 0) estimatedCost = estimated = true
         imposto = sum.tax !== null ? round2(sum.tax) : null
+        outros = round2(sum.extras)
         incomplete = daysCovered < Math.max(1, expectedDays - 2)
       } else {
         // Fallback across Evolução do Negócio + manual adjustments
@@ -5369,7 +5467,7 @@ export class MlStore {
       }
 
       if (faturamento !== null && cogs !== null && tarifas !== null && frete !== null && imposto !== null) {
-        contribAntesAds = round2(faturamento - cogs - tarifas - frete + (ajustesMl ?? 0) - imposto)
+        contribAntesAds = round2(faturamento - cogs - tarifas - frete + (ajustesMl ?? 0) - imposto - outros)
       }
       const margemContrib =
         contribAntesAds !== null && gastoAds !== null ? round2(contribAntesAds - gastoAds) : null
@@ -5407,6 +5505,7 @@ export class MlStore {
         frete: frete !== null ? str2(frete) : null,
         ajustes_ml: ajustesMl !== null ? str2(ajustesMl) : null,
         imposto_empresa: imposto !== null ? str2(imposto) : null,
+        outros_custos: outros !== 0 ? str2(outros) : null,
         contribuicao_antes_ads: contribAntesAds !== null ? str2(contribAntesAds) : null,
         gasto_ads: gastoAds !== null ? str2(gastoAds) : null,
         custo_fixo: custoFixo !== null ? str2(custoFixo) : null,
@@ -5530,6 +5629,7 @@ export class MlStore {
         frete: string | null
         ajustes_ml: string | null
         imposto_empresa: string | null
+        outros_custos?: string | null
         contribuicao_antes_ads: string | null
         gasto_ads: string | null
         margem_contribuicao: string | null
@@ -5664,6 +5764,9 @@ export class MlStore {
     )
     // Sem relatório de Ads no recorte, gasto e receita de Ads são desconhecidos, não zero.
     const adsKnown = adsScoped.length > 0
+    // Gasto e venda só se comparam nos mesmos dias: Ads de 3 meses contra venda de 12 daria um TACOS falso.
+    const adsDays = this.accountAds(periodFrom, periodTo).days
+    const adsCoverAll = adsKnown && salesScoped.every((l) => isCancelledOrReturned(l.status_norm) || adsDays.has(l.order_date))
     const listingPerfAll = this.listingPerfRows
     const listingPeriodMeta = new Map<string, { start: string; end: string; days: number }>()
     for (const lp of listingPerfAll) {
@@ -5801,6 +5904,10 @@ export class MlStore {
       totalCogs: number
       adsSpend: number
       adsRev: number
+      /** Venda válida marcada como publicidade; nulo se alguma veio sem a marcação. */
+      markedAdsRev: number | null
+      /** Vendas válidas dos dias com relatório de Ads. */
+      adsDayLines: SalesLine[]
       adsClicks: number
       adsImpressions: number
       adsOrders: number
@@ -5912,6 +6019,8 @@ export class MlStore {
           totalCogs: 0,
           adsSpend: 0,
           adsRev: 0,
+          markedAdsRev: 0,
+          adsDayLines: [],
           adsClicks: 0,
           adsImpressions: 0,
           adsOrders: 0,
@@ -6031,6 +6140,10 @@ export class MlStore {
         if (lineTax === null) b.taxKnown = false
         else b.taxes += lineTax
         b.mlAdjustments += (l.bonus_amount ?? 0) - Math.abs(l.refund_amount ?? 0) - (l.undetailed_deduction ?? 0)
+        b.packaging += book.extra(l).amount
+        if (l.ad_sale === null) b.markedAdsRev = null
+        else if (l.ad_sale && b.markedAdsRev !== null) b.markedAdsRev += amt
+        if (adsDays.has(l.order_date)) b.adsDayLines.push(l)
         b.tierRevenue[tier] += amt
         b.logisticRevenue[logistic] += amt
 
@@ -6342,19 +6455,18 @@ export class MlStore {
       const varCostsVal =
         cogsVal !== null && b.taxKnown ? round2(cogsVal + b.packaging + b.fees + b.shipping + b.taxes - b.mlAdjustments) : null
       const contribBefore = varCostsVal !== null ? round2(b.netRev - varCostsVal) : null
-      const contribAfter = contribBefore !== null && adsKnown ? round2(contribBefore - b.adsSpend) : null
+      const adsDayRev = b.adsDayLines.reduce((sum, l) => sum + (l.line_amount ?? 0), 0)
+      const contribAfter = contribBefore !== null && adsCoverAll ? round2(contribBefore - b.adsSpend) : null
+      // Para julgar o gasto, a contribuição dos dias em que ele foi medido.
+      const adsDayContrib = contribBefore === null ? null : adsCoverAll ? contribBefore : summarize(b.adsDayLines, book).contribution
       const marginPct = contribAfter !== null && b.netRev > 0 ? round2((contribAfter / b.netRev) * 100) : null
       const acosPct = b.adsRev > 0 ? round2((b.adsSpend / b.adsRev) * 100) : null
       const roas = b.adsSpend > 0 ? round2(b.adsRev / b.adsSpend) : null
-      const tacosPct = adsKnown && b.netRev > 0 ? round2((b.adsSpend / b.netRev) * 100) : null
-      const adsShare = adsKnown && b.netRev > 0 ? round2((b.adsRev / b.netRev) * 100) : null
-      const breakEvenSpend = contribBefore !== null ? round2(Math.max(0, contribBefore)) : null
+      const tacosPct = adsKnown && adsDayRev > 0 ? round2((b.adsSpend / adsDayRev) * 100) : null
+      const adsShare = b.markedAdsRev !== null && b.netRev > 0 ? round2((b.markedAdsRev / b.netRev) * 100) : null
+      const breakEvenSpend = adsDayContrib !== null ? round2(Math.max(0, adsDayContrib)) : null
       const spendAboveBe =
-        contribBefore !== null && b.adsSpend > Math.max(0, contribBefore)
-          ? round2(b.adsSpend - Math.max(0, contribBefore))
-          : contribBefore !== null
-            ? 0
-            : null
+        breakEvenSpend !== null ? round2(Math.max(0, b.adsSpend - breakEvenSpend)) : null
       const preDeficit = contribBefore !== null && contribBefore < 0 ? round2(Math.abs(contribBefore)) : contribBefore !== null ? 0 : null
       const postGap = contribAfter !== null && contribAfter < 0 ? round2(Math.abs(contribAfter)) : contribAfter !== null ? 0 : null
 
@@ -6403,8 +6515,8 @@ export class MlStore {
       if (contribBefore !== null) {
         if (contribBefore < 0) signal = 'pre_ads_deficit'
         else if (b.adsSpend <= 0) signal = 'no_media'
-        else if ((contribAfter ?? 0) < 0) signal = 'post_ads_deficit'
-        else if ((contribAfter ?? 0) === 0) signal = 'break_even'
+        else if (adsDayContrib !== null && adsDayContrib < b.adsSpend) signal = 'post_ads_deficit'
+        else if (adsDayContrib === null || adsDayContrib === b.adsSpend) signal = 'break_even'
         else signal = 'profitable'
       } else {
         signal = b.adsSpend > 0 ? 'break_even' : 'no_media'
@@ -6438,7 +6550,7 @@ export class MlStore {
           stockDaysVal === 0
             ? 'Estoque zerado — repor imediatamente e evitar acelerar mídia.'
             : `Repor estoque (~${stockDaysVal.toFixed(1).replace('.', ',')} dias de cobertura); evitar acelerar mídia até repor.`
-      } else if (signal === 'profitable' && (marginPct ?? 0) >= 12 && (stockDaysVal === null || stockDaysVal >= 21)) {
+      } else if (signal === 'profitable' && adsDayContrib !== null && adsDayRev > 0 && ((adsDayContrib - b.adsSpend) / adsDayRev) * 100 >= 12 && (stockDaysVal === null || stockDaysVal >= 21)) {
         scenario = 'scale'
         scenarioLabel = 'Escalar com margem'
         nextStep = 'Aumentar verba gradualmente ou ampliar campanha de maior ROAS.'
@@ -6503,10 +6615,11 @@ export class MlStore {
         ad_ids: [...b.adIds],
         units_sold: Math.max(0, Math.round(b.unitsSold)),
         net_units: Math.max(0, Math.round(b.netUnits)),
-        gross_revenue: str2(b.grossRev),
+        gross_revenue: salesInPeriod.length > 0 ? str2(b.grossRev) : null,
         returns_amount: str2(b.returnsAmt),
-        net_revenue: str2(b.netRev),
-        organic_revenue: adsKnown ? str2(Math.max(0, b.netRev - b.adsRev)) : null,
+        net_revenue: salesInPeriod.length > 0 ? str2(b.netRev) : null,
+        organic_revenue: b.hasSalesRows && b.markedAdsRev !== null ? str2(b.netRev - b.markedAdsRev) : null,
+        ads_day_revenue: adsKnown ? str2(adsDayRev) : null,
         ads_revenue: adsKnown ? str2(b.adsRev) : null,
         ads_spend: adsKnown ? str2(b.adsSpend) : null,
         total_cogs: cogsVal !== null ? str2(cogsVal) : null,
@@ -6615,10 +6728,13 @@ export class MlStore {
       }
     }
 
+    const adsDayList = [...adsDays].sort()
     return {
       items,
       effFrom,
       effTo,
+      adsCoverAll,
+      adsPeriod: adsDayList.length > 0 ? { from: adsDayList[0], to: adsDayList[adsDayList.length - 1] } : null,
       modalityCoverage: {
         has_listing_tier: hasListingTierData,
         has_logistic_type: hasLogisticData,
@@ -6721,6 +6837,8 @@ export class MlStore {
       const adsRev = list.reduce((s, i) => s + Number(i.ads_revenue ?? 0), 0)
       const adsSpend = list.reduce((s, i) => s + Number(i.ads_spend ?? 0), 0)
       const adsKnown = list.some((i) => i.ads_spend !== null)
+      const adsDayRev = list.reduce((s, i) => s + Number(i.ads_day_revenue ?? 0), 0)
+      const organicRev = list.every((i) => i.organic_revenue !== null || Number(i.net_revenue ?? 0) === 0) ? list.reduce((s, i) => s + Number(i.organic_revenue ?? 0), 0) : null
       const allHaveBefore = list.length > 0 && list.every((i) => i.contribution_before_ads !== null)
       const allHaveAfter = list.length > 0 && list.every((i) => i.contribution_after_ads !== null)
       const cb = allHaveBefore ? list.reduce((s, i) => s + Number(i.contribution_before_ads ?? 0), 0) : null
@@ -6744,16 +6862,17 @@ export class MlStore {
         record_count: list.reduce((s, i) => s + i.record_count, 0),
         ad_count: adSet.size,
         campaign_count: campSet.size,
-        net_revenue: str2(netRev),
-        gross_revenue: str2(grossRev),
+        net_revenue: list.length === 0 || list.some((i) => i.net_revenue !== null) ? str2(netRev) : null,
+        gross_revenue: list.length === 0 || list.some((i) => i.gross_revenue !== null) ? str2(grossRev) : null,
         ads_revenue: adsKnown ? str2(adsRev) : null,
         ads_spend: adsKnown ? str2(adsSpend) : null,
         contribution_before_ads: cb !== null ? str2(cb) : null,
         contribution_after_ads: ca !== null ? str2(ca) : null,
+        ads_period: adsKnown && !agg.adsCoverAll ? agg.adsPeriod : null,
         contribution_margin_percent: ca !== null && netRev > 0 ? str2((ca / netRev) * 100) : null,
         acos_percent: adsRev > 0 ? str2((adsSpend / adsRev) * 100) : null,
-        tacos_percent: adsKnown && netRev > 0 ? str2((adsSpend / netRev) * 100) : null,
-        ads_revenue_share_percent: adsKnown && netRev > 0 ? str2((adsRev / netRev) * 100) : null,
+        tacos_percent: adsKnown && adsDayRev > 0 ? str2((adsSpend / adsDayRev) * 100) : null,
+        ads_revenue_share_percent: organicRev !== null && netRev > 0 && list.some((i) => i.organic_revenue !== null) ? str2(((netRev - organicRev) / netRev) * 100) : null,
         break_even_spend: be !== null ? str2(be) : null,
         spend_above_break_even: aboveBe !== null ? str2(aboveBe) : null,
         pre_ads_deficit: preDef !== null ? str2(preDef) : null,
@@ -7156,7 +7275,7 @@ export class MlStore {
         ...((be) => ({
           break_even_acos_percent: be !== undefined ? str2(be) : null,
           acos_above_break_even: be !== undefined && a.adsRev > 0 ? (a.adsSpend / a.adsRev) * 100 > be : null,
-        }))(margins.listings.get(costDigits(a.ad_id))?.pct),
+        }))(margins.listings.get(costDigits(a.ad_id))?.breakEven),
         tacos_percent: null,
         roas: a.adsSpend > 0 ? str2(a.adsRev / a.adsSpend) : null,
         ads_revenue_share_percent: null,
@@ -7775,6 +7894,7 @@ export class MlStore {
     const shipAll = round2(active.reduce((s, l) => s + (l.shipping_cost ?? 0), 0))
     const sumAll = summarize(active, book)
     const taxAll = sumAll.tax !== null ? round2(sumAll.tax) : null
+    const otherAll = round2(sumAll.extras)
     const adjustAll = this.otherMlAdjustments(active)
     const refundAll = round2(
       lines.filter((l) => isCancelledOrReturned(l.status_norm)).reduce((s, l) => s + ((l.line_amount ?? 0) > 0 ? (l.line_amount ?? 0) : Math.abs(l.refund_amount ?? 0)), 0),
@@ -7782,7 +7902,7 @@ export class MlStore {
 
     const missingCogs = active.length > 0 && sumAll.goods === null
     const cogsAll = sumAll.goods !== null ? round2(sumAll.goods) : null
-    const contribBefore = cogsAll !== null && taxAll !== null ? round2(netAll - feesAll - shipAll + adjustAll - taxAll - cogsAll) : null
+    const contribBefore = cogsAll !== null && taxAll !== null ? round2(netAll - feesAll - shipAll + adjustAll - taxAll - cogsAll - otherAll) : null
     const account = this.accountAds(params.periodFrom, params.periodTo)
     const adsSpend = account.facts.length > 0 && this.adsCoverSales(account, active) ? round2(account.spend) : null
     const contribAfter = contribBefore !== null && adsSpend !== null ? round2(contribBefore - adsSpend) : null
@@ -7810,7 +7930,7 @@ export class MlStore {
           const retRev = round2(list.filter((x) => x.status_norm === 'devolvida').reduce((s, x) => s + ((x.line_amount ?? 0) > 0 ? (x.line_amount ?? 0) : Math.abs(x.refund_amount ?? 0)), 0))
           const inc = act.length === 0 || sum.goods === null
           const cg = round2(sum.goods ?? 0)
-          const cb = !inc && tx !== null ? round2(n - fee - sh + adj - tx - cg) : null
+          const cb = !inc && tx !== null ? round2(n - fee - sh + adj - tx - cg - sum.extras) : null
           return {
             key: k,
             entity_id: k,
@@ -7826,6 +7946,7 @@ export class MlStore {
             shipping_cost: str2(sh),
             ml_adjustments: str2(adj),
             tax_amount: tx !== null ? str2(tx) : null,
+            other_costs: sum.extras !== 0 ? str2(sum.extras) : null,
             cogs: !inc ? str2(cg) : null,
             contribution_before_ads: cb !== null ? str2(cb) : null,
             contribution_margin_before_ads: cb !== null && n > 0 ? str2((cb / n) * 100) : null,
@@ -7856,6 +7977,7 @@ export class MlStore {
         shipping_cost: str2(shipAll),
         ml_adjustments: str2(adjustAll),
         tax_amount: taxAll !== null ? str2(taxAll) : null,
+        other_costs: otherAll !== 0 ? str2(otherAll) : null,
         refund_amount: str2(refundAll),
         cogs: cogsAll !== null ? str2(cogsAll) : null,
         contribution_before_ads: contribBefore !== null ? str2(contribBefore) : null,
@@ -7917,8 +8039,8 @@ export class MlStore {
         : this.getBreakdownMonths(params.planningStore)[0] ?? null
     if (latestYm) {
       const bd = this.computeMonthBreakdown(latestYm, params.planningStore.getMonthlyAdjustment(latestYm))
-      if (bd.source !== 'unavailable' && bd.orders_all > 0) {
-        if (bd.omitted_cancels_returns) {
+      if (bd.source !== 'unavailable' && bd.orders_all) {
+        if (bd.cancelled_orders === null || bd.returned_orders === null) {
           return {
             status: 'partial_actual',
             score: null,

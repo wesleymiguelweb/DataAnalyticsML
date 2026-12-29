@@ -49,6 +49,15 @@ export type SalesLine = {
   logistic_type?: 'full' | 'non_full' | 'unknown'
   logistic_label?: string | null
   allocated_from_pack: boolean
+  /** Itens que saíram no mesmo envio (pacote); ausente = 1. */
+  shipment_items?: number
+  store?: string | null
+  /** Estado de entrega. É a única informação de endereço lida, e só entra em totais. */
+  uf?: string | null
+  buyer_type?: 'empresa' | 'pessoa' | null
+  invoice_status?: string | null
+  /** Devolução revisada pelo Mercado Livre: `false` = não voltou apta para venda. */
+  resellable?: boolean | null
 }
 
 export type MlListingTier = 'classic' | 'premium' | 'unknown'
@@ -832,21 +841,34 @@ function isPiiColumn(rawHeader: unknown): boolean {
 }
 
 /** Colunas do arquivo: as que o leitor usou, as que ignorou e quantas são do comprador (nunca lidas). */
-export type ReportColumns = { read: string[]; ignored: string[]; personal: number }
+export type ColumnFill = { name: string; used: boolean; filled: number }
+export type ReportColumns = { read: string[]; ignored: string[]; personal: number; rows: number; fill: ColumnFill[] }
 
 /** Colunas usadas por linha de cabeçalho durante a leitura (síncrona) de um arquivo. */
 let columnTrace = new Map<unknown[], Set<number>>()
 
-function traceColumns<T extends ParsedReport>(parse: () => T | null): T | null {
+function traceColumns<T extends ParsedReport>(sheets: SheetData[], parse: () => T | null): T | null {
   columnTrace = new Map()
   const parsed = parse()
-  if (parsed) {
-    const main = [...columnTrace].sort((a, b) => b[1].size - a[1].size)[0]
-    if (main) {
-      const names = main[0].map((cell) => String(cell ?? '').replace(/\s+/g, ' ').trim())
-      const pick = (test: (index: number) => boolean) => [...new Set(names.filter((name, i) => name && test(i)))]
-      const personal = (i: number) => isPiiColumn(main[0][i]) && !main[1].has(i)
-      parsed.columns = { read: pick((i) => main[1].has(i)), ignored: pick((i) => !main[1].has(i) && !personal(i)), personal: pick(personal).length }
+  const main = parsed ? [...columnTrace].sort((a, b) => b[1].size - a[1].size)[0] : undefined
+  if (parsed && main) {
+    const [header, used] = main
+    const rows = sheets.find((sheet) => sheet.rows.includes(header))?.rows ?? []
+    const at = rows.indexOf(header)
+    const names = header.map((cell) => String(cell ?? '').replace(/\s+/g, ' ').trim())
+    // Nome repetido no arquivo ("Estado" da venda e do comprador) leva o nome do bloco, que vem na linha de cima.
+    let section = ''
+    const labels = names.map((name, i) => {
+      section = String(rows[at - 1]?.[i] ?? '').trim() || section
+      return name && names.indexOf(name) !== i && section ? `${name} (${section})` : name
+    })
+    const body = rows.slice(at + 1).filter((row) => row?.some((cell) => String(cell ?? '').trim() !== ''))
+    const personal = (i: number) => isPiiColumn(header[i]) && !used.has(i)
+    const fill = labels.flatMap((name, i): ColumnFill[] => (name && !personal(i)
+      ? [{ name, used: used.has(i), filled: body.reduce((n, row) => n + (String(row[i] ?? '').trim() !== '' ? 1 : 0), 0) }] : []))
+    parsed.columns = {
+      read: fill.filter((c) => c.used).map((c) => c.name), ignored: fill.filter((c) => !c.used).map((c) => c.name),
+      personal: labels.filter((name, i) => name && personal(i)).length, rows: body.length, fill,
     }
   }
   columnTrace = new Map()
@@ -954,7 +976,13 @@ function tryParseSales(sheets: SheetData[], fileName: string, fileHash: string):
           ['forma de entrega', 'tipo de logistica', 'logistica', 'tipo de envio', 'modalidade de envio', 'envio pelo'],
           true,
         ),
+        store: findHeaderCol(row, ['loja oficial', 'tienda oficial'], true),
+        uf: row.findIndex((cell, i) => normKey(cell) === 'estado' && ['cidade', 'ciudad'].includes(normKey(row[i - 1]))),
+        business: findHeaderCol(row, ['negocio']),
+        invoice: findHeaderCol(row, ['nf-e em anexo', 'nfe em anexo', 'nf-e adjunta', 'nf e em anexo']),
+        return_result: findHeaderCol(row, ['resultado'], true),
       }
+      markColumns(row, col.uf)
       const get = (dataRow: unknown[], idx: number) => (idx >= 0 && idx < dataRow.length ? dataRow[idx] : null)
       const q = new Map<string, number>()
       const lines: SalesLine[] = []
@@ -979,6 +1007,8 @@ function tryParseSales(sheets: SheetData[], fileName: string, fileHash: string):
         ml_total: number | null
         undetailed_deduction: number | null
         logistic_label: string | null
+        /** Dados do comprador e da nota vêm só na linha-mãe. */
+        shared: Pick<SalesLine, 'store' | 'uf' | 'buyer_type' | 'invoice_status'>
         children: SalesLine[]
       } | null = null
 
@@ -1008,7 +1038,7 @@ function tryParseSales(sheets: SheetData[], fileName: string, fileHash: string):
           allocateField(activePack.bonus_amount, (c, v) => { c.bonus_amount = v })
           allocateField(activePack.ml_total, (c, v) => { c.ml_total = v })
           allocateField(activePack.undetailed_deduction, (c, v) => { c.undetailed_deduction = v })
-          children.forEach((c) => { c.allocated_from_pack = true })
+          children.forEach((c) => { c.allocated_from_pack = true; c.shipment_items = children.length })
           packItems += children.length
         }
         activePack = null
@@ -1067,6 +1097,14 @@ function tryParseSales(sheets: SheetData[], fileName: string, fileHash: string):
         const hasSku = textOrNull(get(dr, col.sku)) !== null
         const isPackHeader = !hasListing && !hasSku && (packMatch !== null || (rev !== null && !textOrNull(get(dr, col.units))))
         const logisticLabelStr = textOrNull(get(dr, col.logistic_type))
+        const business = foldText(get(dr, col.business))
+        const shared = {
+          store: textOrNull(get(dr, col.store)),
+          uf: textOrNull(get(dr, col.uf)),
+          buyer_type: business.startsWith('s') ? 'empresa' as const : business.startsWith('n') ? 'pessoa' as const : null,
+          invoice_status: textOrNull(get(dr, col.invoice)),
+        }
+        const returned = foldText(get(dr, col.return_result))
 
         if (isPackHeader) {
           flushPack()
@@ -1082,6 +1120,7 @@ function tryParseSales(sheets: SheetData[], fileName: string, fileHash: string):
             ml_total: total,
             undetailed_deduction: undetailed,
             logistic_label: logisticLabelStr,
+            shared,
             children: [],
           }
           continue
@@ -1122,6 +1161,11 @@ function tryParseSales(sheets: SheetData[], fileName: string, fileHash: string):
           logistic_type: normalizeLogisticType(logisticLabel),
           logistic_label: logisticLabel,
           allocated_from_pack: false,
+          store: shared.store ?? (packChild ? activePack!.shared.store : null),
+          uf: shared.uf ?? (packChild ? activePack!.shared.uf : null),
+          buyer_type: shared.buyer_type ?? (packChild ? activePack!.shared.buyer_type : null),
+          invoice_status: shared.invoice_status ?? (packChild ? activePack!.shared.invoice_status : null),
+          resellable: returned.startsWith('nao apto') || returned.startsWith('no apto') ? false : returned.startsWith('apto') ? true : null,
         }
 
         if (activePack && packChild) {
@@ -2694,37 +2738,37 @@ export async function parseMlReport(
   const fileHash = sha256(buffer)
   const sheets = await loadSheets(buffer, fileName)
 
-  const problems = traceColumns(() => tryParseSaleProblems(sheets, fileName, fileHash))
+  const problems = traceColumns(sheets, () => tryParseSaleProblems(sheets, fileName, fileHash))
   if (problems) return problems
 
-  const sales = traceColumns(() => tryParseSales(sheets, fileName, fileHash))
+  const sales = traceColumns(sheets, () => tryParseSales(sheets, fileName, fileHash))
   if (sales) return sales
 
-  const adsSales = traceColumns(() => tryParseAdsSales(sheets, fileName, fileHash))
+  const adsSales = traceColumns(sheets, () => tryParseAdsSales(sheets, fileName, fileHash))
   if (adsSales) return adsSales
 
-  const ads = traceColumns(() => tryParseAds(sheets, fileName, fileHash))
+  const ads = traceColumns(sheets, () => tryParseAds(sheets, fileName, fileHash))
   if (ads) return ads
 
-  const campPlacements = traceColumns(() => tryParseCampaignPlacements(sheets, fileName, fileHash))
+  const campPlacements = traceColumns(sheets, () => tryParseCampaignPlacements(sheets, fileName, fileHash))
   if (campPlacements) return campPlacements
 
-  const campSummary = traceColumns(() => tryParseCampaignSummary(sheets, fileName, fileHash))
+  const campSummary = traceColumns(sheets, () => tryParseCampaignSummary(sheets, fileName, fileHash))
   if (campSummary) return campSummary
 
-  const traffic = traceColumns(() => tryParseTraffic(sheets, fileName, fileHash, hints))
+  const traffic = traceColumns(sheets, () => tryParseTraffic(sheets, fileName, fileHash, hints))
   if (traffic) return traffic
 
-  const listingPerf = traceColumns(() => tryParseListingPerformance(sheets, fileName, fileHash, hints))
+  const listingPerf = traceColumns(sheets, () => tryParseListingPerformance(sheets, fileName, fileHash, hints))
   if (listingPerf) return listingPerf
 
-  const biz = traceColumns(() => tryParseBusinessEvolution(sheets, fileName, fileHash, hints))
+  const biz = traceColumns(sheets, () => tryParseBusinessEvolution(sheets, fileName, fileHash, hints))
   if (biz) return biz
 
-  const topSales = traceColumns(() => tryParseTopSales(sheets, fileName, fileHash, hints))
+  const topSales = traceColumns(sheets, () => tryParseTopSales(sheets, fileName, fileHash, hints))
   if (topSales) return topSales
 
-  const promoRecs = traceColumns(() => tryParsePromoRecommendations(sheets, fileName, fileHash, hints))
+  const promoRecs = traceColumns(sheets, () => tryParsePromoRecommendations(sheets, fileName, fileHash, hints))
   if (promoRecs) return promoRecs
 
   return {

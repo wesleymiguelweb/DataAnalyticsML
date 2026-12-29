@@ -28,6 +28,7 @@ export const navAreas: NavArea[] = [
   ] },
   { id: 'sales', label: 'Produtos', icon: Boxes, tabs: [
     { view: 'sales-products', label: 'Produtos e SKUs', path: '/vendas/produtos' },
+    { view: 'sales-origin', label: 'Origem das vendas', path: '/vendas/origem' },
     { view: 'sales-listings', label: 'Funil por anúncio', path: '/vendas/funil-anuncios' },
     { view: 'promotions', label: 'Promoções', path: '/ferramentas/promocoes' },
     { view: 'sales-period', label: 'Vendas por mês', path: '/vendas/mes' },
@@ -47,6 +48,7 @@ export const navAreas: NavArea[] = [
   { id: 'result', label: 'Financeiro', icon: BarChart3, tabs: [
     { view: 'intelligence', label: 'Inteligência comercial', path: '/inteligencia' },
     { view: 'costs', label: 'Custos e impacto', path: '/resultado/custos' },
+    { view: 'net-result', label: 'Resultado líquido', path: '/resultado/liquido' },
     { view: 'dre-monthly', label: 'DRE do mês', path: '/resultado/dre-mes' },
     { view: 'dre', label: 'DRE por pedido e SKU', path: '/resultado/pedido-sku' },
     { view: 'cashflow', label: 'Fluxo de caixa', path: '/resultado/fluxo-de-caixa' },
@@ -64,6 +66,7 @@ export const navAreas: NavArea[] = [
     { view: 'catalog', label: 'Catálogo ERP', path: '/dados/catalogo' },
     { view: 'planning', label: 'Metas e histórico', path: '/dados/planejamento' },
     { view: 'settings', label: 'Configurações', path: '/dados/configuracoes' },
+    { view: 'data-quality', label: 'Qualidade dos dados', path: '/dados/qualidade' },
     { view: 'source-check', label: 'Conferência de fontes', path: '/dados/conferencia' },
     { view: 'lab', label: 'Laboratório SQL', path: '/dados/laboratorio' },
     { view: 'budget', label: 'Envelopes (avançado)', path: '/ferramentas/envelopes' },

@@ -1,20 +1,20 @@
 import { useState, type FormEvent } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Save, Trash2 } from 'lucide-react'
 import { usePagedQuery } from '../../api/usePagedQuery'
 import { DataTable, type DataColumn } from '../../design-system/DataTable'
 import { Callout, EmptyState, SegmentedControl, SourceNote, StatusPill, type Tone } from '../../design-system/primitives'
 import { QueryBoundary } from '../../design-system/QueryBoundary'
 import { api } from '../../lib/api'
-import { formatDate, formatInteger, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
+import { formatDate, formatInteger, formatMoney, formatPercent } from '../../lib/format'
 import { parseCostInput } from '../listings/costInput'
 import { GeneralCostForm } from '../planning/GeneralCostForm'
 import { GeneralCostsTable } from '../planning/GeneralCostsTable'
 import { SkuCostImport } from '../planning/SkuCostImport'
+import { CostFields, Effect } from './CostFields'
+import { HISTORY_START, INPUT, negative, show, since, toInput, useSaveCost, type CostFieldsData, type Saved, type Step, type Unit } from './costModel'
+import { Ladder } from './Ladder'
 
-type Unit = 'currency' | 'percent' | 'multiple'
-type Rate = { field: string; label: string; unit: 'currency' | 'percent'; value: string | null; valid_from: string | null }
-type Step = { id: string; label: string; amount: string | null; kind: 'total' | 'out'; pct: string | null; status: string; reason: string | null }
 type Indicator = { id: string; label: string; value: string | null; unit: Unit; status: string; needs: string[]; view: string; help: string }
 export type CostImpact =
   | { status: 'unavailable'; reason: string; headline?: undefined }
@@ -24,23 +24,19 @@ export type CostImpact =
     headline: string
     findings: string[]
     coverage: { revenue_pct: string | null; products_total: number; products_known: number }
-    rates: Rate[]
     ladder: Step[]
     ladder_scope: 'covered' | 'total'
     indicators: Indicator[]
     sensitivity: Array<{ id: string; label: string; amount: string | null; margin_points: string | null }>
     how_to_read: string[]
-  }
+  } & CostFieldsData
 type Product = {
   key: string; kind: 'sku' | 'anuncio'; title: string | null; units: number; revenue: string; cumulative_pct: string | null
   average_price: string | null; max_cost: string | null; max_cost_after_tax: boolean; unit_cost: string | null; cost_origin: 'sku' | 'anuncio' | 'padrao' | null
   valid_from: string | null; contribution: string | null; margin_pct: string | null; ads_spend: string | null; after_ads: string | null; flag: string
 }
 type ProductExtra = { counts: Record<string, number> }
-type Headline = Record<string, string | null>
-type Saved = { before: Headline; after: Headline }
 
-const HISTORY_START = '2000-01-01'
 const FLAG: Record<string, { label: string; tone: Tone }> = {
   sem_custo: { label: 'Sem custo', tone: 'warning' },
   vigencia: { label: 'Custo não vale para todas as vendas', tone: 'warning' },
@@ -54,72 +50,7 @@ const FLAG: Record<string, { label: string; tone: Tone }> = {
 const STATUS: Record<string, { label: string; tone: Tone }> = {
   ok: { label: 'Completo', tone: 'positive' }, estimated: { label: 'Estimado', tone: 'info' }, partial: { label: 'Parcial', tone: 'warning' }, unavailable: { label: 'Falta dado', tone: 'neutral' },
 }
-const HEADLINE: Array<{ id: string; label: string; unit: Unit }> = [
-  { id: 'coverage_pct', label: 'Vendas com custo', unit: 'percent' },
-  { id: 'contribution', label: 'Lucro antes dos Ads', unit: 'currency' },
-  { id: 'margin_pct', label: 'Margem antes dos Ads', unit: 'percent' },
-  { id: 'break_even_acos', label: 'ACOS de equilíbrio', unit: 'percent' },
-  { id: 'after_ads', label: 'Lucro depois dos Ads', unit: 'currency' },
-  { id: 'profit', label: 'Lucro da operação', unit: 'currency' },
-]
-const RATE_HELP: Record<string, string> = {
-  effective_tax_rate_percent: 'Alíquota efetiva sobre o faturamento. No MEI, use 0 e lance o DAS em custos gerais.',
-  packaging_cost_per_unit: 'Caixa, etiqueta e fita por unidade vendida.',
-  default_unit_cost_percent: 'Opcional. Preenche os produtos sem custo com uma estimativa, sempre marcada como estimada.',
-}
-const INPUT = 'h-9 rounded-sm border border-line-strong bg-surface px-2 text-sm text-ink'
 
-const show = (value: string | null | undefined, unit: Unit) =>
-  unit === 'currency' ? formatMoney(value ?? null) : unit === 'percent' ? formatPercent(value ?? null, { decimals: 1 }) : formatMultiple(value ?? null)
-const toInput = (value: string | null) => (value === null ? '' : value.replace('.', ','))
-const since = (day: string | null) => (day === null ? '' : day === HISTORY_START ? 'todo o histórico' : `desde ${formatDate(day)}`)
-const negative = (value: string | null) => (value?.startsWith('-') ? 'text-negative' : 'text-ink')
-
-/** Grava um custo e guarda o antes e depois devolvido pelo servidor; todas as telas recalculam. */
-function useSaveCost(onSaved: (label: string, saved: Saved) => void) {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: ({ path, body }: { path: string; body: Record<string, unknown>; label: string }) => api<Saved>(path, { method: 'PUT', body: JSON.stringify(body) }),
-    onSuccess: (saved, { label }) => { onSaved(label, saved); void client.invalidateQueries() },
-  })
-}
-
-function Effect({ label, saved }: { label: string; saved: Saved }) {
-  const changed = HEADLINE.filter((h) => saved.before[h.id] !== saved.after[h.id])
-  return (
-    <Callout tone="positive" title={`${label}: salvo`}>
-      {changed.length === 0 ? 'Os indicadores deste período não mudaram.' : (
-        <ul className="m-0 flex list-none flex-wrap gap-x-5 gap-y-1 p-0">
-          {changed.map((h) => <li key={h.id}>{h.label}: {show(saved.before[h.id], h.unit)} → <strong>{show(saved.after[h.id], h.unit)}</strong></li>)}
-        </ul>
-      )}
-    </Callout>
-  )
-}
-
-function RateField({ rate, validFrom, onSaved }: { rate: Rate; validFrom: string; onSaved: (label: string, saved: Saved) => void }) {
-  const [text, setText] = useState(toInput(rate.value))
-  const [error, setError] = useState('')
-  const save = useSaveCost(onSaved)
-  const submit = (event: FormEvent) => {
-    event.preventDefault()
-    const value = parseCostInput(text, rate.unit === 'percent' ? 'fee_rate' : 'unit_cost')
-    if (value === 'invalid') { setError('Use um número, por exemplo 6,5.'); return }
-    setError('')
-    save.mutate({ path: `/api/v1/costs/rates/${rate.field}`, body: { value, valid_from: validFrom }, label: rate.label })
-  }
-  return (
-    <form onSubmit={submit} className="flex min-w-0 flex-col gap-1">
-      <label htmlFor={`rate-${rate.field}`} className="text-sm font-semibold text-ink">{rate.label} ({rate.unit === 'percent' ? '%' : 'R$'})</label>
-      <span className="flex gap-2">
-        <input id={`rate-${rate.field}`} inputMode="decimal" value={text} placeholder="não informado" onChange={(e) => setText(e.target.value)} className={`${INPUT} w-32`} />
-        <button type="submit" className="secondary-button" disabled={save.isPending || text === toInput(rate.value)}><Save size={14} aria-hidden /> Salvar</button>
-      </span>
-      <small className="text-xs leading-normal text-muted">{rate.value !== null && rate.valid_from && <>Vale {since(rate.valid_from)}. </>}{RATE_HELP[rate.field]}</small>
-      {(error || save.error) && <small role="alert" className="text-xs text-negative">{error || save.error?.message}</small>}
-    </form>
-  )
-}
 
 function ProductCost({ item, validFrom, onSaved }: { item: Product; validFrom: string; onSaved: (label: string, saved: Saved) => void }) {
   const stored = item.cost_origin === 'padrao' ? null : item.unit_cost
@@ -193,39 +124,11 @@ function Products({ validFrom, onSaved }: { validFrom: string; onSaved: (label: 
   )
 }
 
-function Ladder({ steps, covered }: { steps: Step[]; covered: boolean }) {
-  const top = Math.max(1, ...steps.map((s) => Math.abs(Number(s.amount ?? 0))))
-  return (
-    <section className="surface-card p-4" aria-labelledby="costs-ladder">
-      <h3 id="costs-ladder" className="m-0 text-base font-bold text-ink">Da venda ao lucro</h3>
-      {covered && <p className="m-0 mt-1 text-xs text-muted">Só os produtos com custo informado.</p>}
-      <table className="mt-3 w-full min-w-0! border-collapse text-sm">
-        <caption className="sr-only">Quanto cada custo tira da venda</caption>
-        <thead className="sr-only"><tr><th>Etapa</th><th>Peso</th><th>Valor</th><th>% das vendas</th></tr></thead>
-        <tbody>
-          {steps.map((s) => (
-            <tr key={s.id} className={s.kind === 'total' ? 'font-semibold' : ''}>
-              <th scope="row" className={`py-1.5 pr-3 text-left text-sm normal-case tracking-normal whitespace-normal text-ink ${s.kind === 'total' ? 'font-semibold' : 'font-normal'}`}>{s.label}{s.reason && <small className="block text-xs font-normal text-muted">{s.reason}</small>}</th>
-              <td className="hidden w-2/5 py-1.5 sm:table-cell" aria-hidden>
-                {s.amount !== null && <span className={`block h-2.5 rounded-sm ${Number(s.amount) < 0 ? 'bg-negative' : s.kind === 'total' ? 'bg-info' : 'bg-positive'}`} style={{ width: `${Math.max(0.5, (Math.abs(Number(s.amount)) / top) * 100)}%` }} />}
-              </td>
-              <td className={`py-1.5 pl-3 text-right whitespace-nowrap tabular-nums ${s.kind === 'total' ? negative(s.amount) : 'text-ink'}`}>{formatMoney(s.amount)}</td>
-              <td className="py-1.5 pl-3 text-right whitespace-nowrap text-muted tabular-nums">{formatPercent(s.pct, { decimals: 1 })}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
-  )
-}
-
 /** Informar custos e ver o que muda. Todo cálculo vem do servidor (GET costs/impact); regras em docs/contracts/cost_impact.md. */
 export function CostsView({ onNavigate }: { onNavigate?: (view: string) => void }) {
   const query = useQuery({ queryKey: ['cost-impact'], queryFn: () => api<CostImpact>('/api/v1/costs/impact') })
-  const [scope, setScope] = useState<'tudo' | 'data'>('tudo')
-  const [date, setDate] = useState('')
+  const [validFrom, setValidFrom] = useState(HISTORY_START)
   const [effect, setEffect] = useState<{ label: string; saved: Saved } | null>(null)
-  const validFrom = scope === 'data' && date ? date : HISTORY_START
   const onSaved = (label: string, saved: Saved) => setEffect({ label, saved })
 
   return (
@@ -243,20 +146,7 @@ export function CostsView({ onNavigate }: { onNavigate?: (view: string) => void 
             </ul>
           </header>
 
-          <section className="surface-card flex flex-col gap-4 p-4" aria-labelledby="costs-inform">
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <h3 id="costs-inform" className="m-0 text-base font-bold text-ink">Informe o que a planilha do Mercado Livre não traz</h3>
-              <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
-                O que eu salvar vale para
-                <SegmentedControl ariaLabel="Vigência do custo" value={scope} onChange={setScope} options={[{ value: 'tudo', label: 'Todo o histórico' }, { value: 'data', label: 'A partir de uma data' }]} />
-                {scope === 'data' && <input type="date" aria-label="Vale a partir de" value={date} onChange={(e) => setDate(e.target.value)} className={INPUT} />}
-              </div>
-            </div>
-            {scope === 'data' && !date && <p role="alert" className="m-0 text-xs text-negative">Escolha a data. Sem ela, o valor vale para todo o histórico.</p>}
-            <div className="grid gap-4 md:grid-cols-3">
-              {data.rates.map((rate) => <RateField key={`${rate.field}:${rate.value}:${rate.valid_from}`} rate={rate} validFrom={validFrom} onSaved={onSaved} />)}
-            </div>
-          </section>
+          <CostFields data={data} validFrom={validFrom} onScope={setValidFrom} onSaved={onSaved} />
           <div aria-live="polite" className="empty:hidden">{effect && <Effect {...effect} />}</div>
 
           <section aria-labelledby="costs-indicators" className="flex flex-col gap-3">

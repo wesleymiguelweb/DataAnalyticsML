@@ -372,7 +372,7 @@ export function buildProjection(snapshot: StoreSnapshot, goals?: ProjectionGoals
     as_of: asOf,
     days_elapsed: daysElapsed,
     days_remaining: daysRemaining,
-    actual_to_date: decReq(actualToDate),
+    actual_to_date: daily.size > 0 ? decReq(actualToDate) : null,
     actual_days: actualDays,
     projection,
     remaining_days: remainingDays,

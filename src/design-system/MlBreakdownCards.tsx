@@ -12,16 +12,16 @@ export type MlBreakdownData = {
   gross_ml: string | null
   net_valid: string | null
   net_pct?: string | null
-  cancelled_orders: number
+  cancelled_orders: number | null
   cancelled_amount: string | null
   cancelled_pct?: string | null
-  returned_orders: number
+  returned_orders: number | null
   returned_amount: string | null
   returned_pct?: string | null
-  orders_all: number
-  orders_valid: number
-  units_all: number
-  units_valid: number
+  orders_all: number | null
+  orders_valid: number | null
+  units_all: number | null
+  units_valid: number | null
   price_per_unit: string | null
   omitted_cancels_returns?: boolean
   adjusted?: boolean
@@ -34,6 +34,8 @@ const SOURCE_LABELS: Record<string, string> = {
   ml_business_evolution: 'Evolução do Negócio',
   manual_adjustment: 'Ajuste manual',
 }
+
+const count = (v: number | null) => (v === null ? '—' : formatDecimal(String(v), 0) ?? '—')
 
 function parseNumericField(raw: string, label: string, integer = false): number | null {
   const cleaned = raw.replace(/R\$/gi, '').replace(/\s/g, '')
@@ -229,7 +231,7 @@ export function MlBreakdownCards({
           <span className="mv-tile__label">Vendas Brutas ML</span>
           <strong className="mv-tile__value">{formatMoney(breakdown.gross_ml, currency, '—')}</strong>
           <span className="mv-tile__foot">
-            {formatDecimal(String(breakdown.orders_all), 0) ?? '0'} vendas · {formatDecimal(String(breakdown.units_all), 0) ?? '0'} un.
+            {count(breakdown.orders_all)} vendas · {count(breakdown.units_all)} un.
           </span>
         </article>
         <article className="mv-tile">
@@ -242,7 +244,7 @@ export function MlBreakdownCards({
           <span className="mv-tile__foot">
             {omitted && breakdown.cancelled_amount == null
               ? 'Planilha zerada pelo ML'
-              : `${formatDecimal(String(breakdown.cancelled_orders), 0) ?? '0'} venda(s)${breakdown.cancelled_pct != null ? ` · ${formatPercent(breakdown.cancelled_pct, { decimals: 1 })} do bruto` : ''}`}
+              : `${count(breakdown.cancelled_orders)} venda(s)${breakdown.cancelled_pct != null ? ` · ${formatPercent(breakdown.cancelled_pct, { decimals: 1 })} do bruto` : ''}`}
           </span>
         </article>
         <article className="mv-tile">
@@ -255,7 +257,7 @@ export function MlBreakdownCards({
           <span className="mv-tile__foot">
             {omitted && breakdown.returned_amount == null
               ? 'Planilha zerada pelo ML'
-              : `${formatDecimal(String(breakdown.returned_orders), 0) ?? '0'} venda(s)${breakdown.returned_pct != null ? ` · ${formatPercent(breakdown.returned_pct, { decimals: 1 })} do bruto` : ''}`}
+              : `${count(breakdown.returned_orders)} venda(s)${breakdown.returned_pct != null ? ` · ${formatPercent(breakdown.returned_pct, { decimals: 1 })} do bruto` : ''}`}
           </span>
         </article>
         <article className="mv-tile">
@@ -268,7 +270,7 @@ export function MlBreakdownCards({
           <span className="mv-tile__foot">
             {omitted && breakdown.net_valid == null
               ? 'Informe canceladas/devolvidas em "Ajustar mês"'
-              : `${formatDecimal(String(breakdown.orders_valid), 0) ?? '0'} válidas${breakdown.net_pct != null ? ` · ${formatPercent(breakdown.net_pct, { decimals: 1 })} do bruto` : ''}${breakdown.price_per_unit ? ` · ${formatMoney(breakdown.price_per_unit, currency, '—')}/un` : ''}`}
+              : `${count(breakdown.orders_valid)} válidas${breakdown.net_pct != null ? ` · ${formatPercent(breakdown.net_pct, { decimals: 1 })} do bruto` : ''}${breakdown.price_per_unit ? ` · ${formatMoney(breakdown.price_per_unit, currency, '—')}/un` : ''}`}
           </span>
         </article>
       </div>
@@ -332,8 +334,8 @@ export function MlMonthlyReconciliationTable({
                   </td>
                   <td>{SOURCE_LABELS[row.source ?? ''] ?? row.source ?? '—'}</td>
                   <td className="num">
-                    {formatDecimal(String(row.orders_valid), 0) ?? '—'}
-                    <small>de {formatDecimal(String(row.orders_all), 0) ?? '—'}</small>
+                    {count(row.orders_valid)}
+                    <small>de {count(row.orders_all)}</small>
                   </td>
                   <td className="num">{formatMoney(row.gross_ml, currency, '—')}</td>
                   <td className="num mv-neg">
@@ -341,7 +343,7 @@ export function MlMonthlyReconciliationTable({
                     <small>
                       {omitted && row.cancelled_amount == null
                         ? 'Omitido ML'
-                        : `${row.cancelled_orders} ped.${row.cancelled_pct != null ? ` (${formatPercent(row.cancelled_pct, { decimals: 1 })})` : ''}`}
+                        : `${count(row.cancelled_orders)} ped.${row.cancelled_pct != null ? ` (${formatPercent(row.cancelled_pct, { decimals: 1 })})` : ''}`}
                     </small>
                   </td>
                   <td className="num mv-neg">
@@ -349,7 +351,7 @@ export function MlMonthlyReconciliationTable({
                     <small>
                       {omitted && row.returned_amount == null
                         ? 'Omitido ML'
-                        : `${row.returned_orders} ped.${row.returned_pct != null ? ` (${formatPercent(row.returned_pct, { decimals: 1 })})` : ''}`}
+                        : `${count(row.returned_orders)} ped.${row.returned_pct != null ? ` (${formatPercent(row.returned_pct, { decimals: 1 })})` : ''}`}
                     </small>
                   </td>
                   <td className="num mv-pos">

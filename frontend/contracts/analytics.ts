@@ -306,6 +306,8 @@ export interface PeriodDrePayload {
     /** Bônus do ML menos reembolsos parciais e descontos não detalhados. */
     ajustes_ml?: DecimalString | null;
     imposto_empresa: DecimalString | null;
+    /** Taxas e custos em R$ por venda criados pela pessoa em Custos e impacto. */
+    outros_custos?: DecimalString | null;
     contribuicao_antes_ads: DecimalString | null;
     gasto_ads: DecimalString | null;
     custo_fixo: DecimalString | null;
@@ -856,9 +858,9 @@ export interface AdminCostCoverage {
   revenue_total: DecimalString | null;
   revenue_with_known_cost: DecimalString | null;
   revenue_without_known_cost: DecimalString | null;
-  skus_total: number;
-  skus_with_known_cost: number;
-  skus_without_known_cost: number;
+  skus_total: number | null;
+  skus_with_known_cost: number | null;
+  skus_without_known_cost: number | null;
   gaps: AdminCostGap[];
   note: string;
   action: AdminAction;
@@ -874,6 +876,8 @@ export interface AdminFlowPeriod {
   fees: DecimalString | null;
   shipping: DecimalString | null;
   tax: DecimalString | null;
+  /** Bônus e ajustes do Mercado Livre menos os outros custos por venda informados. */
+  other_net?: DecimalString | null;
   outflow: DecimalString | null;
   contribution_before_ads: DecimalString | null;
   ads_spend: DecimalString | null;
@@ -893,11 +897,12 @@ export interface AdminOperationalFlow {
     fees: DecimalString | null;
     shipping: DecimalString | null;
     tax: DecimalString | null;
+    other_net?: DecimalString | null;
     outflow: DecimalString | null;
     contribution_before_ads: DecimalString | null;
     ads_spend: DecimalString | null;
     result_after_ads: DecimalString | null;
-    orders_count: number;
+    orders_count: number | null;
   };
   missing: string[];
   note: string;

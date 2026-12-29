@@ -78,6 +78,9 @@ planilhas não alimenta.
 |---|---|---|---|---|
 | Importar planilhas | `/ml-reports/*`, `/datasets/batches` | ok | — | manter |
 | Custos e impacto | `/costs/*` | ok | — | manter |
+| Resultado líquido | `/net/result` | parcial | lucro depende de imposto e custo | manter |
+| Origem das vendas | `/sales/origin` | ok | direta e indireta pedem Vendas por publicidade | manter |
+| Qualidade dos dados | `/data/quality` | ok | — | manter |
 | Configurações | `/company/profile`, `/analytics/admin-overview` | ok | — | manter |
 | Conferência de fontes | `/analytics/source-reconciliation` | ok | — | **nova nesta onda** |
 | Laboratório SQL | `/lab/catalog`, `/lab/query` | ok | — | manter |

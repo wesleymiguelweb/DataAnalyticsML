@@ -36,6 +36,7 @@ const plain = (View: ComponentType<never>) => adapt(View, {}, false)
 export const screens: Record<string, ScreenLoader> = {
   story: () => import('../features/story/StoryView').then((m) => nav(m.StoryView)),
   intelligence: () => import('../features/intelligence/BusinessIntelligenceView').then((m) => navPadded(m.BusinessIntelligenceView)),
+  'data-quality': () => import('../features/quality/DataQualityView').then((m) => navPadded(m.DataQualityView)),
   'source-check': () => import('../features/intelligence/SourceCheckView').then((m) => navPadded(m.SourceCheckView)),
   month: () => import('../features/management/ManagementView').then((m) => nav(m.ManagementView)),
   projection: () => import('../features/management/ProjectionView').then((m) => nav(m.ProjectionView)),
@@ -44,6 +45,7 @@ export const screens: Record<string, ScreenLoader> = {
   routine: () => import('../features/routine/RoutineView').then((m) => navPadded(m.RoutineView)),
   overview: () => import('../features/overview/OverviewScreen').then((m) => nav(m.OverviewScreen)),
   'sales-products': () => import('../features/skus/SkuPortfolioScreen').then((m) => nav(m.SkuPortfolioScreen)),
+  'sales-origin': () => import('../features/origin/SalesOriginView').then((m) => navPadded(m.SalesOriginView)),
   'sales-listings': () => import('../features/listings/ListingPerformanceView').then((m) => nav(m.ListingPerformanceView)),
   'sales-period': () => import('../features/query/QueryView').then((m) => nav(m.QueryView, { fixed: true, initialPreset: 'mes' })),
   'sales-cancel': () => import('../features/problems/SaleProblemsView').then((m) => nav(m.SaleProblemsView)),
@@ -58,6 +60,7 @@ export const screens: Record<string, ScreenLoader> = {
   'ads-campaigns': () => import('../features/management/CampaignsView').then((m) => nav(m.CampaignsView)),
   cockpit: () => import('../features/cockpit/CockpitView').then((m) => navPadded(m.CockpitView)),
   costs: () => import('../features/costs/CostsView').then((m) => navPadded(m.CostsView)),
+  'net-result': () => import('../features/net/NetResultView').then((m) => navPadded(m.NetResultView)),
   'dre-monthly': () => import('../features/tools/PeriodDreView').then((m) => navPadded(m.PeriodDreView)),
   dre: () => import('../features/dre/OrderDreView').then((m) => navPadded(m.OrderDreView)),
   cashflow: () => import('../features/cashflow/CashFlowView').then((m) => navPadded(m.CashFlowView)),

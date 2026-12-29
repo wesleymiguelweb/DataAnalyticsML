@@ -7,7 +7,8 @@ O leitor Python (`backend/app/imports/ml_sales_report.py`) ainda aceita só XLSX
 - **Formatos:** XLSX e CSV (`;` ou `,`; UTF-8 ou Windows-1252; quebra de linha dentro de aspas).
 - **Idiomas:** cabeçalho e datas em português ou espanhol. O texto da situação pode misturar os dois no mesmo arquivo.
 - **Moeda:** BRL. Saídas vêm negativas e viram custo positivo.
-- **Nunca lidos:** comprador, documento/DNI, endereço/domicílio, cidade, UF do comprador, CEP, rastreio.
+- **Nunca lidos:** nome, documento/DNI, endereço/domicílio, cidade, CEP e rastreio do comprador. Do bloco do comprador
+  saem só o estado (UF) e se é empresa ou pessoa física, para comparar frete e margem.
 
 | Campo | Português | Espanhol |
 |---|---|---|
@@ -21,6 +22,11 @@ O leitor Python (`backend/app/imports/ml_sales_report.py`) ainda aceita só XLSX
 | `ml_total` | Total | Total |
 | `listing_id` | # de anúncio | # de publicación |
 | `ad_sale` | Venda por publicidade | Venta por publicidad |
+| `store` | Loja oficial | Tienda oficial |
+| `uf` | Estado (ao lado de Cidade) | Estado |
+| `buyer_type` | Negócio | Negocio |
+| `invoice_status` | NF-e em anexo | NF-e adjunta |
+| `logistic_label` | Forma de entrega | Forma de entrega |
 
 ## Regras
 
@@ -31,7 +37,7 @@ O leitor Python (`backend/app/imports/ml_sales_report.py`) ainda aceita só XLSX
    preço × unidades (`allocated_from_pack`). A linha-mãe pode ter outro texto ("Venta con solicitud de cambio").
 4. **Situação:** `classifySaleStatus` lê o texto e confere com reembolso e Total. "Devolvemos o dinheiro" com Total positivo
    é venda paga ao vendedor. Reembolso parcial continua venda, com o valor em `refund_amount`.
-5. **Venda por publicidade:** o arquivo só marca "Sim/Sí"; vazio significa não.
+5. **Venda por publicidade:** o arquivo só marca "Sim/Sí"; vazio significa não. Sem a coluna, a origem é desconhecida.
 
 ## Limitações
 
