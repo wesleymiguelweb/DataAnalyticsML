@@ -40,7 +40,7 @@ function draftOf(row: Campaign): Draft {
     display_name: row.display_name ?? '',
     brand: row.brand ?? '',
     campaign_type: row.campaign_type_source === 'informado' ? row.campaign_type ?? '' : '',
-    acos_max_pct: row.acos_max_source === 'campanha' ? toInput(row.acos_max) : '',
+    acos_max_pct: row.acos_max_source === 'campanha' ? toInput(row.acos_max_declared ?? row.acos_max) : '',
     previous_names: row.previous_names ?? [],
   }
 }
@@ -81,12 +81,10 @@ export function CampaignsView({ onNavigate }: { onNavigate?: (view: string) => v
       return api<{ campaign: string; changed: string[] }>('/api/v1/management/campaigns/settings', { method: 'PUT', body: JSON.stringify(body) })
     },
     onSuccess: async (result) => {
+      await queryClient.invalidateQueries({ queryKey: ['cpc-control'] }, { cancelRefetch: false })
       setEditing(null)
       setDraft(null)
       setMessage({ tone: 'positive', text: result.changed.length ? `Campanha atualizada (${result.changed.join(', ')}). A versão anterior fica no histórico.` : 'Nada mudou.' })
-      await queryClient.invalidateQueries({ queryKey: ['cpc-control'] })
-      await queryClient.invalidateQueries({ queryKey: ['campaign-names'] })
-      await queryClient.invalidateQueries({ queryKey: ['brand-budget'] })
     },
     onError: (err: Error) => setMessage({ tone: 'negative', text: err.message }),
   })

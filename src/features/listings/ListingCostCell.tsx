@@ -123,7 +123,7 @@ export function ListingCostCell({ listingId, variation, period, inputs, label }:
     onSuccess: async () => {
       setMessage({ kind: 'saved', text: 'Salvo' })
       window.setTimeout(() => setMessage((current) => (current?.kind === 'saved' ? null : current)), 2500)
-      await queryClient.invalidateQueries({ queryKey: ['listing-performance'] })
+      await queryClient.invalidateQueries({ queryKey: ['listing-performance'] }, { cancelRefetch: false })
     },
     onError: (error: Error) => setMessage({ kind: 'error', text: error.message }),
   })

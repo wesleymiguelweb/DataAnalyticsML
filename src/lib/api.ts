@@ -1,4 +1,5 @@
 import { withPeriod } from './period'
+import { CLIENT_ID, announceStateChange } from './stateSync'
 
 export class ApiError extends Error {
   readonly status: number
@@ -58,6 +59,7 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
     ...options,
     headers: {
       'Content-Type': 'application/json',
+      'X-Client-Id': CLIENT_ID,
       ...(maskSensitiveCosts ? { 'X-Mask-Sensitive': 'true' } : {}),
       ...options?.headers,
     },
@@ -67,6 +69,7 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
     if (!path.startsWith('/api/v1/auth/')) notifyIfUnauthorized(response)
     throw new ApiError(detailMessage(body, response.status), response.status, path)
   }
+  announceStateChange(response)
   return body as T
 }
 
@@ -86,9 +89,10 @@ export async function upload<T>(path: string, form: FormData, options?: { method
   const response = await fetch(options?.withPeriod ? withPeriod(path) : path, {
     method: options?.method ?? 'POST',
     body: form,
-    headers: maskHeaders(),
+    headers: { ...maskHeaders(), 'X-Client-Id': CLIENT_ID },
   })
   if (!response.ok) throw await failure(response, path)
+  announceStateChange(response)
   return (await response.json().catch(() => null)) as T
 }
 

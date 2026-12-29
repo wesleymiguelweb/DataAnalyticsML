@@ -9,7 +9,7 @@ import { cancelAdjustment, fromJournal, saveAdjustment, saveGoal } from './serve
 import { buildAdsExports } from './server/adsExports'
 import { buildBrandAllocation, stockIndex } from './server/brandAllocation'
 import { mlStore } from './server/mlStore'
-import { planningStore } from './server/planningStore'
+import { planningStore, readSpreadsheetRows } from './server/planningStore'
 import { proportionZTest, wilsonInterval } from './server/stats'
 import { labSqlEngine } from './server/labSql'
 import { HISTORY_START, PROFILE, RATE_FIELDS, buildCostImpact, buildCostProducts, costHeadline, isCostKey, readCostValue, type RateField } from './server/costs'
@@ -59,7 +59,11 @@ import {
   getDataFramePreview,
   getDataFrameStatusSummary,
 } from './server/mlDataframe'
-import { brandKey, buildBrandBudget } from './server/brandBudget'
+import { buildBrandBudget } from './server/brandBudget'
+import { brandKey } from './server/brands'
+import { registerAdsSettings } from './server/adsSettingsApi'
+import { adsSettings, alignType } from './server/adsSettings'
+import { duringRequest, subscribeState } from './server/stateEvents'
 import { buildBrandPlan, compareBrandPlan } from './server/brandPlan'
 import { buildProjection } from './server/projection'
 import { buildSourceReconciliation } from './server/sourceReconciliation'
@@ -229,6 +233,7 @@ const nowIso = () => new Date().toISOString()
 
 const settingsStore = new SettingsStore<AnalysisInput>(settingsFile)
 
+mlStore.useAdsSettings(() => adsSettings.view())
 mlStore.useCosts(() => planningStore.costBook(settingsStore.companyProfile))
 
 /** Imposto e embalagem têm vigência e vivem nas entradas de custo; o perfil mostra o valor em uso hoje. */
@@ -278,6 +283,13 @@ const parseFormHints = (body: Record<string, unknown> | undefined): Hints => {
 
 const app = express()
 app.use(express.json({ limit: '5mb' }))
+
+// Quem grava avisa: a aba que gravou recebe o cabeçalho e recalcula tudo; as outras recebem o evento.
+app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+  if (req.method === 'GET') return next()
+  const client = req.header('X-Client-Id') ?? null
+  duringRequest(client, () => { if (!res.headersSent) res.setHeader('X-State-Changed', '1') }, next)
+})
 
 // Alteração que não chegou ao disco se perde ao fechar o app: a resposta precisa dizer isso, não "salvo".
 app.use('/api', (req: Request, res: Response, next: NextFunction) => {
@@ -339,12 +351,14 @@ app.get('/api/v1/events/stream', (req: Request, res: Response) => {
       // Ignore write failures on closing sockets
     }
   })
+  const stopState = subscribeState((event) => { res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`) })
   const timer = setInterval(() => {
     res.write(': keep-alive\n\n')
   }, 25_000)
   req.on('close', () => {
     clearInterval(timer)
     unsubscribe()
+    stopState()
   })
 })
 
@@ -865,7 +879,10 @@ app.post('/api/v1/management/ads-adjustments', (req: Request, res: Response) => 
 })
 app.put('/api/v1/management/ads-adjustments/goal', (req: Request, res: Response) => {
   try {
-    res.json(saveGoal((req.body ?? {}) as Record<string, unknown>))
+    const body = (req.body ?? {}) as Record<string, unknown>
+    const saved = saveGoal(body)
+    alignType(adsSettings, String(body.campaign).trim(), body.goal)
+    res.json(saved)
   } catch (err) {
     res.status(422).json({ detail: err instanceof Error ? err.message : 'Objetivo inválido.' })
   }
@@ -1440,6 +1457,7 @@ app.get('/api/v1/management/dashboard', (req: Request, res: Response) => {
     }),
   )
 })
+registerAdsSettings(app, { settings: adsSettings, store: mlStore, upload: upload.single('file'), readSheet: readSpreadsheetRows })
 app.get('/api/v1/management/ads-budget', (req: Request, res: Response) => {
   const month = typeof req.query.month === 'string' ? req.query.month : null
   const live = mlStore.getAdsBudget(month)
@@ -1662,6 +1680,7 @@ app.post('/api/v1/management/brand-plan', (req: Request, res: Response) => {
       targetAcos: body.target_acos_pct ?? null,
       maxAcos: body.max_acos_pct ?? null,
       goalRevenue: body.goal_revenue ?? null,
+      budgetOverride: body.budget_amount ?? null,
     }) as Record<string, unknown>
     const { saved: _ignoredSaved, unmapped_shared: _ignoredUnmapped, ...payload } = plan as Record<string, unknown> & { saved?: unknown; unmapped_shared?: unknown }
     const budgetAmount = ((payload.budget as Record<string, unknown> | undefined)?.amount as string | null) ?? null
@@ -1835,6 +1854,37 @@ app.post('/api/v1/planning/targets', (req: Request, res: Response) => {
     res.status(422).json({ detail: err instanceof Error ? err.message : 'Meta inválida.' })
   }
 })
+/** Editar e arquivar seguem o mesmo contrato: 404 quando não existe, 422 com o motivo quando o valor é inválido. */
+const editable = (path: string, what: string, update: (id: string, body: Record<string, unknown>) => unknown, archive: (id: string) => boolean) => {
+  app.put(`${path}/:id`, (req: Request, res: Response) => {
+    try {
+      const saved = update(String(req.params.id), (req.body ?? {}) as Record<string, unknown>)
+      if (!saved) return res.status(404).json({ detail: `${what} não encontrada ou já arquivada.` })
+      return res.json(saved)
+    } catch (err) {
+      return res.status(422).json({ detail: err instanceof Error ? err.message : 'Valor inválido.' })
+    }
+  })
+  app.delete(`${path}/:id`, (req: Request, res: Response) => {
+    try {
+      if (!archive(String(req.params.id))) return res.status(404).json({ detail: `${what} não encontrada ou já arquivada.` })
+      return res.json({ archived: String(req.params.id) })
+    } catch (err) {
+      return res.status(422).json({ detail: err instanceof Error ? err.message : 'Não foi possível arquivar.' })
+    }
+  })
+}
+editable('/api/v1/planning/targets', 'Meta', (id, body) => planningStore.updateTarget(id, body), (id) => planningStore.archiveTarget(id))
+editable('/api/v1/planning/guardrails', 'Regra', (id, body) => planningStore.updateGuardrail(id, body), (id) => planningStore.archiveGuardrail(id))
+editable('/api/v1/advertising/budgets/pools', 'Verba', (id, body) => budgetStore.updatePool(id, body), (id) => budgetStore.archivePool(id))
+app.delete('/api/v1/advertising/budgets/allocations/:id', (req: Request, res: Response) => {
+  try {
+    if (!budgetStore.removeAllocation(String(req.params.id))) return res.status(404).json({ detail: 'Alocação não encontrada.' })
+    return res.json({ removed: String(req.params.id) })
+  } catch (err) {
+    return res.status(422).json({ detail: err instanceof Error ? err.message : 'Não foi possível remover.' })
+  }
+})
 app.get('/api/v1/planning/guardrails', (_req: Request, res: Response) => res.json({ items: planningStore.listGuardrails() }))
 app.post('/api/v1/planning/guardrails', (req: Request, res: Response) => {
   try {
@@ -1996,6 +2046,22 @@ app.get('/api/v1/advertising/budgets/recommendation', (req: Request, res: Respon
       currency_code: typeof req.query.currency_code === 'string' ? req.query.currency_code : undefined,
     }),
   )
+})
+app.put('/api/v1/listings/inputs', (req: Request, res: Response) => {
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>
+    if (body.field !== 'unit_cost') return res.status(409).json({ detail: 'A tarifa e as taxas vêm da planilha de vendas; aqui só o custo do produto é digitado.' })
+    const [from, to] = String(body.period ?? '').split('_')
+    const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '')
+    const row = mlStore.getStateSnapshot().listingPerfRows.find((r) => r.period_start === from && r.period_end === to
+      && digits(r.listing_id) === digits(body.listing_id) && (r.variation ?? null) === (body.variation ?? null))
+    if (!row) return res.status(404).json({ detail: 'Anúncio não encontrado neste período.' })
+    // Sem SKU no relatório, o custo fica no próprio anúncio.
+    const entry = planningStore.saveUnitCost(row.sku?.trim().toUpperCase() || `MLB${digits(row.listing_id)}`, body.value, from)
+    return res.json({ saved: true, value: entry.value, valid_from: entry.valid_from })
+  } catch (err) {
+    return res.status(422).json({ detail: err instanceof Error ? err.message : 'Custo inválido.' })
+  }
 })
 app.get('/api/v1/listings/performance', (req: Request, res: Response) => {
   const params = Object.fromEntries(

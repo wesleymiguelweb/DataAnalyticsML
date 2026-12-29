@@ -1,6 +1,6 @@
 import { periodFits, periodWeek } from './adsPeriods'
 import type { StoreSnapshot } from './mlAnalytics'
-import { brandFromCampaign, brandKey, listingBrands } from './brandBudget'
+import { brandKey, brandResolver } from './brands'
 import { planningStore } from './planningStore'
 import { wilsonInterval } from './stats'
 
@@ -281,6 +281,7 @@ function monthInputs(snapshot: StoreSnapshot, month: string, brand: string): Mon
     spend: number; revenue: number; clicks: number; impressions: number; orders: number
     lostBudget: number; lostBudgetW: number; lostRank: number; lostRankW: number; won: number; wonW: number
   }
+  const resolver = brandResolver(snapshot)
   const byCampaign = new Map<string, Acc>()
   const inWindow = (from: string, to: string) => periodFits(bounds.from, bounds.to, from, to)
   for (const row of snapshot.campaignSummaryRows) {
@@ -327,7 +328,7 @@ function monthInputs(snapshot: StoreSnapshot, month: string, brand: string): Mon
   // Sem resumo semanal publicado, as próprias vêm do relatório por anúncio (mesmo grão do mês).
   if (byCampaign.size === 0) {
     for (const row of monthFactsAll(snapshot, bounds)) {
-      const named = brandFromCampaign(row.campaign)
+      const named = resolver.campaign(row.campaign)
       if (!named || brandKey(named) !== brandKey(brand)) continue
       let acc = byCampaign.get(row.campaign)
       if (!acc) {
@@ -345,7 +346,7 @@ function monthInputs(snapshot: StoreSnapshot, month: string, brand: string): Mon
   const own: CampaignInput[] = []
   const ownNames = new Set<string>()
   for (const [name, acc] of [...byCampaign.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    const named = brandFromCampaign(name)
+    const named = resolver.campaign(name)
     if (!named || brandKey(named) !== brandKey(brand)) continue
     ownNames.add(name)
     const weekly = new Map<string, { spend: number; revenue: number }>()
@@ -374,12 +375,11 @@ function monthInputs(snapshot: StoreSnapshot, month: string, brand: string): Mon
   }
 
   // Compartilhadas: gasto da marca por anúncio (não rateio por título).
-  const brandForListing = listingBrands(snapshot)
   const sharedAcc = new Map<string, { campaign: string; spend: number; revenue: number }>()
   const monthFacts = monthFactsAll(snapshot, bounds)
   for (const fact of monthFacts) {
     if (ownNames.has(fact.campaign)) continue
-    const found = brandForListing(fact.ad_id)
+    const found = resolver.listing(fact.ad_id).brand
     if (!found || brandKey(found) !== brandKey(brand)) continue
     const item = sharedAcc.get(fact.campaign) ?? { campaign: fact.campaign, spend: 0, revenue: 0 }
     item.spend += fact.spend ?? 0
@@ -780,13 +780,13 @@ export function compareBrandPlan(payload: Record<string, unknown>, snapshot: Sto
 
 export function unmappedShared(snapshot: StoreSnapshot, month: string): { spend: string | null; by_campaign: Array<{ campaign: string; spend: string | null }> } {
   const bounds = monthBounds(month)
-  const brandForListing = listingBrands(snapshot)
+  const resolver = brandResolver(snapshot)
   let total = 0
   const detail = new Map<string, number>()
   for (const fact of snapshot.adsRows) {
     if (!(fact.period_start <= bounds.to && fact.period_end >= bounds.from)) continue
-    if (brandFromCampaign(fact.campaign)) continue
-    if (brandForListing(fact.ad_id) !== null) continue
+    if (resolver.campaign(fact.campaign)) continue
+    if (resolver.listing(fact.ad_id).brand !== null) continue
     const spend = fact.spend ?? 0
     if (spend > 0) {
       total += spend

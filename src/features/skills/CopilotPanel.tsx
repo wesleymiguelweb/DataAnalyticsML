@@ -81,7 +81,7 @@ export function CopilotPanel() {
       )
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['copilot-memory'] })
+      void queryClient.invalidateQueries({ queryKey: ['copilot-memory'] }, { cancelRefetch: false })
     },
   })
 

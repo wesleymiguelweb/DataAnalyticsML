@@ -122,7 +122,7 @@ export function YoYCentralView({ onNavigate }: Props) {
   const cancelledMutation = useMutation({
     mutationFn: (baseIncludesCancelled: boolean) =>
       api('/api/v1/yoy/settings', { method: 'PATCH', body: JSON.stringify({ baseIncludesCancelled }) }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['yoy-comparison'] }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['yoy-comparison'] }, { cancelRefetch: false }),
     onError: (err) => toast.error(err instanceof Error ? err.message : 'Não foi possível salvar a regra.'),
   })
 
@@ -140,8 +140,8 @@ export function YoYCentralView({ onNavigate }: Props) {
           : 'Essas ações já estão abertas no Quadro de Growth.',
       )
       setSelectedActionKeys([])
-      void qc.invalidateQueries({ queryKey: ['yoy-comparison'] })
-      void qc.invalidateQueries({ queryKey: ['growth'] })
+      void qc.invalidateQueries({ queryKey: ['yoy-comparison'] }, { cancelRefetch: false })
+      void qc.invalidateQueries({ queryKey: ['growth'] }, { cancelRefetch: false })
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : 'Erro ao enviar ações.'),
   })
@@ -161,7 +161,7 @@ export function YoYCentralView({ onNavigate }: Props) {
       setNewTaskTitle('')
       setNewTaskGoal('')
       toast.success('Tarefa adicionada ao checklist semanal.')
-      void qc.invalidateQueries({ queryKey: ['yoy-checklist'] })
+      void qc.invalidateQueries({ queryKey: ['yoy-checklist'] }, { cancelRefetch: false })
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : 'Erro ao adicionar tarefa.'),
   })
@@ -172,12 +172,12 @@ export function YoYCentralView({ onNavigate }: Props) {
         method: 'PATCH',
         body: JSON.stringify({ done }),
       }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['yoy-checklist'] }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['yoy-checklist'] }, { cancelRefetch: false }),
   })
 
   const deleteChecklistMutation = useMutation({
     mutationFn: (id: string) => api(`/api/v1/yoy/checklist/${id}`, { method: 'DELETE' }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['yoy-checklist'] }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['yoy-checklist'] }, { cancelRefetch: false }),
   })
 
   const evolutionOption = useMemo(() => {
@@ -997,8 +997,8 @@ export function YoYCentralView({ onNavigate }: Props) {
         open={wizardOpen}
         onClose={() => setWizardOpen(false)}
         onCommitted={() => {
-          void qc.invalidateQueries({ queryKey: ['yoy-comparison'] })
-          void qc.invalidateQueries({ queryKey: ['yoy-simulate'] })
+          void qc.invalidateQueries({ queryKey: ['yoy-comparison'] }, { cancelRefetch: false })
+          void qc.invalidateQueries({ queryKey: ['yoy-simulate'] }, { cancelRefetch: false })
         }}
       />
 

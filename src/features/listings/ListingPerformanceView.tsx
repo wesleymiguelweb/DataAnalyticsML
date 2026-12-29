@@ -76,6 +76,8 @@ type Extra = {
   calculated_at: string
   /** Modo privado (ou papel sem acesso a custos): o servidor esconde o custo do produto e a sobra estimada. */
   costs_masked?: boolean
+  /** `sales`: lucro antes dos Ads, das vendas importadas. */
+  result_basis?: 'sales'
   /** Cascata do período inteiro, somada sobre os anúncios com venda no relatório de Vendas. */
   economics?: EconomicsSummary
 }
@@ -158,8 +160,10 @@ export function ListingPerformanceView({ onNavigate }: { onNavigate?: (view: str
   }
 
   const masked = paged.query.data?.costs_masked === true
-  // Custos digitados por linha ou cascata completa: só quando o servidor os oferece. Senão, o resultado vem das vendas.
-  const fromSales = !(paged.query.data?.items ?? []).some((item) => item.inputs || item.economics)
+  const items = paged.query.data?.items ?? []
+  const typesCost = items.some((item) => item.inputs)
+  // O servidor diz de onde vem o resultado; sem a indicação, custo digitado ou cascata na linha valem como resultado completo.
+  const fromSales = paged.query.data?.result_basis === 'sales' || !(typesCost || items.some((item) => item.economics))
   const allColumns: DataColumn<Item>[] = [
     {
       id: 'title', header: 'Anúncio', sortable: true, firstSort: 'asc',
@@ -223,7 +227,7 @@ export function ListingPerformanceView({ onNavigate }: { onNavigate?: (view: str
     },
     { id: 'experience', header: 'Experiência', cell: (item) => item.experience ?? '—' },
   ]
-  const columns = allColumns.filter((column) => column.id !== 'costs' || !fromSales)
+  const columns = allColumns.filter((column) => column.id !== 'costs' || typesCost)
 
   return (
     <div className="content lp">

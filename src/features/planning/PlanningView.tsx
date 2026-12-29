@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router'
 import { Check, Plus, ShieldCheck } from 'lucide-react'
 import { api } from '../../lib/api'
-import { formatDateTime, formatMoney } from '../../lib/format'
+import { formatDate, formatDateTime, formatDecimal, formatMoney } from '../../lib/format'
+import { RecordActions } from '../../design-system/RecordActions'
 import { Callout, Skeleton } from '../../design-system/primitives'
 import './PlanningView.css'
 import { ErrorState } from '../../design-system/QueryBoundary'
@@ -27,6 +29,17 @@ const GRAINS = [
   { id: 'ad', label: 'Anúncio' },
   { id: 'sku', label: 'SKU' },
 ]
+
+/** Uma meta ou regra: as colunas de contexto, o valor e as ações de corrigir e arquivar. */
+function PlanRow({ before, path, field, value, name, onDone }: { before: string[]; path: string; field: string; value: string; name: string; onDone: (message: string) => void }) {
+  return (
+    <tr>
+      {before.map((text, index) => <td key={index}>{text}</td>)}
+      <td>{formatDecimal(value, 2) ?? value}</td>
+      <td><RecordActions path={path} field={field} value={value} name={name} onDone={onDone} /></td>
+    </tr>
+  )
+}
 
 export function PlanningView() {
   const queryClient = useQueryClient()
@@ -81,7 +94,7 @@ export function PlanningView() {
       onSuccess: () => {
         reset()
         setMessage('Registro salvo com sucesso.')
-        queryClient.invalidateQueries()
+        queryClient.invalidateQueries(undefined, { cancelRefetch: false })
       },
       onError: (error) => setMessage(error instanceof Error ? error.message : 'Falha ao salvar.'),
     })
@@ -100,7 +113,7 @@ export function PlanningView() {
     mutationFn: async (id: string) => api<unknown>(`/api/v1/planning/manual-entries/${id}/approve`, { method: 'POST' }),
     onSuccess: () => {
       setMessage('Custo aprovado para entrar nos cálculos.')
-      queryClient.invalidateQueries()
+      queryClient.invalidateQueries(undefined, { cancelRefetch: false })
     },
     onError: (error) => setMessage(error instanceof Error ? error.message : 'Falha ao aprovar.'),
   })
@@ -110,7 +123,7 @@ export function PlanningView() {
       api<unknown>(`/api/v1/planning/quarantine/${id}/resolve`, { method: 'POST', body: JSON.stringify({ note }) }),
     onSuccess: () => {
       setMessage('Quarentena resolvida.')
-      queryClient.invalidateQueries()
+      queryClient.invalidateQueries(undefined, { cancelRefetch: false })
     },
     onError: (error) => setMessage(error instanceof Error ? error.message : 'Falha ao resolver.'),
   })
@@ -239,6 +252,10 @@ export function PlanningView() {
         <div className="plan-grid">
           <section className="plan-card">
             <div className="plan-card__head"><h2>Metas</h2></div>
+            <p className="mt-0 mb-4 text-sm text-muted">
+              Estas metas são registros de acompanhamento e não mudam cálculos. A meta de faturamento que recalcula a verba de Ads fica em{' '}
+              <Link to="/projecao">Projeção e meta</Link>.
+            </p>
             <form onSubmit={(event) => submit(event, () => targetMutation.mutate(target))}>
               <label>
                 <span>Métrica</span>
@@ -259,15 +276,14 @@ export function PlanningView() {
             </form>
             <div className="table-wrap">
               <table>
-                <thead><tr><th>Métrica</th><th>Grão</th><th>Período</th><th>Valor</th></tr></thead>
+                <thead><tr><th>Métrica</th><th>Grão</th><th>Período</th><th>Valor</th><th aria-label="Ações" /></tr></thead>
                 <tbody>
                   {(targets.data ?? []).map((row) => (
-                    <tr key={String(row.target_id)}>
-                      <td>{String(row.metric_id)}</td>
-                      <td>{String(row.grain)}</td>
-                      <td>{String(row.period_start)} a {String(row.period_end)}</td>
-                      <td>{String(row.target_value)}</td>
-                    </tr>
+                    <PlanRow
+                      key={String(row.target_id)} path={`/api/v1/planning/targets/${String(row.target_id)}`} field="target_value"
+                      value={String(row.target_value)} name={`meta de ${String(row.metric_id)}`} onDone={setMessage}
+                      before={[String(row.metric_id), String(row.grain), `${formatDate(String(row.period_start))} a ${formatDate(String(row.period_end))}`]}
+                    />
                   ))}
                 </tbody>
               </table>
@@ -289,15 +305,14 @@ export function PlanningView() {
             </form>
             <div className="table-wrap">
               <table>
-                <thead><tr><th>Métrica</th><th>Grão</th><th>Mínimo</th><th>Vigência</th></tr></thead>
+                <thead><tr><th>Métrica</th><th>Grão</th><th>Vigência</th><th>Mínimo</th><th aria-label="Ações" /></tr></thead>
                 <tbody>
                   {(guardrails.data ?? []).map((row) => (
-                    <tr key={String(row.guardrail_id)}>
-                      <td>{String(row.metric_id)}</td>
-                      <td>{String(row.grain)}</td>
-                      <td>{String(row.min_value)}</td>
-                      <td>{String(row.effective_from)}</td>
-                    </tr>
+                    <PlanRow
+                      key={String(row.guardrail_id)} path={`/api/v1/planning/guardrails/${String(row.guardrail_id)}`} field="min_value"
+                      value={String(row.min_value)} name={`regra de ${String(row.metric_id)}`} onDone={setMessage}
+                      before={[String(row.metric_id), String(row.grain), formatDate(String(row.effective_from))]}
+                    />
                   ))}
                 </tbody>
               </table>

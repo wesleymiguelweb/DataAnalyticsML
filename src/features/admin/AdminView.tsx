@@ -90,7 +90,7 @@ export function AdminView() {
     }),
     onSuccess: () => {
       setPassword('')
-      queryClient.invalidateQueries()
+      queryClient.invalidateQueries(undefined, { cancelRefetch: false })
     },
     onError: () => setMessage('Operador ou senha inválidos.'),
   })
@@ -99,7 +99,7 @@ export function AdminView() {
     mutationFn: async () => api<AuthStatus>('/api/v1/auth/setup', {
       method: 'POST', body: JSON.stringify({ name: 'Administrador', password }),
     }),
-    onSuccess: () => { setPassword(''); queryClient.invalidateQueries() },
+    onSuccess: () => { setPassword(''); queryClient.invalidateQueries(undefined, { cancelRefetch: false }) },
     onError: () => setMessage('Não foi possível criar o operador inicial.'),
   })
 
@@ -107,7 +107,7 @@ export function AdminView() {
     mutationFn: async () => api<AuthStatus>('/api/v1/auth/operators', {
       method: 'POST', body: JSON.stringify(newOperator),
     }),
-    onSuccess: () => { setNewOperator({ operator_id: '', name: '', role: 'viewer', password: '' }); queryClient.invalidateQueries() },
+    onSuccess: () => { setNewOperator({ operator_id: '', name: '', role: 'viewer', password: '' }); queryClient.invalidateQueries(undefined, { cancelRefetch: false }) },
     onError: () => setMessage('Não foi possível criar o operador.'),
   })
 
@@ -117,7 +117,7 @@ export function AdminView() {
       return
     }
     await api('/api/v1/auth/logout', { method: 'POST' })
-    queryClient.invalidateQueries()
+    queryClient.invalidateQueries(undefined, { cancelRefetch: false })
   }
 
   const isAdmin = auth.data?.authenticated && auth.data.principal.role === 'admin'
@@ -145,7 +145,7 @@ export function AdminView() {
       api<unknown>(`/api/v1/auth/operators/${encodeURIComponent(id)}/active`, {
         method: 'POST', body: JSON.stringify({ active }),
       }),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['auth-operators'] }) },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['auth-operators'] }, { cancelRefetch: false }) },
     onError: (error: Error) => setMessage(error.message),
   })
 
@@ -164,7 +164,7 @@ export function AdminView() {
   const [rollbackReason, setRollbackReason] = useState('')
   const rollback = useMutation({
     mutationFn: async (batchId: string) => rollbackBatch(batchId, rollbackReason),
-    onSuccess: () => { setMessage('Lote revertido.'); queryClient.invalidateQueries() },
+    onSuccess: () => { setMessage('Lote revertido.'); queryClient.invalidateQueries(undefined, { cancelRefetch: false }) },
     onError: (error) => setMessage(`Não foi possível reverter o lote. ${error instanceof Error ? error.message : ''}`.trim()),
   })
 

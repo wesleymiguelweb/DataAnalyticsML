@@ -78,7 +78,7 @@ function useSaveProfile() {
   return useMutation({
     mutationFn: (patch: ProfilePatch) => api<unknown>('/api/v1/company/profile', { method: 'PUT', body: JSON.stringify(patch) }),
     // Imposto, margem e custos mudam a história, o CPC sugerido e a DRE: tudo é recalculado.
-    onSuccess: () => queryClient.invalidateQueries(),
+    onSuccess: () => queryClient.invalidateQueries(undefined, { cancelRefetch: false }),
   })
 }
 
@@ -226,14 +226,14 @@ function AdsSection() {
     mutationFn: (value: string | null) => api('/api/v1/management/ads-targets', {
       method: 'PUT', body: JSON.stringify({ items: [{ scope: 'conta', scope_key: '__conta__', acos_max_pct: value }] }),
     }),
-    onSuccess: async () => { setAcosState('saved'); setAcos(null); await queryClient.invalidateQueries() },
+    onSuccess: async () => { setAcosState('saved'); setAcos(null); await queryClient.invalidateQueries(undefined, { cancelRefetch: false }) },
     onError: (error) => setAcosState(error instanceof Error ? error.message : 'Não salvou.'),
   })
   const saveInc = useMutation({
     mutationFn: (value: string | null) => api('/api/v1/management/ads-assumptions', {
       method: 'PUT', body: JSON.stringify({ incrementality_pct: value }),
     }),
-    onSuccess: async () => { setIncState('saved'); setInc(null); await queryClient.invalidateQueries() },
+    onSuccess: async () => { setIncState('saved'); setInc(null); await queryClient.invalidateQueries(undefined, { cancelRefetch: false }) },
     onError: (error) => setIncState(error instanceof Error ? error.message : 'Não salvou.'),
   })
   if (cpc.isLoading) return <Skeleton lines={3} />

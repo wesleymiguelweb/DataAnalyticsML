@@ -324,7 +324,7 @@ function GoalBlock({ data, onNavigate }: { data: Projection; onNavigate?: (view:
       setGoalDraft(null)
       setMarginDraft(null)
       setSaved('Salvo. O histórico anterior fica guardado.')
-      await queryClient.invalidateQueries({ queryKey: ['projection'] })
+      await queryClient.invalidateQueries({ queryKey: ['projection'] }, { cancelRefetch: false })
     },
     onError: (err: Error) => setError(err.message),
   })

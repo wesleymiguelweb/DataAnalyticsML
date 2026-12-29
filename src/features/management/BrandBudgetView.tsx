@@ -198,8 +198,8 @@ export function BrandBudgetView({ onNavigate }: { onNavigate?: (view: string) =>
       setDrafts({})
       setSimulation(null)
       setSaved(`Regras salvas para ${result.saved} marca(s), valendo de ${monthLabel(activeMonth)} ${noEnd || !validTo ? 'em diante, sem fim' : `até ${monthLabel(validTo)}`}. As versões anteriores ficam no histórico.`)
-      await queryClient.invalidateQueries({ queryKey: ['brand-budget'] })
-      await queryClient.invalidateQueries({ queryKey: ['management-summary'] })
+      await queryClient.invalidateQueries({ queryKey: ['brand-budget'] }, { cancelRefetch: false })
+      await queryClient.invalidateQueries({ queryKey: ['management-summary'] }, { cancelRefetch: false })
     },
     onError: (err: Error) => setError(err.message),
   })

@@ -1,4 +1,5 @@
 import { preserveUnreadable, reportSaveFailure } from './localFile'
+import { stateChanged } from './stateEvents'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -86,6 +87,7 @@ export type PlanningTarget = {
   target_value: string
   status: string
   created_at: string
+  history?: Array<{ target_value: string; period_start: string; period_end: string; changed_at: string }>
 }
 
 export type PlanningGuardrail = {
@@ -96,6 +98,7 @@ export type PlanningGuardrail = {
   effective_from: string
   status: string
   created_at: string
+  history?: Array<{ min_value: string; effective_from: string; changed_at: string }>
 }
 
 export type QuarantineRecord = {
@@ -411,7 +414,7 @@ function parseCsvRows(text: string): string[][] {
   return rows.filter((r) => r.some((c) => c !== ''))
 }
 
-async function readSpreadsheetRows(buffer: Buffer, fileName: string): Promise<unknown[][]> {
+export async function readSpreadsheetRows(buffer: Buffer, fileName: string): Promise<unknown[][]> {
   const lower = fileName.toLowerCase()
   if (lower.endsWith('.csv')) {
     return parseCsvRows(buffer.toString('utf-8'))
@@ -512,6 +515,7 @@ export class PlanningStore {
     } catch (err) {
       reportSaveFailure(this.stateFile, err)
     }
+    stateChanged()
   }
 
   private loadGrowthActionsFromDisk() {
@@ -554,6 +558,7 @@ export class PlanningStore {
     } catch (err) {
       reportSaveFailure(this.growthActionsFile, err)
     }
+    stateChanged()
   }
 
   private hydrateStoredAction(obj: Record<string, unknown>): GrowthAction {
@@ -1173,7 +1178,7 @@ export class PlanningStore {
   // --- Targets, Guardrails & Quarantine ---
 
   listTargets(): PlanningTarget[] {
-    return this.targets
+    return this.targets.filter((t) => t.status !== 'archived')
   }
 
   createTarget(body: Record<string, unknown>): PlanningTarget {
@@ -1200,8 +1205,52 @@ export class PlanningStore {
     return item
   }
 
+  /** Corrige uma meta: o valor anterior fica em `history`. */
+  updateTarget(id: string, body: Record<string, unknown>): PlanningTarget | null {
+    const found = this.targets.find((t) => t.target_id === id && t.status !== 'archived')
+    if (!found) return null
+    const start = String(body.period_start ?? found.period_start).trim()
+    const end = String(body.period_end ?? found.period_end).trim()
+    const value = 'target_value' in body ? normalizeCostString(body.target_value) : found.target_value
+    if (!start || !end || start > end) throw new Error('Período inválido: o fim vem depois do início.')
+    if (value === null) throw new Error('Informe um valor alvo válido.')
+    found.history = [...(found.history ?? []), { target_value: found.target_value, period_start: found.period_start, period_end: found.period_end, changed_at: nowIso() }]
+    Object.assign(found, { period_start: start, period_end: end, target_value: value })
+    this.savePlanningStateToDisk()
+    return found
+  }
+
+  /** Meta arquivada sai das telas e continua no arquivo. */
+  archiveTarget(id: string): boolean {
+    const found = this.targets.find((t) => t.target_id === id && t.status !== 'archived')
+    if (!found) return false
+    found.status = 'archived'
+    this.savePlanningStateToDisk()
+    return true
+  }
+
   listGuardrails(): PlanningGuardrail[] {
-    return this.guardrails
+    return this.guardrails.filter((g) => g.status !== 'archived')
+  }
+
+  updateGuardrail(id: string, body: Record<string, unknown>): PlanningGuardrail | null {
+    const found = this.guardrails.find((g) => g.guardrail_id === id && g.status !== 'archived')
+    if (!found) return null
+    const from = String(body.effective_from ?? found.effective_from).trim()
+    const value = 'min_value' in body ? normalizeCostString(body.min_value) : found.min_value
+    if (!from || value === null) throw new Error('Informe a vigência e um valor mínimo válido.')
+    found.history = [...(found.history ?? []), { min_value: found.min_value, effective_from: found.effective_from, changed_at: nowIso() }]
+    Object.assign(found, { effective_from: from, min_value: value })
+    this.savePlanningStateToDisk()
+    return found
+  }
+
+  archiveGuardrail(id: string): boolean {
+    const found = this.guardrails.find((g) => g.guardrail_id === id && g.status !== 'archived')
+    if (!found) return false
+    found.status = 'archived'
+    this.savePlanningStateToDisk()
+    return true
   }
 
   createGuardrail(body: Record<string, unknown>): PlanningGuardrail {

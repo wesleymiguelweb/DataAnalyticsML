@@ -28,11 +28,9 @@ export function BrandGroupsPanel({ month }: { month: string }) {
     mutationFn: (items: Array<{ source: string; target_brand: string | null }>) =>
       api<{ saved: number }>('/api/v1/management/brand-aliases', { method: 'PUT', body: JSON.stringify({ items }) }),
     onSuccess: async (result) => {
+      await queryClient.invalidateQueries({ queryKey: ['brand-aliases'] }, { cancelRefetch: false })
       setChoice({})
       setMessage({ tone: 'positive', text: `${result.saved} marca(s) agrupada(s). Verba, faturamento e gasto já usam o agrupamento.` })
-      await queryClient.invalidateQueries({ queryKey: ['brand-aliases'] })
-      await queryClient.invalidateQueries({ queryKey: ['brand-budget'] })
-      await queryClient.invalidateQueries({ queryKey: ['listing-brands'] })
     },
     onError: (err: Error) => setMessage({ tone: 'negative', text: err.message }),
   })

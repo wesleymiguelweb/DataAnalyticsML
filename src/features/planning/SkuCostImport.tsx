@@ -62,7 +62,7 @@ export function SkuCostImport() {
       setPreview(null)
       setDone(result)
       setFile(null)
-      await queryClient.invalidateQueries()
+      await queryClient.invalidateQueries(undefined, { cancelRefetch: false })
     },
     onError: (err: Error) => setError(err.message),
   })

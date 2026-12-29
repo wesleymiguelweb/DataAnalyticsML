@@ -61,7 +61,7 @@ export function GeneralCostsTable() {
         ? `${editing.cost.name} desativado a partir de ${shortMonth(fromMonth)}. Os meses anteriores continuam com o custo.`
         : `${editing?.cost.name}: novo valor a partir de ${shortMonth(fromMonth)}. Os meses anteriores não mudam.` })
       setEditing(null)
-      await queryClient.invalidateQueries()
+      await queryClient.invalidateQueries(undefined, { cancelRefetch: false })
     },
     onError: (err: Error) => setMessage({ tone: 'negative', text: err.message }),
   })

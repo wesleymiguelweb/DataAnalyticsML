@@ -31,7 +31,7 @@ function useGoal() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: (body: { campaign: string; goal: Goal }) => api('/api/v1/management/ads-adjustments/goal', { method: 'PUT', body: JSON.stringify(body) }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['ads-adjustments'] }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['ads-adjustments'] }, { cancelRefetch: false }),
   })
 }
 
@@ -192,7 +192,7 @@ function History({ rows, campaigns }: { rows: AdjustmentRow[]; campaigns: PlanCa
   const [open, setOpen] = useState(false)
   const remove = useMutation({
     mutationFn: (id: string) => api(`/api/v1/management/ads-adjustments/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['ads-adjustments'] }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['ads-adjustments'] }, { cancelRefetch: false }),
   })
   return (
     <section className="flex flex-col gap-3" aria-labelledby="plan-history">

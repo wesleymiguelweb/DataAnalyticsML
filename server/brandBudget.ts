@@ -1,4 +1,5 @@
 import { periodFits } from './adsPeriods'
+import { NO_BRAND, brandKey, brandResolver } from './brands'
 import type { StoreSnapshot } from './mlAnalytics'
 import { planningStore } from './planningStore'
 
@@ -7,23 +8,6 @@ function decReq(n: number, places = 2): string {
 }
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/
-const NO_BRAND = 'Sem marca'
-
-export function brandKey(name: string): string {
-  return name
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase()
-}
-
-export function brandFromCampaign(name: string | null | undefined): string | null {
-  if (!name) return null
-  const match = /^\s*(.+?)\s*\[/.exec(name)
-  const brand = match?.[1]?.trim()
-  return brand || null
-}
 
 function monthBounds(month: string): { from: string; to: string; days: number } {
   const [y, m] = month.split('-').map(Number)
@@ -56,32 +40,6 @@ function coveredDays(spans: Array<{ from: string; to: string }>): number {
     for (let t = start; t <= end; t += 86_400_000) days.add(new Date(t).toISOString().slice(0, 10))
   }
   return days.size
-}
-
-/**
- * Marca de cada anúncio pelo nome das campanhas. Vale primeiro a campanha em que ele mesmo está ou esteve, com ou sem
- * impressão; só sem nenhuma, a campanha que gerou uma venda indireta dele. Duas marcas no mesmo nível: não decide.
- */
-export function listingBrands(snapshot: Pick<StoreSnapshot, 'adsRows' | 'adsIdleRows' | 'adsSalesRows'>): (listingId: string | null | undefined) => string | null {
-  const idOf = (id: string | null | undefined) => (id ?? '').replace(/\D/g, '')
-  const own = new Map<string, Map<string, string>>()
-  const sold = new Map<string, Map<string, string>>()
-  const add = (map: typeof own, id: string | null | undefined, campaign: string | null | undefined) => {
-    const brand = brandFromCampaign(campaign ?? null)
-    const key = idOf(id)
-    if (!brand || !key) return
-    map.set(key, (map.get(key) ?? new Map<string, string>()).set(brandKey(brand), brand))
-  }
-  for (const r of snapshot.adsRows) add(own, r.ad_id, r.campaign)
-  for (const r of snapshot.adsIdleRows) add(own, r.ad_id, r.campaign)
-  for (const r of snapshot.adsSalesRows) {
-    add(own, r.sponsored_id, r.campaign_name)
-    add(sold, r.sold_id, r.campaign_name)
-  }
-  return (id) => {
-    const named = own.get(idOf(id)) ?? sold.get(idOf(id))
-    return named?.size === 1 ? [...named.values()][0] : null
-  }
 }
 
 type CampaignDaily = { daily: number; campaigns: string[] }
@@ -155,8 +113,8 @@ export function buildBrandBudget(
     return item
   }
 
-  const brandOf = listingBrands(snapshot)
-  const brandFor = (listingId: string | null | undefined) => brandOf(listingId) ?? NO_BRAND
+  const resolver = brandResolver(snapshot)
+  const brandFor = (listingId: string | null | undefined) => resolver.listing(listingId).brand ?? NO_BRAND
 
   for (const line of monthSales) {
     const brand = brandFor(line.listing_id)
@@ -221,7 +179,7 @@ export function buildBrandBudget(
     })
   }
   for (const [campaign, info] of meta) {
-    const named = brandFromCampaign(campaign)
+    const named = resolver.campaign(campaign)
     if (!named || info.dailyBudget === null || info.dailyBudget === undefined) continue
     if ((info.status ?? '').toLowerCase().startsWith('paus')) continue
     const entry = campaignBudgets.get(named) ?? { daily: 0, campaigns: [] }

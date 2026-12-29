@@ -64,7 +64,7 @@ export function WeeklyJournal({ campaignNames }: Props) {
       }),
     onSuccess: () => {
       setNote('')
-      queryClient.invalidateQueries({ queryKey: ['weekly-notes'] })
+      queryClient.invalidateQueries({ queryKey: ['weekly-notes'] }, { cancelRefetch: false })
     },
   })
 

@@ -48,6 +48,8 @@ data/ads-checklist.json
 data/ads-checklist.json.*.tmp
 data/ads-adjustments.json
 data/ads-adjustments.json.*.tmp
+data/ads-settings.json
+data/ads-settings.json.*.tmp
 data/yoy-store.json
 data/yoy-store.json.*.tmp
 data/settings-state.json

@@ -1,3 +1,4 @@
+import { RecordActions } from '../design-system/RecordActions'
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, ArrowLeftRight, Plus, RefreshCw, WalletCards } from 'lucide-react'
@@ -100,7 +101,7 @@ export function BudgetManagementView({ analyses, company }: Props) {
     mutationFn: ({ path, body }: MutationInput) => api<unknown>(path, { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: (_data, input) => {
       if (input.idempotencyScope) idempotencyKeys.current.delete(input.idempotencyScope)
-      queryClient.invalidateQueries({ queryKey: ['budget-manager'] })
+      queryClient.invalidateQueries({ queryKey: ['budget-manager'] }, { cancelRefetch: false })
     },
   })
   const idempotencyKey = (scope: string): string => {
@@ -161,7 +162,7 @@ export function BudgetManagementView({ analyses, company }: Props) {
       <div className="budget-manager-scope">
         {field('Workspace autorizado', <select value={activeWorkspaceId} onChange={(event) => { setWorkspaceId(event.target.value); setPoolId(''); setPlanId(''); setCampaignAllocationId(''); if (event.target.value !== company?.workspace_id) setProfileInput('') }} disabled={workspaces.isLoading}>{availableWorkspaces.map((workspace) => <option key={workspace.workspace_id} value={workspace.workspace_id}>{workspace.name} · {workspace.workspace_id}</option>)}</select>)}
         {field('Envelope', <select value={activePoolId} onChange={(event) => { setPoolId(event.target.value); setPlanId(''); setCampaignAllocationId('') }} disabled={!pools.data?.length}><option value="">Selecione</option>{availablePools.map((pool) => <option key={pool.id} value={pool.id}>{pool.name} · {pool.currency}</option>)}</select>)}
-        <button type="button" className="secondary-button" onClick={() => queryClient.invalidateQueries({ queryKey: ['budget-manager'] })}><RefreshCw size={14} /> Atualizar</button>
+        <button type="button" className="secondary-button" onClick={() => queryClient.invalidateQueries({ queryKey: ['budget-manager'] }, { cancelRefetch: false })}><RefreshCw size={14} /> Atualizar</button>
       </div>
     </section>
     {readError && <div className="budget-manager-alert error"><AlertCircle size={16} />{errorText}</div>}
@@ -177,6 +178,12 @@ export function BudgetManagementView({ analyses, company }: Props) {
     </section>
 
     <AllocationRecommendation workspaceId={activeWorkspaceId} profileId={profileId} poolId={activePoolId || undefined} currency={currency} />
+
+    {selectedPool && <section className="budget-manager-panel panel">
+      <div className="budget-manager-heading"><div><h3>Corrigir envelope</h3><p>{selectedPool.name}: {formatMoney(selectedPool.total_amount, currency)} aprovados. Reduzir abaixo do plano vigente não é permitido; arquivar tira das telas e mantém o razão.</p></div>
+        <RecordActions key={selectedPool.id} path={`/api/v1/advertising/budgets/pools/${selectedPool.id}`} field="total_amount" value={selectedPool.total_amount} name={`verba do envelope ${selectedPool.name}`} />
+      </div>
+    </section>}
 
     {current && <section className="budget-manager-panel panel">
       <div className="budget-manager-heading"><div><h3>{current.name}</h3><p>Posição em {formatDate(current.data_as_of)} · valores em {currency}</p></div><span className={`budget-manager-badge ${current.has_approved_plan ? '' : 'warning'}`}>{current.has_approved_plan ? 'Plano vigente' : 'Sem plano aprovado'}</span></div>
@@ -216,6 +223,7 @@ export function BudgetManagementView({ analyses, company }: Props) {
           <button className="primary-button" disabled={mutation.isPending || !activePlanId}><Plus size={14} /> Alocar</button>
         </form>
         <div className="budget-manager-list">{availableCampaignAllocations.map((allocation) => <button type="button" className={allocation.id === activeCampaignAllocationId ? 'selected' : ''} key={allocation.id} onClick={() => setCampaignAllocationId(allocation.id)}><span>{allocation.campaign_id} · {allocation.status}</span><strong>{formatMoney(allocation.allocated_amount, allocation.currency)}</strong></button>)}</div>
+        {activeCampaignAllocationId && <RecordActions key={activeCampaignAllocationId} path={`/api/v1/advertising/budgets/allocations/${activeCampaignAllocationId}`} name={`alocação de ${availableCampaignAllocations.find((item) => item.id === activeCampaignAllocationId)?.campaign_id ?? ''}`} removeLabel="Remover" />}
       </details>
 
       <details className="budget-manager-panel panel"><summary><span><Plus size={15} /> Subalocar por anúncio</span></summary>

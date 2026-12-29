@@ -33,6 +33,7 @@ export type Campaign = Metrics & {
   daily_budget: string | null
   roas_target: string | null
   acos_max: string | null
+  acos_max_declared?: string | null
   acos_max_source: 'campanha' | 'conta' | 'sugerido' | 'sugerido_campanha' | null
   acos_max_suggested?: string | null
   break_even_acos?: string | null
@@ -169,7 +170,7 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
       setTargets({})
       setSimulated(null)
       setSaved('ACOS máximo salvo. As versões anteriores ficam no histórico.')
-      await queryClient.invalidateQueries({ queryKey: ['cpc-control'] })
+      await queryClient.invalidateQueries({ queryKey: ['cpc-control'] }, { cancelRefetch: false })
     },
     onError: (err: Error) => setError(err.message),
   })
@@ -214,8 +215,8 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
       setIncText(null)
       setSimulatedInc(null)
       setSaved('Venda vinda de Ads salva. A versão anterior fica no histórico.')
-      await queryClient.invalidateQueries({ queryKey: ['cpc-control'] })
-      await queryClient.invalidateQueries({ queryKey: ['ads-assumptions'] })
+      await queryClient.invalidateQueries({ queryKey: ['cpc-control'] }, { cancelRefetch: false })
+      await queryClient.invalidateQueries({ queryKey: ['ads-assumptions'] }, { cancelRefetch: false })
     },
     onError: (err: Error) => setError(err.message),
   })

@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { stateChanged } from './stateEvents'
 
 /**
  * Persistência local em JSON. Duas garantias que valem para todos os estados em `data/`:
@@ -59,4 +60,6 @@ export function writeJsonState(file: string, state: unknown): void {
   } catch (err) {
     reportSaveFailure(file, err)
   }
+  // Mesmo sem conseguir gravar no disco a memória mudou: as telas precisam mostrar o que vale agora.
+  stateChanged()
 }

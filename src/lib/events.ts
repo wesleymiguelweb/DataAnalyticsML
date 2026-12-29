@@ -8,6 +8,7 @@ export function subscribeEvents(onEvent: (type: string, payload: unknown) => voi
     'analyses.updated',
     'budget.updated',
     'job.finished',
+    'state.changed',
   ]
   const handler = (event: MessageEvent<string>) => {
     try {

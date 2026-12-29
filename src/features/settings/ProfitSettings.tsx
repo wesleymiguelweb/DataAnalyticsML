@@ -43,7 +43,7 @@ function Form({ profile, compact, onSaved }: { profile: CompanyProfile; compact:
     },
     onSuccess: async () => {
       setMessage({ ok: true, text: 'Salvo. Sugestão de ACOS, DRE e história do mês já usam os novos valores.' })
-      await queryClient.invalidateQueries()
+      await queryClient.invalidateQueries(undefined, { cancelRefetch: false })
       onSaved?.()
     },
     onError: (error: Error) => setMessage({ ok: false, text: error.message }),

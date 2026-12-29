@@ -66,13 +66,13 @@ export function OverviewScreen({ onNavigate }: { onNavigate: (view: string) => v
           period_to: admin.data?.period.to ?? null,
         }),
       }),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['admin-overview'] }) },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['admin-overview'] }, { cancelRefetch: false }) },
   })
 
   const remove = useMutation({
     mutationFn: (id: string) => api<{ deleted: boolean }>(`/api/v1/analyses/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
-      for (const key of ['analyses', 'diagnostics-summary', 'skus']) queryClient.invalidateQueries({ queryKey: [key] })
+      for (const key of ['analyses', 'diagnostics-summary', 'skus']) queryClient.invalidateQueries({ queryKey: [key] }, { cancelRefetch: false })
     },
   })
 

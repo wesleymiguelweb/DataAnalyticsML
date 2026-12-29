@@ -227,7 +227,7 @@ export function MlReportImport({ onOpenQueries }: { onOpenQueries?: () => void }
         update(index, { error: err instanceof Error ? err.message : 'Falha na publicação.', state: 'erro' })
       }
     }
-    await queryClient.invalidateQueries()
+    await queryClient.invalidateQueries(undefined, { cancelRefetch: false })
     setBusy(false)
   }
 

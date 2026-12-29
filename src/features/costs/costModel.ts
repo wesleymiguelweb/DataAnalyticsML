@@ -35,7 +35,7 @@ export function useSaveCost(onSaved: (label: string, saved: Saved) => void) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: ({ path, body, method = 'PUT' }: { path: string; body: Record<string, unknown>; label: string; method?: 'PUT' | 'POST' | 'DELETE' }) => api<Saved>(path, { method, body: JSON.stringify(body) }),
-    onSuccess: (saved, { label }) => { onSaved(label, saved); void client.invalidateQueries() },
+    onSuccess: (saved, { label }) => { onSaved(label, saved); void client.invalidateQueries(undefined, { cancelRefetch: false }) },
   })
 }
 

@@ -1,4 +1,4 @@
-import { brandFromCampaign, brandKey, listingBrands } from './brandBudget'
+import { brandKey, brandResolver } from './brands'
 import type { CatalogProduct } from './catalogStore'
 import { commercialDates } from './commercialDates'
 import { adsMargins, digits, recognized, shiftDay, type AdsMargins, type CostData } from './costs'
@@ -80,8 +80,8 @@ const skuKey = (s: string | null | undefined) => (s ?? '').trim().toUpperCase()
 
 /** Marca pela campanha; sem ela, ou com duas marcas em disputa, pela do cadastro. */
 function brandIndex(data: StoreSnapshot, stock: StockMap): (id: string) => string | null {
-  const byCampaign = listingBrands(data)
-  const known = new Map(data.adsRows.flatMap((r) => { const b = brandFromCampaign(r.campaign); return b ? [[brandKey(b), b] as const] : [] }))
+  const resolver = brandResolver(data)
+  const known = new Map(data.adsRows.flatMap((r) => { const b = resolver.campaign(r.campaign); return b ? [[brandKey(b), b] as const] : [] }))
   const bySku = new Map<string, Set<string>>()
   for (const l of data.salesLines) {
     const brand = stock.get(skuKey(l.sku))?.brand
@@ -91,7 +91,7 @@ function brandIndex(data: StoreSnapshot, stock: StockMap): (id: string) => strin
   }
   return (id) => {
     const cat = bySku.get(id)
-    return byCampaign(id) ?? (cat?.size === 1 ? [...cat][0] : null)
+    return resolver.listing(id).brand ?? (cat?.size === 1 ? [...cat][0] : null)
   }
 }
 
@@ -363,7 +363,8 @@ export function buildBrandAllocation(data: Data, opts: AllocationOptions): Recor
     const all = lines.reduce((t, _l, i) => t + f(i), 0)
     return div(lines.reduce((t, l, i) => t + (l.organic >= RULES.strong_organic ? f(i) : 0), 0) * 100, all)
   }
-  const reserveOf = (key: string, own: readonly Listing[]) => [...summary].filter(([c]) => { const b = brandFromCampaign(c); return b !== null && brandKey(b) === key }).reduce((t, [c, e]) => {
+  const campaignBrand = brandResolver(data).campaign
+  const reserveOf = (key: string, own: readonly Listing[]) => [...summary].filter(([c]) => { const b = campaignBrand(c); return b !== null && brandKey(b) === key }).reduce((t, [c, e]) => {
     const detailed = own.filter((l) => l.campaign === c).reduce((s, l) => s + l.paceDay, 0)
     return t + Math.max(0, (div(e.spend, e.days.size) ?? 0) - detailed) * D
   }, 0)
@@ -375,7 +376,7 @@ export function buildBrandAllocation(data: Data, opts: AllocationOptions): Recor
     const base = baseOf(own)
     const sales = own.reduce((t, l) => t + l.sales, 0)
     const roles = live.map((l) => classify(l, base).role)
-    const limits = [...summary].filter(([c, e]) => { const b = brandFromCampaign(c); return b !== null && brandKey(b) === key && e.limit !== null && !/^paus|inativ/i.test(e.status ?? '') })
+    const limits = [...summary].filter(([c, e]) => { const b = campaignBrand(c); return b !== null && brandKey(b) === key && e.limit !== null && !/^paus|inativ/i.test(e.status ?? '') })
     return {
       brand: name, budget: m2(opts.budgetOf(name)), pace_month: m2(now + reserve), limit_month: limits.length ? m2(limits.reduce((t, [, e]) => t + e.limit!, 0) * D) : null,
       roas: m2(base.roas), sales: m2(sales), ads_share_pct: m2(div(own.reduce((t, l) => t + l.adSales, 0) * 100, sales)), strong_share_pct: m2(strongShare(own, (i) => own[i].paceDay)),
@@ -407,7 +408,7 @@ export function buildBrandAllocation(data: Data, opts: AllocationOptions): Recor
   const campaigns = used.map((c) => {
     const of = lines.filter((l) => l.campaign === c)
     const e = summary.get(c)
-    const shared = brandFromCampaign(c) === null
+    const shared = campaignBrand(c) === null
     return {
       campaign: c, shared, limit_day: m2(e?.limit ?? null), now_day: m2(of.reduce((t, l) => t + l.now, 0) / D), want_day: m2(of.reduce((t, l) => t + l.amount, 0) / D),
       strong_share_pct: m2(strongShare(of, (i) => of[i].now)), listings: of.filter((l) => l.now > 0).length,

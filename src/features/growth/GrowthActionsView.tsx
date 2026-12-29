@@ -116,8 +116,8 @@ export function GrowthActionsView({ onNavigate }: Props) {
       }),
     onSuccess: (updated) => {
       if (updated.budget_warning) setSavedWarning(updated.budget_warning)
-      void qc.invalidateQueries({ queryKey: ['growth-actions'] })
-      void qc.invalidateQueries({ queryKey: ['growth-budget'] })
+      void qc.invalidateQueries({ queryKey: ['growth-actions'] }, { cancelRefetch: false })
+      void qc.invalidateQueries({ queryKey: ['growth-budget'] }, { cancelRefetch: false })
     },
   })
 
@@ -125,8 +125,8 @@ export function GrowthActionsView({ onNavigate }: Props) {
     mutationFn: (id: string) => api(`/api/v1/growth/actions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     onSuccess: (_res, id) => {
       if (selectedId === id) setSelectedId(null)
-      void qc.invalidateQueries({ queryKey: ['growth-actions'] })
-      void qc.invalidateQueries({ queryKey: ['growth-budget'] })
+      void qc.invalidateQueries({ queryKey: ['growth-actions'] }, { cancelRefetch: false })
+      void qc.invalidateQueries({ queryKey: ['growth-budget'] }, { cancelRefetch: false })
     },
   })
 

@@ -46,20 +46,15 @@ export function BrandMappingPanel({ month }: { month: string }) {
     queryFn: () => api<Page>(`/api/v1/management/brands?${params.toString()}`),
     placeholderData: keepPreviousData,
   })
-  const refresh = async () => {
-    await queryClient.invalidateQueries({ queryKey: ['listing-brands'] })
-    await queryClient.invalidateQueries({ queryKey: ['brand-budget'] })
-    await queryClient.invalidateQueries({ queryKey: ['management-summary'] })
-  }
   const save = useMutation({
     mutationFn: () => api<{ saved: number }>('/api/v1/management/brands', {
       method: 'PUT',
       body: JSON.stringify({ items: Object.entries(edits).map(([key, brand]) => ({ key_type: 'listing', key, brand })) }),
     }),
     onSuccess: async (result) => {
+      await queryClient.invalidateQueries({ queryKey: ['listing-brands'] }, { cancelRefetch: false })
       setEdits({})
       setMessage({ tone: 'positive', text: `${result.saved} anúncio(s) com marca informada.` })
-      await refresh()
     },
     onError: (err: Error) => setMessage({ tone: 'negative', text: err.message }),
   })
@@ -77,8 +72,6 @@ export function BrandMappingPanel({ month }: { month: string }) {
     }
     setMessage({ tone: 'positive', text: `Planilha lida: ${body.listings} anúncio(s) e ${body.skus} SKU/EAN com marca, ${body.brands?.length ?? 0} marca(s)`
       + `${body.conflicts ? `; ${body.conflicts} código(s) com duas marcas ficaram de fora` : ''}. Agrupe as marcas novas abaixo, se for o caso.` })
-    await queryClient.invalidateQueries({ queryKey: ['brand-aliases'] })
-    await refresh()
   }
 
   const data = query.data

@@ -38,8 +38,8 @@ export function InboxPanel({ compact = false }: { compact?: boolean }) {
   const sync = useMutation({
     mutationFn: syncNow,
     onSuccess: async (data) => {
-      await queryClient.invalidateQueries({ queryKey: ['inbox-status'] })
-      if (data.results.some((r) => r.status === 'publicado')) await queryClient.invalidateQueries()
+      await queryClient.invalidateQueries({ queryKey: ['inbox-status'] }, { cancelRefetch: false })
+      if (data.results.some((r) => r.status === 'publicado')) await queryClient.invalidateQueries(undefined, { cancelRefetch: false })
     },
   })
   const data = status.data

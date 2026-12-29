@@ -12,6 +12,7 @@ import { Button } from '../design-system/Button'
 import { IconButton } from '../design-system/IconButton'
 import { cx } from '../design-system/cx'
 import { setMaskSensitiveCosts } from '../lib/api'
+import { isOwnChange, onStateChanged } from '../lib/stateSync'
 import { subscribeEvents } from '../lib/events'
 import { toggleThemeMode, useThemeMode } from '../lib/theme'
 import { areaOf, navAreas, pathOf, viewOfPath } from './navigation'
@@ -58,8 +59,9 @@ export function AppShell() {
   // Navegar abre a tela no topo.
   useEffect(() => { window.scrollTo?.(0, 0) }, [pathname])
 
-  // Importação nova ou desfeita (inclusive pela pasta de entrada) muda os números de todas as telas.
-  useEffect(() => subscribeEvents(() => { queryClient.invalidateQueries() }), [queryClient])
+  // Importação nova, desfeita ou qualquer gravação, desta aba ou de outra, muda os números de todas as telas.
+  useEffect(() => onStateChanged(() => queryClient.invalidateQueries()), [queryClient])
+  useEffect(() => subscribeEvents((type, payload) => { if (!isOwnChange(type, payload)) void queryClient.invalidateQueries() }), [queryClient])
 
   return (
     <div

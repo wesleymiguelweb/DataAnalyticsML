@@ -378,8 +378,8 @@ export function BrandPlanPanel({ month, brands, onEditRules }: { month: string; 
   })
 
   const invalidatePlans = async () => {
-    await queryClient.invalidateQueries({ queryKey: ['brand-plan'] })
-    await queryClient.invalidateQueries({ queryKey: ['brand-plan-saved'] })
+    await queryClient.invalidateQueries({ queryKey: ['brand-plan'] }, { cancelRefetch: false })
+    await queryClient.invalidateQueries({ queryKey: ['brand-plan-saved'] }, { cancelRefetch: false })
   }
 
   const savePlan = useMutation({
@@ -413,7 +413,7 @@ export function BrandPlanPanel({ month, brands, onEditRules }: { month: string; 
     onSuccess: async (result) => {
       setMessage({ tone: 'positive', text: `Ação registrada (v${result.saved.version}). É um diário manual: nada foi enviado ao Mercado Livre.` })
       resetActionForm()
-      await queryClient.invalidateQueries({ queryKey: ['brand-actions'] })
+      await queryClient.invalidateQueries({ queryKey: ['brand-actions'] }, { cancelRefetch: false })
     },
     onError: (err: Error) => setMessage({ tone: 'negative', text: err.message }),
   })
@@ -423,7 +423,7 @@ export function BrandPlanPanel({ month, brands, onEditRules }: { month: string; 
     onSuccess: async (_result, actionId) => {
       if (editingActionId === actionId) resetActionForm()
       setMessage({ tone: 'positive', text: 'Ação excluída da lista. O histórico continua guardado como versão excluída.' })
-      await queryClient.invalidateQueries({ queryKey: ['brand-actions'] })
+      await queryClient.invalidateQueries({ queryKey: ['brand-actions'] }, { cancelRefetch: false })
     },
     onError: (err: Error) => setMessage({ tone: 'negative', text: err.message }),
   })
@@ -481,6 +481,7 @@ export function BrandPlanPanel({ month, brands, onEditRules }: { month: string; 
     if (mode === 'retorno' && applied.target_acos) body.target_acos_pct = applied.target_acos
     if (mode === 'escala' && applied.max_acos) body.max_acos_pct = applied.max_acos
     if (applied.goal_revenue) body.goal_revenue = applied.goal_revenue
+    if (applied.budget) body.budget_amount = applied.budget
     savePlan.mutate(body)
   }
 
@@ -594,7 +595,7 @@ export function BrandPlanPanel({ month, brands, onEditRules }: { month: string; 
         </form>
         {applied.budget && (
           <p className="bp-sim-note" role="status">
-            Verba simulada de <b>{money(applied.budget)}</b>: entra nesta prévia, mas o plano salvo usa a verba da regra da marca em Regras.
+            Verba simulada de <b>{money(applied.budget)}</b>: o plano salvo guarda esta verba. O limite da marca em Verba e regras não muda.
           </p>
         )}
       </div>

@@ -1,4 +1,6 @@
 import { preserveUnreadable, reportSaveFailure } from './localFile'
+import { stateChanged } from './stateEvents'
+import { ACCOUNT_LIMIT, NO_ADS_SETTINGS, type AdsSettingsView } from './adsSettings'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -399,6 +401,7 @@ export class MlStore {
     } catch (err) {
       reportSaveFailure(this.stateFile, err)
     }
+    stateChanged()
   }
 
   getPersistence(): string {
@@ -979,6 +982,7 @@ export class MlStore {
       listing_sold_only: parsed.listing_sold_only,
       periods: parsed.periods,
     }
+    this.renameCampaigns()
     this.batches.unshift(record)
     if (isAdsKind(record.dataset_type) && this.adsPeriodRows(record.dataset_type).some((r) => r.batch_id === batchId)) this.syncBatchPeriods(record)
     this.version += 1
@@ -1160,6 +1164,7 @@ export class MlStore {
   }
 
   private costSource: (() => CostBook) | null = null
+  private adsSettingsSource: () => AdsSettingsView = () => NO_ADS_SETTINGS
 
   private costs(): CostBook {
     return this.costSource?.() ?? new CostBook()
@@ -1170,9 +1175,59 @@ export class MlStore {
     this.costSource = source
   }
 
+  /** O que a pessoa informou sobre campanhas, marcas e limites. */
+  useAdsSettings(source: () => AdsSettingsView): void {
+    this.adsSettingsSource = source
+    this.renameCampaigns()
+  }
+
+  /**
+   * Campanha renomeada no Mercado Ads: o histórico do nome antigo passa a ser lido com o atual em todas as telas.
+   * O nome do arquivo fica em `campaign_raw`, então desmarcar devolve a linha como veio.
+   */
+  renameCampaigns(): void {
+    const { current } = this.adsSettingsSource().campaigns
+    const rename = (row: { campaign: string | null; campaign_raw?: string }) => {
+      const raw = row.campaign_raw ?? row.campaign
+      if (raw === null) return
+      const name = current.get(raw) ?? raw
+      row.campaign = name
+      if (name === raw) delete row.campaign_raw
+      else row.campaign_raw = raw
+    }
+    for (const rows of [this.adsRows, this.campaignSummaryRows, this.campaignPlacementRows, this.adsIdleRows]) rows.forEach(rename)
+    for (const row of this.adsSalesRows as Array<AdsSalesRow & { campaign_raw?: string }>) {
+      const raw = row.campaign_raw ?? row.campaign_name
+      const name = current.get(raw) ?? raw
+      row.campaign_name = name
+      if (name === raw) delete row.campaign_raw
+      else row.campaign_raw = raw
+    }
+  }
+
+  /** Nomes como vieram nos arquivos, com o último dia visto e os lotes em que aparecem. */
+  campaignNames(): Array<{ name: string; current: string; last_seen: string | null; batches: Set<string> }> {
+    const out = new Map<string, { name: string; current: string; last_seen: string | null; batches: Set<string> }>()
+    const see = (row: { campaign?: string | null; campaign_name?: string; campaign_raw?: string; batch_id?: string }, last: string) => {
+      const shown = row.campaign ?? row.campaign_name
+      const name = row.campaign_raw ?? shown
+      if (!name || !shown) return
+      const e = out.get(name) ?? { name, current: shown, last_seen: null, batches: new Set<string>() }
+      if (e.last_seen === null || last > e.last_seen) e.last_seen = last
+      if (row.batch_id) e.batches.add(row.batch_id)
+      out.set(name, e)
+    }
+    for (const r of this.campaignSummaryRows) see(r, r.week_to)
+    for (const r of this.campaignPlacementRows) see(r, r.week_to)
+    for (const r of this.adsRows) see(r, r.period_end)
+    return [...out.values()].sort((a, b) => (b.last_seen ?? '').localeCompare(a.last_seen ?? '') || a.name.localeCompare(b.name, 'pt-BR'))
+  }
+
   getStateSnapshot() {
     return {
       costs: this.costs(),
+      brands: this.adsSettingsSource().brands,
+      campaignInfo: this.adsSettingsSource().campaigns,
       version: this.version,
       batches: this.batches,
       activeBatches: this.activeBatches(),
@@ -3473,74 +3528,135 @@ export class MlStore {
 
   // --- Ads Budget (from ml_ads + ml_campaign_summary + ml_sales) ---
 
+  /** Limite que a pessoa planeja por campanha contra o gasto dos relatórios. O orçamento diário do Mercado Ads é só referência. */
   getAdsBudget(month?: string | null): Record<string, unknown> | null {
-    if (!this.hasAds() && !this.hasCampaignSummary()) return null
     const range = this.getDataRange()
-    const targetMonth =
-      month && /^\d{4}-\d{2}$/.test(month)
-        ? month
-        : range.ads[range.ads.length - 1]?.to.slice(0, 7) ?? this.campaignSummaryRows[0]?.week_to.slice(0, 7) ?? new Date().toISOString().slice(0, 7)
+    const targetMonth = month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month)
+      ? month
+      : range.ads.at(-1)?.to.slice(0, 7) ?? this.campaignSummaryRows[0]?.week_to.slice(0, 7) ?? new Date().toISOString().slice(0, 7)
+    const limits = this.adsSettingsSource().limits(targetMonth)
+    if (!this.hasAds() && !this.hasCampaignSummary() && limits.size === 0) return null
+    const { names: labels } = this.adsSettingsSource().campaigns
     const bounds = monthBounds(targetMonth)
-    const account = this.accountAds(bounds.from, bounds.to)
-    const campSettings = new Map<string, number | null>()
+    const previous = prevMonthKey(targetMonth)
+    const spendOf = (key: string) => {
+      const b = monthBounds(key)
+      const account = this.accountAds(b.from, b.to)
+      const by = new Map<string, { spend: number; rev: number }>()
+      for (const r of account.facts) {
+        const e = by.get(r.campaign) ?? { spend: 0, rev: 0 }
+        e.spend += r.spend
+        e.rev += r.revenue
+        by.set(r.campaign, e)
+      }
+      return { account, by }
+    }
+    const { account, by } = spendOf(targetMonth)
+    const before = spendOf(previous)
+    const daily = new Map<string, number>()
+    const latest = new Map<string, string>()
     for (const r of this.campaignSummaryRows) {
-      if (r.daily_budget !== null) campSettings.set(r.campaign, r.daily_budget)
+      if (r.daily_budget === null || r.week_to < (latest.get(r.campaign) ?? '')) continue
+      daily.set(r.campaign, r.daily_budget)
+      latest.set(r.campaign, r.week_to)
     }
-
-    const byCamp = new Map<string, { spend: number; rev: number }>()
-    for (const r of account.facts) {
-      const e = byCamp.get(r.campaign) ?? { spend: 0, rev: 0 }
-      e.spend += r.spend
-      e.rev += r.revenue
-      byCamp.set(r.campaign, e)
+    const days = account.days.size
+    const done = days >= bounds.days
+    const factor = days > 0 ? bounds.days / days : null
+    const pace = (limit: number | null, spend: number, projection: number | null): string => {
+      if (days === 0) return limit === null ? 'sem_verba' : 'sem_dados'
+      if (limit === null) return 'sem_verba'
+      if (spend > limit) return 'estourou'
+      if (projection === null) return 'sem_ritmo'
+      if (limit === 0) return 'no_ritmo'
+      return projection / limit > 1.05 ? 'acima_do_ritmo' : projection / limit < 0.8 ? 'abaixo_do_ritmo' : 'no_ritmo'
     }
-
-    const totalSpend = [...byCamp.values()].reduce((s, v) => s + v.spend, 0)
-    const totalRev = [...byCamp.values()].reduce((s, v) => s + v.rev, 0)
-    const { sales: salesInMonth, pct: tacosPct } = tacosParts(account, this.salesLines, range.vendas)
-
-    const rows = [...byCamp.entries()].map(([campaign, v]) => {
-      const daily = campSettings.get(campaign) ?? null
-      const budget = daily !== null ? daily * bounds.days : null
+    const amountOf = (key: string): number | null => {
+      const raw = limits.get(key)?.amount ?? null
+      return raw === null ? null : Number(raw)
+    }
+    const pctOf = (part: number | null, whole: number | null) => (part !== null && whole !== null && whole > 0 ? str2((part / whole) * 100) : null)
+    const names = new Set([...by.keys(), ...before.by.keys(), ...[...limits.keys()].filter((k) => k !== ACCOUNT_LIMIT && amountOf(k) !== null)])
+    const rows = [...names].map((campaign) => {
+      const now = by.get(campaign) ?? { spend: 0, rev: 0 }
+      const limit = amountOf(campaign)
+      const projection = factor !== null ? now.spend * factor : null
+      const perDay = daily.get(campaign) ?? null
+      const entry = limits.get(campaign)
       return {
         campaign,
-        budget: budget !== null ? str2(budget) : null,
-        daily_budget: daily !== null ? str2(daily) : null,
-        spend: str2(v.spend),
-        attributed_revenue: str2(v.rev),
-        acos: v.rev > 0 ? str2((v.spend / v.rev) * 100) : null,
-        pct_used: budget !== null && budget > 0 ? str2((v.spend / budget) * 100) : null,
-        status: budget === null ? 'sem_orcamento' : v.spend > budget ? 'estourado' : v.spend >= budget * 0.85 ? 'atencao' : 'ok',
+        display_name: labels.get(campaign) ?? null,
+        budget: limit !== null ? str2(limit) : null,
+        daily_budget: perDay !== null ? str2(perDay) : null,
+        platform_budget: perDay !== null ? str2(perDay * bounds.days) : null,
+        spend: days > 0 ? str2(now.spend) : null,
+        pct_used: days > 0 ? pctOf(now.spend, limit) : null,
+        projection: projection !== null ? str2(projection) : null,
+        projection_pct: pctOf(projection, limit),
+        attributed_revenue: days > 0 ? str2(now.rev) : null,
+        acos: now.rev > 0 ? str2((now.spend / now.rev) * 100) : null,
+        previous_month_spend: before.by.has(campaign) ? str2(before.by.get(campaign)!.spend) : before.account.days.size > 0 ? '0.00' : null,
+        status: pace(limit, now.spend, projection),
+        budget_updated_at: entry?.created_at ?? null,
+        budget_author: entry?.author ?? null,
       }
-    })
-    const budgetSum = rows.reduce((s, r) => s + (r.budget !== null ? Number(r.budget) : 0), 0)
-    const hasBudget = rows.some((r) => r.budget !== null)
-    const adsTo = [...account.days].sort().at(-1) ?? bounds.to
-    const daysCovered = account.days.size
+    }).sort((a, b) => Number(b.spend ?? 0) - Number(a.spend ?? 0) || Number(b.budget ?? 0) - Number(a.budget ?? 0) || a.campaign.localeCompare(b.campaign, 'pt-BR'))
+
+    const total = (list: Iterable<{ spend: number; rev: number }>, f: 'spend' | 'rev') => [...list].reduce((s, v) => s + v[f], 0)
+    const spend = total(by.values(), 'spend')
+    const revenue = total(by.values(), 'rev')
+    const typed = rows.filter((r) => r.budget !== null)
+    const sum = typed.length > 0 ? typed.reduce((s, r) => s + Number(r.budget), 0) : null
+    const accountLimit = amountOf(ACCOUNT_LIMIT)
+    const plan = accountLimit ?? sum
+    const projection = factor !== null ? spend * factor : null
+    // Soma de limites só se compara com o gasto das campanhas que têm limite; o limite da conta, com o gasto todo.
+    const partial = accountLimit === null && typed.length > 0 && rows.some((r) => r.budget === null && Number(r.spend ?? 0) > 0)
+    const compared = partial ? typed.reduce((s, r) => s + (by.get(r.campaign)?.spend ?? 0), 0) : spend
+    const comparedProjection = factor !== null ? compared * factor : null
+    const { sales, pct: tacos } = tacosParts(account, this.salesLines, range.vendas)
+    const coverageTo = [...account.days].sort().at(-1) ?? null
+    const platform = rows.filter((r) => r.platform_budget !== null && by.has(r.campaign)).reduce((s, r) => s + Number(r.platform_budget), 0)
+    const warnings: string[] = []
+    if (days === 0) warnings.push(coarseAdsNote(account.coarse) ?? `Nenhum relatório de Ads publicado dentro de ${fmtBrDate(bounds.from)} a ${fmtBrDate(bounds.to)}. Exporte o Product Ads do mês, do dia 1º até ontem.`)
+    else if (!done) warnings.push(`Gasto até ${fmtBrDate(coverageTo!)} (${days} de ${bounds.days} dias). A projeção leva o gasto médio por dia até o fim do mês; é estimativa, não gasto.`)
+    if (partial) warnings.push(`${typed.length} de ${rows.filter((r) => Number(r.spend ?? 0) > 0 || r.budget !== null).length} campanhas têm limite. O percentual usado compara só o gasto delas (${fmtBrMoney(compared)}) com a soma dos limites.`)
+    if (accountLimit !== null && sum !== null && Math.abs(accountLimit - sum) >= 0.01) {
+      warnings.push(`O limite da conta (${fmtBrMoney(accountLimit)}) é diferente da soma das campanhas (${fmtBrMoney(sum)}). A situação do total usa o limite da conta.`)
+    }
 
     return {
       month: targetMonth,
       days_in_month: bounds.days,
-      ads_coverage: { days: daysCovered, to: adsTo, complete: daysCovered >= bounds.days },
-      previous_month: prevMonthKey(targetMonth),
+      ads_coverage: { days, to: coverageTo, complete: done },
+      previous_month: previous,
       rows,
       totals: {
-        budget: hasBudget ? str2(budgetSum) : null,
-        campaign_budget_sum: hasBudget ? str2(budgetSum) : null,
-        account_budget: null,
-        spend: str2(totalSpend),
-        projection: daysCovered > 0 ? str2((totalSpend / daysCovered) * bounds.days) : null,
-        pct_used: hasBudget && budgetSum > 0 ? str2((totalSpend / budgetSum) * 100) : null,
-        projection_pct: hasBudget && budgetSum > 0 && daysCovered > 0 ? str2((((totalSpend / daysCovered) * bounds.days) / budgetSum) * 100) : null,
-        attributed_revenue: str2(totalRev),
-        acos: totalRev > 0 ? str2((totalSpend / totalRev) * 100) : null,
-        sales_in_ads_days: salesInMonth > 0 ? str2(salesInMonth) : null,
-        tacos: tacosPct !== null ? str2(tacosPct) : null,
-        previous_month_spend: null,
-        status: hasBudget ? 'ok' : 'sem_orcamento',
+        budget: plan !== null ? str2(plan) : null,
+        campaign_budget_sum: sum !== null ? str2(sum) : null,
+        account_budget: accountLimit !== null ? str2(accountLimit) : null,
+        platform_budget: platform > 0 ? str2(platform) : null,
+        spend: days > 0 ? str2(spend) : null,
+        projection: projection !== null ? str2(projection) : null,
+        /** Gasto e projeção que entram na comparação com `budget`: diferente do total quando só parte das campanhas tem limite. */
+        compared_spend: days > 0 && plan !== null ? str2(compared) : null,
+        compared_projection: plan !== null && comparedProjection !== null ? str2(comparedProjection) : null,
+        limit_scope: plan === null ? null : partial ? 'campanhas_com_limite' : 'conta',
+        pct_used: days > 0 ? pctOf(compared, plan) : null,
+        projection_pct: pctOf(comparedProjection, plan),
+        attributed_revenue: days > 0 ? str2(revenue) : null,
+        acos: revenue > 0 ? str2((spend / revenue) * 100) : null,
+        sales_in_ads_days: sales > 0 ? str2(sales) : null,
+        tacos: tacos !== null ? str2(tacos) : null,
+        previous_month_spend: before.account.days.size > 0 ? str2(total(before.by.values(), 'spend')) : null,
+        status: pace(plan, compared, comparedProjection),
       },
-      rules: {},
-      warnings: account.facts.length === 0 && account.coarse.length > 0 ? [coarseAdsNote(account.coarse)!] : [],
+      rules: {
+        acima_do_ritmo: 'projeção mais de 5% acima do limite',
+        abaixo_do_ritmo: 'projeção abaixo de 80% do limite',
+        estourou: 'gasto já passou do limite',
+      },
+      warnings,
     }
   }
 
@@ -3604,6 +3720,22 @@ export class MlStore {
     const rowsPerListing = new Map<string, number>()
     for (const r of baseRows) rowsPerListing.set(r.listing_id, (rowsPerListing.get(r.listing_id) ?? 0) + 1)
 
+    const skuListings = new Map<string, Set<string>>()
+    for (const r of baseRows) if (r.sku) skuListings.set(r.sku, (skuListings.get(r.sku) ?? new Set<string>()).add(r.listing_id))
+    /** Custo aceita digitação; tarifa e taxas vêm da venda. Sem venda no período não há tarifa a mostrar. */
+    const listingInputs = (sku: string | null, listingId: string, lines: SalesLine[] | undefined) => {
+      const typed = (sku ? book.entry('sku_unit_cost', sku, selTo) : null) ?? book.entry('sku_unit_cost', `MLB${costDigits(listingId)}`, selTo) ?? book.entry('sku_unit_cost', costDigits(listingId), selTo)
+      const sold = lines ? summarize(lines, book) : null
+      const rate = sold && sold.revenue > 0 ? (Math.abs(sold.fees) / sold.revenue) * 100 : null
+      const sheet = { source: 'planilha', valid_from: null, editable: false }
+      const noSale = { value: null, source: null, valid_from: null, editable: false, included: false, locked_reason: 'Sem venda no período: a tarifa aparece com a primeira venda.' }
+      return {
+        unit_cost: { value: typed?.value ?? null, source: typed ? 'manual' : null, valid_from: typed?.valid_from ?? null, editable: true, locked_reason: null, included: false, shared_with: sku ? skuListings.get(sku)?.size ?? 1 : 1 },
+        fee_rate: rate !== null ? { ...sheet, value: str2(rate), included: false, locked_reason: 'A planilha de vendas já traz a tarifa deste anúncio.' } : noSale,
+        fixed_fee: rate !== null ? { ...sheet, value: null, included: true, locked_reason: 'Já incluída na tarifa da planilha de vendas (tarifa + taxas).' } : noSale,
+      }
+    }
+
     const enriched = baseRows.map((r, idx) => {
       const lines = periodLines.get(costDigits(r.listing_id))
       const result = lines && rowsPerListing.get(r.listing_id) === 1 ? summarize(lines, book) : null
@@ -3652,6 +3784,7 @@ export class MlStore {
         estimated_result: result && result.contribution !== null ? str2(result.contribution) : null,
         result_missing: !lines ? ['sales'] : !result ? ['variation'] : [...(result.goods === null ? ['unit_cost'] : []), ...(result.tax === null ? ['tax'] : [])],
         economics: null,
+        inputs: listingInputs(r.sku, r.listing_id, lines),
         _visits: v ?? -1,
         _gross: r.gross ?? -1,
         _sales: r.sales_count ?? -1,
@@ -3730,6 +3863,7 @@ export class MlStore {
         visits_without_sales_pct: totVisits > 0 ? str2((visitsNoSale / totVisits) * 100) : null,
         min_visits: minVisits,
       },
+      result_basis: 'sales',
       segments: segmentsCount,
       segment_labels: {
         vendem: 'Vendem',
@@ -7767,8 +7901,9 @@ export class MlStore {
     const daysInMonth = Number(budget.days_in_month ?? 30)
     const daysCovered = Number(cov.days ?? 0)
     const monthlyBudget = totals.budget !== null && totals.budget !== undefined ? Number(totals.budget) : null
-    const spendActual = Number(totals.spend ?? 0)
-    const projectedSpend = totals.projection !== null && totals.projection !== undefined ? Number(totals.projection) : null
+    const spendActual = Number(totals.compared_spend ?? totals.spend ?? 0)
+    const projectedRaw = totals.compared_projection ?? totals.projection ?? null
+    const projectedSpend = projectedRaw !== null ? Number(projectedRaw) : null
     const dailyPace = daysCovered > 0 ? round2(spendActual / daysCovered) : null
     const freeBalance = monthlyBudget !== null ? round2(monthlyBudget - spendActual - reservedByActions) : null
     const projectedOverage = monthlyBudget !== null && projectedSpend !== null ? round2(projectedSpend - monthlyBudget) : null
@@ -7782,8 +7917,8 @@ export class MlStore {
       status = 'sem_orcamento'
       alerts.push({
         tone: 'info',
-        title: 'Orçamento mensal não configurado nas planilhas',
-        detail: 'Importe o resumo de campanhas com orçamento diário para liberar saldo livre e alerta de estouro.',
+        title: 'Sem limite de gasto para o mês',
+        detail: 'Defina o limite em Publicidade › Limite por campanha para ver saldo livre e alerta de estouro.',
       })
     } else if (spendActual > monthlyBudget) {
       status = 'estourado'

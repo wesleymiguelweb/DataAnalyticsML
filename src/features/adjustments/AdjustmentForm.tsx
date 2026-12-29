@@ -25,7 +25,7 @@ export function AdjustmentForm({ campaigns, suggestion, onDone }: {
   const [checked, setChecked] = useState(false)
   const save = useMutation({
     mutationFn: (body: Record<string, unknown>) => api('/api/v1/management/ads-adjustments', { method: 'POST', body: JSON.stringify(body) }),
-    onSuccess: async () => { await client.invalidateQueries({ queryKey: ['ads-adjustments'] }); onDone(campaign) },
+    onSuccess: async () => { await client.invalidateQueries({ queryKey: ['ads-adjustments'] }, { cancelRefetch: false }); onDone(campaign) },
   })
   const valued = kind === 'orcamento' || kind === 'roas'
   const choose = (name: string, next: Kind) => {

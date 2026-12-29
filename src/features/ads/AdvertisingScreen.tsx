@@ -37,7 +37,7 @@ export function AdvertisingScreen({ onNavigate }: { onNavigate: (view: string) =
       setFunnelRange={setRange}
       openImports={() => { reset(); onNavigate('import') }}
       onOpenCalculator={() => onNavigate('calculator')}
-      onRefresh={() => queryClient.invalidateQueries()}
+      onRefresh={() => queryClient.invalidateQueries(undefined, { cancelRefetch: false })}
     />
   )
 }

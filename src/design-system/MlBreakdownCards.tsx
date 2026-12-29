@@ -74,19 +74,19 @@ function MonthlyAdjustmentForm({
 
   const invalidateAll = async () => {
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['month-story'] }),
-      queryClient.invalidateQueries({ queryKey: ['period-story'] }),
-      queryClient.invalidateQueries({ queryKey: ['management-summary'] }),
-      queryClient.invalidateQueries({ queryKey: ['seller-dashboard'] }),
-      queryClient.invalidateQueries({ queryKey: ['period-dre'] }),
-      queryClient.invalidateQueries({ queryKey: ['company-dre'] }),
-      queryClient.invalidateQueries({ queryKey: ['order-dre'] }),
-      queryClient.invalidateQueries({ queryKey: ['account-health'] }),
-      queryClient.invalidateQueries({ queryKey: ['financial-overview'] }),
-      queryClient.invalidateQueries({ queryKey: ['admin-overview'] }),
-      queryClient.invalidateQueries({ queryKey: ['business-intelligence'] }),
-      queryClient.invalidateQueries({ queryKey: ['source-reconciliation'] }),
-      queryClient.invalidateQueries({ queryKey: ['projection'] }),
+      queryClient.invalidateQueries({ queryKey: ['month-story'] }, { cancelRefetch: false }),
+      queryClient.invalidateQueries({ queryKey: ['period-story'] }, { cancelRefetch: false }),
+      queryClient.invalidateQueries({ queryKey: ['management-summary'] }, { cancelRefetch: false }),
+      queryClient.invalidateQueries({ queryKey: ['seller-dashboard'] }, { cancelRefetch: false }),
+      queryClient.invalidateQueries({ queryKey: ['period-dre'] }, { cancelRefetch: false }),
+      queryClient.invalidateQueries({ queryKey: ['company-dre'] }, { cancelRefetch: false }),
+      queryClient.invalidateQueries({ queryKey: ['order-dre'] }, { cancelRefetch: false }),
+      queryClient.invalidateQueries({ queryKey: ['account-health'] }, { cancelRefetch: false }),
+      queryClient.invalidateQueries({ queryKey: ['financial-overview'] }, { cancelRefetch: false }),
+      queryClient.invalidateQueries({ queryKey: ['admin-overview'] }, { cancelRefetch: false }),
+      queryClient.invalidateQueries({ queryKey: ['business-intelligence'] }, { cancelRefetch: false }),
+      queryClient.invalidateQueries({ queryKey: ['source-reconciliation'] }, { cancelRefetch: false }),
+      queryClient.invalidateQueries({ queryKey: ['projection'] }, { cancelRefetch: false }),
     ])
   }
 

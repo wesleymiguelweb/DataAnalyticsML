@@ -1,4 +1,5 @@
 import { preserveUnreadable, reportSaveFailure } from './localFile'
+import { stateChanged } from './stateEvents'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -173,6 +174,7 @@ export class CatalogStore {
     } catch (err) {
       reportSaveFailure(this.persistPath, err)
     }
+    stateChanged()
   }
 
   private rebuildIndexes() {

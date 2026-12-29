@@ -20,7 +20,7 @@ export function GeneralCostForm() {
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
   const save = useMutation({
     mutationFn: (amount: string) => api('/api/v1/management/costs', { method: 'POST', body: JSON.stringify({ ...form, name: form.name.trim(), amount, valid_to: form.kind === 'pontual' ? null : form.valid_to || null }) }),
-    onSuccess: () => { setMessage({ ok: true, text: `${form.name.trim()} salvo.` }); setForm({ ...empty, valid_from: form.valid_from }); void client.invalidateQueries() },
+    onSuccess: () => { setMessage({ ok: true, text: `${form.name.trim()} salvo.` }); setForm({ ...empty, valid_from: form.valid_from }); void client.invalidateQueries(undefined, { cancelRefetch: false }) },
     onError: (err: Error) => setMessage({ ok: false, text: err.message }),
   })
   const set = (key: keyof typeof form) => (event: { target: { value: string } }) => setForm({ ...form, [key]: event.target.value })

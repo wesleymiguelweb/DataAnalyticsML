@@ -16,6 +16,9 @@ type Row = {
   attributed_revenue: string | null
   acos: string | null
   previous_month_spend: string | null
+  display_name?: string | null
+  /** Orçamento diário configurado no Mercado Ads × dias do mês: referência, não o limite planejado. */
+  platform_budget?: string | null
   status: string
   budget_updated_at: string | null
   budget_author: string | null
@@ -28,6 +31,7 @@ type Budget = {
   rows: Row[]
   totals: {
     budget: string | null
+    limit_scope?: 'conta' | 'campanhas_com_limite' | null
     campaign_budget_sum: string | null
     account_budget: string | null
     spend: string | null
@@ -39,6 +43,7 @@ type Budget = {
     sales_in_ads_days: string | null
     tacos: string | null
     previous_month_spend: string | null
+    platform_budget?: string | null
     status: string
   }
   rules: Record<string, string>
@@ -91,10 +96,9 @@ export function AdsBudgetView({ onNavigate }: { onNavigate?: (view: string) => v
       { method: 'PUT', body: JSON.stringify({ month: activeMonth, items }) },
     ),
     onSuccess: async (result) => {
+      await queryClient.invalidateQueries({ queryKey: ['ads-budget'] }, { cancelRefetch: false })
       setDraft({})
       setSaved(`Limite de ${monthLabel(activeMonth)} salvo (${result.saved} campanha(s)). O histórico anterior fica guardado.`)
-      await queryClient.invalidateQueries({ queryKey: ['ads-budget'] })
-      await queryClient.invalidateQueries({ queryKey: ['management-summary'] })
     },
     onError: (err: Error) => setError(err.message),
   })
@@ -159,7 +163,7 @@ export function AdsBudgetView({ onNavigate }: { onNavigate?: (view: string) => v
         <article className="mv-tile">
           <span className="mv-tile__label">Gasto {data.ads_coverage.to ? `até ${formatDate(data.ads_coverage.to).slice(0, 5)}` : ''}</span>
           <strong className="mv-tile__value">{formatMoney(t.spend, 'BRL', '—')}</strong>
-          <span className="mv-tile__foot">{t.pct_used ? `${formatPercent(t.pct_used, { decimals: 0 })} do limite` : 'defina o limite para comparar'}</span>
+          <span className="mv-tile__foot">{t.pct_used ? `${formatPercent(t.pct_used, { decimals: 0 })} do limite${t.limit_scope === 'campanhas_com_limite' ? ', nas campanhas com limite' : ''}` : 'defina o limite para comparar'}</span>
         </article>
         <article className="mv-tile" title="Gasto ÷ dias cobertos × dias do mês. Estimativa, não gasto.">
           <span className="mv-tile__label">Projeção no fim do mês</span>
@@ -178,7 +182,7 @@ export function AdsBudgetView({ onNavigate }: { onNavigate?: (view: string) => v
           <div className="ab-bar__fill" style={{ width: `${Math.min(spendPct, 100)}%` }} />
           {!data.ads_coverage.complete && <div className="ab-bar__mark" style={{ left: `${Math.min(projectionPct, 100)}%` }} title="Projeção no fim do mês" />}
           <span className="ab-bar__legend">
-            Gasto {formatPercent(t.pct_used, { decimals: 0 })} do limite
+            {t.limit_scope === 'campanhas_com_limite' ? 'Campanhas com limite: gasto' : 'Gasto'} {formatPercent(t.pct_used, { decimals: 0 })} do limite
             {!data.ads_coverage.complete && ` · projeção ${formatPercent(t.projection_pct, { decimals: 0 })}`}
           </span>
         </div>
@@ -222,6 +226,7 @@ export function AdsBudgetView({ onNavigate }: { onNavigate?: (view: string) => v
               <tr>
                 <th>Campanha</th>
                 <th className="num">Limite do mês</th>
+                <th className="num" title="Orçamento diário configurado no Mercado Ads × dias do mês. É o máximo que a plataforma pode gastar, não o que você planejou.">Teto no Mercado Ads</th>
                 <th className="num">Gasto</th>
                 {hasCap && <th className="num">% usado</th>}
                 {hasCap && <th className="num">Projeção</th>}
@@ -236,7 +241,7 @@ export function AdsBudgetView({ onNavigate }: { onNavigate?: (view: string) => v
                 const s = status(row.status)
                 return (
                   <tr key={row.campaign} className={draft[row.campaign] !== undefined ? 'is-edited' : ''}>
-                    <td>{row.campaign}</td>
+                    <td>{row.display_name ?? row.campaign}{row.display_name && <small>{row.campaign}</small>}</td>
                     <td className="num">
                       <input
                         className="ab-input"
@@ -247,6 +252,7 @@ export function AdsBudgetView({ onNavigate }: { onNavigate?: (view: string) => v
                         onChange={(event) => setDraft((current) => ({ ...current, [row.campaign]: event.target.value }))}
                       />
                     </td>
+                    <td className="num">{formatMoney(row.platform_budget, 'BRL', '—')}</td>
                     <td className="num">{formatMoney(row.spend, 'BRL', '—')}</td>
                     {hasCap && <td className="num">{formatPercent(row.pct_used, { decimals: 0, unavailable: '—' })}</td>}
                     {hasCap && <td className="num">{data.ads_coverage.complete ? '—' : formatMoney(row.projection, 'BRL', '—')}</td>}
@@ -262,6 +268,7 @@ export function AdsBudgetView({ onNavigate }: { onNavigate?: (view: string) => v
               <tr>
                 <td><strong>Total</strong></td>
                 <td className="num"><strong>{formatMoney(t.budget, 'BRL', '—')}</strong></td>
+                <td className="num"><strong>{formatMoney(t.platform_budget, 'BRL', '—')}</strong></td>
                 <td className="num"><strong>{formatMoney(t.spend, 'BRL', '—')}</strong></td>
                 {hasCap && <td className="num"><strong>{formatPercent(t.pct_used, { decimals: 0, unavailable: '—' })}</strong></td>}
                 {hasCap && <td className="num"><strong>{data.ads_coverage.complete ? '—' : formatMoney(t.projection, 'BRL', '—')}</strong></td>}

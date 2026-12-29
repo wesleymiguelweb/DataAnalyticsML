@@ -174,9 +174,9 @@ export function CreateGrowthActionModal({
   }, [isMeasure, budget, budgetReserved, status, editAction])
 
   const invalidate = () => {
-    void qc.invalidateQueries({ queryKey: ['growth-actions'] })
-    void qc.invalidateQueries({ queryKey: ['growth-budget'] })
-    void qc.invalidateQueries({ queryKey: ['growth-opportunities'] })
+    void qc.invalidateQueries({ queryKey: ['growth-actions'] }, { cancelRefetch: false })
+    void qc.invalidateQueries({ queryKey: ['growth-budget'] }, { cancelRefetch: false })
+    void qc.invalidateQueries({ queryKey: ['growth-opportunities'] }, { cancelRefetch: false })
   }
 
   const buildSecondaryPayload = (existingAction?: GrowthAction | null) => {

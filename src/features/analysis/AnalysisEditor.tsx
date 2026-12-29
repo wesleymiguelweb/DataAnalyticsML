@@ -21,7 +21,7 @@ export function AnalysisEditorProvider({ children }: { children: ReactNode }) {
         ? api<Analysis>(`/api/v1/analyses/${editing.id}`, { method: 'PUT', body: JSON.stringify(payload) })
         : api<Analysis>('/api/v1/analyses', { method: 'POST', body: JSON.stringify(payload) }),
     onSuccess: () => {
-      for (const key of ['analyses', 'diagnostics-summary', 'skus']) queryClient.invalidateQueries({ queryKey: [key] })
+      for (const key of ['analyses', 'diagnostics-summary', 'skus']) queryClient.invalidateQueries({ queryKey: [key] }, { cancelRefetch: false })
       setOpen(false)
       setEditing(null)
     },

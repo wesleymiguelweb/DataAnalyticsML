@@ -1,5 +1,8 @@
+import { CAMPAIGN_TYPES, type CampaignType } from './adsSettings'
+import { brandResolver } from './brands'
 import { tacosParts, accountAds, accountAdsByMonth, periodFits, periodMonth, periodWeek } from './adsPeriods'
 import { preserveUnreadable, reportSaveFailure } from './localFile'
+import { stateChanged } from './stateEvents'
 import { splitByOrigin } from './salesOrigin'
 import { MIN_ADS_COVERAGE, adsMargins, costGap, digits, fixedCosts, recognized, reserveOf, summarize, type AdsMargins } from './costs'
 import crypto from 'node:crypto'
@@ -212,6 +215,7 @@ function persistCpcConfig() {
   } catch (err) {
     reportSaveFailure(CPC_CONFIG_FILE, err)
   }
+  stateChanged()
 }
 
 function loadCpcConfig() {
@@ -281,6 +285,14 @@ export function saveAdsAssumptions(body: Record<string, unknown>): { saved: numb
   return { saved: 1, incrementality_pct: decReq(cpcConfigState.incrementalityPct, 2) }
 }
 
+/** Percentual digitado: `null` apaga; erro com o motivo quando não serve. */
+export function acosValue(raw: unknown, label: string): number | null {
+  if (raw === null || raw === undefined || raw === '') return null
+  const parsed = Number(String(raw).replace(',', '.'))
+  if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 200) throw new Error(`ACOS máximo inválido para ${label}: informe um percentual maior que zero.`)
+  return round2(parsed)
+}
+
 export function saveAcosTargets(items: unknown): { saved: number } {
   if (!Array.isArray(items) || items.length === 0) {
     throw new Error('Nenhuma meta enviada para salvar.')
@@ -299,12 +311,9 @@ export function saveAcosTargets(items: unknown): { saved: number } {
       saved++
       continue
     }
-    const parsed = Number(String(raw).replace(',', '.'))
-    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 200) {
-      throw new Error(`ACOS máximo inválido para ${scopeKey}: informe um percentual maior que zero.`)
-    }
-    if (scope === 'conta') cpcConfigState.accountAcosMaxPct = round2(parsed)
-    else cpcConfigState.campaignAcosMaxPct.set(scopeKey, round2(parsed))
+    const parsed = acosValue(raw, scopeKey)!
+    if (scope === 'conta') cpcConfigState.accountAcosMaxPct = parsed
+    else cpcConfigState.campaignAcosMaxPct.set(scopeKey, parsed)
     cpcConfigState.history.unshift({ scope, scope_key: scopeKey, acos_max_pct: decReq(parsed, 2), updated_at: nowIso() })
     saved++
   }
@@ -772,11 +781,7 @@ export function buildCockpit(
       }
     })
     .sort((a, b) => b._spend - a._spend)
-    .map((c) => {
-      const copy = { ...c } as Record<string, unknown>
-      delete copy._spend
-      return copy
-    })
+    .map(({ _spend: _drop, ...c }) => c)
 
   const uniqueAdsCount = new Set(adsAll.map((r) => r.ad_id)).size
   const funnelStages = [
@@ -2574,6 +2579,16 @@ export function buildCpcControl(
   let accImp = 0
   let accOrders = 0
   const maxDays = new Set<string>()
+  const resolver = brandResolver(snapshot)
+  const { names, types, current } = snapshot.campaignInfo
+  const olderNames = new Map<string, string[]>()
+  for (const [old, now] of current) olderNames.set(now, [...(olderNames.get(now) ?? []), old].sort())
+  /** Só sugere: 2× o ROAS mínimo (100 ÷ ACOS máximo) é rentabilidade; até o mínimo, crescimento; abaixo dele, visibilidade. */
+  const suggestType = (target: number | null, acosMax: number | null): CampaignType | null => {
+    if (target === null || target <= 0 || acosMax === null || acosMax <= 0) return null
+    const min = 100 / acosMax
+    return target >= min * 2 ? 'rentabilidade' : target >= min ? 'crescimento' : 'visibilidade'
+  }
 
   const campaignsOut = [...cMap.values()]
     .map((c) => {
@@ -2648,12 +2663,22 @@ export function buildCpcControl(
       }
 
       const flagged = (flaggedByCamp.get(c.campaign) ?? []).sort((a, b) => Number(b.spend) - Number(a.spend))
+      const suggestedType = suggestType(meta?.roas_target ?? null, cAcosMax)
+      const chosenType = types.get(c.campaign) ?? null
       return {
         campaign: c.campaign,
+        display_name: names.get(c.campaign) ?? null,
+        brand: resolver.campaign(c.campaign),
+        previous_names: olderNames.get(c.campaign) ?? [],
+        campaign_type: chosenType ?? suggestedType,
+        campaign_type_source: chosenType ? 'informado' : suggestedType ? 'sugerido' : null,
+        suggested_type: suggestedType,
         status: meta?.status ?? null,
         daily_budget: dec(meta?.daily_budget ?? null),
         roas_target: dec(meta?.roas_target ?? null),
         acos_max: dec(cAcosMax),
+        /** O que a pessoa digitou, antes da premissa de venda nova. */
+        acos_max_declared: dec(campOverride),
         acos_max_source: cAcosSource,
         acos_max_suggested: dec(ownSuggestion ?? suggestedRefAcos),
         break_even_acos: dec(ownMargin?.breakEven ?? null),
@@ -2698,6 +2723,22 @@ export function buildCpcControl(
       delete copy._spend
       return copy
     })
+
+  // Razões por tipo saem das somas do grupo.
+  const byType = [...Object.entries(CAMPAIGN_TYPES), ['sem_tipo', 'Sem tipo']].flatMap(([type, label]) => {
+    const group = campaignsOut.filter((c) => (c.campaign_type ?? 'sem_tipo') === type)
+    if (group.length === 0) return []
+    const sum = (key: 'spend' | 'attributed_revenue' | 'clicks' | 'impressions' | 'orders') => group.reduce((t, c) => t + Number(c[key]), 0)
+    const [spend, revenue, clicks, impressions, orders] = [sum('spend'), sum('attributed_revenue'), sum('clicks'), sum('impressions'), sum('orders')]
+    return [{
+      type, label, campaigns: group.length, active: group.filter((c) => !normalizeKey(String(c.status ?? '')).includes('paus')).length,
+      spend_share_pct: accSpend > 0 ? decReq((spend / accSpend) * 100) : null, revenue_share_pct: accRev > 0 ? decReq((revenue / accRev) * 100) : null,
+      spend: decReq(spend), attributed_revenue: decReq(revenue), clicks: String(clicks), impressions: String(impressions), orders: String(orders),
+      cpc: clicks > 0 ? decReq(spend / clicks) : null, revenue_per_click: clicks > 0 ? decReq(revenue / clicks) : null,
+      ctr: impressions > 0 ? decReq((clicks / impressions) * 100) : null, cvr: clicks > 0 ? decReq((orders / clicks) * 100) : null,
+      acos: revenue > 0 ? decReq((spend / revenue) * 100) : null, roas: spend > 0 ? decReq(revenue / spend) : null, cpc_max: null,
+    }]
+  })
 
   const accCpc = accClicks > 0 ? accSpend / accClicks : null
   const accRpc = accClicks > 0 ? accRev / accClicks : null
@@ -2813,6 +2854,7 @@ export function buildCpcControl(
       wasted_spend: adsUse.length > 0 ? decReq(wastedTotal) : null,
       no_sale_spend_all: adsUse.length > 0 ? decReq(noSaleAll) : null,
     },
+    by_type: byType,
     campaigns: campaignsOut,
     levers: 'No Product Ads você não define lance direto: ajuste ROAS objetivo, orçamento diário e anúncios ativos.',
     rules: {
@@ -2823,6 +2865,8 @@ export function buildCpcControl(
       scale: 'Com ACOS até 60% do limite e uso ≥ 90% do orçamento, aumente o orçamento em ~20%.',
       steps: 'Ajustes de ROAS objetivo são feitos em degraus graduais de até 25%.',
       incrementality: 'Venda vinda de Ads representa a fração atribuída que é incremental.',
+      campaign_type: 'Tipo sugerido pelo ROAS objetivo: 2× o ROAS mínimo ou mais = rentabilidade; entre o mínimo e 2× = crescimento; abaixo = visibilidade. O relatório não traz o tipo do Mercado Ads: informe o real.',
+      surplus: 'Sobra após Ads (estimada) = receita atribuída × margem dos anúncios da campanha − investimento.',
       listing: 'Anúncios com 25+ cliques sem venda ou ACOS acima da meta entram na revisão.',
     },
     warnings: hasData
@@ -2838,7 +2882,7 @@ type Plan = { id: string; budget_pool_id: string; version: number; total_allocat
 type CampAlloc = { allocation_type: 'campaign'; id: string; budget_plan_id: string; campaign_id: string; allocated_amount: string; reserved_amount: string; currency: string; status: string }
 type AdAlloc = { allocation_type: 'ad'; id: string; campaign_allocation_id: string; listing_id: string; ad_group_id: string | null; allocated_amount: string; currency: string; status: string }
 type SpendRec = { id: string; campaign_allocation_id: string; ad_allocation_id: string | null; scope: string; listing_id: string | null; amount: string; currency: string; spend_date: string; recorded_by: string; notes: string }
-type LedgerRec = { id: string; pool_id: string; workspace_id: string; entry_type: string; amount: string; currency: string; occurred_at: string; created_by: string; campaign_id: string | null; idempotency_key: string; notes: string }
+type LedgerRec = { id: string; pool_id: string; workspace_id: string; entry_type: string; amount: string; currency: string; occurred_at: string; created_by: string; campaign_id: string | null; idempotency_key: string; notes: string; ref_id?: string }
 
 export class BudgetStore {
   private pools: Pool[] = []
@@ -2901,6 +2945,63 @@ export class BudgetStore {
     } catch (err) {
       reportSaveFailure(this.stateFile, err)
     }
+    stateChanged()
+  }
+
+  /** Movimento já aplicado com a mesma chave: reenvio ou duplo clique devolve o que existe, sem repetir. */
+  private applied(body: Record<string, unknown>): LedgerRec | null {
+    const key = String(body.idempotency_key || '')
+    // A transferência grava dois lançamentos, com `-in` e `-out` no fim da chave.
+    return key ? this.ledger.find((l) => l.idempotency_key === key || l.idempotency_key === `${key}-in`) ?? null : null
+  }
+
+  private log(pool: Pool, entry: Pick<LedgerRec, 'entry_type' | 'amount' | 'notes'>): void {
+    this.ledger.unshift({
+      id: `led-${crypto.randomUUID().slice(0, 8)}`, pool_id: pool.id, workspace_id: pool.workspace_id, currency: pool.currency, occurred_at: nowIso(),
+      created_by: 'Operador', campaign_id: null, idempotency_key: crypto.randomUUID(), ...entry,
+    })
+  }
+
+  /** Corrige o envelope; o razão guarda a diferença. O novo valor não pode ficar abaixo do plano vigente. */
+  updatePool(id: string, body: Record<string, unknown>): Pool | null {
+    const pool = this.pools.find((p) => p.id === id && p.status === 'active')
+    if (!pool) return null
+    const amount = 'total_amount' in body ? this.num(body.total_amount, 'Valor aprovado') : Number(pool.total_amount)
+    const name = 'name' in body ? String(body.name ?? '').trim() : pool.name
+    const start = 'period_start' in body ? String(body.period_start ?? '') || null : pool.period_start
+    const end = 'period_end' in body ? String(body.period_end ?? '') || null : pool.period_end
+    if (!name) throw new Error('Informe o nome do envelope.')
+    if (start && end && start > end) throw new Error('Período inválido: o fim vem depois do início.')
+    const planned = Math.max(0, ...this.plans.filter((p) => p.budget_pool_id === id && p.status === 'approved').map((p) => Number(p.total_allocated)))
+    if (amount < planned - 0.001) throw new Error(`O plano vigente usa R$ ${planned.toFixed(2).replace('.', ',')}. Reduza o plano antes de reduzir o envelope.`)
+    const diff = round2(amount - Number(pool.total_amount))
+    Object.assign(pool, { name, total_amount: decReq(amount), period_start: start, period_end: end })
+    this.log(pool, { entry_type: 'pool_updated', amount: decReq(diff), notes: `Envelope corrigido: ${name}` })
+    this.saveStateToDisk()
+    return pool
+  }
+
+  /** Sai das telas e continua no razão, com planos, alocações e gastos. */
+  archivePool(id: string): boolean {
+    const pool = this.pools.find((p) => p.id === id && p.status === 'active')
+    if (!pool) return false
+    pool.status = 'archived'
+    this.log(pool, { entry_type: 'pool_archived', amount: '0.00', notes: `Envelope arquivado: ${pool.name}` })
+    this.saveStateToDisk()
+    return true
+  }
+
+  /** Alocação sem gasto pode sair do plano; com gasto, use liberar ou transferir. */
+  removeAllocation(id: string): boolean {
+    const alloc = this.campAllocs.find((a) => a.id === id)
+    if (!alloc) return false
+    if (this.spends.some((x) => x.campaign_allocation_id === id)) throw new Error('Esta campanha já tem gasto registrado. Libere ou transfira o saldo.')
+    const pool = this.pools.find((p) => p.id === this.plans.find((x) => x.id === alloc.budget_plan_id)?.budget_pool_id)
+    this.campAllocs = this.campAllocs.filter((a) => a.id !== id)
+    this.adAllocs = this.adAllocs.filter((a) => a.campaign_allocation_id !== id)
+    if (pool) this.log(pool, { entry_type: 'allocation_removed', amount: decReq(-Number(alloc.allocated_amount)), notes: `Alocação removida: ${alloc.campaign_id}` })
+    this.saveStateToDisk()
+    return true
   }
 
   private num(raw: unknown, label: string): number {
@@ -2910,7 +3011,7 @@ export class BudgetStore {
   }
 
   getPools(workspaceId?: string): Pool[] {
-    return workspaceId ? this.pools.filter((p) => p.workspace_id === workspaceId) : this.pools
+    return this.pools.filter((p) => p.status !== 'archived' && (!workspaceId || p.workspace_id === workspaceId))
   }
 
   getPlans(poolId?: string): Plan[] {
@@ -2933,10 +3034,8 @@ export class BudgetStore {
 
   createPool(body: Record<string, unknown>): Pool {
     const key = String(body.idempotency_key || '')
-    if (key && this.seenKeys.has(key)) {
-      const existing = this.pools.at(-1)
-      if (existing) return existing
-    }
+    const repeated = this.pools.find((p) => p.id === this.applied(body)?.pool_id)
+    if (repeated) return repeated
     const amt = this.num(body.total_amount, 'Valor aprovado')
     const pool: Pool = {
       id: `pool-${crypto.randomUUID().slice(0, 8)}`,
@@ -2969,6 +3068,8 @@ export class BudgetStore {
   }
 
   createPlan(body: Record<string, unknown>): Plan {
+    const repeated = this.plans.find((p) => p.id === this.applied(body)?.ref_id)
+    if (repeated) return repeated
     const pool = this.pools.find((p) => p.id === String(body.budget_pool_id))
     if (!pool) throw new Error('Envelope não encontrado.')
     const amt = this.num(body.total_allocated, 'Valor planejado')
@@ -3003,6 +3104,7 @@ export class BudgetStore {
       campaign_id: null,
       idempotency_key: String(body.idempotency_key || crypto.randomUUID()),
       notes: `Plano v${plan.version} aprovado`,
+      ref_id: plan.id,
     })
     this.saveStateToDisk()
     return plan
@@ -3031,6 +3133,8 @@ export class BudgetStore {
       this.saveStateToDisk()
       return alloc
     }
+    const repeated = this.campAllocs.find((a) => a.id === this.applied(body)?.ref_id)
+    if (repeated) return repeated
     const plan = this.plans.find((p) => p.id === String(body.budget_plan_id))
     if (!plan) throw new Error('Plano vigente não encontrado.')
     const pool = this.pools.find((p) => p.id === plan.budget_pool_id)!
@@ -3062,12 +3166,15 @@ export class BudgetStore {
       campaign_id: alloc.campaign_id,
       idempotency_key: String(body.idempotency_key || crypto.randomUUID()),
       notes: `Alocado para ${alloc.campaign_id}`,
+      ref_id: alloc.id,
     })
     this.saveStateToDisk()
     return alloc
   }
 
   recordSpend(body: Record<string, unknown>): SpendRec {
+    const repeated = this.spends.find((x) => x.id === this.applied(body)?.ref_id)
+    if (repeated) return repeated
     const camp = this.campAllocs.find((a) => a.id === String(body.campaign_allocation_id))
     if (!camp) throw new Error('Campanha alocada não encontrada.')
     const plan = this.plans.find((p) => p.id === camp.budget_plan_id)!
@@ -3099,12 +3206,14 @@ export class BudgetStore {
       campaign_id: camp.campaign_id,
       idempotency_key: String(body.idempotency_key || crypto.randomUUID()),
       notes: rec.notes || `Gasto registrado em ${camp.campaign_id}`,
+      ref_id: rec.id,
     })
     this.saveStateToDisk()
     return rec
   }
 
   transfer(fromAllocId: string, body: Record<string, unknown>): { ok: true } {
+    if (this.applied(body)) return { ok: true }
     const src = this.campAllocs.find((a) => a.id === fromAllocId)
     if (!src) throw new Error('Campanha de origem não encontrada.')
     const target = this.campAllocs.find((a) => a.budget_plan_id === src.budget_plan_id && a.campaign_id === String(body.target_campaign_id))
@@ -3126,6 +3235,7 @@ export class BudgetStore {
   }
 
   release(allocId: string, body: Record<string, unknown>): { ok: true } {
+    if (this.applied(body)) return { ok: true }
     const src = this.campAllocs.find((a) => a.id === allocId)
     if (!src) throw new Error('Campanha alocada não encontrada.')
     const amt = this.num(body.amount, 'Valor liberado')
@@ -3152,6 +3262,7 @@ export class BudgetStore {
 
   getSummary(workspaceId?: string, poolId?: string): Record<string, unknown> {
     const targetPools = this.pools.filter((p) => {
+      if (p.status === 'archived') return false
       if (workspaceId && p.workspace_id !== workspaceId) return false
       if (poolId && p.id !== poolId) return false
       return true

@@ -33,7 +33,7 @@ function Checklist({ item }: { item: Item }) {
   const [error, setError] = useState('')
   const save = useMutation({
     mutationFn: (body: { check: string; answer: Answer }) => api(`/api/v1/management/ads-readiness/${item.listing_id}`, { method: 'PUT', body: JSON.stringify(body) }),
-    onSuccess: () => { setError(''); void client.invalidateQueries({ queryKey: ['ads-readiness'] }) },
+    onSuccess: () => { setError(''); void client.invalidateQueries({ queryKey: ['ads-readiness'] }, { cancelRefetch: false }) },
     onError: (e) => setError(e instanceof Error ? e.message : 'Não foi possível salvar.'),
   })
   return (
