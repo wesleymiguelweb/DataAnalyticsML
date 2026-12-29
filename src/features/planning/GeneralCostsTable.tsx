@@ -4,6 +4,7 @@ import { Callout, Skeleton } from '../../design-system/primitives'
 import { api } from '../../lib/api'
 import { formatMoney } from '../../lib/format'
 import { ErrorState } from '../../design-system/QueryBoundary'
+import './PlanningView.css'
 
 type Segment = { amount: string | null; valid_from: string; valid_to: string | null; active: number; author: string; created_at: string }
 type CostRow = {
@@ -60,8 +61,7 @@ export function GeneralCostsTable() {
         ? `${editing.cost.name} desativado a partir de ${shortMonth(fromMonth)}. Os meses anteriores continuam com o custo.`
         : `${editing?.cost.name}: novo valor a partir de ${shortMonth(fromMonth)}. Os meses anteriores não mudam.` })
       setEditing(null)
-      await queryClient.invalidateQueries({ queryKey: ['general-costs'] })
-      await queryClient.invalidateQueries({ queryKey: ['period-dre'] })
+      await queryClient.invalidateQueries()
     },
     onError: (err: Error) => setMessage({ tone: 'negative', text: err.message }),
   })
@@ -103,7 +103,7 @@ export function GeneralCostsTable() {
               <thead><tr><th>Custo</th><th>Tipo</th><th>Categoria</th><th className="num">Valor no mês</th><th>Vigência</th><th /></tr></thead>
               <tbody>
                 {data.rows.length === 0 ? (
-                  <tr><td colSpan={6} className="gc-empty">Nenhum custo cadastrado. Clique em <b>+ Novo custo</b>: aluguel, contador, sistemas, pessoal.</td></tr>
+                  <tr><td colSpan={6} className="gc-empty">Nenhum custo cadastrado. Adicione acima: aluguel, contador, sistemas, equipe.</td></tr>
                 ) : data.rows.map((row) => (
                   <tr key={row.cost_id} className={row.active_in_month ? '' : 'is-off'}>
                     <td><strong>{row.name}</strong>

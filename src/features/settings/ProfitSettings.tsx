@@ -103,7 +103,7 @@ export function ProfitSettings({ compact = false, title = true, onSaved }: { com
           <SlidersHorizontal size={16} aria-hidden />
           <div>
             <h3 id="profit-settings-title" className="m-0 text-base font-bold text-ink">Imposto e margem</h3>
-            <p className="m-0 mt-0.5 text-xs leading-normal text-muted">Premissas usadas no lucro, no ACOS sugerido e na história do mês. Mude quando quiser; o cálculo acompanha.</p>
+            <p className="m-0 mt-0.5 text-xs leading-normal text-muted">Usados no lucro, no ACOS sugerido e na história do mês. O que você salvar aqui vale para todo o histórico; se o imposto ou a embalagem mudou numa data, informe em Financeiro › Custos e impacto.</p>
           </div>
         </header>
       )}

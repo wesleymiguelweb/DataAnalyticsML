@@ -33,7 +33,7 @@ type UploadResult = {
 export function SkuCostImport() {
   const queryClient = useQueryClient()
   const [file, setFile] = useState<File | null>(null)
-  const [validFrom, setValidFrom] = useState<string | null>(null)
+  const [validFrom, setValidFrom] = useState('')
   const [preview, setPreview] = useState<UploadResult | null>(null)
   const [done, setDone] = useState<UploadResult | null>(null)
   const [error, setError] = useState('')
@@ -42,7 +42,7 @@ export function SkuCostImport() {
     queryKey: ['missing-cost-skus'],
     queryFn: () => api<Missing>('/api/v1/management/costs/missing-skus'),
   })
-  const effectiveFrom = validFrom ?? (missing.data ? `${missing.data.month.slice(0, 4)}-01-01` : '')
+  const effectiveFrom = validFrom || '2000-01-01'
 
   const send = useMutation({
     mutationFn: async (mode: 'preview' | 'commit') => {
@@ -80,10 +80,7 @@ export function SkuCostImport() {
   return (
     <section className="plan-card sku-cost-import" aria-labelledby="sku-cost-import-title">
       <div className="plan-card__head">
-        <h2 id="sku-cost-import-title">
-          Custo do produto por planilha
-          <span>libera margem, lucro por campanha e o ACOS sugerido pelo lucro</span>
-        </h2>
+        <h2 id="sku-cost-import-title">Muitos produtos? Informe por planilha</h2>
       </div>
       <ol className="sku-cost-steps">
         <li>
@@ -113,14 +110,14 @@ export function SkuCostImport() {
               <input type="file" accept=".xlsx,.xlsm,.csv" onChange={(event) => { setFile(event.target.files?.[0] ?? null); setPreview(null); setDone(null) }} />
             </label>
             <label>
-              <span>Vale a partir de</span>
-              <input type="date" value={effectiveFrom} onChange={(event) => { setValidFrom(event.target.value); setPreview(null) }} />
+              <span>Vale a partir de (opcional)</span>
+              <input type="date" value={validFrom} onChange={(event) => { setValidFrom(event.target.value); setPreview(null) }} />
             </label>
-            <button type="button" className="secondary-button" disabled={!file || !effectiveFrom || send.isPending} onClick={() => send.mutate('preview')}>
+            <button type="button" className="secondary-button" disabled={!file || send.isPending} onClick={() => send.mutate('preview')}>
               <FileSpreadsheet size={14} /> Conferir
             </button>
           </div>
-          <small>O custo vale para as vendas a partir dessa data. Para aplicar a todo o histórico importado, use uma data anterior à primeira venda. Custo antigo diferente? Importe outra planilha com a data em que ele valia.</small>
+          <small>Sem data, o custo vale para todo o histórico, inclusive vendas antigas que você importar depois. O custo mudou? Importe outra planilha com a data da mudança: as vendas anteriores continuam com o custo antigo.</small>
         </li>
       </ol>
 
@@ -144,7 +141,7 @@ export function SkuCostImport() {
       )}
       {done && (
         <Callout tone="positive" title="Custos gravados">
-          <CheckCircle2 size={14} aria-hidden /> {done.written ?? 0} custo(s) aprovado(s) a partir de {done.valid_from.split('-').reverse().join('/')}. Margem, DRE e ACOS sugerido já usam os novos valores.
+          <CheckCircle2 size={14} aria-hidden /> {done.written ?? 0} custo(s) gravado(s), valendo {done.valid_from === '2000-01-01' ? 'para todo o histórico' : `a partir de ${done.valid_from.split('-').reverse().join('/')}`}. Margem, DRE e ACOS sugerido já usam os novos valores.
         </Callout>
       )}
     </section>

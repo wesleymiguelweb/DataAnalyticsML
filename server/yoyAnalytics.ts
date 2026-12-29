@@ -1368,7 +1368,7 @@ export function computeYoYComparison(params: {
       targetId: null,
       targetLabel: 'Catálogo CMV',
       deltaLabel: `${topNoCogs} pendentes`,
-      actionHint: 'Subir planilha de custos em Custos e despesas.',
+      actionHint: 'Subir planilha de custos em Custos e impacto.',
     })
   }
 
@@ -1475,7 +1475,7 @@ export function computeYoYComparison(params: {
       lever: 'cmv',
       targetType: 'conta',
       targetId: null,
-      targetLabel: 'Custos e despesas',
+      targetLabel: 'Custos e impacto',
       title: `Cadastrar CMV dos ${Math.min(50, topNoCogs)} maiores SKUs de ${priorYear}`,
       hypothesis: 'Sem CMV, a comparação anual fica restrita a receita bruta. Cadastrar os 50 líderes libera análise real de margem e ACOS de equilíbrio.',
       metricKey: 'contribution_margin_pct',

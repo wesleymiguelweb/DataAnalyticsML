@@ -260,7 +260,7 @@ export function AppShell() {
                 <div>
                   <strong className="text-sm text-ink">Guia rápido — Modo Offline / Sem Vínculo</strong>
                   <p className="mt-1 text-xs text-muted">
-                    1. Importe relatórios CSV/XLSX em <b>Importar Planilhas</b> · 2. Cadastre custos fixos ou COGS em <b>Custos gerais</b> · 3. Simule preços e Ads na <b>Calculadora</b>. Nenhum campo ausente é convertido em zero.
+                    1. Importe relatórios CSV/XLSX em <b>Importar Planilhas</b> · 2. Cadastre custos fixos ou COGS em <b>Custos e impacto</b> · 3. Simule preços e Ads na <b>Calculadora</b>. Nenhum campo ausente é convertido em zero.
                   </p>
                 </div>
                 <Button variant="secondary" size="sm" onClick={() => setShowHelp(false)}>Fechar</Button>

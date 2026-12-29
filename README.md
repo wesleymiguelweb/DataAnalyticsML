@@ -39,7 +39,7 @@ Reimportar um período mais novo atualiza as vendas já existentes, sem duplicar
 
 ### 3. Informar o que nenhuma planilha traz
 
-Em **Dados › Configurações**: alíquota efetiva de imposto. Em **Dados › Custos e despesas**: custo por SKU e custos fixos. Sem isso, margem e lucro aparecem como indisponíveis, com o motivo; o app não presume nenhum desses valores.
+Em **Dados › Configurações**: alíquota efetiva de imposto. Em **Financeiro › Custos e impacto**: custo por SKU e custos fixos. Sem isso, margem e lucro aparecem como indisponíveis, com o motivo; o app não presume nenhum desses valores.
 
 ### Onde ficam os dados e como fazer backup
 

@@ -428,10 +428,11 @@ export function BusinessIntelligenceView({ onNavigate }: Props) {
         />
         <Tile
           delay={120}
-          label="Sobra depois dos Ads"
-          value={money(result?.media_margin)}
-          hint="Não é lucro: ainda falta CMV, tarifa, frete e imposto."
-          tone="warning"
+          label={result?.contribution_after_ads ? 'Lucro depois dos Ads' : 'Sobra depois dos Ads'}
+          value={money(result?.contribution_after_ads ?? result?.media_margin)}
+          hint={!result?.contribution_after_ads ? 'Não é lucro: ainda falta descontar tarifa, frete, imposto e produto.'
+            : result.contribution_status === 'estimated' ? 'Estimativa: parte das vendas usa o custo padrão.' : 'Já sem tarifa, frete, imposto e produto.'}
+          tone={result?.contribution_after_ads ? undefined : 'warning'}
         />
         <Tile
           delay={180}
@@ -557,9 +558,12 @@ export function BusinessIntelligenceView({ onNavigate }: Props) {
             )}
           </div>
           {paretoOption && <Chart label={`Receita${productsFromSales ? '' : ' de Ads'} por produto, do maior para o menor, com acumulado`} style={{ height: 260 }} option={paretoOption} />}
-          <Callout tone="warning" title="Margem por produto indisponível">
-            {products.margin?.reason} <span className="text-faint">{products.margin?.how_to_fix}</span>
-          </Callout>
+          {products.margin?.status !== 'complete' && (
+            <Callout tone="warning" title={products.margin?.status === 'estimated' ? 'Margem por produto é estimada' : 'Falta custo para a margem por produto'}>
+              {products.margin?.reason} <span className="text-faint">{products.margin?.how_to_fix}</span>{' '}
+              <button type="button" className="link-button" onClick={() => onNavigate('costs')}>Informar custos</button>
+            </Callout>
+          )}
           <div className="max-h-96 overflow-auto rounded-md border border-line-subtle">
             <table className="w-full border-collapse text-xs">
               <caption className="sr-only">Produtos por receita de Ads</caption>

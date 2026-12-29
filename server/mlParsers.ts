@@ -295,6 +295,7 @@ export type ParsedReport = {
   rows_without_activity?: number
   quarantine_reasons: QuarantineReason[]
   warnings: string[]
+  columns?: ReportColumns
   // Domain payloads
   sales_lines?: SalesLine[]
   traffic_rows?: TrafficRow[]
@@ -830,7 +831,39 @@ function isPiiColumn(rawHeader: unknown): boolean {
   return NEVER_READ_PATTERN.test(normKey(rawHeader))
 }
 
+/** Colunas do arquivo: as que o leitor usou, as que ignorou e quantas são do comprador (nunca lidas). */
+export type ReportColumns = { read: string[]; ignored: string[]; personal: number }
+
+/** Colunas usadas por linha de cabeçalho durante a leitura (síncrona) de um arquivo. */
+let columnTrace = new Map<unknown[], Set<number>>()
+
+function traceColumns<T extends ParsedReport>(parse: () => T | null): T | null {
+  columnTrace = new Map()
+  const parsed = parse()
+  if (parsed) {
+    const main = [...columnTrace].sort((a, b) => b[1].size - a[1].size)[0]
+    if (main) {
+      const names = main[0].map((cell) => String(cell ?? '').replace(/\s+/g, ' ').trim())
+      const pick = (test: (index: number) => boolean) => [...new Set(names.filter((name, i) => name && test(i)))]
+      const personal = (i: number) => isPiiColumn(main[0][i]) && !main[1].has(i)
+      parsed.columns = { read: pick((i) => main[1].has(i)), ignored: pick((i) => !main[1].has(i) && !personal(i)), personal: pick(personal).length }
+    }
+  }
+  columnTrace = new Map()
+  return parsed
+}
+
 function findHeaderCol(row: unknown[], prefixes: string[], skipPii = false): number {
+  const index = searchHeaderCol(row, prefixes, skipPii)
+  markColumns(row, index)
+  return index
+}
+
+function markColumns(row: unknown[], ...indexes: number[]): void {
+  for (const index of indexes) if (index >= 0) columnTrace.set(row, (columnTrace.get(row) ?? new Set()).add(index))
+}
+
+function searchHeaderCol(row: unknown[], prefixes: string[], skipPii: boolean): number {
   for (let i = 0; i < row.length; i++) {
     if (skipPii && isPiiColumn(row[i])) continue
     const k = normKey(row[i])
@@ -903,7 +936,7 @@ function tryParseSales(sheets: SheetData[], fileName: string, fileHash: string):
         sale_fee: findHeaderCol(row, ['tarifa de venda e impostos', 'cargo por venta e impuestos'], true),
         shipping_revenue: findHeaderCol(row, ['receita por envio', 'ingresos por envio'], true),
         shipping_fee: findHeaderCol(row, ['tarifas de envio', 'costos de envio'], true),
-        shipping_exchange: findHeaderCol(row, ['costo de envio por cambio de producto'], true),
+        shipping_exchange: findHeaderCol(row, ['custo de envio por troca de produto', 'costo de envio por cambio de producto'], true),
         shipping_declared: findHeaderCol(row, ['custo de envio com base nas medidas', 'costo de envio basado en medidas'], true),
         shipping_diff: findHeaderCol(row, ['custo por diferencas nas medidas', 'cargo por diferencias en medidas'], true),
         discounts_bonus: findHeaderCol(row, ['descontos e bonus', 'descuentos y bonificaciones'], true),
@@ -1467,6 +1500,7 @@ function tryParseCampaignSummary(sheets: SheetData[], fileName: string, fileHash
         else if (k.startsWith('receita por v') && k.includes('diretas')) directRevIdx = i
         else if (k === 'receita' || (k.startsWith('receita') && !k.includes('diretas') && !k.includes('indiretas'))) col.revenue = i
       }
+      markColumns(row, col.revenue, directRevIdx, indirectRevIdx)
       const get = (dr: unknown[], i: number) => (i >= 0 && i < dr.length ? dr[i] : null)
       const q = new Map<string, number>()
       const rows: CampaignSummaryRow[] = []
@@ -1646,6 +1680,7 @@ function tryParseTraffic(sheets: SheetData[], fileName: string, fileHash: string
     }
 
     const hr = sheet.rows[headerRowIdx]
+    markColumns(hr, 0)
     const col = {
       visits_unique: findHeaderCol(hr, ['visitas unicas']),
       visits_total: findHeaderCol(hr, ['total de visitas']),
@@ -1968,6 +2003,7 @@ function tryParseBusinessEvolution(sheets: SheetData[], fileName: string, fileHa
   }
 
   const hr = mainSheet.rows[headerRowIdx]
+  markColumns(hr, 0)
   const col = {
     visits: findHeaderCol(hr, ['visitas']),
     unique_buyers: findHeaderCol(hr, ['compradores unicos']),
@@ -2573,6 +2609,7 @@ function tryParseSaleProblems(sheets: SheetData[], fileName: string, fileHash: s
       reputation: at('reputacao'),
       exclusion: at('exclusao'),
     }
+    markColumns(sheet.rows[headerRowIdx], ...Object.values(col))
     const text = (row: unknown[], i: number): string | null => {
       const v = i >= 0 ? String(cellToPrimitive(row[i]) ?? '').trim() : ''
       return !v || v.toUpperCase() === 'N/A' ? null : v
@@ -2657,37 +2694,37 @@ export async function parseMlReport(
   const fileHash = sha256(buffer)
   const sheets = await loadSheets(buffer, fileName)
 
-  const problems = tryParseSaleProblems(sheets, fileName, fileHash)
+  const problems = traceColumns(() => tryParseSaleProblems(sheets, fileName, fileHash))
   if (problems) return problems
 
-  const sales = tryParseSales(sheets, fileName, fileHash)
+  const sales = traceColumns(() => tryParseSales(sheets, fileName, fileHash))
   if (sales) return sales
 
-  const adsSales = tryParseAdsSales(sheets, fileName, fileHash)
+  const adsSales = traceColumns(() => tryParseAdsSales(sheets, fileName, fileHash))
   if (adsSales) return adsSales
 
-  const ads = tryParseAds(sheets, fileName, fileHash)
+  const ads = traceColumns(() => tryParseAds(sheets, fileName, fileHash))
   if (ads) return ads
 
-  const campPlacements = tryParseCampaignPlacements(sheets, fileName, fileHash)
+  const campPlacements = traceColumns(() => tryParseCampaignPlacements(sheets, fileName, fileHash))
   if (campPlacements) return campPlacements
 
-  const campSummary = tryParseCampaignSummary(sheets, fileName, fileHash)
+  const campSummary = traceColumns(() => tryParseCampaignSummary(sheets, fileName, fileHash))
   if (campSummary) return campSummary
 
-  const traffic = tryParseTraffic(sheets, fileName, fileHash, hints)
+  const traffic = traceColumns(() => tryParseTraffic(sheets, fileName, fileHash, hints))
   if (traffic) return traffic
 
-  const listingPerf = tryParseListingPerformance(sheets, fileName, fileHash, hints)
+  const listingPerf = traceColumns(() => tryParseListingPerformance(sheets, fileName, fileHash, hints))
   if (listingPerf) return listingPerf
 
-  const biz = tryParseBusinessEvolution(sheets, fileName, fileHash, hints)
+  const biz = traceColumns(() => tryParseBusinessEvolution(sheets, fileName, fileHash, hints))
   if (biz) return biz
 
-  const topSales = tryParseTopSales(sheets, fileName, fileHash, hints)
+  const topSales = traceColumns(() => tryParseTopSales(sheets, fileName, fileHash, hints))
   if (topSales) return topSales
 
-  const promoRecs = tryParsePromoRecommendations(sheets, fileName, fileHash, hints)
+  const promoRecs = traceColumns(() => tryParsePromoRecommendations(sheets, fileName, fileHash, hints))
   if (promoRecs) return promoRecs
 
   return {

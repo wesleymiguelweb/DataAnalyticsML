@@ -136,8 +136,8 @@ export function SampleModeBanner({ onNavigate }: { onNavigate: (view: string) =>
                   </p>
                 </div>
               </div>
-              <Button size="sm" variant="secondary" className="self-start" onClick={() => onNavigate('planning')}>
-                Abrir Custos e despesas
+              <Button size="sm" variant="secondary" className="self-start" onClick={() => onNavigate('costs')}>
+                Abrir Custos e impacto
               </Button>
             </div>
           </div>

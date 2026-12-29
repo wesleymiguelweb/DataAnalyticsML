@@ -411,7 +411,7 @@ function GoalBlock({ data, onNavigate }: { data: Projection; onNavigate?: (view:
             />
           </label>
           <button type="button" className="secondary-button" onClick={submitMargin} disabled={save.isPending || marginDraft == null}>Salvar margem</button>
-          {onNavigate && <button type="button" className="link-button" onClick={() => onNavigate('planning')}>Informar custos</button>}
+          {onNavigate && <button type="button" className="link-button" onClick={() => onNavigate('costs')}>Informar custos</button>}
         </div>
       </div>
     </section>

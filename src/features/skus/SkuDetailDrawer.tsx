@@ -229,7 +229,7 @@ function DetailBody({
               </button>
             )}
             {onNavigate && id.unit_cogs == null && (
-              <button type="button" className="secondary-button" onClick={() => onNavigate('planning')}>
+              <button type="button" className="secondary-button" onClick={() => onNavigate('costs')}>
                 Cadastrar CMV
               </button>
             )}

@@ -57,6 +57,7 @@ export const screens: Record<string, ScreenLoader> = {
   'ads-ready': () => import('../features/readiness/AdsReadinessView').then((m) => navPadded(m.AdsReadinessView)),
   'ads-campaigns': () => import('../features/management/CampaignsView').then((m) => nav(m.CampaignsView)),
   cockpit: () => import('../features/cockpit/CockpitView').then((m) => navPadded(m.CockpitView)),
+  costs: () => import('../features/costs/CostsView').then((m) => navPadded(m.CostsView)),
   'dre-monthly': () => import('../features/tools/PeriodDreView').then((m) => navPadded(m.PeriodDreView)),
   dre: () => import('../features/dre/OrderDreView').then((m) => navPadded(m.OrderDreView)),
   cashflow: () => import('../features/cashflow/CashFlowView').then((m) => navPadded(m.CashFlowView)),

@@ -37,6 +37,8 @@ percentuais (`campaign_share.classify_share`: orçamento ≥ 15, classificação
 1. `sem_gasto`: gasto zero na janela.
 2. `poucos_dados`: menos de 14 dias de dados da campanha.
 3. `sem_venda`: gasto sem receita atribuída.
+   No app local há um veredito antes deste: `prejuizo`, quando o ACOS da campanha passa do ACOS de equilíbrio dos produtos
+   dela (ver [`cost_impact.md`](cost_impact.md)). Sem custo informado o equilíbrio não existe e o veredito não aparece.
 4. `abaixo_do_objetivo`: ROAS abaixo de 90% do objetivo. A ação é **não aumentar a verba**.
 5. `candidata_a_verba`: perde por orçamento **e** ROAS ≥ objetivo. Perto do objetivo não basta.
 6. `limitada_por_classificacao`: perde por classificação e retorno não está abaixo.

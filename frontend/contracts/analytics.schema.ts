@@ -1371,6 +1371,8 @@ export const businessIntelligenceSchema = z.object({
     media_margin_pct: decimalString.nullable(),
     ads_share_pct: decimalString.nullable(),
     ads_months: z.number().int(),
+    contribution_after_ads: decimalString.nullable().optional(),
+    contribution_status: z.enum(["ok", "estimated", "unavailable"]).optional(),
     unavailable_components: z.array(biMissingComponent),
     note: z.string(),
   }).nullable(),

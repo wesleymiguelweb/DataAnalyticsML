@@ -438,7 +438,7 @@ export function SkuPortfolioView({
             </button>
           )}
           {onNavigate && (
-            <button type="button" className="secondary-button" onClick={() => onNavigate('planning')}>
+            <button type="button" className="secondary-button" onClick={() => onNavigate('costs')}>
               Custos / CMV
             </button>
           )}
@@ -478,11 +478,11 @@ export function SkuPortfolioView({
           <SectionHeading
             eyebrow="Custos e fornecedores"
             title="Cobertura de CMV por SKU"
-            description="Complete o custo unitário (COGS) em Custos gerais ou importe uma planilha de custos por SKU para liberar margem real completa."
+            description="Complete o custo unitário (COGS) em Custos e impacto ou importe uma planilha de custos por SKU para liberar margem real completa."
             actions={
               onNavigate && (
-                <button type="button" className="primary-button" onClick={() => onNavigate('planning')}>
-                  Ir para Custos gerais →
+                <button type="button" className="primary-button" onClick={() => onNavigate('costs')}>
+                  Ir para Custos e impacto →
                 </button>
               )
             }
@@ -870,7 +870,7 @@ export function SkuPortfolioView({
                       : onNavigate
                         ? {
                             label: story.flowActionLabel,
-                            onClick: () => onNavigate('planning'),
+                            onClick: () => onNavigate('costs'),
                           }
                         : null
                   }

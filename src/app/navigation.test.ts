@@ -87,7 +87,7 @@ describe('navegação: uma fonte só para menu, rotas e telas', () => {
       'ads-campaigns': '/ads/campanhas', cockpit: '/ads/funil',
       'dre-monthly': '/resultado/dre-mes', dre: '/resultado/pedido-sku', cashflow: '/resultado/fluxo-de-caixa',
       'company-dre': '/resultado/dre-empresa',
-      import: '/dados/importar', planning: '/dados/custos', settings: '/dados/configuracoes',
+      import: '/dados/importar', costs: '/resultado/custos', planning: '/dados/planejamento', settings: '/dados/configuracoes',
       calculator: '/ferramentas/calculadora', promotions: '/ferramentas/promocoes', skills: '/ferramentas/estrategias',
       indicators: '/ferramentas/tendencias', analysis: '/ferramentas/analise',
       budget: '/ferramentas/envelopes',

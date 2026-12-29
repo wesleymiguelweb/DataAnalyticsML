@@ -866,7 +866,7 @@ export function CockpitView({ onNavigate }: Props) {
         <h3>Como esta leitura foi construída</h3>
         <ul>{data.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
         <div className="cockpit-warnings__actions">
-          <Button onClick={() => onNavigate('planning')}>Completar receita da conta</Button>
+          <Button onClick={() => onNavigate('costs')}>Completar receita da conta</Button>
           <Button onClick={() => onNavigate('import')}>Atualizar planilhas</Button>
         </div>
       </section>

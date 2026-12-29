@@ -107,7 +107,7 @@ Imprime, por planilha de Mercado Ads, o investimento, a receita, os cliques, as 
 | Publicidade › **Verba por marca** | Aba *Regras*: defina um teto para uma marca; **Simular**; **Salvar regras** | Piso efetivo, projeção até o fim do mês, situação por marca; gasto sem marca aparece à parte |
 | Publicidade › Verba por marca › **Plano do mês** | ACOS alvo → **Simular plano** → **Salvar plano** | Plano versionado ("Plano v1 salvo") e o registro de ações aplicadas |
 | Publicidade › **Teto por campanha**, **CPC e ROAS objetivo**, **Campanhas**, **Anúncios**, **Funil de Ads**, **Diagnóstico** | Navegar e filtrar | Estado "indisponível/parcial/estimado" onde faltar dado; nunca zero no lugar de ausente |
-| Dados › **Custos e despesas**, **Configurações** (Imposto e margem) | Cadastrar um custo e um imposto de teste | O resultado recalcula; o valor anterior permanece no histórico |
+| Financeiro › **Custos e impacto**, **Configurações** (Imposto e margem) | Cadastrar um custo e um imposto de teste | O resultado recalcula; o valor anterior permanece no histórico |
 | Dados › **Consulta livre**, **Laboratório SQL** | Filtrar, exportar, consultar | Só leitura; a exportação traz filtros e fonte |
 
 ### B7. Pasta de entrada

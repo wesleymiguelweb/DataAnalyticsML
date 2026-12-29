@@ -106,7 +106,7 @@ export function FinancialHighlights({ data, loading, onNavigate }: Props) {
             <p className="m-0 text-xs leading-normal text-warning">Falta: {card.missing.join(', ')}</p>
           )}
           {card.id === 'ads_participation' && card.missing.includes('total_profile_sales') && (
-            <button type="button" className="cursor-pointer self-start border-0 bg-transparent p-0 text-xs font-bold text-brand-ink hover:underline" onClick={() => onNavigate('planning')}>
+            <button type="button" className="cursor-pointer self-start border-0 bg-transparent p-0 text-xs font-bold text-brand-ink hover:underline" onClick={() => onNavigate('costs')}>
               Declarar faturamento total <span aria-hidden="true">→</span>
             </button>
           )}

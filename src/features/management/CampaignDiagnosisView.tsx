@@ -59,6 +59,7 @@ const WEEK_OPTIONS = [2, 4, 8, 12]
 
 const VERDICT_TONE: Record<string, Tone> = {
   sem_venda: 'negative',
+  prejuizo: 'negative',
   abaixo_do_objetivo: 'warning',
   candidata_a_verba: 'positive',
   limitada_por_classificacao: 'info',

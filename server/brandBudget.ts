@@ -102,7 +102,7 @@ export function buildBrandBudget(
       : snapshot.dataRange.vendas?.to?.slice(0, 7) ??
         snapshot.dataRange.ads.at(-1)?.to?.slice(0, 7) ??
         snapshot.dataRange.all?.to?.slice(0, 7) ??
-        '2026-11'
+        new Date().toISOString().slice(0, 7)
   const bounds = monthBounds(latestMonth)
   const previous = prevMonth(latestMonth)
   const prevBounds = monthBounds(previous)

@@ -185,7 +185,7 @@ describe('ProjectionView', () => {
     expect(within(box).getByText(/cobre 0\.0% do faturamento/)).toBeTruthy()
     expect(within(box).getByText(/mínima de 3%/)).toBeTruthy()
     await userEvent.click(within(box).getByRole('button', { name: 'Informar custos' }))
-    expect(onNavigate).toHaveBeenCalledWith('planning')
+    expect(onNavigate).toHaveBeenCalledWith('costs')
   })
 
   it('cenário de Ads é rotulado como melhor cenário estimado e separa o que está acima do ROAS objetivo', async () => {

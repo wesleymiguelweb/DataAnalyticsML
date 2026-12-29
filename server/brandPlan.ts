@@ -473,7 +473,7 @@ export function buildBrandPlan(
       : snapshot.dataRange.vendas?.to?.slice(0, 7) ??
         snapshot.dataRange.ads.at(-1)?.to?.slice(0, 7) ??
         snapshot.dataRange.all?.to?.slice(0, 7) ??
-        '2026-11'
+        new Date().toISOString().slice(0, 7)
   const brand = String(params.brand ?? '').trim()
   const mode = params.mode === 'escala' ? 'escala' : 'retorno'
   if (!brand) throw new Error('Informe a marca do plano.')

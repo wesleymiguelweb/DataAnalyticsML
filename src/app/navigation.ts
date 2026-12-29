@@ -46,6 +46,7 @@ export const navAreas: NavArea[] = [
   ] },
   { id: 'result', label: 'Financeiro', icon: BarChart3, tabs: [
     { view: 'intelligence', label: 'Inteligência comercial', path: '/inteligencia' },
+    { view: 'costs', label: 'Custos e impacto', path: '/resultado/custos' },
     { view: 'dre-monthly', label: 'DRE do mês', path: '/resultado/dre-mes' },
     { view: 'dre', label: 'DRE por pedido e SKU', path: '/resultado/pedido-sku' },
     { view: 'cashflow', label: 'Fluxo de caixa', path: '/resultado/fluxo-de-caixa' },
@@ -61,7 +62,7 @@ export const navAreas: NavArea[] = [
   { id: 'data', label: 'Dados', icon: Database, tabs: [
     { view: 'import', label: 'Importar planilhas', path: '/dados/importar' },
     { view: 'catalog', label: 'Catálogo ERP', path: '/dados/catalogo' },
-    { view: 'planning', label: 'Custos e despesas', path: '/dados/custos' },
+    { view: 'planning', label: 'Metas e histórico', path: '/dados/planejamento' },
     { view: 'settings', label: 'Configurações', path: '/dados/configuracoes' },
     { view: 'source-check', label: 'Conferência de fontes', path: '/dados/conferencia' },
     { view: 'lab', label: 'Laboratório SQL', path: '/dados/laboratorio' },
@@ -85,6 +86,7 @@ export const LEGACY_VIEW_PATHS: Record<string, string> = {
 }
 
 export const LEGACY_URL_REDIRECTS: Array<{ from: string; to: string }> = [
+  { from: 'dados/custos', to: '/resultado/custos' },
   { from: 'ads/publicidade', to: '/ads/diagnostico' },
   { from: 'analises/exploratoria', to: '/ferramentas/analise' },
   { from: 'analises/diagnostica', to: '/ferramentas/analise' },

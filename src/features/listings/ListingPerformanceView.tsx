@@ -158,7 +158,9 @@ export function ListingPerformanceView({ onNavigate }: { onNavigate?: (view: str
   }
 
   const masked = paged.query.data?.costs_masked === true
-  const columns: DataColumn<Item>[] = [
+  // Custos digitados por linha ou cascata completa: só quando o servidor os oferece. Senão, o resultado vem das vendas.
+  const fromSales = !(paged.query.data?.items ?? []).some((item) => item.inputs || item.economics)
+  const allColumns: DataColumn<Item>[] = [
     {
       id: 'title', header: 'Anúncio', sortable: true, firstSort: 'asc',
       cell: (item) => (
@@ -210,17 +212,18 @@ export function ListingPerformanceView({ onNavigate }: { onNavigate?: (view: str
       },
     },
     {
-      id: 'result', header: 'Sobra após Ads', align: 'right', sortable: !masked,
+      id: 'result', header: fromSales ? 'Lucro antes dos Ads' : 'Sobra após Ads', align: 'right', sortable: !masked && !fromSales,
       cell: (item) => (
         <ListingResultCell
           title={item.title ?? `Anúncio ${item.listing_id}`}
           subtitle={`${item.listing_id}${item.variation ? ` · ${item.variation}` : ''}${item.sku ? ` · SKU ${item.sku}` : ''}`}
-          economics={item.economics ?? null} estimate={item.estimated_result ?? null} missing={item.result_missing ?? []}
+          fromSales={fromSales} economics={item.economics ?? null} estimate={item.estimated_result ?? null} missing={item.result_missing ?? []}
         />
       ),
     },
     { id: 'experience', header: 'Experiência', cell: (item) => item.experience ?? '—' },
   ]
+  const columns = allColumns.filter((column) => column.id !== 'costs' || !fromSales)
 
   return (
     <div className="content lp">

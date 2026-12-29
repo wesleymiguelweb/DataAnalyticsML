@@ -99,6 +99,7 @@ const ACTION: Record<string, { label: string; tone: Tone }> = {
   baixar_roas_objetivo: { label: 'Baixar ROAS objetivo', tone: 'positive' },
   aumentar_orcamento: { label: 'Aumentar orçamento', tone: 'positive' },
   manter: { label: 'Manter', tone: 'neutral' },
+  sem_margem: { label: 'Sem margem para Ads', tone: 'negative' },
   pouco_dado: { label: 'Pouco dado', tone: 'neutral' },
   pausada: { label: 'Pausada', tone: 'neutral' },
   definir_acos: { label: 'Defina o ACOS máximo', tone: 'warning' },
@@ -317,7 +318,7 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
           <dl>
             <div><dt>ACOS real</dt><dd>{formatPercent(sug.acos_real, { decimals: 2 })}</dd><small>investimento ÷ receita atribuída</small></div>
             <div><dt>ACOS máximo sugerido</dt><dd>{sug.acos_max ? formatPercent(sug.acos_max, { decimals: 2 }) : '—'}</dd>
-              <small>{sug.acos_break_even ? `equilíbrio ${formatPercent(sug.acos_break_even, { decimals: 2 })} − margem a preservar ${formatPercent(sug.reserve_pct, { decimals: 1 })}` : sug.reference ? '90% da receita atribuída fica abaixo' : '—'}</small></div>
+              <small>{sug.acos_break_even ? `equilíbrio ${formatPercent(sug.acos_break_even, { decimals: 2 })} − margem a preservar ${formatPercent(sug.reserve_pct, { decimals: 1 })}` : sug.reference ? '80% da receita atribuída fica abaixo' : '—'}</small></div>
             <div><dt>TACOS real</dt><dd>{formatPercent(sug.tacos_real, { decimals: 2 })}</dd><small>investimento ÷ faturamento líquido dos mesmos dias</small></div>
             <div><dt>TACOS máximo sugerido</dt><dd>{sug.tacos_max ? formatPercent(sug.tacos_max, { decimals: 2 }) : '—'}</dd>
               <small>{sug.basis === 'margem' ? 'margem de toda a venda − margem a preservar' : 'ACOS de referência × participação de Ads'}</small></div>
@@ -340,7 +341,7 @@ export function CpcControlView({ onNavigate }: { onNavigate?: (view: string) => 
                 <b>{sug.unlock_skus_count} SKUs</b> somam {formatMoney(sug.unlock_revenue)} vendidos sem custo cadastrado (80% do que falta).
                 Os maiores: {sug.unlock_skus.slice(0, 6).map((item) => item.sku).join(', ')}{sug.unlock_skus_count > 6 ? '…' : ''}
               </span>
-              {onNavigate && <button type="button" className="link-button" onClick={() => onNavigate('planning')}>Cadastrar custo do produto</button>}
+              {onNavigate && <button type="button" className="link-button" onClick={() => onNavigate('costs')}>Cadastrar custo do produto</button>}
             </div>
           )}
         </section>

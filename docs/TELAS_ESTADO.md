@@ -77,7 +77,7 @@ planilhas não alimenta.
 | Tela | Endpoint | Estado medido | Causa | Decisão |
 |---|---|---|---|---|
 | Importar planilhas | `/ml-reports/*`, `/datasets/batches` | ok | — | manter |
-| Custos e despesas | `/planning/*` | ok | — | manter |
+| Custos e impacto | `/costs/*` | ok | — | manter |
 | Configurações | `/company/profile`, `/analytics/admin-overview` | ok | — | manter |
 | Conferência de fontes | `/analytics/source-reconciliation` | ok | — | **nova nesta onda** |
 | Laboratório SQL | `/lab/catalog`, `/lab/query` | ok | — | manter |
@@ -107,7 +107,7 @@ grande sem limite:
 1. **Planilha de Vendas (por pedido)** — Vendas › Relatório de vendas (Excel). Destrava DRE por pedido e
    por SKU, fluxo de caixa, margem real, tarifa por faixa, curva ABC, cancelamentos por pedido e as três
    consultas prontas de Produtos.
-2. **Custo por SKU** — Dados › Custos e despesas. Destrava margem por produto e saúde do anúncio.
+2. **Custo por SKU** — Financeiro › Custos e impacto. Destrava margem por produto e saúde do anúncio.
 3. **Desempenho por anúncio** — relatório de desempenho dos anúncios. Destrava o Funil por anúncio.
 4. **Desempenho dos produtos mês a mês desde janeiro** — destrava a tendência do ano. A comparação com o ano
    anterior exige também os meses do ano anterior (o mesmo relatório com o período do ano anterior; ADR 0030).

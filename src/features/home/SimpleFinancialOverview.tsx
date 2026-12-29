@@ -105,7 +105,7 @@ export function SimpleFinancialOverview({ data, loading, onNavigate }: Props) {
                 : 'Dados insuficientes ou moeda/período incompatíveis para calcular.'}
             </p>
           </div>
-          <button type="button" className="primary-button" onClick={() => onNavigate('planning')}>
+          <button type="button" className="primary-button" onClick={() => onNavigate('costs')}>
             {canFillCost ? 'Cadastrar custo por unidade' : 'Preencher dados que faltam'} <span aria-hidden="true">→</span>
           </button>
         </div>

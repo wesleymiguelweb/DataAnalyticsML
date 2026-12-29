@@ -459,7 +459,7 @@ export function YoYCentralView({ onNavigate }: Props) {
                       </Button>
                     )}
                     {al.category === 'missing_cogs' && (
-                      <Button variant="secondary" onClick={() => onNavigate?.('planning')}>
+                      <Button variant="secondary" onClick={() => onNavigate?.('costs')}>
                         Cadastrar CMV
                       </Button>
                     )}

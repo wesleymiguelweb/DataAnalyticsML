@@ -212,7 +212,7 @@ export function Overview(props: {
             <article className="cg-kpi-card">
               <div className="cg-kpi-card__head"><span>Margem Pré-Ads</span><Info size={13} /></div>
               {marginBeforeAds == null ? (
-                <FrostedEmpty label="Complete custos em Custos gerais" action={() => onNavigate('planning')} />
+                <FrostedEmpty label="Complete custos em Custos e impacto" action={() => onNavigate('costs')} />
               ) : (
                 <>
                   <strong className="cg-kpi-card__val">{formatMoney(marginBeforeAds, currency)}</strong>
@@ -223,7 +223,7 @@ export function Overview(props: {
             <article className="cg-kpi-card">
               <div className="cg-kpi-card__head"><span>Margem Pós Ads</span><Info size={13} /></div>
               {marginAfterAds == null ? (
-                <FrostedEmpty label="Sem lucro calculado neste período" action={() => onNavigate('planning')} />
+                <FrostedEmpty label="Sem lucro calculado neste período" action={() => onNavigate('costs')} />
               ) : (
                 <>
                   <strong className="cg-kpi-card__val">{formatMoney(marginAfterAds, currency)}</strong>

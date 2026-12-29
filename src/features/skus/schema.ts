@@ -159,7 +159,7 @@ export const skuPortfolioItemSchema = z.object({
   contribution_after_ads: nullableDecimal,
   contribution_margin_percent: nullableDecimal,
   balance_before_cogs: nullableDecimal.optional(),
-  contribution_status: z.enum(['complete_actual', 'partial_actual', 'unavailable']).optional(),
+  contribution_status: z.enum(['complete_actual', 'estimated', 'partial_actual', 'unavailable']).optional(),
   acos_percent: nullableDecimal,
   roas: nullableDecimal,
   tacos_percent: nullableDecimal,

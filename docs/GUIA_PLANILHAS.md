@@ -32,9 +32,11 @@ Sem a planilha 2, o Funil por anúncio mostra só visitas, conversão e uma esti
 
 1. **Custos e dados › Importar planilhas.** Arraste todos os arquivos de uma vez. O app reconhece cada um pelo conteúdo, mostra uma prévia (período, linhas lidas, o que foi para quarentena e por quê) e só publica quando você confirma.
 2. **Pasta de entrada `data\entrada`.** Salve os arquivos lá. Com o app aberto, a pasta é lida a cada 5 minutos, ou na hora em **Custos e dados › Configurações › Importação › Sincronizar agora**. Cada arquivo vai para `processados/AAAA-MM`, `nao-usados` (conhecido, mas o app ainda não lê) ou `com-erro` (com o motivo ao lado).
-3. **Custo do produto.** Duas formas, qualquer uma serve: digitar na coluna de custo do Funil por anúncio (vale para o SKU inteiro), ou enviar a planilha em **Custos e dados › Custos e despesas** (prévia, depois gravar). Reenviar o mesmo arquivo não muda nada; valor diferente na mesma vigência vira correção, e o histórico fica guardado.
+3. **Custos.** Em **Financeiro › Custos e impacto** você informa imposto, embalagem, custo de cada produto (digitando ou por planilha) e custos gerais. Ao salvar, a tela mostra o antes e o depois, e os indicadores de lucro, ACOS de equilíbrio e CPC mudam nas outras telas. Reenviar a mesma planilha não muda nada; valor diferente vira correção, e o histórico fica guardado.
 
 O mesmo arquivo enviado duas vezes não duplica nada.
+
+A prévia de cada arquivo lista as **colunas lidas**, as sem uso e quantas são do comprador (nunca lidas). Se o arquivo não trouxer uma coluna que o anterior do mesmo tipo tinha, a prévia avisa antes de publicar.
 
 ## Regras de período (o que faz o app aceitar ou recusar)
 

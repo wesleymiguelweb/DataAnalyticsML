@@ -191,7 +191,7 @@ export function CampaignsView({ onNavigate }: { onNavigate?: (view: string) => v
       {sug?.basis !== 'margem' && sug?.explanation && (
         <Callout tone="warning" title="ACOS e TACOS sugeridos ainda não são pelo lucro">
           {sug.explanation}
-          {onNavigate && <> <button type="button" className="link-button" onClick={() => onNavigate('planning')}>Importar custo do produto</button></>}
+          {onNavigate && <> <button type="button" className="link-button" onClick={() => onNavigate('costs')}>Importar custo do produto</button></>}
         </Callout>
       )}
       {message && <Callout tone={message.tone} title={message.tone === 'positive' ? 'Salvo' : 'Não salvo'}>{message.text}</Callout>}

@@ -149,3 +149,14 @@ fields:
     validation: ["value >= 0"]
     default_entry_kind: "supplement"
     affects: ["company_dre", "monthly_fixed_cost", "operating_result"]
+
+  default_unit_cost_percent:
+    label_pt: "Custo padrão, em % do preço"
+    entity_types: ["profile"]
+    data_type: "decimal"
+    unit: "percent"
+    required: ["valid_from", "reason"]
+    validation: ["value >= 0", "value <= 100"]
+    default_entry_kind: "supplement"
+    result_status: "estimated"
+    affects: ["contribution_before_ads", "break_even_acos"]

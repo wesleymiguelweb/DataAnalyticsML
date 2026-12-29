@@ -9,6 +9,7 @@ import { mlStore } from './server/mlStore'
 import { planningStore } from './server/planningStore'
 import { proportionZTest, wilsonInterval } from './server/stats'
 import { labSqlEngine } from './server/labSql'
+import { HISTORY_START, PROFILE, RATE_FIELDS, buildCostImpact, buildCostProducts, costHeadline, isCostKey, readCostValue, type RateField } from './server/costs'
 import {
   inspectHistoricalFile,
   processHistoricalFile,
@@ -222,6 +223,16 @@ const nowIso = () => new Date().toISOString()
 
 const settingsStore = new SettingsStore<AnalysisInput>(settingsFile)
 
+mlStore.useCosts(() => planningStore.costBook(settingsStore.companyProfile))
+
+/** Imposto e embalagem têm vigência e vivem nas entradas de custo; o perfil mostra o valor em uso hoje. */
+const profileWithCosts = (): Record<string, unknown> => {
+  const book = planningStore.costBook(settingsStore.companyProfile)
+  const day = mlStore.getStateSnapshot().dataRange.vendas?.to ?? nowIso().slice(0, 10)
+  const text = (v: number | null) => (v === null ? null : v.toFixed(2))
+  return { ...settingsStore.companyProfile, effective_tax_rate_percent: text(book.taxPct(day)), packaging_cost: text(book.packaging(day)) }
+}
+
 const toNum = (v: unknown, fallback = 0): number => {
   if (v === null || v === undefined || v === '') return fallback
   const n = Number(String(v).replace(',', '.'))
@@ -372,10 +383,33 @@ app.post('/api/v1/ml-reports/commit', upload.single('file'), async (req: Request
 
 // Company profile & pricing calculators
 app.get('/api/v1/company/profile', (_req: Request, res: Response) => {
-  res.json(settingsStore.companyProfile)
+  res.json(profileWithCosts())
 })
 app.put('/api/v1/company/profile', (req: Request, res: Response) => {
-  res.json(settingsStore.updateCompanyProfile((req.body ?? {}) as Record<string, unknown>))
+  try {
+    const patch = { ...((req.body ?? {}) as Record<string, unknown>) }
+    const rates = [['effective_tax_rate_percent', 'effective_tax_rate_percent'], ['packaging_cost', 'packaging_cost_per_unit']] as const
+    const now = profileWithCosts()
+    const pending: Array<() => void> = []
+    for (const [name, field] of rates) {
+      if (!(name in patch)) continue
+      const raw = patch[name]
+      if (raw === null || raw === undefined || raw === '') {
+        pending.push(() => planningStore.clearCost(field, PROFILE))
+        patch[name] = null
+        continue
+      }
+      const value = readCostValue(raw, RATE_FIELDS[field].label, RATE_FIELDS[field].max)
+      delete patch[name]
+      // Sem data nesta tela: o valor vale para todo o histórico. Mudança a partir de um dia é em Custos e impacto.
+      if (value !== now[name]) pending.push(() => planningStore.saveRate(field, value, HISTORY_START))
+    }
+    for (const run of pending) run()
+    settingsStore.updateCompanyProfile(patch)
+    res.json(profileWithCosts())
+  } catch (err) {
+    res.status(422).json({ detail: err instanceof Error ? err.message : 'Valor inválido.' })
+  }
 })
 app.post('/api/v1/company/pricing/product-calculator', (req: Request, res: Response) => {
   try {
@@ -558,15 +592,22 @@ app.get('/api/v1/diagnostics/summary', (_req: Request, res: Response) => {
 // Promotion simulator
 app.post('/api/v1/promotions/simulate', (req: Request, res: Response) => {
   const b = (req.body ?? {}) as Record<string, unknown>
-  const originalPrice = toNum(b.original_price, 199.9)
-  const cogs = toNum(b.cogs, 105)
-  const feePct = toNum(b.platform_fee_percent, 16)
-  const shipping = toNum(b.seller_shipping, 18)
-  const packaging = toNum(b.packaging_cost, 0)
-  const taxPct = toNum(b.tax_rate_percent, 0)
-  const discountPct = toNum(b.proposed_discount_percent, 10)
-  const cofundedPct = toNum(b.marketplace_cofunded_percent, 0)
-  const minMarginPct = toNum(b.min_company_margin_percent, 12)
+  const names = {
+    original_price: 'preço original', cogs: 'custo do produto', platform_fee_percent: 'tarifa', seller_shipping: 'frete', packaging_cost: 'embalagem',
+    tax_rate_percent: 'imposto', min_company_margin_percent: 'margem mínima', proposed_discount_percent: 'desconto', marketplace_cofunded_percent: 'parte paga pelo Mercado Livre',
+  }
+  const given = (key: keyof typeof names): number => (b[key] === null || b[key] === undefined || b[key] === '' ? NaN : Number(b[key]))
+  const missing = (Object.keys(names) as Array<keyof typeof names>).filter((key) => !(given(key) >= 0))
+  if (missing.length) return res.status(422).json({ detail: `Falta informar: ${missing.map((key) => names[key]).join(', ')}. Se não há custo, digite 0.` })
+  const originalPrice = given('original_price')
+  const cogs = given('cogs')
+  const feePct = given('platform_fee_percent')
+  const shipping = given('seller_shipping')
+  const packaging = given('packaging_cost')
+  const taxPct = given('tax_rate_percent')
+  const discountPct = given('proposed_discount_percent')
+  const cofundedPct = given('marketplace_cofunded_percent')
+  const minMarginPct = given('min_company_margin_percent')
   const promoPrice = originalPrice * (1 - discountPct / 100)
   const sellerPrice = originalPrice * (1 - Math.max(0, discountPct - cofundedPct) / 100)
   const origFixed = originalPrice < 79 ? 6 : 0
@@ -580,7 +621,7 @@ app.post('/api/v1/promotions/simulate', (req: Request, res: Response) => {
   const beIncrease = promoProfit > 0 && origProfit > 0 ? ((origProfit / promoProfit) - 1) * 100 : null
   const trap = originalPrice >= 79 && promoPrice < 79
   const verdict = promoMargin >= minMarginPct ? 'aprovada' : promoProfit > 0 ? 'atencao' : 'reprovada'
-  res.json({
+  return res.json({
     sku_or_title: String(b.sku_or_title || 'Produto em Análise'),
     proposed_promo_price: fmt(promoPrice),
     effective_seller_price: fmt(sellerPrice),
@@ -656,6 +697,53 @@ app.post('/api/v1/management/costs', (req: Request, res: Response) => {
     res.status(422).json({ detail: err instanceof Error ? err.message : 'Erro ao salvar custo geral.' })
   }
 })
+const costPeriod = (req: Request) => {
+  const day = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null)
+  return { from: day(req.query.period_from), to: day(req.query.period_to) }
+}
+/** Grava e devolve o antes e o depois dos indicadores no mesmo período. */
+const changeCost = (req: Request, res: Response, write: (validFrom: string) => void) => {
+  try {
+    const period = costPeriod(req)
+    const raw = (req.body as Record<string, unknown> | undefined)?.valid_from
+    if (raw != null && raw !== '' && !(typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw) && !Number.isNaN(Date.parse(raw)))) throw new Error('Data inválida: use dia, mês e ano.')
+    const before = costHeadline(mlStore.getStateSnapshot(), period)
+    write(typeof raw === 'string' && raw ? raw : HISTORY_START)
+    res.json({ saved: true, before, after: costHeadline(mlStore.getStateSnapshot(), period) })
+  } catch (err) {
+    res.status(422).json({ detail: err instanceof Error ? err.message : 'Custo inválido.' })
+  }
+}
+app.get('/api/v1/costs/impact', (req: Request, res: Response) => {
+  res.json(buildCostImpact(mlStore.getStateSnapshot(), costPeriod(req)))
+})
+app.get('/api/v1/costs/products', (req: Request, res: Response) => {
+  const text = (v: unknown) => (typeof v === 'string' ? v : '')
+  res.json(buildCostProducts(mlStore.getStateSnapshot(), {
+    ...costPeriod(req), search: text(req.query.search), show: text(req.query.show), page: Number(req.query.page) || 1, pageSize: Number(req.query.page_size) || 25,
+  }))
+})
+app.put('/api/v1/costs/products/:key', (req: Request, res: Response) => {
+  const key = String(req.params.key).trim()
+  const value = (req.body as Record<string, unknown> | undefined)?.unit_cost
+  changeCost(req, res, (validFrom) => {
+    if (!isCostKey(key)) throw new Error('Informe o SKU ou o número do anúncio.')
+    if (value === null || value === '') planningStore.clearCost('sku_unit_cost', key)
+    else planningStore.saveUnitCost(key, value, validFrom)
+  })
+})
+app.put('/api/v1/costs/rates/:field', (req: Request, res: Response) => {
+  const field = String(req.params.field)
+  const value = (req.body as Record<string, unknown> | undefined)?.value
+  changeCost(req, res, (validFrom) => {
+    if (!Object.hasOwn(RATE_FIELDS, field)) throw new Error('Este custo não existe.')
+    if (value === null || value === '') {
+      planningStore.clearCost(field, PROFILE)
+      if (field === 'effective_tax_rate_percent') settingsStore.updateCompanyProfile({ effective_tax_rate_percent: null })
+      if (field === 'packaging_cost_per_unit') settingsStore.updateCompanyProfile({ packaging_cost: null })
+    } else planningStore.saveRate(field as RateField, value, validFrom)
+  })
+})
 app.get('/api/v1/management/costs/missing-skus', (_req: Request, res: Response) => {
   res.json(mlStore.getMissingCostSkus(planningStore))
 })
@@ -665,7 +753,7 @@ app.post('/api/v1/management/costs/sku-upload', upload.single('file'), async (re
   }
   try {
     const b = (req.body ?? {}) as Record<string, unknown>
-    const validFrom = typeof b.valid_from === 'string' ? b.valid_from.trim() : nowIso().slice(0, 10)
+    const validFrom = typeof b.valid_from === 'string' ? b.valid_from.trim() : HISTORY_START
     const mode = b.mode === 'commit' ? 'commit' : 'preview'
     const snap = mlStore.getStateSnapshot()
     const soldSkus = new Set<string>([
@@ -825,7 +913,7 @@ app.get('/api/v1/analytics/conversion-funnel', (req: Request, res: Response) => 
 app.get('/api/v1/analytics/financial-overview', (req: Request, res: Response) => {
   const periodFrom = typeof req.query.period_from === 'string' ? req.query.period_from : null
   const periodTo = typeof req.query.period_to === 'string' ? req.query.period_to : null
-  res.json(mlStore.getFinancialOverview({ periodFrom, periodTo, planningStore }))
+  res.json(mlStore.getFinancialOverview({ periodFrom, periodTo, planningStore, companyProfile: settingsStore.companyProfile }))
 })
 app.get('/api/v1/analytics/admin-overview', (req: Request, res: Response) => {
   const periodFrom = typeof req.query.period_from === 'string' ? req.query.period_from : null
@@ -1257,11 +1345,17 @@ app.get('/api/v1/management/summary', (req: Request, res: Response) => {
   const pTo = typeof req.query.period_to === 'string' ? req.query.period_to : null
   const live = mlStore.getManagementSummary(pFrom, pTo, planningStore)
   if (live) return res.json(live)
+  const today = nowIso().slice(0, 7)
+  const monthOf = (offset: number) => {
+    const first = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1 + offset, 1))
+    const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0))
+    return { from: first.toISOString().slice(0, 10), to: last.toISOString().slice(0, 10), label: first.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }), days: last.getUTCDate() }
+  }
   res.json({
     status: 'empty',
     message: 'Importe planilhas CSV/XLSX do Mercado Livre para visualizar o resumo consolidado.',
-    period: { from: '2026-11-01', to: '2026-11-30', label: 'novembro de 2026', days: 30 },
-    previous_period: { from: '2026-10-01', to: '2026-10-31', label: 'outubro de 2026', days: 31 },
+    period: monthOf(0),
+    previous_period: monthOf(-1),
     period_source: 'mes_da_ultima_venda',
     kpis: {},
     ads: { spend: null, attributed_revenue: null, acos: null, tacos: null, aligned: false, coverage: null, excluded_periods: [] },
@@ -1276,7 +1370,7 @@ app.get('/api/v1/management/summary', (req: Request, res: Response) => {
     spend_without_sales_judged_total: null,
     spend_without_sales_judged_count: null,
     spend_without_sales_min_clicks: null,
-    budget: { month: '2026-11', totals: { budget: null, spend: null, projection: null, pct_used: null, status: 'sem_dados' }, coverage: { days: 0, to: null, complete: false } },
+    budget: { month: today, totals: { budget: null, spend: null, projection: null, pct_used: null, status: 'sem_dados' }, coverage: { days: 0, to: null, complete: false } },
     actions: [],
     data_gaps: [],
   })
@@ -1295,11 +1389,13 @@ app.get('/api/v1/management/ads-budget', (req: Request, res: Response) => {
   const month = typeof req.query.month === 'string' ? req.query.month : null
   const live = mlStore.getAdsBudget(month)
   if (live) return res.json(live)
+  const today = month ?? nowIso().slice(0, 7)
+  const [year, monthNo] = today.split('-').map(Number)
   res.json({
-    month: '2026-11',
-    days_in_month: 30,
+    month: today,
+    days_in_month: new Date(Date.UTC(year, monthNo, 0)).getUTCDate(),
     ads_coverage: { days: 0, to: null, complete: false },
-    previous_month: '2026-10',
+    previous_month: new Date(Date.UTC(year, monthNo - 2, 1)).toISOString().slice(0, 7),
     rows: [],
     totals: {
       budget: null, campaign_budget_sum: null, account_budget: null, spend: null, projection: null,
@@ -1454,7 +1550,7 @@ app.get('/api/v1/management/projection', (_req: Request, res: Response) => {
   try {
     return res.json(buildProjection(mlStore.getStateSnapshot(), {
       revenueGoal: (month) => settingsStore.getRevenueGoal(month),
-      minMarginPct: settingsStore.getMinMargin(),
+      minMarginPct: settingsStore.getMinMargin() ?? planningStore.costBook(settingsStore.companyProfile).minMargin(),
     }))
   } catch (err) {
     return res.status(500).json({ detail: err instanceof Error ? err.message : 'Falha ao projetar o mês.' })

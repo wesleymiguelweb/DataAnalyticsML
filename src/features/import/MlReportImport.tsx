@@ -32,6 +32,7 @@ type Preview = {
   rows_quarantined?: number
   rows_without_activity?: number
   quarantine_reasons?: Array<{ message: string; rows: number }>
+  columns?: { read: string[]; ignored: string[]; personal: number; missing: string[] }
   orders?: number
   units?: string
   gross_revenue?: string
@@ -603,6 +604,20 @@ function SingleFile({ item, busy, onPublish, onCancel, onInform, onOpenQueries }
         <ul className="ml-import__reasons" aria-label="Linhas em quarentena">
           {preview.quarantine_reasons.map((reason) => <li key={reason.message}>{reason.rows} linha(s): {reason.message}</li>)}
         </ul>
+      )}
+      {preview.columns && preview.columns.missing.length > 0 && (
+        <Callout tone="warning" title="Este arquivo não traz colunas que o anterior tinha">
+          {preview.columns.missing.join(', ')}. O que depende delas fica sem dado neste período. Se não era para faltar, exporte de novo com todas as colunas.
+        </Callout>
+      )}
+      {preview.columns && (
+        <details className="text-xs leading-normal text-muted">
+          <summary className="cursor-pointer">
+            {formatInteger(preview.columns.read.length)} colunas lidas{preview.columns.ignored.length > 0 && `, ${formatInteger(preview.columns.ignored.length)} sem uso`}{preview.columns.personal > 0 && `, ${formatInteger(preview.columns.personal)} do comprador nunca lidas`}
+          </summary>
+          <p className="m-0 mt-1"><b>Lidas:</b> {preview.columns.read.join(', ')}.</p>
+          {preview.columns.ignored.length > 0 && <p className="m-0 mt-1"><b>Sem uso:</b> {preview.columns.ignored.join(', ')}.</p>}
+        </details>
       )}
       {preview.profile && <BaseProfile profile={preview.profile} />}
       {preview.blocking && <Callout tone="negative" title="Publicação bloqueada">{preview.blocking}</Callout>}

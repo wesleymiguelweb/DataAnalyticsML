@@ -112,7 +112,7 @@ export function OrderDreView({ onNavigate }: Props) {
 
       {data.unavailable_components.length > 0 && (
         <Callout tone="warning" title="Cobertura parcial">
-          Ainda sem dados para: {fieldList(data.unavailable_components)}. Informe o custo do produto em Custos e dados › Custos e despesas para completar a DRE.
+          Ainda sem dados para: {fieldList(data.unavailable_components)}. Informe o custo do produto em Financeiro › Custos e impacto para completar a DRE.
         </Callout>
       )}
       {data.mixed_currency && (

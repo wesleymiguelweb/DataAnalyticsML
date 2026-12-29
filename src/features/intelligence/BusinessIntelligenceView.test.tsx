@@ -153,7 +153,7 @@ describe('BusinessIntelligenceView (inteligência comercial)', () => {
     // espera por um elemento que só existe com dados: o título aparece também no carregamento
     await waitFor(() => expect(screen.getByText('Sobra depois dos Ads')).toBeInTheDocument())
     expect(screen.getByRole('heading', { name: 'Inteligência comercial', level: 2 })).toBeInTheDocument()
-    expect(screen.getByText(/Não é lucro: ainda falta CMV, tarifa, frete e imposto\./)).toBeInTheDocument()
+    expect(screen.getByText(/Não é lucro: ainda falta descontar tarifa, frete, imposto e produto\./)).toBeInTheDocument()
     expect(screen.getByText('Custo da mercadoria (CMV)')).toBeInTheDocument()
     expect(screen.getByText('Cadastre o custo por SKU.')).toBeInTheDocument()
     expect(screen.getAllByText('indisponível').length).toBeGreaterThanOrEqual(2)
@@ -178,7 +178,7 @@ describe('BusinessIntelligenceView (inteligência comercial)', () => {
     render(wrap(<BusinessIntelligenceView onNavigate={() => {}} />))
     await waitFor(() => expect(screen.getByText('Mais vendido (por nº de vendas)')).toBeInTheDocument())
     expect(screen.getByText('Maior receita de Ads')).toBeInTheDocument()
-    expect(screen.getByText('Margem por produto indisponível')).toBeInTheDocument()
+    expect(screen.getByText('Falta custo para a margem por produto')).toBeInTheDocument()
     expect(screen.getByText(/Faltam o custo por SKU e o vínculo anúncio/)).toBeInTheDocument()
 
     // o ranking troca de critério sem recarregar a página

@@ -1,5 +1,6 @@
 import { tacosParts, accountAds, accountAdsByMonth, periodFits, periodMonth, periodWeek } from './adsPeriods'
 import { preserveUnreadable, reportSaveFailure } from './localFile'
+import { MIN_ADS_COVERAGE, adsMargins, costGap, digits, fixedCosts, recognized, reserveOf, summarize, type AdsMargins } from './costs'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -349,6 +350,19 @@ function pickCampaignSpendRows(
   return accountAds(snapshot, from, to).facts.map((r) => ({ ...r, week_from: r.from, week_to: r.to }))
 }
 
+/** ACOS usado para julgar: o digitado, depois o da margem (com custo e imposto), depois a referência geral de 15%. */
+function acosLimit(snapshot: StoreSnapshot, margins: AdsMargins, from: string | null, to: string | null): { pct: number; source: 'informado' | 'margem' | 'geral' } {
+  if (cpcConfigState.accountAcosMaxPct !== null) return { pct: cpcConfigState.accountAcosMaxPct, source: 'informado' }
+  const be = margins.account.breakEven
+  const range = snapshot.dataRange.vendas
+  if (be === null || !range) return { pct: 15, source: 'geral' }
+  const a = from && from > range.from ? from : range.from
+  const b = to && to < range.to ? to : range.to
+  const revenue = snapshot.salesLines.reduce((sum, l) => sum + (recognized(l) && l.order_date >= a && l.order_date <= b ? l.line_amount ?? 0 : 0), 0)
+  return { pct: Math.max(0, be - reserveOf(snapshot.costs.minMargin(), fixedCosts(a, b, snapshot.costs).typical, revenue).pct), source: 'margem' }
+}
+const LIMIT_TEXT = { informado: 'ACOS máximo informado', margem: 'ACOS máximo pela margem', geral: 'Referência geral, sem custo do produto' }
+
 // --- 1. Cockpit (GET /api/v1/analytics/cockpit) ---
 
 export function buildCockpit(
@@ -424,7 +438,11 @@ export function buildCockpit(
   const salesInAds = common.sales
   const revInSales = campRows.filter((r) => snapshot.dataRange.vendas && periodFits(snapshot.dataRange.vendas.from, snapshot.dataRange.vendas.to, r.week_from, r.week_to)).reduce((s, r) => s + r.revenue, 0)
   const tacos = common.pct
-  const acosMaxRef = cpcConfigState.accountAcosMaxPct ?? 15
+  const margins = adsMargins(snapshot, params.date_from, params.date_to)
+  const limit = acosLimit(snapshot, margins, periodFrom, periodTo)
+  const acosMaxRef = limit.pct
+  const salesSum = summarize(activeSales, snapshot.costs)
+  const gap = activeSales.length > 0 ? costGap(salesSum) : null
 
   const organicRev = salesInAds > 0 && paidRev !== null ? Math.max(0, salesInAds - revInSales) : null
   const paidShare = salesInAds > 0 && paidRev !== null ? Math.min(100, (revInSales / salesInAds) * 100) : null
@@ -680,6 +698,7 @@ export function buildCockpit(
         const adAcos = ad.rev > 0 ? (ad.spend / ad.rev) * 100 : null
         const adRoas = ad.spend > 0 ? ad.rev / ad.spend : null
         const adCvr = ad.clicks > 0 ? (ad.orders / ad.clicks) * 100 : null
+        const adMargin = margins.listings.get(digits(ad.ad_id))?.pct ?? null
         const recRev = salesByListing.get(ad.ad_id) ?? null
         const dep = recRev && recRev > 0 ? Math.min(100, (ad.rev / recRev) * 100) : null
         const decision = decisionForAd(ad.spend, ad.rev, ad.clicks, ad.orders, acosMaxRef)
@@ -704,8 +723,8 @@ export function buildCockpit(
           attributed_orders: ad.orders,
           acos_percent: dec(adAcos),
           roas: dec(adRoas),
-          break_even_acos_percent: null,
-          contribution_after_ads: null,
+          break_even_acos_percent: dec(adMargin),
+          contribution_after_ads: adMargin !== null ? decReq((ad.rev * adMargin) / 100 - ad.spend) : null,
           recognized_revenue: dec(recRev),
           conversion_percent: dec(adCvr),
           ads_dependency_percent: dec(dep),
@@ -818,11 +837,20 @@ export function buildCockpit(
   const unavailableComponents: string[] = []
   if (!hasSales) unavailableComponents.push('sales_report')
   if (!hasAds && !hasCamp) unavailableComponents.push('ads_report')
-  unavailableComponents.push('cogs')
+  if (salesSum.goods === null || !hasSales) unavailableComponents.push('cogs')
 
   const warnings: string[] = []
   if (!hasSales) warnings.push('Sem relatório de Vendas BR publicado: TACOS e receita orgânica ficam indisponíveis.')
-  warnings.push('Custo do produto (CMV) não cadastrado: lucro líquido e margem de contribuição após Ads ficam indisponíveis.')
+  if (gap) warnings.push(`Lucro depois dos Ads indisponível. ${gap}`)
+  else if (salesSum.status === 'estimated') warnings.push('Parte do lucro usa o custo padrão em % do preço: é estimativa.')
+  const profitSeries = orderedBuckets.map((b) => {
+    const lines = activeSales.filter((l) => l.order_date >= b.period_start && l.order_date <= b.period_end)
+    const value = lines.length > 0 && lines.every((l) => adsDays.has(l.order_date)) ? summarize(lines, snapshot.costs).contribution : null
+    return { label: b.label, value: value !== null ? value - b.spend_in_sales : null }
+  })
+  const profitKnown = profitSeries.filter((p) => p.value !== null)
+  const lastProfit = profitSeries.at(-1)?.value ?? null
+  const coveredMargin = salesSum.covered.contribution !== null && salesSum.covered.revenue > 0 ? (salesSum.covered.contribution / salesSum.covered.revenue) * 100 : null
 
   const healthDimensions = [
     {
@@ -831,7 +859,7 @@ export function buildCockpit(
       status: acos !== null ? (acos <= acosMaxRef ? 'ok' : 'warning') : 'unavailable',
       value: dec(acos),
       unit: 'percent',
-      reason: acos === null ? 'Sem relatório de Ads.' : `Referência ${acosMaxRef.toFixed(1)}%.`,
+      reason: acos === null ? 'Sem relatório de Ads.' : `${LIMIT_TEXT[limit.source]}: ${acosMaxRef.toFixed(1).replace('.', ',')}%.`,
     },
     {
       key: 'tacos',
@@ -851,11 +879,11 @@ export function buildCockpit(
     },
     {
       key: 'margin',
-      label: 'Margem pós-CMV',
-      status: 'unavailable',
-      value: null,
+      label: 'Margem antes dos Ads',
+      status: coveredMargin === null ? 'unavailable' : coveredMargin >= 0 ? 'ok' : 'warning',
+      value: dec(coveredMargin),
       unit: 'percent',
-      reason: 'Exige custo do produto (CMV).',
+      reason: coveredMargin === null ? gap ?? 'Sem vendas no período.' : `Custo do produto em ${(salesSum.coveragePct ?? 0).toFixed(0)}% das vendas.`,
     },
   ]
   const healthScore =
@@ -924,17 +952,17 @@ export function buildCockpit(
       label: healthScore === null ? 'Sem dados' : healthScore >= 75 ? 'Saudável' : healthScore >= 50 ? 'Atenção' : 'Crítico',
       status: healthScore !== null ? 'partial' : 'unavailable',
       dimensions: healthDimensions,
-      unavailable_components: ['cogs'],
-      note: 'Índice calculado sobre eficiência de mídia; não inclui margem de contribuição por falta de CMV.',
+      unavailable_components: gap ? ['cogs'] : [],
+      note: 'Índice de eficiência de mídia: não mede lucro.',
     },
     profit: {
-      status: 'unavailable',
-      label: 'Lucro líquido indisponível',
-      last: null,
-      cumulative: null,
-      series: [],
-      unavailable_components: ['cogs', 'tax_invoices'],
-      note: 'Cadastre o custo do produto (CMV) e alíquota efetiva para apurar lucro líquido.',
+      status: lastProfit === null ? 'unavailable' : salesSum.status === 'estimated' ? 'estimated' : 'ok',
+      label: lastProfit === null ? 'Lucro depois dos Ads indisponível' : 'Lucro depois dos Ads',
+      last: dec(lastProfit),
+      cumulative: profitKnown.length > 0 && profitKnown.length === profitSeries.length ? decReq(profitKnown.reduce((sum, p) => sum + p.value!, 0)) : null,
+      series: profitKnown.length > 0 ? profitSeries.map((p) => ({ label: p.label, lucro_liquido: dec(p.value) })) : [],
+      unavailable_components: gap ? ['cogs'] : [],
+      note: gap ?? 'Vendas menos tarifa, frete, imposto, produto e Ads. Não desconta os custos gerais.',
     },
     highlights,
     funnel: {
@@ -1389,6 +1417,10 @@ export function buildBusinessIntelligence(snapshot: StoreSnapshot): Record<strin
     }
   }
   const avgChg = changeCnt > 0 ? changeSum / changeCnt : null
+  const closedMonths = new Set(closedWithAds.map((m) => m.month))
+  const closedSum = summarize(snapshot.salesLines.filter((l) => recognized(l) && closedMonths.has(l.order_month)), snapshot.costs)
+  const closedGap = closedSum.units > 0 ? costGap(closedSum) : 'Importe as vendas detalhadas desses meses.'
+  const productSum = summarize(snapshot.salesLines.filter(recognized), snapshot.costs)
   const top10Rev = prodSorted.slice(0, 10).reduce((s, p) => s + p.rev, 0)
 
   return {
@@ -1418,16 +1450,10 @@ export function buildBusinessIntelligence(snapshot: StoreSnapshot): Record<strin
             media_margin_pct: totalGrossRes > 0 ? decReq((mediaMarginTot / totalGrossRes) * 100) : null,
             ads_share_pct: totalGrossRes > 0 ? decReq((totalAdsSpend / totalGrossRes) * 100) : null,
             ads_months: closedWithAds.length,
-            unavailable_components: [
-              {
-                id: 'cogs',
-                label: 'Custo do produto (CMV)',
-                short: 'Sem CMV',
-                why: 'Não há tabela de custos importada.',
-                how_to_fix: 'Importe ou cadastre o custo unitário por SKU.',
-              },
-            ],
-            note: 'Resultado de mídia não representa lucro líquido contábil.',
+            contribution_after_ads: closedSum.contribution !== null ? decReq(closedSum.contribution - totalAdsSpend) : null,
+            contribution_status: closedSum.contribution === null ? 'unavailable' : closedSum.status === 'estimated' ? 'estimated' : 'ok',
+            unavailable_components: closedGap ? [{ id: 'cogs', label: 'Lucro depois dos Ads', short: 'Falta custo', why: closedGap, how_to_fix: 'O lucro aparece aqui assim que você informar.' }] : [],
+            note: 'A sobra depois dos Ads não é lucro: não desconta tarifa, frete, imposto e produto.',
           }
         : null,
     where_money_is:
@@ -1460,9 +1486,9 @@ export function buildBusinessIntelligence(snapshot: StoreSnapshot): Record<strin
               products_to_80_pct: to80 > 0 ? to80 : null,
             },
             margin: {
-              status: 'unavailable',
-              reason: 'Sem custo do produto (CMV) cadastrado.',
-              how_to_fix: 'Cadastre custos por SKU para liberar margem real por produto.',
+              status: productSum.status,
+              reason: costGap(productSum) ?? 'Custo e imposto informados para todas as vendas.',
+              how_to_fix: 'A margem de cada produto está em Financeiro › Custos e impacto.',
             },
           }
         : null,
@@ -1512,7 +1538,8 @@ export function buildIndicatorReview(snapshot: StoreSnapshot, weeksLimit = 4): R
   const calcAt = nowIso()
   const dataAsOf = activeDataAsOf(snapshot)
   const campRows = pickCampaignSpendRows(snapshot)
-  const acosMaxRef = cpcConfigState.accountAcosMaxPct ?? 15
+  const margins = adsMargins(snapshot)
+  const acosMaxRef = acosLimit(snapshot, margins, null, null).pct
 
   const weekMap = new Map<string, { start: string; end: string; spend: number; rev: number; clicks: number; imp: number; orders: number }>()
   for (const r of campRows) {
@@ -1562,6 +1589,13 @@ export function buildIndicatorReview(snapshot: StoreSnapshot, weeksLimit = 4): R
   const adsDays = accountAds(snapshot).days
   const netSalesRev = snapshot.salesLines.filter((l) => adsDays.has(l.order_date) && !isCanceledOrReturned(l.status_norm)).reduce((s, l) => s + (l.line_amount ?? 0), 0)
   const organicRev = netSalesRev > 0 ? Math.max(0, netSalesRev - totalRev) : null
+  const adsDaySum = summarize(snapshot.salesLines.filter((l) => adsDays.has(l.order_date) && recognized(l)), snapshot.costs)
+  const gap = adsDaySum.units > 0 ? costGap(adsDaySum) : 'Importe as vendas dos dias com Ads.'
+  const adsContribution = margins.account.breakEven !== null ? (totalRev * margins.account.breakEven) / 100 - totalSpend : null
+  const firstDay = [...adsDays].sort()[0]
+  const lastDay = [...adsDays].sort().at(-1)
+  const fixedCost = firstDay && lastDay ? fixedCosts(firstDay, lastDay, snapshot.costs).amount : null
+  const operational = adsDaySum.contribution !== null && fixedCost !== null ? adsDaySum.contribution - totalSpend - fixedCost : null
 
   // Group campaigns
   const cMap = new Map<string, { spend: number; rev: number; orders: number; ads: AdsRow[] }>()
@@ -1578,6 +1612,7 @@ export function buildIndicatorReview(snapshot: StoreSnapshot, weeksLimit = 4): R
     .map(([name, c]) => {
       const cAcos = c.rev > 0 ? (c.spend / c.rev) * 100 : null
       const cRoas = c.spend > 0 ? c.rev / c.spend : null
+      const ownMargin = margins.campaigns.get(name)?.breakEven
       const adsSorted = [...c.ads].sort((a, b) => b.attributed_revenue - a.attributed_revenue)
       const topRevShare = c.rev > 0 && adsSorted[0] ? (adsSorted[0].attributed_revenue / c.rev) * 100 : null
       const hhi = c.rev > 0 ? adsSorted.reduce((s, a) => s + Math.pow((a.attributed_revenue / c.rev) * 100, 2), 0) : null
@@ -1591,9 +1626,9 @@ export function buildIndicatorReview(snapshot: StoreSnapshot, weeksLimit = 4): R
           attributed_orders: String(c.orders),
           acos_percent: dec(cAcos),
           roas: dec(cRoas),
-          contribution_after_ads: null,
-          coverage_status: 'partial',
-          unavailable_components: ['cogs'],
+          contribution_after_ads: ownMargin != null ? decReq((c.rev * ownMargin) / 100 - c.spend) : null,
+          coverage_status: ownMargin != null ? 'estimated' : 'partial',
+          unavailable_components: ownMargin != null ? [] : ['cogs'],
         },
         ads: adsSorted.slice(0, 15).map((ad) => ({
           ad_id: ad.ad_id,
@@ -1604,7 +1639,7 @@ export function buildIndicatorReview(snapshot: StoreSnapshot, weeksLimit = 4): R
           acos_percent: ad.attributed_revenue > 0 ? decReq((ad.spend / ad.attributed_revenue) * 100) : null,
           roas: ad.spend > 0 ? decReq(ad.attributed_revenue / ad.spend) : null,
           cvr_percent: ad.clicks > 0 ? decReq((ad.total_orders / ad.clicks) * 100) : null,
-          contribution_after_ads: null,
+          contribution_after_ads: ((m) => (m ? decReq((ad.attributed_revenue * m.pct) / 100 - ad.spend) : null))(margins.listings.get(digits(ad.ad_id))),
           spend_share_percent: c.spend > 0 ? decReq((ad.spend / c.spend) * 100) : null,
           revenue_share_percent: c.rev > 0 ? decReq((ad.attributed_revenue / c.rev) * 100) : null,
           contribution_share_percent: null,
@@ -1716,9 +1751,9 @@ export function buildIndicatorReview(snapshot: StoreSnapshot, weeksLimit = 4): R
         metric_id: 'roas',
         label: 'ROAS médio',
         actual: dec(totalRoas),
-        target: decReq(100 / acosMaxRef),
+        target: acosMaxRef > 0 ? decReq(100 / acosMaxRef) : null,
         source: 'derivado do ACOS máximo',
-        verdict: totalRoas === null ? 'unavailable' : totalRoas >= 100 / acosMaxRef ? 'within' : 'below',
+        verdict: totalRoas === null ? 'unavailable' : acosMaxRef > 0 && totalRoas >= 100 / acosMaxRef ? 'within' : 'below',
         status: totalRoas !== null ? 'ok' : 'unavailable',
       },
     ],
@@ -1743,7 +1778,7 @@ export function buildIndicatorReview(snapshot: StoreSnapshot, weeksLimit = 4): R
               },
             ]
           : [],
-      note: 'Análise calculada a partir das planilhas enviadas; lucro líquido exige CMV.',
+      note: gap ? `Análise das planilhas enviadas. ${gap}` : 'Análise das planilhas enviadas, com os custos informados.',
     },
     financial_distribution: {
       status: totalSpend > 0 ? 'partial' : 'unavailable',
@@ -1771,7 +1806,7 @@ export function buildIndicatorReview(snapshot: StoreSnapshot, weeksLimit = 4): R
           share_of_ads_revenue_percent: totalRev > 0 ? decReq((rv / totalRev) * 100) : null,
         }
       }),
-      unavailable_components: ['cogs', 'taxes'],
+      unavailable_components: gap ? ['cogs', 'taxes'] : [],
       note: 'Exibe apenas componentes presentes nas planilhas importadas.',
     },
     references: [
@@ -1788,19 +1823,21 @@ export function buildIndicatorReview(snapshot: StoreSnapshot, weeksLimit = 4): R
       ads: {
         attributed_revenue: dec(totalRev > 0 ? totalRev : null),
         spend: dec(totalSpend > 0 ? totalSpend : null),
-        contribution: null,
-        contribution_margin_percent: null,
-        status: totalSpend > 0 ? 'partial' : 'unavailable',
-        note: 'Contribuição pós-Ads exige cadastro de CMV.',
+        contribution: dec(adsContribution),
+        contribution_margin_percent: adsContribution !== null && totalRev > 0 ? decReq((adsContribution / totalRev) * 100) : null,
+        status: totalSpend > 0 ? (adsContribution !== null ? 'estimated' : 'partial') : 'unavailable',
+        note: adsContribution !== null
+          ? `Receita atribuída × margem dos anúncios, menos o gasto. Custo em ${(margins.account.coveragePct ?? 0).toFixed(0)}% da receita atribuída.`
+          : `Exige imposto e custo dos anúncios que somam ${MIN_ADS_COVERAGE}% da receita atribuída.`,
       },
       store: {
         revenue: netSalesRev > 0 ? decReq(netSalesRev) : null,
-        contribution_margin_before_ads_percent: null,
-        fixed_cost: null,
-        operational_result: null,
-        operational_margin_percent: null,
+        contribution_margin_before_ads_percent: adsDaySum.contribution !== null && adsDaySum.revenue > 0 ? decReq((adsDaySum.contribution / adsDaySum.revenue) * 100) : null,
+        fixed_cost: dec(fixedCost),
+        operational_result: dec(operational),
+        operational_margin_percent: operational !== null && adsDaySum.revenue > 0 ? decReq((operational / adsDaySum.revenue) * 100) : null,
         status: netSalesRev > 0 ? 'partial' : 'unavailable',
-        note: 'Cadastre custos fixos e CMV para liberar resultado operacional.',
+        note: gap ?? (fixedCost === null ? 'Cadastre os custos gerais do mês para ver o resultado operacional.' : 'Depois dos Ads e dos custos gerais dos mesmos dias.'),
       },
       organic_revenue: dec(organicRev),
       organic_share_percent: netSalesRev > 0 && organicRev !== null ? decReq((organicRev / netSalesRev) * 100) : null,
@@ -1811,7 +1848,7 @@ export function buildIndicatorReview(snapshot: StoreSnapshot, weeksLimit = 4): R
       no_direct_return: noReturnAds,
       note: 'Destaques calculados a partir do desempenho observado de Product Ads.',
     },
-    warnings: ['Custo do produto (CMV) não informado: métricas de contribuição ficam indisponíveis.'],
+    warnings: gap ? [`Lucro indisponível nesta leitura. ${gap}`] : [],
   }
 }
 
@@ -2325,9 +2362,12 @@ export function runAnalysisTemplate(snapshot: StoreSnapshot, body: Record<string
             ? 'Projeção simples de ritmo (run-rate) baseada nos dias observados. Para backtesting walk-forward, importe múltiplos meses.'
             : `Bruto ML de R$ ${grossMl.toFixed(2)} e líquido válido de R$ ${netSales.toFixed(2)} (canceladas e devolvidas separadas).`,
     },
-    warnings: ['Custo do produto (CMV) não informado: margens líquidas ficam indisponíveis.'],
+    warnings: ((g) => (g ? [`Margem indisponível nesta análise. ${g}`] : []))(sales.length > 0 ? costGap(summarize(sales.filter(recognized), snapshot.costs)) : null),
   }
 }
+
+/** Receita atribuída mínima (R$) para a campanha ter limite próprio. */
+const MIN_CAMPAIGN_ATTRIBUTED = 500
 
 // --- 5. CPC & ROAS Objetivo (GET /api/v1/management/cpc) ---
 
@@ -2373,11 +2413,26 @@ export function buildCpcControl(
       aboveRev += a.attributed_revenue
     }
   }
+  const referenceAcos = suggestedRefAcos
 
-  const effectiveAccountAcos =
+  // Com custo e imposto informados, o limite é o lucro: margem antes dos Ads menos o que se quer preservar.
+  const book = snapshot.costs
+  const margins = adsMargins(snapshot, bounds.from, bounds.to)
+  const monthSales = snapshot.salesLines.filter((l) => recognized(l) && l.order_date >= bounds.from && l.order_date <= bounds.to)
+  const monthMargin = summarize(monthSales, book)
+  const fixedCost = monthSales.length > 0 ? fixedCosts(bounds.from, [bounds.to, snapshot.dataRange.vendas?.to ?? bounds.to].sort()[0], book).typical : null
+  const reserve = reserveOf(book.minMargin(), fixedCost, monthMargin.revenue)
+  const breakEven = margins.account.breakEven
+  const byMargin = breakEven !== null
+  if (breakEven !== null) suggestedRefAcos = round2(Math.max(0, breakEven - reserve.pct))
+
+  // Venda vinda de Ads abaixo de 100%: o limite sobre a receita atribuída cai na mesma proporção.
+  const newSales = incPct / 100
+  const accountAcosMax =
     simAcos !== null && Number.isFinite(simAcos) && simAcos > 0
       ? simAcos
       : cpcConfigState.accountAcosMaxPct ?? suggestedRefAcos
+  const effectiveAccountAcos = accountAcosMax !== null ? accountAcosMax * newSales : null
   const acosSource: 'simulado' | 'informado' | 'sugerido' | null =
     simAcos !== null && Number.isFinite(simAcos) && simAcos > 0
       ? 'simulado'
@@ -2432,6 +2487,18 @@ export function buildCpcControl(
     }
   }
 
+  /** Limite pela margem da própria campanha; só vale quando ninguém digitou um valor e a receita dela é suficiente. */
+  const campaignSuggestion = (campaign: string): number | null => {
+    if (acosSource === 'simulado' || acosSource === 'informado' || !byMargin) return null
+    const own = margins.campaigns.get(campaign)
+    return own && own.breakEven !== null && own.attributed >= MIN_CAMPAIGN_ATTRIBUTED ? round2(Math.max(0, own.breakEven - reserve.pct)) : null
+  }
+
+  const campaignLimit = (campaign: string): number | null => {
+    const own = cpcConfigState.campaignAcosMaxPct.get(campaign) ?? campaignSuggestion(campaign)
+    return own !== null ? own * newSales : effectiveAccountAcos
+  }
+
   // Flagged listings per campaign
   const flaggedByCamp = new Map<string, Array<Record<string, unknown>>>()
   let wastedTotal = 0
@@ -2441,7 +2508,7 @@ export function buildCpcControl(
       noSaleAll += ad.spend
       if (ad.clicks >= 25) wastedTotal += ad.spend
     }
-    const campMax = cpcConfigState.campaignAcosMaxPct.get(ad.campaign) ?? effectiveAccountAcos
+    const campMax = campaignLimit(ad.campaign)
     const adAcos = ad.attributed_revenue > 0 ? (ad.spend / ad.attributed_revenue) * 100 : null
     const adCpc = ad.clicks > 0 ? ad.spend / ad.clicks : null
     const rpc = ad.clicks > 0 ? ad.attributed_revenue / ad.clicks : null
@@ -2499,10 +2566,14 @@ export function buildCpcControl(
       for (const d of c.days) maxDays.add(d)
       const meta = campMeta.get(c.campaign)
       const campOverride = cpcConfigState.campaignAcosMaxPct.get(c.campaign) ?? null
-      const cAcosMax = campOverride ?? effectiveAccountAcos
-      const cAcosSource: 'campanha' | 'conta' | 'sugerido' | null =
+      const ownMargin = margins.campaigns.get(c.campaign)
+      const ownSuggestion = campaignSuggestion(c.campaign)
+      const cAcosMax = campaignLimit(c.campaign)
+      const cAcosSource: 'campanha' | 'conta' | 'sugerido' | 'sugerido_campanha' | null =
         campOverride !== null
           ? 'campanha'
+          : ownSuggestion !== null
+            ? 'sugerido_campanha'
           : cpcConfigState.accountAcosMaxPct !== null || simAcos !== null
             ? 'conta'
             : suggestedRefAcos !== null
@@ -2510,7 +2581,7 @@ export function buildCpcControl(
               : null
       const cpc = c.clicks > 0 ? c.spend / c.clicks : null
       const rpc = c.clicks > 0 ? c.rev / c.clicks : null
-      const cpcMax = rpc !== null && cAcosMax !== null ? rpc * (cAcosMax / 100) * (incPct / 100) : null
+      const cpcMax = rpc !== null && cAcosMax !== null ? rpc * (cAcosMax / 100) : null
       const acos = c.rev > 0 ? (c.spend / c.rev) * 100 : null
       const roas = c.spend > 0 ? c.rev / c.spend : null
       const yieldPct = meta?.roas_target && meta.roas_target > 0 && roas !== null ? (roas / meta.roas_target) * 100 : null
@@ -2524,6 +2595,8 @@ export function buildCpcControl(
         recommendation = { action: 'pausada', text: 'Campanha pausada na exportação do relatório.' }
       } else if (cAcosMax === null) {
         recommendation = { action: 'definir_acos', text: 'Defina o ACOS máximo da conta para liberar recomendação.' }
+      } else if (cAcosMax <= 0) {
+        recommendation = { action: 'sem_margem', text: 'Os produtos anunciados não deixam margem para Ads depois do que você quer preservar: revise preço, custo ou pause.' }
       } else if (c.clicks < 100 || c.orders < 5) {
         recommendation = { action: 'pouco_dado', text: `Amostra pequena (${c.clicks} cliques, ${c.orders} vendas); aguarde 100+ cliques e 5+ vendas.` }
       } else if (acos !== null && acos <= cAcosMax * 0.6) {
@@ -2563,7 +2636,10 @@ export function buildCpcControl(
         roas_target: dec(meta?.roas_target ?? null),
         acos_max: dec(cAcosMax),
         acos_max_source: cAcosSource,
-        acos_max_suggested: dec(suggestedRefAcos),
+        acos_max_suggested: dec(ownSuggestion ?? suggestedRefAcos),
+        break_even_acos: dec(ownMargin?.breakEven ?? null),
+        cost_coverage_pct: dec(ownMargin?.coveragePct ?? null, 0),
+        surplus_after_ads_est: ownMargin && ownMargin.breakEven !== null ? decReq((c.rev * ownMargin.breakEven) / 100 - c.spend) : null,
         budget_use_pct: dec(budgetUsePct, 0),
         spend_per_day: dec(spendPerDay),
         objective_yield_pct: dec(yieldPct, 0),
@@ -2606,14 +2682,51 @@ export function buildCpcControl(
 
   const accCpc = accClicks > 0 ? accSpend / accClicks : null
   const accRpc = accClicks > 0 ? accRev / accClicks : null
-  const accCpcMax = accRpc !== null && effectiveAccountAcos !== null ? accRpc * (effectiveAccountAcos / 100) * (incPct / 100) : null
+  const accCpcMax = accRpc !== null && effectiveAccountAcos !== null ? accRpc * (effectiveAccountAcos / 100) : null
   const accAcos = accRev > 0 ? (accSpend / accRev) * 100 : null
   const accRoas = accSpend > 0 ? accRev / accSpend : null
   // Base única do app: vendas válidas dos dias em que há Ads e venda na base.
   const common = tacosParts(accountAds(snapshot, monthBounds(latestMonth).from, monthBounds(latestMonth).to), snapshot.salesLines, snapshot.dataRange.vendas)
   const tacosReal = common.pct
   const attrShare = accAcos !== null && accAcos > 0 && tacosReal !== null ? Math.min(100, (tacosReal / accAcos) * 100) : null
-  const tacosMaxSug = suggestedRefAcos !== null && attrShare !== null ? suggestedRefAcos * (attrShare / 100) : null
+  const salesCoverage = monthMargin.coveragePct
+  const salesMargin = monthMargin.covered.contribution !== null && monthMargin.covered.revenue > 0 ? (monthMargin.covered.contribution / monthMargin.covered.revenue) * 100 : null
+  const salesMarginOk = salesMargin !== null && (salesCoverage ?? 0) >= MIN_ADS_COVERAGE
+  const tacosMaxSug = byMargin
+    ? salesMarginOk ? Math.max(0, salesMargin - reserve.pct) : null
+    : suggestedRefAcos !== null && attrShare !== null ? suggestedRefAcos * (attrShare / 100) : null
+  const adsCoverage = margins.account.coveragePct ?? 0
+  const missing = [
+    ...(monthSales.length > 0 && monthMargin.tax === null ? ['imposto sobre a venda'] : []),
+    ...(!byMargin || adsCoverage < 95 ? ['custo do produto'] : []),
+  ]
+  // Quanto cada SKU sem custo pesa na receita dos Ads: a ordem que libera o cálculo mais rápido.
+  const attributedById = new Map<string, number>()
+  for (const r of adsUse) attributedById.set(digits(r.ad_id), (attributedById.get(digits(r.ad_id)) ?? 0) + r.attributed_revenue)
+  const missingBySku = new Map<string, { sku: string; revenue: number }>()
+  const seen = new Set<string>()
+  for (const l of snapshot.salesLines) {
+    const id = digits(l.listing_id)
+    if (!l.sku || !recognized(l) || seen.has(id) || !attributedById.has(id) || (margins.salesWindow && (l.order_date < margins.salesWindow.from || l.order_date > margins.salesWindow.to))) continue
+    const cost = book.unitCost(l)
+    if (cost && cost.origin !== 'padrao') continue
+    seen.add(id)
+    const key = l.sku.trim().toUpperCase()
+    const row = missingBySku.get(key) ?? { sku: l.sku.trim(), revenue: 0 }
+    row.revenue += attributedById.get(id) ?? 0
+    missingBySku.set(key, row)
+  }
+  const missingSkus = [...missingBySku.values()].filter((x) => x.revenue > 0).sort((a, b) => b.revenue - a.revenue)
+  const missingRevenue = missingSkus.reduce((sum, x) => sum + x.revenue, 0)
+  const unlock: typeof missingSkus = []
+  let unlockRevenue = 0
+  for (const row of missingSkus) {
+    if (unlockRevenue >= missingRevenue * 0.8) break
+    unlock.push(row)
+    unlockRevenue += row.revenue
+  }
+  const pctText = (v: number, places = 1) => `${v.toFixed(places).replace('.', ',')}%`
+  const reserveText = reserve.source === 'margem_minima' ? `menos a margem mínima de ${pctText(reserve.pct)}` : reserve.source === 'custos_fixos' ? `menos ${pctText(reserve.pct)} de custos gerais do mês` : 'sem margem mínima nem custos gerais, o limite é o lucro zero'
 
   return {
     month: latestMonth,
@@ -2625,39 +2738,40 @@ export function buildCpcControl(
     ads_coverage_days: maxDays.size,
     acos_max_source: acosSource,
     suggestion: {
-      basis: suggestedRefAcos !== null ? 'eficiencia' : null,
-      status: suggestedRefAcos !== null ? 'ok' : 'unavailable',
+      basis: byMargin ? 'margem' : suggestedRefAcos !== null ? 'eficiencia' : null,
+      status: byMargin ? (adsCoverage >= 95 && !margins.account.estimated ? 'complete_actual' : 'estimated') : suggestedRefAcos !== null ? 'ok' : 'unavailable',
       acos_max: dec(suggestedRefAcos),
       tacos_max: dec(tacosMaxSug),
-      acos_break_even: null,
-      tacos_break_even: null,
+      acos_break_even: dec(breakEven),
+      tacos_break_even: byMargin && salesMarginOk ? dec(salesMargin) : null,
       acos_real: dec(accAcos),
       tacos_real: dec(tacosReal),
       attributed_share_pct: dec(attrShare),
       gross_revenue: grossSalesMonth > 0 ? decReq(grossSalesMonth) : null,
-      reserve_pct: null,
-      reserve_source: 'nenhuma',
-      cost_coverage_ads_pct: '0.00',
-      cost_coverage_sales_pct: '0.00',
-      contribution_margin_pct: null,
-      missing: ['custo do produto (CMV)'],
-      explanation:
-        suggestedRefAcos !== null
-          ? `Sem CMV cadastrado em pelo menos 50% da receita atribuída, a referência sugerida usa o ACOS de eficiência (80% da receita atribuída fica abaixo de ${suggestedRefAcos.toFixed(2)}%).`
-          : 'Importe o relatório de Product Ads por anúncio para sugerir o ACOS máximo pela eficiência.',
+      reserve_pct: byMargin ? decReq(reserve.pct) : null,
+      reserve_source: byMargin ? reserve.source : 'nenhuma',
+      cost_coverage_ads_pct: decReq(adsCoverage),
+      cost_coverage_sales_pct: decReq(salesCoverage ?? 0),
+      contribution_margin_pct: dec(salesMargin),
+      missing,
+      explanation: breakEven !== null
+        ? `As vendas por Ads deixam ${pctText(breakEven)} de margem antes do anúncio (ACOS de equilíbrio), ${reserveText}. O custo do produto cobre ${pctText(adsCoverage, 0)} da receita atribuída${margins.account.estimated ? ', parte dele pelo custo padrão' : ''}.${breakEven - reserve.pct <= 0 ? ' Não sobra espaço para Ads: revise preço, custo ou a margem mínima.' : ''}`
+        : suggestedRefAcos !== null
+          ? `Falta ${missing.join(' e ')} em pelo menos ${MIN_ADS_COVERAGE}% da receita atribuída (hoje ${pctText(adsCoverage, 0)}). Até lá a referência é de eficiência, não de lucro: 80% da receita atribuída vem de anúncios com ACOS até ${pctText(suggestedRefAcos, 2)}.`
+          : 'Importe o relatório de Product Ads por anúncio para sugerir o ACOS máximo.',
       reference:
-        suggestedRefAcos !== null
+        referenceAcos !== null
           ? {
-              acos: decReq(suggestedRefAcos),
+              acos: decReq(referenceAcos),
               above_count: aboveCount,
               above_spend: decReq(aboveSpend),
               above_spend_share_pct: totAdsSpendForRef > 0 ? decReq((aboveSpend / totAdsSpendForRef) * 100) : null,
               above_revenue_share_pct: totAdsRevForRef > 0 ? decReq((aboveRev / totAdsRevForRef) * 100) : null,
             }
           : null,
-      unlock_skus: [],
-      unlock_skus_count: 0,
-      unlock_revenue: null,
+      unlock_skus: unlock.slice(0, 200).map((x) => ({ sku: x.sku, revenue: decReq(x.revenue) })),
+      unlock_skus_count: unlock.length,
+      unlock_revenue: unlock.length > 0 ? decReq(unlockRevenue) : null,
     },
     account: {
       spend: hasData ? decReq(accSpend) : null,
@@ -2682,7 +2796,7 @@ export function buildCpcControl(
     campaigns: campaignsOut,
     levers: 'No Product Ads você não define lance direto: ajuste ROAS objetivo, orçamento diário e anúncios ativos.',
     rules: {
-      suggested_acos: 'Sem CMV cadastrado, a referência usa o ACOS onde 80% da receita atribuída se concentra.',
+      suggested_acos: 'Com custo e imposto: margem das vendas por Ads menos a margem a preservar. Sem custo: ACOS onde 80% da receita atribuída se concentra.',
       cpc_max: 'CPC máximo = receita por clique × ACOS máximo × venda vinda de Ads (%).',
       suggested_roas: 'ROAS objetivo sugerido = (1 ÷ ACOS máximo) ÷ aproveitamento do objetivo.',
       sample: 'Recomendações de alteração exigem ao menos 100 cliques e 5 vendas.',
@@ -3172,7 +3286,7 @@ export function buildAllocationRecommendation(
     warnings:
       items.length === 0
         ? ['Importe relatórios de Product Ads ou Campanhas para calcular a alocação sugerida.']
-        : ['Sem CMV cadastrado, a pontuação usa receita atribuída menos gasto (não equivale a lucro líquido).'],
+        : ['A pontuação usa receita atribuída menos gasto: não é lucro. O limite pela margem está em CPC e ROAS.'],
     items,
   }
 }

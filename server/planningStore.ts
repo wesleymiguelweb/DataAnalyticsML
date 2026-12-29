@@ -3,6 +3,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import ExcelJS from 'exceljs'
+import { CostBook, HISTORY_START, PROFILE, RATE_FIELDS, readCostValue, type RateField } from './costs'
 import { compareMetricSnapshot, type MetricSnapshot, type SnapshotComparison } from './stats'
 
 export type MonthlyAdjustment = {
@@ -249,19 +250,13 @@ const KIND_LABELS: Record<'fixo' | 'variavel' | 'pontual', string> = {
   pontual: 'Pontual',
 }
 
+/** Só campos que mudam algum cálculo: aluguel e outros gastos do mês entram em Custos gerais. */
 const MANUAL_FIELDS_CATALOG = [
   {
     field_code: 'sku_unit_cost',
     label_pt: 'Custo unitário do SKU (CMV)',
     unit: 'currency_per_unit',
     entity_types: ['sku', 'ad'],
-    required: ['entity_id', 'value', 'valid_from'],
-  },
-  {
-    field_code: 'operating_overhead_cost',
-    label_pt: 'Despesa operacional mensal',
-    unit: 'currency',
-    entity_types: ['profile', 'category'],
     required: ['entity_id', 'value', 'valid_from'],
   },
   {
@@ -275,14 +270,14 @@ const MANUAL_FIELDS_CATALOG = [
     field_code: 'effective_tax_rate_percent',
     label_pt: 'Alíquota efetiva de imposto',
     unit: 'percentage_points',
-    entity_types: ['profile', 'category'],
+    entity_types: ['profile'],
     required: ['entity_id', 'value', 'valid_from'],
   },
   {
-    field_code: 'shipping_cost_adjustment',
-    label_pt: 'Ajuste de frete vendedor',
-    unit: 'currency_or_percentage',
-    entity_types: ['sku', 'profile'],
+    field_code: 'default_unit_cost_percent',
+    label_pt: 'Custo padrão, em % do preço (estimativa)',
+    unit: 'percentage_points',
+    entity_types: ['profile'],
     required: ['entity_id', 'value', 'valid_from'],
   },
 ]
@@ -435,6 +430,8 @@ function normalizeSkuKey(sku: string): string {
   return sku.trim().toUpperCase()
 }
 
+const NO_COMPANY: Record<string, unknown> = {}
+
 export class PlanningStore {
   private monthlyAdjustments = new Map<string, MonthlyAdjustment>()
   private generalCosts: GeneralCostRecord[] = []
@@ -446,6 +443,8 @@ export class PlanningStore {
   private brandPlans: BrandPlanRecord[] = []
   private brandActions: BrandActionRecord[] = []
   private growthActions = new Map<string, GrowthAction>()
+  /** Custos indexados por perfil da empresa; qualquer gravação descarta. */
+  private books = new Map<Record<string, unknown>, CostBook>()
   private readonly growthActionsFile: string | null
   private readonly stateFile: string | null
 
@@ -488,6 +487,7 @@ export class PlanningStore {
   }
 
   private savePlanningStateToDisk() {
+    this.books.clear()
     if (!this.stateFile) return
     try {
       fs.mkdirSync(path.dirname(this.stateFile), { recursive: true })
@@ -848,7 +848,7 @@ export class PlanningStore {
     return this.manualEntries
   }
 
-  createManualEntry(body: Record<string, unknown>, autoApprove = false): ManualEntry {
+  createManualEntry(body: Record<string, unknown>, autoApprove = false, save = true): ManualEntry {
     const fieldCode = String(body.field_code ?? 'sku_unit_cost').trim()
     const entityType = String(body.entity_type ?? 'sku').trim()
     const entityId = String(body.entity_id ?? '').trim()
@@ -902,7 +902,7 @@ export class PlanningStore {
       created_at: createdAt,
     }
     this.manualEntries.unshift(entry)
-    this.savePlanningStateToDisk()
+    if (save) this.savePlanningStateToDisk()
     return entry
   }
 
@@ -928,22 +928,54 @@ export class PlanningStore {
     return found
   }
 
+  costBook(company: Record<string, unknown> = NO_COMPANY): CostBook {
+    let book = this.books.get(company)
+    if (!book) {
+      if (this.books.size > 20) this.books.clear()
+      book = new CostBook(this.manualEntries, company, (month) => this.getGeneralCostMonthTotal(month))
+      this.books.set(company, book)
+    }
+    return book
+  }
+
   getSkuUnitCost(skuOrId: string | null | undefined, onDate?: string | null): number | null {
     if (!skuOrId) return null
-    const needle = normalizeSkuKey(skuOrId)
-    const refDate = onDate && /^\d{4}-\d{2}-\d{2}$/.test(onDate) ? onDate : '9999-12-31'
-    const candidates = this.manualEntries.filter(
-      (e) =>
-        e.status === 'approved' &&
-        e.field_code === 'sku_unit_cost' &&
-        normalizeSkuKey(e.entity_id) === needle &&
-        e.valid_from <= refDate &&
-        (!e.period_end || e.period_end >= refDate),
-    )
-    if (candidates.length === 0) return null
-    candidates.sort((a, b) => b.valid_from.localeCompare(a.valid_from) || b.created_at.localeCompare(a.created_at))
-    const val = Number(candidates[0].value)
-    return Number.isFinite(val) ? val : null
+    const found = this.costBook().entry('sku_unit_cost', skuOrId, onDate)
+    return found ? Number(found.value) : null
+  }
+
+  /** "Todo o histórico" substitui também as vigências com data; as versões antigas continuam no histórico. */
+  private supersede(field: string, entity: string): void {
+    for (const e of this.manualEntries) {
+      if (e.status === 'approved' && e.field_code === field && normalizeSkuKey(e.entity_id) === normalizeSkuKey(entity)) e.status = 'superseded'
+    }
+  }
+
+  /** Grava já aprovado: quem digita na tela de custos é quem responde por ele. A versão anterior fica no histórico. */
+  saveUnitCost(key: string, value: unknown, validFrom: string): ManualEntry {
+    const amount = readCostValue(value, 'Custo do produto', 1_000_000)
+    const previous = this.costBook().entry('sku_unit_cost', key, validFrom)
+    if (validFrom === HISTORY_START) this.supersede('sku_unit_cost', key)
+    return this.createManualEntry({
+      entity_type: 'sku', entity_id: key, field_code: 'sku_unit_cost', value: amount, valid_from: validFrom,
+      entry_kind: previous ? 'correction' : 'supplement', justification: 'Custos e impacto',
+    }, true)
+  }
+
+  saveRate(field: RateField, value: unknown, validFrom: string): ManualEntry {
+    const meta = RATE_FIELDS[field]
+    const amount = readCostValue(value, meta.label, meta.max)
+    if (validFrom === HISTORY_START) this.supersede(field, PROFILE)
+    return this.createManualEntry({
+      entity_type: 'profile', entity_id: PROFILE, field_code: field, value: amount, valid_from: validFrom,
+      unit: meta.unit === 'percent' ? 'percentage_points' : 'currency_per_unit', entry_kind: field === 'default_unit_cost_percent' ? 'supplement' : 'correction', justification: 'Custos e impacto',
+    }, true)
+  }
+
+  /** Apaga o valor em uso; o registro continua no histórico. */
+  clearCost(field: string, entity: string): void {
+    this.supersede(field, entity)
+    this.savePlanningStateToDisk()
   }
 
   getApprovedSkuCostsMap(): Map<string, number> {
@@ -1095,8 +1127,10 @@ export class PlanningStore {
             entry_kind: item.kind,
           },
           true,
+          false,
         )
       }
+      this.savePlanningStateToDisk()
     }
 
     return {

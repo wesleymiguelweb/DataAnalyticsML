@@ -21,11 +21,11 @@ type PromoRecItem = {
   gross_revenue: string | null
   unit_price: string | null
   cogs: string | null
-  platform_fee_percent: string
-  seller_shipping: string
-  packaging_cost: string
-  tax_rate_percent: string
-  min_company_margin_percent: string
+  platform_fee_percent: string | null
+  seller_shipping: string | null
+  packaging_cost: string | null
+  tax_rate_percent: string | null
+  min_company_margin_percent: string | null
   captured_on: string
 }
 
@@ -46,32 +46,29 @@ type PromoRecResponse = {
   items: PromoRecItem[]
 }
 
+/** Campo vazio é "não informado": a simulação não roda com valor suposto. */
+type PromoForm = { sku_or_title: string } & Record<(typeof NUMBER_FIELDS)[number][0], number | ''>
+const NUMBER_FIELDS = [
+  ['original_price', 'Preço original (R$)'],
+  ['cogs', 'Custo do produto (R$)'],
+  ['platform_fee_percent', 'Tarifa do marketplace (%)'],
+  ['seller_shipping', 'Frete pago por você (R$)'],
+  ['packaging_cost', 'Embalagem (R$)'],
+  ['tax_rate_percent', 'Imposto (%)'],
+  ['min_company_margin_percent', 'Margem mínima (%)'],
+  ['proposed_discount_percent', 'Desconto promocional (%)'],
+  ['marketplace_cofunded_percent', 'Parte paga pelo Mercado Livre (%)'],
+  ['current_monthly_units', 'Vendas por mês'],
+] as const
+const EMPTY_FORM: PromoForm = {
+  sku_or_title: '', original_price: '', cogs: '', platform_fee_percent: '', seller_shipping: '', packaging_cost: '', tax_rate_percent: '',
+  min_company_margin_percent: '', proposed_discount_percent: 10, marketplace_cofunded_percent: 0, current_monthly_units: '',
+}
+const known = (value: string | null): number | '' => (value === null || value === '' ? '' : Number(value))
+const missingIn = (form: PromoForm) => NUMBER_FIELDS.filter(([key]) => key !== 'current_monthly_units' && form[key] === '').map(([, label]) => label.replace(/ \(.*/, '').toLowerCase())
+
 export function Promotions() {
-  const [form, setForm] = useState<{
-    sku_or_title: string
-    original_price: number
-    cogs: number | ''
-    platform_fee_percent: number
-    seller_shipping: number
-    packaging_cost: number
-    tax_rate_percent: number
-    min_company_margin_percent: number
-    proposed_discount_percent: number
-    marketplace_cofunded_percent: number
-    current_monthly_units: number
-  }>({
-    sku_or_title: 'Produto em análise',
-    original_price: 199.9,
-    cogs: 105,
-    platform_fee_percent: 16,
-    seller_shipping: 18,
-    packaging_cost: 3,
-    tax_rate_percent: 6,
-    min_company_margin_percent: 12,
-    proposed_discount_percent: 10,
-    marketplace_cofunded_percent: 0,
-    current_monthly_units: 100,
-  })
+  const [form, setForm] = useState<PromoForm>(EMPTY_FORM)
   const [loadedNote, setLoadedNote] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
@@ -90,14 +87,14 @@ export function Promotions() {
   })
 
   const simulation = useMutation({
-    mutationFn: (payload: typeof form) =>
+    mutationFn: (payload: PromoForm) =>
       api<Promotion>('/api/v1/promotions/simulate', {
         method: 'POST',
-        body: JSON.stringify({ ...payload, cogs: Number(payload.cogs) }),
+        body: JSON.stringify(payload),
       }),
   })
 
-  const update = (key: keyof typeof form, value: string | number) => {
+  const update = (key: keyof PromoForm, value: string | number) => {
     setForm((current) => ({
       ...current,
       [key]: key === 'sku_or_title' ? String(value) : value === '' ? '' : Number(value),
@@ -107,33 +104,30 @@ export function Promotions() {
   }
 
   const loadIntoSimulator = (item: PromoRecItem) => {
-    const orig = item.unit_price ? Number(item.unit_price) : item.seller_amount ? Number(item.seller_amount) : form.original_price
-    const hasCogs = item.cogs !== null
-    setForm({
+    const next: PromoForm = {
       sku_or_title: [item.sku, item.title ?? item.item_id].filter(Boolean).join(' · '),
-      original_price: Number.isFinite(orig) && orig > 0 ? orig : form.original_price,
-      cogs: hasCogs ? Number(item.cogs) : '',
-      platform_fee_percent: Number(item.platform_fee_percent) || 16,
-      seller_shipping: Number(item.seller_shipping) || 0,
-      packaging_cost: Number(item.packaging_cost) || 0,
-      tax_rate_percent: Number(item.tax_rate_percent) || 6,
-      min_company_margin_percent: Number(item.min_company_margin_percent) || 12,
+      original_price: known(item.unit_price ?? item.seller_amount),
+      cogs: known(item.cogs),
+      platform_fee_percent: known(item.platform_fee_percent),
+      seller_shipping: known(item.seller_shipping),
+      packaging_cost: known(item.packaging_cost),
+      tax_rate_percent: known(item.tax_rate_percent),
+      min_company_margin_percent: known(item.min_company_margin_percent),
       proposed_discount_percent: 10,
       marketplace_cofunded_percent: 0,
-      current_monthly_units: item.units_sold > 0 ? item.units_sold : 1,
-    })
+      current_monthly_units: item.units_sold > 0 ? item.units_sold : '',
+    }
+    setForm(next)
     setFormError(null)
-    setLoadedNote(
-      hasCogs
-        ? `Item ${item.item_id} carregado com CMV real (${formatMoney(item.cogs)}).`
-        : `Item ${item.item_id} carregado sem CMV cadastrado — informe o custo unitário antes de simular.`,
-    )
+    const missing = missingIn(next)
+    setLoadedNote(missing.length ? `${item.item_id} carregado. Falta informar: ${missing.join(', ')}.` : `${item.item_id} carregado com os seus custos.`)
     simulation.reset()
   }
 
   const handleSimulate = () => {
-    if (form.cogs === '' || !Number.isFinite(Number(form.cogs)) || Number(form.cogs) <= 0) {
-      setFormError('Informe o CMV unitário deste produto antes de simular.')
+    const missing = missingIn(form)
+    if (missing.length) {
+      setFormError(`Falta informar: ${missing.join(', ')}. Se não há custo, digite 0.`)
       return
     }
     setFormError(null)
@@ -171,19 +165,6 @@ export function Promotions() {
       `dash-analytics-cenario-promocao-${new Date().toISOString().slice(0, 10)}.csv`,
     )
   }
-  const fields: Array<[keyof typeof form, string, string]> = [
-    ['sku_or_title', 'Produto / SKU', 'text'],
-    ['original_price', 'Preço original', 'number'],
-    ['cogs', 'COGS unitário', 'number'],
-    ['platform_fee_percent', 'Tarifa do marketplace', 'number'],
-    ['seller_shipping', 'Frete do vendedor', 'number'],
-    ['packaging_cost', 'Embalagem', 'number'],
-    ['tax_rate_percent', 'Imposto', 'number'],
-    ['min_company_margin_percent', 'Margem mínima', 'number'],
-    ['proposed_discount_percent', 'Desconto promocional', 'number'],
-    ['marketplace_cofunded_percent', 'Cofinanciamento ML', 'number'],
-    ['current_monthly_units', 'Vendas mensais', 'number'],
-  ]
 
   const recData = recs.data
 
@@ -200,19 +181,18 @@ export function Promotions() {
         <article className="panel promotion-form">
           <PanelHeader title="Premissas da promoção" subtitle="Dados de custo e oferta" action="Recalcular" />
           <div className="form-grid">
-            {fields.map(([key, label, type]) => (
+            <label>
+              <span>Produto / SKU</span>
+              <input type="text" value={form.sku_or_title} onChange={(event) => update('sku_or_title', event.target.value)} />
+            </label>
+            {NUMBER_FIELDS.map(([key, label]) => (
               <label key={key}>
                 <span>{label}</span>
-                <input
-                  type={type}
-                  value={form[key]}
-                  placeholder={key === 'cogs' ? 'Informe o CMV' : undefined}
-                  onChange={(event) => update(key, event.target.value)}
-                />
+                <input type="number" min={0} step="any" value={form[key]} placeholder="não informado" onChange={(event) => update(key, event.target.value)} />
               </label>
             ))}
           </div>
-          {formError && <div className="import-error mt-2" role="alert">{formError}</div>}
+          {(formError ?? simulation.error) && <div className="import-error mt-2" role="alert">{formError ?? simulation.error?.message}</div>}
           <p className="marketplace-missing-note">
             Estoque vendável entra automaticamente quando a planilha Top Vendas for importada. Itens sem CMV mostram &ldquo;Sem CMV&rdquo; na fila abaixo.
           </p>
@@ -241,7 +221,7 @@ export function Promotions() {
                 {result.breakeven_volume_increase_percent == null && <p className="decision-note">Não há volume de equilíbrio calculável com estas premissas; não interprete o campo indisponível como zero.</p>}
                 <div className="promotion-assumptions">
                   <strong>Premissas aplicadas</strong>
-                  <span>Preço original: {money(form.original_price)} · COGS: {form.cogs === '' ? 'Não informado' : money(form.cogs)} · Frete seller: {money(form.seller_shipping)}</span>
+                  <span>Preço original: {money(form.original_price)} · Custo: {money(form.cogs)} · Frete seller: {money(form.seller_shipping)}</span>
                   <span>Tarifa: {form.platform_fee_percent}% · Imposto: {form.tax_rate_percent}% · Desconto: {form.proposed_discount_percent}% · Cofinanciamento: {form.marketplace_cofunded_percent}%</span>
                   <span>Margem mínima configurada: {form.min_company_margin_percent}% · Vendas mensais informadas: {form.current_monthly_units}</span>
                 </div>
