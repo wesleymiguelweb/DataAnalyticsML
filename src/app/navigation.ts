@@ -28,6 +28,7 @@ export const navAreas: NavArea[] = [
   ] },
   { id: 'sales', label: 'Produtos', icon: Boxes, tabs: [
     { view: 'sales-products', label: 'Produtos e SKUs', path: '/vendas/produtos' },
+    { view: 'stock', label: 'Estoque e ruptura', path: '/vendas/estoque' },
     { view: 'sales-origin', label: 'Origem das vendas', path: '/vendas/origem' },
     { view: 'sales-listings', label: 'Funil por anúncio', path: '/vendas/funil-anuncios' },
     { view: 'promotions', label: 'Promoções', path: '/ferramentas/promocoes' },

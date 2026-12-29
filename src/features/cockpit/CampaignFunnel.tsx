@@ -23,7 +23,7 @@ type Campaign = Extract<AdsFunnel, { status: 'ok' }>['campaigns'][number]
 const VERSUS: Record<Versus['status'], { label: string; tone: Tone }> = {
   abaixo: { label: 'Perde', tone: 'negative' }, acima: { label: 'Puxa para cima', tone: 'positive' }, igual: { label: 'Na média', tone: 'neutral' }, sem_dado: { label: 'Poucos pedidos', tone: 'neutral' },
 }
-const GRID = 'grid gap-x-5 gap-y-3 sm:grid-cols-3 lg:grid-cols-[minmax(190px,1.5fr)_repeat(3,minmax(104px,1fr))_92px_132px_18px] lg:items-center'
+const GRID = 'grid gap-x-5 gap-y-3 md:grid-cols-3 lg:grid-cols-[minmax(190px,1.5fr)_repeat(3,minmax(104px,1fr))_92px_132px_18px] lg:items-center'
 const FACTORS: Array<{ id: Part['id']; label: string; value: (r: Rates) => string }> = [
   { id: 'conversao', label: 'Conversão', value: (r) => formatPercent(r.conversion_percent, { decimals: 2 }) },
   { id: 'ticket', label: 'Valor por pedido', value: (r) => (r.ticket === null ? 'sem pedido' : formatMoney(r.ticket)) },
@@ -66,7 +66,7 @@ function Row({ row }: { row: Campaign }) {
     <li className="border-b border-line last:border-0">
       <details className="group">
         <summary className={cx(GRID, 'cursor-pointer list-none rounded-md px-3 py-3 hover:bg-canvas focus-visible:outline-2 focus-visible:outline-info [&::-webkit-details-marker]:hidden')}>
-          <span className="flex min-w-0 flex-col items-start gap-1 sm:col-span-3 lg:col-span-1">
+          <span className="flex min-w-0 flex-col items-start gap-1 md:col-span-3 lg:col-span-1">
             <strong className="text-sm text-ink">{row.campaign}</strong>
             <span className="flex flex-wrap items-center gap-2 text-xs text-muted"><StatusPill tone={VERSUS[row.versus.status].tone}>{VERSUS[row.versus.status].label}</StatusPill>{formatPercent(row.spend_share_pct, { decimals: 0 })} do gasto</span>
           </span>
@@ -77,7 +77,7 @@ function Row({ row }: { row: Campaign }) {
         </summary>
         <div className="flex flex-col gap-3 px-3 pb-4">
           <p className="m-0 max-w-3xl text-sm text-ink">{row.versus.text}</p>
-          <dl className="m-0 grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-3 lg:grid-cols-6">
+          <dl className="m-0 grid grid-cols-2 gap-x-6 gap-y-2 md:grid-cols-3 lg:grid-cols-6">
             {detail.map(([label, value]) => <div key={label}><dt className="text-xs text-muted">{label}</dt><dd className="m-0 text-sm font-semibold text-ink tabular-nums">{value}</dd></div>)}
           </dl>
         </div>
@@ -114,7 +114,7 @@ export function CampaignFunnel({ onNavigate }: { onNavigate: (view: string) => v
                   <span>Campanha</span>{FACTORS.map((f) => <span key={f.id}>{f.label}</span>)}<span>ROAS</span><span>Custo por pedido</span><span />
                 </div>
                 <div className={cx(GRID, 'border-b border-line bg-canvas px-3 py-3')}>
-                  <span className="sm:col-span-3 lg:col-span-1"><strong className="block text-sm text-ink">Conta inteira</strong><small className="text-xs text-muted tabular-nums">{formatMoney(data.account.spend)} em Ads</small></span>
+                  <span className="md:col-span-3 lg:col-span-1"><strong className="block text-sm text-ink">Conta inteira</strong><small className="text-xs text-muted tabular-nums">{formatMoney(data.account.spend)} em Ads</small></span>
                   {FACTORS.map((f) => <span key={f.id} className="flex justify-between text-sm font-semibold text-ink tabular-nums"><small className="text-xs font-normal text-muted lg:sr-only">{f.label}</small>{f.value(data.account)}</span>)}
                   <strong className="text-sm text-ink tabular-nums">{formatMultiple(data.account.roas)}</strong>
                   <CostLimit row={data.account} />

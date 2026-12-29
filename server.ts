@@ -4,11 +4,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MAX_UPLOAD_BYTES, type Hints } from './server/mlParsers'
+import { buildAdsForecast } from './server/adsForecast'
 import { buildAdsFunnel } from './server/adsFunnel'
+import { buildStockRisk, buildStopped, currentStock, knownSkus, leadDays, manualStock, saveLead, saveStock, saveStockText } from './server/stock'
 import { buildAdsReadiness, buildSaleProblems, minimumRoas, saveChecklist } from './server/strategy'
 import { cancelAdjustment, fromJournal, saveAdjustment, saveGoal } from './server/adsTuning'
 import { buildAdsExports } from './server/adsExports'
-import { buildBrandAllocation, stockIndex } from './server/brandAllocation'
+import { buildBrandAllocation } from './server/brandAllocation'
 import { mlStore } from './server/mlStore'
 import { planningStore, readSpreadsheetRows } from './server/planningStore'
 import { proportionZTest, wilsonInterval } from './server/stats'
@@ -874,6 +876,38 @@ app.put('/api/v1/management/ads-readiness/:listingId', (req: Request, res: Respo
     res.status(422).json({ detail: err instanceof Error ? err.message : 'Resposta inválida.' })
   }
 })
+const today = () => new Date().toLocaleDateString('sv-SE')
+/** Estoque de hoje na data dos dados: contagem mais nova (digitada ou de relatório) menos o que saiu depois. */
+const stockNow = (asOf: string) => {
+  const data = mlStore.getStateSnapshot()
+  return currentStock(data.salesLines, catalogStore.getAllProducts(), data.topSalesRows, asOf)
+}
+const lastSale = () => mlStore.getDataRange().vendas?.to ?? today()
+/** Só o digitado, já com a baixa das vendas: completa Produtos e SKUs onde o relatório não informa. */
+const typedStock = () => {
+  const now = stockNow(lastSale())
+  return manualStock().flatMap((m) => { const e = now.get(m.sku.trim().toUpperCase()); return e?.source === 'manual' && e.stock !== null ? [{ ...m, quantity: e.stock }] : [] })
+}
+app.get('/api/v1/management/stock-risk', (req: Request, res: Response) => {
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
+  const asOf = lastSale()
+  const stock = stockNow(asOf)
+  const data = mlStore.getStateSnapshot()
+  res.json({ ...buildStockRisk(data, { asOf, stock, lead: leadDays(), status: text(req.query.status), search: text(req.query.search), page: Number(req.query.page) || 1, pageSize: Number(req.query.page_size) || 25 }), stopped: buildStopped(data, asOf, stock) })
+})
+const stockWrite = (run: (known: Map<string, string>, body: Record<string, unknown>) => unknown) => (req: Request, res: Response) => {
+  try {
+    res.json(run(knownSkus(mlStore.getStateSnapshot().salesLines, catalogStore.getAllProducts()), (req.body ?? {}) as Record<string, unknown>))
+  } catch (err) {
+    res.status(422).json({ detail: err instanceof Error ? err.message : 'Estoque inválido.' })
+  }
+}
+app.post('/api/v1/management/stock', stockWrite((known, body) => saveStock(body, known, today())))
+app.post('/api/v1/management/stock/paste', stockWrite((known, body) => saveStockText(body, known, today())))
+app.put('/api/v1/management/stock/lead', stockWrite((_, body) => saveLead(body)))
+app.get('/api/v1/management/ads-forecast', (req: Request, res: Response) => {
+  res.json(buildAdsForecast(mlStore.getStateSnapshot(), costPeriod(req).to))
+})
 app.get('/api/v1/management/ads-funnel', (req: Request, res: Response) => {
   const { from, to } = costPeriod(req)
   res.json(buildAdsFunnel(mlStore.getStateSnapshot(), from, to))
@@ -1052,7 +1086,7 @@ app.get('/api/v1/skus/portfolio', (req: Request, res: Response) => {
         periodFrom: typeof req.query.period_from === 'string' ? req.query.period_from : null,
         periodTo: typeof req.query.period_to === 'string' ? req.query.period_to : null,
       },
-      { companyProfile: settingsStore.companyProfile, planningStore, catalogStore },
+      { companyProfile: settingsStore.companyProfile, planningStore, catalogStore, manualStock: typedStock() },
     ),
   )
 })
@@ -1061,6 +1095,7 @@ app.get('/api/v1/skus/:sku', (req: Request, res: Response) => {
     companyProfile: settingsStore.companyProfile,
     planningStore,
     catalogStore,
+    manualStock: typedStock(),
     periodFrom: typeof req.query.period_from === 'string' ? req.query.period_from : null,
     periodTo: typeof req.query.period_to === 'string' ? req.query.period_to : null,
   })
@@ -1677,7 +1712,7 @@ app.get('/api/v1/management/brand-allocation', (req: Request, res: Response) => 
   return res.json(buildBrandAllocation(data, {
     brand: text(req.query.brand), budget, to, role: text(req.query.role), search: text(req.query.search), page: Number(req.query.page) || 1, pageSize: Number(req.query.page_size) || 25,
     budgetOf: (brand) => capFor(brand).amount,
-    stock: stockIndex(catalogStore.getAllProducts(), data.topSalesRows, asOf),
+    stock: stockNow(asOf),
   }))
 })
 app.get('/api/v1/data/ads-exports', (_req: Request, res: Response) => {

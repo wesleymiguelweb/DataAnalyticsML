@@ -43,21 +43,28 @@ export const ROLE: Record<Role, { label: string; help: string }> = {
   repor: { label: 'Repor estoque', help: 'Sem estoque: clicar aqui é jogar verba fora.' },
 }
 const STOCK_MAX_AGE = 30
-/** Estoque e marca por SKU, da captura mais nova (cadastro do ERP ou Top vendas). Captura com mais de 30 dias não vale como estoque. */
-export function stockIndex(products: ReadonlyArray<Pick<CatalogProduct, 'internalSku' | 'ean' | 'aliases' | 'brand' | 'erpStock' | 'meliFullStock' | 'capturedAt'>>, top: ReadonlyArray<{ sku: string; stock: number | null; captured_on: string }>, asOf: string): StockMap {
-  const out = new Map<string, { stock: number | null; brand: string | null; day: string }>()
+/** Estoque e marca por SKU, da captura mais nova: informado à mão, cadastro do ERP ou Top vendas. No mesmo dia o relatório vale mais que o digitado. Captura com mais de 30 dias não vale como estoque. */
+export function stockIndex(products: ReadonlyArray<Pick<CatalogProduct, 'internalSku' | 'ean' | 'aliases' | 'brand' | 'erpStock' | 'meliFullStock' | 'capturedAt'>>, top: ReadonlyArray<{ sku: string; stock: number | null; captured_on: string }>, asOf: string, manual: ReadonlyArray<{ sku: string; quantity: number; observed_on: string }> = []): StockMap {
+  const out = new Map<string, StockInfo>()
   const fresh = (day: string) => day >= shiftDay(asOf, -STOCK_MAX_AGE)
   for (const p of products) {
     const day = p.capturedAt.slice(0, 10)
     const any = p.erpStock !== null || p.meliFullStock !== null
     // Saldo negativo é ajuste pendente do ERP, não produto disponível.
     const stock = any && fresh(day) ? Math.max(0, p.erpStock ?? 0) + Math.max(0, p.meliFullStock ?? 0) : null
-    for (const k of [p.internalSku, p.ean, ...p.aliases]) if (k) out.set(skuKey(k), { stock, brand: p.brand, day })
+    // Um só registro para o código e os apelidos dele: a venda em qualquer um baixa o mesmo saldo.
+    const info: StockInfo = { stock, brand: p.brand, day, source: 'cadastro' }
+    for (const k of [p.internalSku, p.ean, ...p.aliases]) if (k) out.set(skuKey(k), info)
   }
   for (const t of top) {
     if (t.stock === null || !fresh(t.captured_on)) continue
     const old = out.get(skuKey(t.sku))
-    if (!old || old.stock === null || old.day < t.captured_on) out.set(skuKey(t.sku), { stock: Math.max(0, t.stock), brand: old?.brand ?? null, day: t.captured_on })
+    if (!old || old.stock === null || (old.day ?? '') < t.captured_on) out.set(skuKey(t.sku), { stock: Math.max(0, t.stock), brand: old?.brand ?? null, day: t.captured_on, source: 'top_vendas' })
+  }
+  for (const m of manual) {
+    if (!fresh(m.observed_on)) continue
+    const old = out.get(skuKey(m.sku))
+    if (!old || old.stock === null || (old.day ?? '') < m.observed_on) out.set(skuKey(m.sku), { stock: m.quantity, brand: old?.brand ?? null, day: m.observed_on, source: 'manual' })
   }
   return out
 }
@@ -69,7 +76,9 @@ export type Listing = Fact & {
   breakEven: number | null; estimated: boolean; fails: string[]; group: string | null; active: boolean | null; stock: number | null; noStock: boolean
 }
 export type BrandBase = { roas: number | null; conversion: number | null; cpc: number | null }
-type StockMap = ReadonlyMap<string, { stock: number | null; brand: string | null }>
+/** `counted`: o que foi contado; `stock`: o que resta na data dos dados. */
+export type StockInfo = { stock: number | null; counted?: number | null; brand: string | null; day?: string; source?: 'manual' | 'cadastro' | 'top_vendas' }
+export type StockMap = ReadonlyMap<string, StockInfo>
 export type Data = StoreSnapshot & CostData
 
 const m2 = (n: number | null | undefined) => (n === null || n === undefined || !Number.isFinite(n) ? null : n.toFixed(2))

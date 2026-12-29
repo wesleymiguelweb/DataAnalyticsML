@@ -21,6 +21,8 @@ Esta pasta registra, por dataset e por análise, grão, chave, aliases, nulos, r
 - `ads_periods.md` — Períodos de Ads no app local: recorte que fica guardado, total da conta em fonte única e TACOS nos dias em comum.
 - `ads_adjustments.md` — Plano de ajustes: uma mudança por campanha (meta ou orçamento), registro e medição de antes e depois.
 - `ads_funnel.md` — Funil de Ads por campanha (custo por pedido, contra o resto da conta), variação do ROAS da conta e o que mudou junto.
+- `ads_forecast.md` — ROAS provável de cada campanha no próximo ciclo, com o erro medido.
+- `stock_risk.md` — Estoque importado ou informado à mão, dias até acabar e anúncio que parou de vender.
 - `account_trend.md` — Evolução da conta: decomposição da variação, comparação de meses e mídia por comprador novo.
 - `ads_readiness.md` — Prontos para Ads: checklist por anúncio, grupos e quanto do gasto está em cada um.
 - `ads_intelligence.md` — Anúncios de Ads: achados, evidência por anúncio (binomial com correção de múltiplos testes), regra de parada, decomposição do ROAS, perfis e termos dos títulos.

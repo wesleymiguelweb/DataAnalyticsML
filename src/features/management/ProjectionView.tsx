@@ -6,6 +6,7 @@ import { QueryBoundary } from '../../design-system/QueryBoundary'
 import { api } from '../../lib/api'
 import { formatDate, formatDateTime, formatMoney, formatMultiple, formatPercent } from '../../lib/format'
 import { GoalBudgetPanel } from './GoalBudgetPanel'
+import { NextCyclePanel } from './NextCyclePanel'
 import { parseMoneyInput } from './budgetStatus'
 
 import { C, dvpPalette, formatRichTooltip } from '../../lib/chartTheme'
@@ -144,6 +145,7 @@ function Content({ data, onNavigate }: { data: Projection; onNavigate?: (view: s
       <MonthEnd data={data} />
       {data.backtest && data.projection && <BacktestBlock data={data} backtest={data.backtest} method={data.projection.method} />}
       <GoalBlock data={data} onNavigate={onNavigate} />
+      <NextCyclePanel onNavigate={onNavigate} />
       <GoalBudgetPanel month={data.month} onNavigate={onNavigate} />
       {data.ads_scenario.status !== 'empty' && <ScenarioBlock scenario={data.ads_scenario} onNavigate={onNavigate} />}
 

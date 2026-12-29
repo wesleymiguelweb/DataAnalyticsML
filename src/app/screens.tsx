@@ -45,6 +45,7 @@ export const screens: Record<string, ScreenLoader> = {
   routine: () => import('../features/routine/RoutineView').then((m) => navPadded(m.RoutineView)),
   overview: () => import('../features/overview/OverviewScreen').then((m) => nav(m.OverviewScreen)),
   'sales-products': () => import('../features/skus/SkuPortfolioScreen').then((m) => nav(m.SkuPortfolioScreen)),
+  stock: () => import('../features/stock/StockView').then((m) => navPadded(m.StockView)),
   'sales-origin': () => import('../features/origin/SalesOriginView').then((m) => navPadded(m.SalesOriginView)),
   'sales-listings': () => import('../features/listings/ListingPerformanceView').then((m) => nav(m.ListingPerformanceView)),
   'sales-period': () => import('../features/query/QueryView').then((m) => nav(m.QueryView, { fixed: true, initialPreset: 'mes' })),

@@ -202,6 +202,8 @@ function isCancelledOrReturned(status: SalesLine['status_norm']): boolean {
 
 // --- Store state (memória + persistência local dos lotes publicados) ---
 
+/** Estoque digitado, já descontado do que foi vendido depois da contagem (server/stock.ts). */
+export type ManualStock = ReadonlyArray<{ sku: string; quantity: number; observed_on: string }>
 type MlStorePersistedState = {
   version?: unknown
   store_version?: unknown
@@ -5662,6 +5664,7 @@ export class MlStore {
     companyProfile?: Record<string, unknown>
     planningStore: PlanningStore
     catalogStore?: CatalogStore
+    manualStock?: ManualStock
     listingTierFilter?: 'all' | 'classic' | 'premium'
     logisticFilter?: 'all' | 'full' | 'non_full'
   }) {
@@ -6240,6 +6243,14 @@ export class MlStore {
       }
     }
 
+    // 3b) Contagem informada à mão: vale quando é mais nova que a do cadastro e a do Top vendas.
+    for (const m of params.manualStock ?? []) {
+      const b = skuMap.get(catalog.resolveIdentifier({ sku: m.sku }).key)
+      if (!b || (b.stockCapturedOn && b.stockCapturedOn.slice(0, 10) >= m.observed_on && b.stock !== null)) continue
+      b.stock = m.quantity
+      b.stockCapturedOn = m.observed_on
+    }
+
     // 4a) Build multi-period conversion history across ALL imported ml_listing_performance reports
     for (const lp of listingPerfAll) {
       const fallbackSku = this.lookupSkuByListing(listingToSku, lp.listing_id)
@@ -6734,7 +6745,7 @@ export class MlStore {
       periodFrom?: string | null
       periodTo?: string | null
     },
-    deps: { companyProfile?: Record<string, unknown>; planningStore: PlanningStore; catalogStore?: CatalogStore },
+    deps: { companyProfile?: Record<string, unknown>; planningStore: PlanningStore; catalogStore?: CatalogStore; manualStock?: ManualStock },
   ): Record<string, unknown> {
     const listingTierFilter =
       params.listingTier === 'classic' || params.listingTier === 'premium' ? params.listingTier : 'all'
@@ -6748,6 +6759,7 @@ export class MlStore {
       companyProfile: deps.companyProfile ?? {},
       planningStore: deps.planningStore,
       catalogStore: deps.catalogStore,
+      manualStock: deps.manualStock,
       listingTierFilter,
       logisticFilter,
     })
@@ -6956,7 +6968,7 @@ export class MlStore {
 
   getSkuDetail(
     skuParam: string,
-    deps: { companyProfile?: Record<string, unknown>; planningStore: PlanningStore; catalogStore?: CatalogStore; periodFrom?: string | null; periodTo?: string | null },
+    deps: { companyProfile?: Record<string, unknown>; planningStore: PlanningStore; catalogStore?: CatalogStore; manualStock?: ManualStock; periodFrom?: string | null; periodTo?: string | null },
   ): Record<string, unknown> | null {
     const agg = this.computeSkuAggregates({
       periodFrom: paramsOrNull(deps.periodFrom),
@@ -6964,6 +6976,7 @@ export class MlStore {
       companyProfile: deps.companyProfile ?? {},
       planningStore: deps.planningStore,
       catalogStore: deps.catalogStore,
+      manualStock: deps.manualStock,
     })
     const lookupRaw = skuParam.trim().toUpperCase()
     const resolvedParam = (deps.catalogStore ?? defaultCatalogStore).resolveIdentifier({ sku: skuParam, listingId: skuParam })

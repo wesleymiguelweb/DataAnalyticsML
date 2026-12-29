@@ -21,7 +21,7 @@ function Events({ events }: { events: AdsEvent[] }) {
       <p className="mt-1 mb-2 text-sm text-muted">Aconteceu nos mesmos dias. Ajuda a formar hipótese; não prova que causou a variação.</p>
       <ol className="m-0 flex list-none flex-col gap-3 p-0">
         {events.map((e) => (
-          <li key={e.id} className="grid gap-x-4 gap-y-1 text-sm text-ink sm:grid-cols-[170px_minmax(0,1fr)]">
+          <li key={e.id} className="grid gap-x-4 gap-y-1 text-sm text-ink md:grid-cols-[170px_minmax(0,1fr)]">
             <span className="text-muted tabular-nums">{when(e)}</span>
             <div className="flex flex-col gap-1">
               <span><StatusPill tone={KIND[e.kind].tone}>{KIND[e.kind].label}</StatusPill> <strong>{e.campaign ? `${e.campaign}: ${e.label.toLowerCase()}` : e.label}.</strong> <span className="text-muted">{e.text}</span></span>

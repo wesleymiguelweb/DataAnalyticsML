@@ -50,6 +50,8 @@ export default defineConfig({
           BUDGET_STATE_FILE: stateFile('budget-state.json'),
           CPC_CONFIG_FILE: stateFile('cpc-config.json'),
           GROWTH_ACTIONS_FILE: stateFile('growth-actions.json'),
+          STOCK_FILE: stateFile('stock.json'),
+          ADS_ADJUSTMENTS_FILE: stateFile('ads-adjustments.json'),
         },
       },
   projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],

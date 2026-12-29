@@ -66,7 +66,7 @@ function mockApi(body: unknown, calls: Array<{ url: string; method: string; body
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, method: init?.method ?? 'GET', body: typeof init?.body === 'string' ? init.body : undefined })
     const budget = { status: 'unavailable', month: '2026-12', goal: null, reason: 'Importe o relatório de Campanhas do Mercado Ads.' }
-    return new Response(JSON.stringify(init?.method === 'PUT' ? { saved: 1 } : url.includes('goal-budget') ? budget : body), { status: 200, headers: { 'content-type': 'application/json' } })
+    return new Response(JSON.stringify(init?.method === 'PUT' ? { saved: 1 } : url.includes('goal-budget') ? budget : url.includes('ads-forecast') ? { status: 'insufficient_history', reason: 'Poucos testes.' } : body), { status: 200, headers: { 'content-type': 'application/json' } })
   }))
   return calls
 }
